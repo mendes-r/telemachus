@@ -1,0 +1,110 @@
+import { describe, expect, it } from "vitest";
+import { WorkflowSchema, type Workflow } from "../../src/engine/workflow-schema.js";
+import {
+  addEval,
+  addInput,
+  parseJsonSchemaText,
+  parsePaths,
+  patchEval,
+  patchInput,
+  patchStep,
+  removeEval,
+  removeInput,
+  renameStep,
+  setFiles,
+  setGuard,
+  toggleMcpTool,
+  toggleRead,
+  toggleSkill,
+} from "../../src/ui/editor/form-state.js";
+
+const wf = (): Workflow =>
+  WorkflowSchema.parse({
+    name: "W",
+    steps: [
+      { id: "a", instruction: "A", model: { name: "m" } },
+      { id: "b", instruction: "B", model: { name: "m" }, reads: ["a"] },
+    ],
+    transitions: [{ from: "a", to: "b" }],
+    layout: { a: { x: 1, y: 2 } },
+  });
+const stepA = (w: Workflow) => w.steps[0]!;
+
+describe("Step panel state", () => {
+  it("toggles required and available skills independently", () => {
+    let w = toggleSkill(wf(), "a", "required", "lint", true);
+    w = toggleSkill(w, "a", "available", "deploy", true);
+    expect(stepA(w).skills).toEqual({ required: ["lint"], available: ["deploy"] });
+    w = toggleSkill(w, "a", "required", "lint", false);
+    expect(stepA(w).skills.required).toEqual([]);
+  });
+
+  it("adds and removes MCP tools without duplicates", () => {
+    let w = toggleMcpTool(wf(), "a", { server: "git", tool: "log" }, true);
+    w = toggleMcpTool(w, "a", { server: "git", tool: "log" }, true);
+    expect(stepA(w).mcpTools).toEqual([{ server: "git", tool: "log" }]);
+    w = toggleMcpTool(w, "a", { server: "git", tool: "log" }, false);
+    expect(stepA(w).mcpTools).toEqual([]);
+  });
+
+  it("grants file tools with path patterns, or removes the grant", () => {
+    expect(parsePaths("src/**\n docs/*.md \n\n")).toEqual(["src/**", "docs/*.md"]);
+    let w = setFiles(wf(), "a", { write: true, paths: parsePaths("src/**") });
+    expect(stepA(w).files).toEqual({ write: true, paths: ["src/**"] });
+    w = setFiles(w, "a", { write: false, paths: [] });
+    expect(stepA(w).files).toEqual({ write: false, paths: ["**"] });
+    w = setFiles(w, "a", undefined);
+    expect(stepA(w).files).toBeUndefined();
+  });
+
+  it("parses a JSON schema text, reporting invalid JSON", () => {
+    expect(parseJsonSchemaText('{"type":"object"}')).toEqual({ ok: true, schema: { type: "object" } });
+    expect(parseJsonSchemaText("{nope")).toMatchObject({ ok: false });
+    expect(parseJsonSchemaText("[1]")).toMatchObject({ ok: false });
+  });
+
+  it("toggles reads by Step id and patches scalar fields", () => {
+    let w = toggleRead(wf(), "b", "a", false);
+    expect(w.steps[1]!.reads).toEqual([]);
+    w = toggleRead(w, "b", "a", true);
+    expect(w.steps[1]!.reads).toEqual(["a"]);
+    w = patchStep(w, "a", { maxAttempts: 5, onExhausted: "pause", shell: true });
+    expect(stepA(w)).toMatchObject({ maxAttempts: 5, onExhausted: "pause", shell: true });
+  });
+
+  it("renaming a Step follows through reads, transitions and layout", () => {
+    const w = renameStep(wf(), "a", "first");
+    expect(w.steps[0]!.id).toBe("first");
+    expect(w.steps[1]!.reads).toEqual(["first"]);
+    expect(w.transitions).toEqual([{ from: "first", to: "b" }]);
+    expect(w.layout).toEqual({ first: { x: 1, y: 2 } });
+  });
+
+  it("adds, edits and removes Evals with unique ids", () => {
+    let w = addEval(wf(), "a");
+    w = addEval(w, "a");
+    const ids = stepA(w).evals.map((e) => e.id);
+    expect(new Set(ids).size).toBe(2);
+    w = patchEval(w, "a", ids[0]!, { rubric: "Is it kind?" });
+    expect(stepA(w).evals[0]).toMatchObject({ type: "judge", rubric: "Is it kind?" });
+    w = removeEval(w, "a", ids[0]!);
+    expect(stepA(w).evals.map((e) => e.id)).toEqual([ids[1]]);
+  });
+});
+
+describe("Transition and Workflow panel state", () => {
+  it("adds and removes a Guard on a Transition", () => {
+    let w = setGuard(wf(), "a", "b", { type: "operator-approval" });
+    expect(w.transitions[0]).toEqual({ from: "a", to: "b", guard: { type: "operator-approval" } });
+    w = setGuard(w, "a", "b", undefined);
+    expect(w.transitions[0]).toEqual({ from: "a", to: "b" });
+  });
+
+  it("declares, edits and removes Run Inputs", () => {
+    let w = addInput(wf());
+    w = patchInput(w, 0, { name: "topic", type: "number", description: "What", required: false });
+    expect(w.inputs).toEqual([{ name: "topic", type: "number", description: "What", required: false }]);
+    w = removeInput(w, 0);
+    expect(w.inputs).toEqual([]);
+  });
+});

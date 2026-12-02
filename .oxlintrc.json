@@ -1,0 +1,40 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react", "import"],
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "no-unused-vars": "error",
+    "typescript/no-explicit-any": "off",
+    "react/set-state-in-effect": "warn"
+  },
+  "ignorePatterns": ["dist", "test-results", "playwright-report", ".telemachus", ".claude"],
+  "overrides": [
+    {
+      "files": ["test/**", "e2e/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@langchain/langgraph*"],
+                "message": "Tests exercise the engine's public surface, never LangGraph internals (spec: Testing Decisions)."
+              },
+              {
+                "group": [
+                  "**/engine/interpreter*",
+                  "**/engine/run-store*",
+                  "**/engine/checkpoints*",
+                  "**/engine/runs*"
+                ],
+                "message": "Import from the engine's public entry (src/engine/index), not its internals (spec: Testing Decisions)."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
