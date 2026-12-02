@@ -1,0 +1,127 @@
+import { Hono, type Context } from "hono";
+import { streamSSE } from "hono/streaming";
+import { EngineError, type Engine, type EngineErrorCode, type RunEvent } from "../engine/index.js";
+
+/** HTTP status of every typed engine error. Adding an error code without a status is a compile error. */
+const STATUS: Record<EngineErrorCode, 400 | 404 | 409> = {
+  "unknown-workflow": 404,
+  "unknown-run": 404,
+  "invalid-workflow": 400,
+  "invalid-inputs": 400,
+  "missing-key": 400,
+  "missing-shell": 400,
+  "comment-required": 400,
+  "unknown-mcp-server": 400,
+  "mcp-server-conflict": 400,
+  "mcp-needs-setup": 400,
+  "missing-secret": 400,
+  "unknown-mcp-tool": 400,
+  "mcp-start-failed": 400,
+  "run-active": 409,
+  "run-discarded": 409,
+  "not-awaiting-approval": 409,
+  "run-not-active": 409,
+};
+
+/** Thin HTTP adapter over the engine: parses requests, maps typed errors to statuses, streams events. */
+export function createApp(engine: Engine): Hono {
+  const app = new Hono();
+
+  /** Runs `action`; an EngineError becomes `{ code, error, problems }` with the status from the table, anything else is rethrown. */
+  const guarded = async (c: Context, action: () => Promise<Response>) => {
+    try {
+      return await action();
+    } catch (e) {
+      if (!(e instanceof EngineError)) throw e;
+      return c.json({ code: e.code, error: e.message, problems: e.problems }, STATUS[e.code]);
+    }
+  };
+
+  /** Server-sent events of one kind, for as long as the client stays connected. */
+  const sse = <T>(c: Context, event: string, subscribe: (listener: (value: T) => void) => () => void) =>
+    streamSSE(c, async (stream) => {
+      const off = subscribe((value) => void stream.writeSSE({ event, data: JSON.stringify(value) }));
+      await new Promise<void>((resolve) => stream.onAbort(resolve));
+      off();
+    });
+
+  app.get("/api/inventory", async (c) => c.json(await engine.inventory()));
+  // One `inventory` event per change of Resource files on disk.
+  app.get("/api/inventory/events", (c) => sse(c, "inventory", (listener) => engine.onInventoryChange(listener)));
+  app.get("/api/workflows", async (c) => c.json(await engine.workflows()));
+  // One `workflows` event per change of Workflow files on disk, hand edits included.
+  app.get("/api/workflows/events", (c) => sse(c, "workflows", (listener) => engine.onWorkflowsChange(listener)));
+  app.post("/api/workflows", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { name?: string };
+    return c.json(await engine.createWorkflow(String(body.name ?? "")), 201);
+  });
+  app.put("/api/workflows/:id", (c) =>
+    guarded(c, async () => c.json(await engine.saveWorkflow(c.req.param("id"), await c.req.json().catch(() => ({}))))),
+  );
+  app.delete("/api/workflows/:id", (c) =>
+    guarded(c, async () => {
+      await engine.deleteWorkflow(c.req.param("id"));
+      return c.json({ ok: true });
+    }),
+  );
+  app.get("/api/workflows/:id/validation", async (c) => {
+    const result = await engine.validateWorkflow(c.req.param("id"));
+    return result ? c.json(result) : c.json({ error: "No such Workflow" }, 404);
+  });
+
+  app.post("/api/runs", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { workflowId?: string; inputs?: Record<string, unknown> };
+    return guarded(c, async () => {
+      const run = await engine.startRun(String(body.workflowId ?? ""), body.inputs ?? {});
+      return c.json({ id: run.id }, 202);
+    });
+  });
+  app.get("/api/runs", async (c) => c.json(await engine.listRuns()));
+  app.get("/api/runs/:id", async (c) => {
+    const run = await engine.getRun(c.req.param("id"));
+    return run ? c.json(run) : c.json({ error: "No such Run" }, 404);
+  });
+  app.get("/api/runs/:id/diff", (c) =>
+    guarded(c, async () => c.json({ diff: await engine.runDiff(c.req.param("id")) })),
+  );
+  app.post("/api/runs/:id/discard", (c) =>
+    guarded(c, async () => {
+      await engine.discardRun(c.req.param("id"));
+      return c.json({ ok: true });
+    }),
+  );
+  app.get("/api/performance", async (c) => c.json(await engine.performance()));
+  app.get("/api/approvals", async (c) => c.json(await engine.pendingApprovals()));
+  app.post("/api/runs/:id/approve", (c) =>
+    guarded(c, async () => c.json({ id: (await engine.approveRun(c.req.param("id"))).id }, 202)),
+  );
+  app.post("/api/runs/:id/reject", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { comment?: unknown };
+    const comment = typeof body.comment === "string" ? body.comment : "";
+    return guarded(c, async () => c.json({ id: (await engine.rejectRun(c.req.param("id"), comment)).id }, 202));
+  });
+  app.post("/api/runs/:id/cancel", (c) => guarded(c, async () => c.json(await engine.cancelRun(c.req.param("id")))));
+  app.get("/api/runs/:id/events", async (c) => {
+    const id = c.req.param("id");
+    if (!(await engine.getRun(id))) return c.json({ error: "No such Run" }, 404);
+    return streamSSE(c, async (stream) => {
+      let finish!: () => void;
+      const finished = new Promise<void>((resolve) => (finish = resolve));
+      let chain = Promise.resolve();
+      // The replay of past events must not end the stream: a Run that paused earlier may be running again.
+      let replaying = true;
+      const unsubscribe = await engine.subscribe(id, (event: RunEvent) => {
+        chain = chain.then(() => stream.writeSSE({ data: JSON.stringify(event) }));
+        if (!replaying && (event.type === "run-finished" || event.type === "run-paused")) chain.then(finish);
+      });
+      replaying = false;
+      const current = await engine.getRun(id);
+      if (!current || current.status !== "running") chain.then(finish);
+      stream.onAbort(finish);
+      await finished;
+      unsubscribe();
+      await chain;
+    });
+  });
+  return app;
+}

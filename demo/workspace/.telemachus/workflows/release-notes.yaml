@@ -1,0 +1,36 @@
+name: Release notes
+inputs:
+  - { name: version, type: string, description: "Version being released, e.g. 2.4.0" }
+  - { name: changes, type: string, description: "Raw list of changes, one per line" }
+steps:
+  - id: draft
+    instruction: >-
+      DRAFT release notes from the Run Inputs, following the release-style skill.
+      If a reviewer left feedback, address it.
+    model: { name: demo-writer }
+    skills: { required: [release-style] }
+  - id: review
+    instruction: >-
+      REVIEW the draft against the release-style skill. Choose next: "draft" to
+      send it back with feedback, or "publish" if it is ready.
+    model: { name: demo-reviewer }
+    skills: { required: [release-style] }
+    reads: [draft]
+    output:
+      type: json
+      schema:
+        type: object
+        properties:
+          verdict: { type: string, enum: [pass, revise] }
+          feedback: { type: string }
+          next: { type: string, enum: [draft, publish] }
+        required: [verdict, feedback, next]
+  - id: publish
+    instruction: PUBLISH the approved draft by writing it to RELEASE_NOTES.md.
+    model: { name: demo-publisher }
+    reads: [draft]
+    files: { write: true, paths: ["RELEASE_NOTES.md"] }
+transitions:
+  - { from: draft, to: review }
+  - { from: review, to: draft }
+  - { from: review, to: publish, guard: { type: operator-approval } }

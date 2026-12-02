@@ -1,0 +1,103 @@
+import { z } from "zod";
+
+export const PROVIDERS = ["anthropic", "openai", "azure-openai", "ollama"] as const;
+export type Provider = (typeof PROVIDERS)[number];
+
+export const RunInputSchema = z.object({
+  name: z.string().min(1),
+  type: z.enum(["string", "number", "boolean"]),
+  description: z.string().optional(),
+  required: z.boolean().default(true),
+});
+
+export const McpToolRefSchema = z.object({ server: z.string().min(1), tool: z.string().min(1) });
+
+/**
+ * Built-in file tools for a Step. Absent means no file tools; present means read and search.
+ * Writing (write_file, edit_file) is an explicit grant. Paths are globs relative to the worktree root.
+ */
+export const FileAccessSchema = z.object({
+  write: z.boolean().default(false),
+  paths: z.array(z.string().min(1)).min(1).default(["**"]),
+});
+
+export const OutputSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("text") }),
+  z.object({ type: z.literal("json"), schema: z.record(z.string(), z.unknown()) }),
+]);
+
+export const ModelRefSchema = z.object({
+  provider: z.enum(PROVIDERS).default("anthropic"),
+  name: z.string().min(1),
+});
+
+/** A scoring declared by a Step. It runs after the Step completes and never decides routing. */
+export const EvalSchema = z.discriminatedUnion("type", [
+  z.object({
+    id: z.string().min(1),
+    type: z.literal("judge"),
+    /** What the judge model is asked to grade the Step's Output against. */
+    rubric: z.string().min(1),
+    model: ModelRefSchema,
+  }),
+]);
+
+/**
+ * A Guard sits on a Transition. Output schema: the source Step's Output must validate against the schema it declares.
+ * Operator approval: the Run pauses until the Operator approves the Step's Output, or rejects it with a comment.
+ */
+export const GuardSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("output-schema") }),
+  z.object({ type: z.literal("operator-approval") }),
+]);
+
+export const TransitionSchema = z.object({
+  from: z.string().min(1),
+  to: z.string().min(1),
+  guard: GuardSchema.optional(),
+});
+
+export const StepSchema = z.object({
+  files: FileAccessSchema.optional(),
+  /** Grants the shell tool: commands run in the Run's worktree. Absent means no shell. */
+  shell: z.boolean().optional(),
+  id: z.string().min(1),
+  instruction: z.string().min(1),
+  /** The MCP tools this Step may call; nothing else is offered. */
+  mcpTools: z.array(McpToolRefSchema).default([]),
+  /** Earlier Steps' Outputs this Step explicitly asks for, by Step id. */
+  reads: z.array(z.string()).default([]),
+  output: OutputSchema.default({ type: "text" }),
+  evals: z.array(EvalSchema).default([]),
+  /** How many times the Step may run before a failed Guard exhausts it. */
+  maxAttempts: z.number().int().min(1).default(3),
+  /** What happens when attempts run out: the Run fails, or pauses for the Operator. */
+  onExhausted: z.enum(["fail", "pause"]).default("fail"),
+  model: z.object({
+    provider: z.enum(PROVIDERS).default("anthropic"),
+    name: z.string().min(1),
+  }),
+  skills: z
+    .object({
+      /** Loaded into the Step's context before it begins. */
+      required: z.array(z.string().min(1)).default([]),
+      /** Listed to the model, which may load them on demand. */
+      available: z.array(z.string().min(1)).default([]),
+    })
+    .default({ required: [], available: [] }),
+});
+
+/** The Workflow file's shape. Rules across Steps and Transitions live in validation.ts. */
+export const WorkflowSchema = z.object({
+  name: z.string().min(1),
+  inputs: z.array(RunInputSchema).default([]),
+  /** Where the editor canvas draws each Step, by Step id. Has no effect on Runs. */
+  layout: z.record(z.string(), z.object({ x: z.number(), y: z.number() })).optional(),
+  steps: z.array(StepSchema).min(1),
+  transitions: z.array(TransitionSchema).default([]),
+});
+
+export type Workflow = z.infer<typeof WorkflowSchema>;
+export type RunInputDecl = z.infer<typeof RunInputSchema>;
+export type Eval = z.infer<typeof EvalSchema>;
+export type Step = z.infer<typeof StepSchema>;

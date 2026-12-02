@@ -1,0 +1,74 @@
+import { execFile } from "node:child_process";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
+
+export const WORKTREES_DIR = ".telemachus/worktrees";
+
+export interface RunWorktree {
+  branch: string;
+  /** Worktree path relative to the Workspace root, POSIX separators. */
+  worktree: string;
+  /** The Workspace commit the Run started from. */
+  baseCommit: string;
+}
+
+const git = async (cwd: string, ...args: string[]) =>
+  (
+    await run("git", ["-c", "user.name=Telemachus", "-c", "user.email=telemachus@localhost", ...args], {
+      cwd,
+      maxBuffer: 64 * 1024 * 1024,
+    })
+  ).stdout;
+
+/**
+ * Workspace git: a worktree and a `telemachus/run-<id>` branch per Run, diffs, and discards.
+ * It never merges and never pushes: no function here touches a remote or any branch but a Run's own.
+ */
+export class WorkspaceGit {
+  constructor(private readonly workspaceDir: string) {}
+
+  absolute(worktree: string): string {
+    return join(this.workspaceDir, worktree);
+  }
+
+  /**
+   * The Workflow Version of a Workflow file: the last commit that touched it, or a Draft when the file
+   * has uncommitted changes or was never committed.
+   */
+  async workflowVersion(file: string): Promise<{ draft: true } | { draft: false; version: string }> {
+    const dirty = (await git(this.workspaceDir, "status", "--porcelain", "--", file)).trim() !== "";
+    if (dirty) return { draft: true };
+    const version = (await git(this.workspaceDir, "log", "-1", "--format=%H", "--", file)).trim();
+    return version === "" ? { draft: true } : { draft: false, version };
+  }
+
+  async createWorktree(runId: string): Promise<RunWorktree> {
+    const branch = `telemachus/run-${runId}`;
+    const worktree = `${WORKTREES_DIR}/run-${runId}`;
+    await mkdir(join(this.workspaceDir, WORKTREES_DIR), { recursive: true });
+    await writeFile(join(this.workspaceDir, WORKTREES_DIR, ".gitignore"), "*\n");
+    const baseCommit = (await git(this.workspaceDir, "rev-parse", "HEAD")).trim();
+    await git(this.workspaceDir, "worktree", "add", "-q", "-b", branch, this.absolute(worktree), baseCommit);
+    return { branch, worktree, baseCommit };
+  }
+
+  /** Records whatever the Run changed as one commit on its own branch, so the branch carries the Run's work. */
+  async commitChanges(wt: RunWorktree, message: string): Promise<void> {
+    const cwd = this.absolute(wt.worktree);
+    await git(cwd, "add", "-A");
+    if ((await git(cwd, "status", "--porcelain")).trim() === "") return;
+    await git(cwd, "commit", "-q", "-m", message);
+  }
+
+  async diff(wt: RunWorktree): Promise<string> {
+    return git(this.workspaceDir, "diff", wt.baseCommit, wt.branch);
+  }
+
+  async discard(wt: RunWorktree): Promise<void> {
+    await git(this.workspaceDir, "worktree", "remove", "--force", this.absolute(wt.worktree));
+    await git(this.workspaceDir, "branch", "-D", wt.branch);
+  }
+}

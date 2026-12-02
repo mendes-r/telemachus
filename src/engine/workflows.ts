@@ -1,0 +1,142 @@
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { parse, stringify } from "yaml";
+import { EngineError } from "./runs.js";
+import { validateWorkflow, type WorkflowProblem } from "./validation.js";
+import { WorkflowSchema, type Workflow } from "./workflow-schema.js";
+
+export interface WorkflowEntry {
+  /** File name without extension. */
+  id: string;
+  valid: boolean;
+  workflow?: Workflow;
+  problems?: string[];
+  /** The same problems, tied to the Step, Transition or Run Input concerned. */
+  issues?: WorkflowProblem[];
+  /** Path of the Workflow file relative to the Workspace root, POSIX separators. */
+  file?: string;
+}
+
+export const WORKFLOWS_DIR = ".telemachus/workflows";
+
+export function parseWorkflow(id: string, source: string): WorkflowEntry {
+  let raw: unknown;
+  try {
+    raw = parse(source);
+  } catch (e) {
+    return { id, valid: false, problems: [`Not valid YAML: ${(e as Error).message.split("\n")[0]}`] };
+  }
+  const result = WorkflowSchema.safeParse(raw);
+  if (result.success) {
+    const issues = validateWorkflow(result.data);
+    if (issues.length === 0) return { id, valid: true, workflow: result.data };
+    return { id, valid: false, workflow: result.data, problems: issues.map((i) => i.message), issues };
+  }
+  return {
+    id,
+    valid: false,
+    problems: result.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`),
+  };
+}
+
+export async function listWorkflows(workspaceDir: string): Promise<WorkflowEntry[]> {
+  const dir = join(workspaceDir, WORKFLOWS_DIR);
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch {
+    return [];
+  }
+  const files = names.filter((n) => /\.ya?ml$/.test(n)).sort();
+  return Promise.all(
+    files.map(async (f) => ({
+      ...parseWorkflow(f.replace(/\.ya?ml$/, ""), await readFile(join(dir, f), "utf8")),
+      file: `${WORKFLOWS_DIR}/${f}`,
+    })),
+  );
+}
+
+const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+/** Finds the file holding a Workflow, or undefined. Rejects ids that could point outside the workflows directory. */
+async function findFile(workspaceDir: string, id: string): Promise<string | undefined> {
+  if (!ID_PATTERN.test(id)) return undefined;
+  for (const ext of ["yaml", "yml"]) {
+    const path = join(workspaceDir, WORKFLOWS_DIR, `${id}.${ext}`);
+    try {
+      await readFile(path);
+      return path;
+    } catch {
+      // try the next extension
+    }
+  }
+  return undefined;
+}
+
+/** The Workflow as it is written to disk: readable, ordered, and without values equal to the schema defaults. */
+export function toFileForm(wf: Workflow): Record<string, unknown> {
+  const step = (s: Workflow["steps"][number]) => {
+    const out: Record<string, unknown> = { id: s.id, instruction: s.instruction };
+    out.model = s.model.provider === "anthropic" ? { name: s.model.name } : s.model;
+    if (s.files) out.files = s.files;
+    if (s.shell) out.shell = true;
+    if (s.skills.required.length || s.skills.available.length) out.skills = s.skills;
+    if (s.mcpTools.length) out.mcpTools = s.mcpTools;
+    if (s.reads.length) out.reads = s.reads;
+    if (s.output.type !== "text") out.output = s.output;
+    if (s.evals.length) out.evals = s.evals;
+    if (s.maxAttempts !== 3) out.maxAttempts = s.maxAttempts;
+    if (s.onExhausted !== "fail") out.onExhausted = s.onExhausted;
+    return out;
+  };
+  const out: Record<string, unknown> = { name: wf.name };
+  if (wf.inputs.length) out.inputs = wf.inputs.map(({ required, ...i }) => (required ? i : { ...i, required }));
+  if (wf.layout && Object.keys(wf.layout).length) out.layout = wf.layout;
+  out.steps = wf.steps.map(step);
+  if (wf.transitions.length) out.transitions = wf.transitions;
+  return out;
+}
+
+/**
+ * Writes a Workflow to its file, creating it if new. Invalid Workflows are saved too: the Designer
+ * may be half-way through an edit. A Workflow that means the same as what is on disk is not rewritten.
+ */
+export async function saveWorkflow(workspaceDir: string, id: string, doc: unknown): Promise<WorkflowEntry> {
+  if (!ID_PATTERN.test(id)) throw new EngineError("unknown-workflow", `"${id}" is not a valid Workflow id`);
+  const existing = await findFile(workspaceDir, id);
+  const path = existing ?? join(workspaceDir, WORKFLOWS_DIR, `${id}.yaml`);
+  const parsed = WorkflowSchema.safeParse(doc);
+  const next = parsed.success ? parsed.data : undefined;
+  let unchanged = false;
+  if (existing && next) {
+    const current = parseWorkflow(id, await readFile(existing, "utf8")).workflow;
+    unchanged = current !== undefined && isDeepStrictEqual(current, next);
+  }
+  if (!unchanged) {
+    await mkdir(join(workspaceDir, WORKFLOWS_DIR), { recursive: true });
+    await writeFile(path, stringify(next ? toFileForm(next) : doc));
+  }
+  return { ...parseWorkflow(id, await readFile(path, "utf8")), file: `${WORKFLOWS_DIR}/${path.split(/[\\/]/).pop()}` };
+}
+
+/** Creates a starter Workflow named `name`, in a file named after it. */
+export async function createWorkflow(workspaceDir: string, name: string): Promise<WorkflowEntry> {
+  const base =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "workflow";
+  let id = base;
+  for (let n = 2; await findFile(workspaceDir, id); n++) id = `${base}-${n}`;
+  return saveWorkflow(workspaceDir, id, {
+    name: name.trim() || "Untitled",
+    steps: [{ id: "step-1", instruction: "Describe what this Step should do.", model: { name: "claude-sonnet-4-5" } }],
+  });
+}
+
+export async function deleteWorkflow(workspaceDir: string, id: string): Promise<void> {
+  const path = await findFile(workspaceDir, id);
+  if (!path) throw new EngineError("unknown-workflow", `No Workflow "${id}"`);
+  await rm(path);
+}
