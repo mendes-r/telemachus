@@ -6,12 +6,16 @@ See spec: docs/specs/0001-telemachus-v1.md. ADRs 0001–0004.
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `npx telemachus` started from a Workspace root serves the UI on localhost and prints the URL
-- [ ] The engine is a single module opened on a Workspace directory, with a chat model factory injected; the server contains no business logic
-- [ ] The Builder/Run toggle switches between the two groups of screens and changes only the view
-- [ ] The Inventory shows every AGENTS.md in the Workspace (root and nested) with where each was found, as the Workspace Context
-- [ ] Telemachus writes nothing outside `.telemachus` in the Workspace
-- [ ] A test helper creates fixture Workspaces (temporary git repos with given files), and a scripted fake chat model is available to tests
-- [ ] Engine tests cover AGENTS.md discovery through the engine's public surface only
+- [x] `npx telemachus` started from a Workspace root serves the UI on localhost and prints the URL
+- [x] The engine is a single module opened on a Workspace directory, with a chat model factory injected; the server contains no business logic
+- [x] The Builder/Run toggle switches between the two groups of screens and changes only the view
+- [x] The Inventory shows every AGENTS.md in the Workspace (root and nested) with where each was found, as the Workspace Context
+- [x] Telemachus writes nothing outside `.telemachus` in the Workspace
+- [x] A test helper creates fixture Workspaces (temporary git repos with given files), and a scripted fake chat model is available to tests
+- [x] Engine tests cover AGENTS.md discovery through the engine's public surface only
+
+## Comments
+
+Implemented and merged on `integration/telemachus-v1`; code review fixes in `fix/code-review`.

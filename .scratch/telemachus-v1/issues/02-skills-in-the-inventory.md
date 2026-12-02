@@ -4,11 +4,15 @@
 
 **Blocked by:** 01: Walking skeleton
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Skills in each known location appear in the Inventory, grouped under skills
-- [ ] Each skill shows where it was found, its name, description and contents
-- [ ] Identical skills in two locations aren't reported as a conflict; different definitions with the same name are
-- [ ] Malformed skill files appear as an Inventory problem rather than crashing the scan
-- [ ] Adding a new location requires only a new reader
-- [ ] Engine tests use fixture Workspaces with skills in several locations, including conflicts and malformed files
+- [x] Skills in each known location appear in the Inventory, grouped under skills
+- [x] Each skill shows where it was found, its name, description and contents
+- [x] Identical skills in two locations aren't reported as a conflict; different definitions with the same name are
+- [x] Malformed skill files appear as an Inventory problem rather than crashing the scan
+- [x] Adding a new location requires only a new reader
+- [x] Engine tests use fixture Workspaces with skills in several locations, including conflicts and malformed files
+
+## Comments
+
+Implemented and merged on `integration/telemachus-v1`; code review fixes in `fix/code-review`.

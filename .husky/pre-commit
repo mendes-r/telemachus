@@ -1,0 +1,5 @@
+unset $(git rev-parse --local-env-vars)
+npx lint-staged
+npm run lint
+npm run typecheck
+npm test

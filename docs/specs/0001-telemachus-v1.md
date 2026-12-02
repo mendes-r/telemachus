@@ -144,7 +144,7 @@ Telemachus is a local web app, started from inside a Workspace, that adds enforc
 - **Step runner** (inside the engine). Builds a Step's context: the Workspace Context, Required Skills preloaded, a skill-loading tool that lists only Available Skills, only the declared MCP tools and built-in tools, the Outputs visible to the Step, and feedback from earlier failed attempts. It produces the Step's Output as structured output when a schema is declared.
 - **Built-in tools** (inside the engine). Read, write, edit, search and shell, limited to the Run's worktree and the Step's path patterns. Read-only is the default; write and shell are explicit per-Step grants. Path limits are enforced in Telemachus's tool code. Shell requires a POSIX shell.
 - **MCP host** (inside the engine). Starts only the MCP servers a Run's Steps use, resolves secrets from the environment or `.env`, and exposes to each Step only the tools it declared.
-- **Run store** (inside the engine). SQLite under `.telemachus/runs/`, git-ignored. It holds LangGraph checkpoints, Run metadata (Workflow Version or Draft flag, Inputs, status), Outputs, approvals and comments, and per-Step summary figures (tokens, cost, latency, attempts, Eval scores).
+- **Run store** (inside the engine). Under `.telemachus/runs/`, git-ignored. Each Run record (Workflow Version or Draft flag, Inputs, status, Outputs, approvals and comments, per-Step summary figures: tokens, cost, latency, attempts, Eval scores) is one atomically written JSON file; LangGraph checkpoints are in SQLite. See [ADR 0005](../adr/0005-json-run-records-sqlite-checkpoints.md).
 - **Workspace git** (inside the engine). Creates a worktree and a `telemachus/run-<id>` branch per Run, records the Workflow file's commit (or detects uncommitted changes and marks a Draft Run), produces diffs, and discards branches. It never merges or pushes.
 - **Local server.** A thin HTTP plus streaming (SSE or WebSocket) adapter over the engine. No business logic.
 - **UI.** React with React Flow. A Builder/Run toggle that changes only the view, not permissions:
@@ -160,8 +160,9 @@ Telemachus is a local web app, started from inside a Workspace, that adds enforc
 - **Guards** are optional on any Transition. v1 has two types:
   - **Output schema:** the source Step's Output validates against its declared schema.
   - **Operator approval:** the Run pauses through a LangGraph interrupt and resumes on approve or reject.
-  
+
   A model's claim of completion is never a Guard.
+
 - **On a failed Guard** (a schema error or a rejection), the Run goes back into the same Step with the failure reason or the Operator's comment as feedback, up to the Step's maximum attempts (default 3). After that the Run fails or pauses for the Operator, as the Workflow declares.
 - **Evals** run after a Step completes and record scores. They never influence routing.
 - **No parallel Steps** in v1. Graph shapes allowed are sequences, conditional branches and loops.

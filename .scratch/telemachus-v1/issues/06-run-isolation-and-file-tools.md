@@ -4,12 +4,16 @@
 
 **Blocked by:** 04: Run a one-Step Workflow
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Every Run gets its own worktree and branch; the Operator's working copy is unchanged after any Run
-- [ ] Two Runs of the same Workflow can run at the same time without interfering
-- [ ] File tools are read-only unless the Step grants writing
-- [ ] Access outside a Step's path patterns or outside the worktree is refused, and the refusal is reported to the model
-- [ ] The UI shows the diff of a completed Run's branch
-- [ ] The Operator can discard a Run's branch and worktree from the UI
-- [ ] No code path merges or pushes; tests assert that no remote or other branch changed
+- [x] Every Run gets its own worktree and branch; the Operator's working copy is unchanged after any Run
+- [x] Two Runs of the same Workflow can run at the same time without interfering
+- [x] File tools are read-only unless the Step grants writing
+- [x] Access outside a Step's path patterns or outside the worktree is refused, and the refusal is reported to the model
+- [x] The UI shows the diff of a completed Run's branch
+- [x] The Operator can discard a Run's branch and worktree from the UI
+- [x] No code path merges or pushes; tests assert that no remote or other branch changed
+
+## Comments
+
+Implemented and merged on `integration/telemachus-v1`; code review fixes in `fix/code-review`.

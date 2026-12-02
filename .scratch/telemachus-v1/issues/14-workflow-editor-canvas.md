@@ -4,12 +4,16 @@
 
 **Blocked by:** 05: Sequences and Output visibility; 13: Workflow validation
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Workflows can be created, opened and deleted from Builder mode
-- [ ] Steps and Transitions can be added, connected and removed on the canvas
-- [ ] A Step's instruction and model can be edited
-- [ ] Saving produces a readable Workflow file; loading and saving an unchanged Workflow doesn't change the file
-- [ ] Hand edits to the file appear in the open editor
-- [ ] Validation problems are shown on the canvas; invalid Workflows can be saved
-- [ ] The canvas is read-only in Run mode
+- [x] Workflows can be created, opened and deleted from Builder mode
+- [x] Steps and Transitions can be added, connected and removed on the canvas
+- [x] A Step's instruction and model can be edited
+- [x] Saving produces a readable Workflow file; loading and saving an unchanged Workflow doesn't change the file
+- [x] Hand edits to the file appear in the open editor
+- [x] Validation problems are shown on the canvas; invalid Workflows can be saved
+- [x] The canvas is read-only in Run mode
+
+## Comments
+
+Implemented and merged on `integration/telemachus-v1`; code review fixes in `fix/code-review`.

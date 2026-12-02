@@ -4,11 +4,15 @@
 
 **Blocked by:** 12: Operator-approval Guard; 15: Workflow Versions and Draft Runs; 16: Per-Step measurements and OpenTelemetry; 17: Evals
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Figures are shown per Run and per Step
-- [ ] Workflow Versions of one Workflow can be compared side by side
-- [ ] Draft Runs are excluded from comparisons
-- [ ] Rejection rates are shown per approval Guard
-- [ ] Links to Langfuse traces appear only when Langfuse is configured
-- [ ] The screen works with no telemetry backend running
+- [x] Figures are shown per Run and per Step
+- [x] Workflow Versions of one Workflow can be compared side by side
+- [x] Draft Runs are excluded from comparisons
+- [x] Rejection rates are shown per approval Guard
+- [x] Links to Langfuse traces appear only when Langfuse is configured
+- [x] The screen works with no telemetry backend running
+
+## Comments
+
+Implemented and merged on `integration/telemachus-v1`; code review fixes in `fix/code-review`.

@@ -1,0 +1,428 @@
+import { useState } from "react";
+import type { Inventory } from "../../engine/index.js";
+import { PROVIDERS, type Workflow } from "../../engine/workflow-schema.js";
+import * as form from "./form-state.js";
+import { mcpToolOptions, skillOptions } from "./pickers.js";
+
+type Props = { workflow: Workflow; inventory: Inventory | null; onChange: (next: Workflow) => void };
+const providers = [...PROVIDERS];
+
+function ModelFields({
+  value,
+  onChange,
+  label,
+}: {
+  value: { provider: string; name: string };
+  onChange: (v: { provider: (typeof PROVIDERS)[number]; name: string }) => void;
+  label: string;
+}) {
+  return (
+    <>
+      <label>
+        {label} provider{" "}
+        <select
+          value={value.provider}
+          onChange={(e) => onChange({ provider: e.target.value as (typeof PROVIDERS)[number], name: value.name })}
+        >
+          {providers.map((p) => (
+            <option key={p}>{p}</option>
+          ))}
+        </select>
+      </label>{" "}
+      <label>
+        {label} name{" "}
+        <input
+          value={value.name}
+          onChange={(e) => onChange({ provider: value.provider as (typeof PROVIDERS)[number], name: e.target.value })}
+        />
+      </label>
+    </>
+  );
+}
+
+/** Step panel: everything a Step can declare. */
+export function StepPanel({
+  workflow,
+  inventory,
+  stepId,
+  onChange,
+  onRenamed,
+}: Props & { stepId: string; onRenamed: (id: string) => void }) {
+  const step = workflow.steps.find((s) => s.id === stepId);
+  const [schemaText, setSchemaText] = useState<string | null>(null);
+  const [schemaError, setSchemaError] = useState("");
+  if (!step) return null;
+  const skills = inventory ? skillOptions(inventory) : [];
+  const tools = inventory ? mcpToolOptions(inventory) : [];
+  const patch = (p: Partial<typeof step>) => onChange(form.patchStep(workflow, step.id, p));
+  const others = workflow.steps.filter((s) => s.id !== step.id);
+  const unknownSkills = (kind: "required" | "available") =>
+    step.skills[kind].filter((n) => !skills.some((s) => s.name === n));
+  const unknownTools = step.mcpTools.filter((t) => !tools.some((o) => o.server === t.server && o.tool === t.tool));
+  const jsonText =
+    schemaText ??
+    (step.output.type === "json" ? JSON.stringify(step.output.schema, null, 2) : '{\n  "type": "object"\n}');
+
+  const skillList = (kind: "required" | "available", title: string) => (
+    <fieldset aria-label={`${title} Skills`}>
+      <legend>{title} Skills</legend>
+      {inventory && skills.length === 0 && <p>No Skills in the Inventory.</p>}
+      {skills.map((s) => (
+        <label key={s.name} style={{ display: "block" }} title={s.description}>
+          <input
+            type="checkbox"
+            checked={step.skills[kind].includes(s.name)}
+            onChange={(e) => onChange(form.toggleSkill(workflow, step.id, kind, s.name, e.target.checked))}
+          />{" "}
+          {s.name}
+          {s.conflict && <strong> (conflict: defined differently in more than one place)</strong>}
+        </label>
+      ))}
+      {unknownSkills(kind).map((n) => (
+        <label key={n} style={{ display: "block" }}>
+          <input
+            type="checkbox"
+            checked
+            onChange={() => onChange(form.toggleSkill(workflow, step.id, kind, n, false))}
+          />{" "}
+          {n} <strong>(not in the Inventory)</strong>
+        </label>
+      ))}
+    </fieldset>
+  );
+
+  return (
+    <fieldset aria-label="Step settings">
+      <legend>Step {step.id}</legend>
+      <p>
+        <label>
+          Step id{" "}
+          <input
+            value={step.id}
+            onChange={(e) => {
+              if (!e.target.value || workflow.steps.some((s) => s.id === e.target.value)) return;
+              onChange(form.renameStep(workflow, step.id, e.target.value));
+              onRenamed(e.target.value);
+            }}
+          />
+        </label>
+      </p>
+      <p>
+        <label>
+          Instruction
+          <br />
+          <textarea
+            rows={4}
+            cols={60}
+            value={step.instruction}
+            onChange={(e) => patch({ instruction: e.target.value })}
+          />
+        </label>
+      </p>
+      <p>
+        <ModelFields label="Model" value={step.model} onChange={(model) => patch({ model })} />
+      </p>
+
+      {skillList("required", "Required")}
+      {skillList("available", "Available")}
+
+      <fieldset aria-label="MCP tools">
+        <legend>MCP tools</legend>
+        {inventory && tools.length === 0 && <p>No MCP servers in the Inventory.</p>}
+        {tools.map((o) =>
+          o.tool === null ? (
+            <p key={o.server}>
+              {o.server}: <strong>{o.status === "needs-setup" ? "needs setup" : o.status}</strong>
+              {o.note ? ` (${o.note})` : ""}
+            </p>
+          ) : (
+            <label key={`${o.server}/${o.tool}`} style={{ display: "block" }}>
+              <input
+                type="checkbox"
+                checked={step.mcpTools.some((t) => t.server === o.server && t.tool === o.tool)}
+                onChange={(e) =>
+                  onChange(form.toggleMcpTool(workflow, step.id, { server: o.server, tool: o.tool! }, e.target.checked))
+                }
+              />{" "}
+              {o.server} / {o.tool}
+            </label>
+          ),
+        )}
+        {unknownTools.map((t) => (
+          <label key={`${t.server}/${t.tool}`} style={{ display: "block" }}>
+            <input type="checkbox" checked onChange={() => onChange(form.toggleMcpTool(workflow, step.id, t, false))} />{" "}
+            {t.server} / {t.tool} <strong>(not available in the Inventory)</strong>
+          </label>
+        ))}
+      </fieldset>
+
+      <fieldset aria-label="File tools">
+        <legend>Tools</legend>
+        <label>
+          <input
+            type="checkbox"
+            checked={!!step.files}
+            onChange={(e) =>
+              onChange(form.setFiles(workflow, step.id, e.target.checked ? { write: false, paths: [] } : undefined))
+            }
+          />{" "}
+          File tools (read and search)
+        </label>
+        {step.files && (
+          <>
+            <br />
+            <label>
+              <input
+                type="checkbox"
+                checked={step.files.write}
+                onChange={(e) =>
+                  onChange(form.setFiles(workflow, step.id, { write: e.target.checked, paths: step.files!.paths }))
+                }
+              />{" "}
+              Allow writing and editing files
+            </label>
+            <br />
+            <label>
+              Path patterns (one per line)
+              <br />
+              <textarea
+                rows={3}
+                cols={40}
+                defaultValue={step.files.paths.join("\n")}
+                key={step.id}
+                onChange={(e) =>
+                  onChange(
+                    form.setFiles(workflow, step.id, {
+                      write: step.files!.write,
+                      paths: form.parsePaths(e.target.value),
+                    }),
+                  )
+                }
+              />
+            </label>
+          </>
+        )}
+        <br />
+        <label>
+          <input
+            type="checkbox"
+            checked={!!step.shell}
+            onChange={(e) => patch({ shell: e.target.checked || undefined })}
+          />{" "}
+          Shell tool (commands run in the Run's worktree)
+        </label>
+      </fieldset>
+
+      <fieldset aria-label="Output">
+        <legend>Output</legend>
+        <label>
+          Output type{" "}
+          <select
+            value={step.output.type}
+            onChange={(e) => {
+              if (e.target.value === "text") patch({ output: { type: "text" } });
+              else {
+                const r = form.parseJsonSchemaText(jsonText);
+                patch({ output: { type: "json", schema: r.ok ? r.schema : { type: "object" } } });
+              }
+            }}
+          >
+            <option value="text">text</option>
+            <option value="json">JSON schema</option>
+          </select>
+        </label>
+        {step.output.type === "json" && (
+          <p>
+            <label>
+              JSON schema
+              <br />
+              <textarea
+                rows={6}
+                cols={60}
+                value={jsonText}
+                onChange={(e) => {
+                  setSchemaText(e.target.value);
+                  const r = form.parseJsonSchemaText(e.target.value);
+                  setSchemaError(r.ok ? "" : r.error);
+                  if (r.ok) patch({ output: { type: "json", schema: r.schema } });
+                }}
+              />
+            </label>
+            {schemaError && <span role="alert"> {schemaError}</span>}
+          </p>
+        )}
+      </fieldset>
+
+      <fieldset aria-label="Outputs read">
+        <legend>Outputs read by name</legend>
+        {others.length === 0 && <p>No other Steps.</p>}
+        {others.map((o) => (
+          <label key={o.id} style={{ display: "block" }}>
+            <input
+              type="checkbox"
+              checked={step.reads.includes(o.id)}
+              onChange={(e) => onChange(form.toggleRead(workflow, step.id, o.id, e.target.checked))}
+            />{" "}
+            {o.id}
+          </label>
+        ))}
+        {step.reads
+          .filter((r) => !others.some((o) => o.id === r))
+          .map((r) => (
+            <label key={r} style={{ display: "block" }}>
+              <input type="checkbox" checked onChange={() => onChange(form.toggleRead(workflow, step.id, r, false))} />{" "}
+              {r} <strong>(no such Step)</strong>
+            </label>
+          ))}
+      </fieldset>
+
+      <p>
+        <label>
+          Maximum attempts{" "}
+          <input
+            type="number"
+            min={1}
+            step={1}
+            value={step.maxAttempts}
+            onChange={(e) => {
+              const n = Number(e.target.value);
+              if (Number.isInteger(n) && n >= 1) patch({ maxAttempts: n });
+            }}
+          />
+        </label>{" "}
+        <label>
+          When attempts run out{" "}
+          <select value={step.onExhausted} onChange={(e) => patch({ onExhausted: e.target.value as "fail" | "pause" })}>
+            <option value="fail">fail the Run</option>
+            <option value="pause">pause for the Operator</option>
+          </select>
+        </label>
+      </p>
+
+      <fieldset aria-label="Evals">
+        <legend>Evals</legend>
+        {step.evals.map((ev) => (
+          <div key={ev.id} role="group" aria-label={`Eval ${ev.id}`}>
+            <label>
+              Eval id{" "}
+              <input
+                value={ev.id}
+                onChange={(e) =>
+                  e.target.value &&
+                  !step.evals.some((x) => x.id === e.target.value) &&
+                  onChange(form.patchEval(workflow, step.id, ev.id, { id: e.target.value }))
+                }
+              />
+            </label>{" "}
+            <label>
+              Eval type{" "}
+              <select value={ev.type} onChange={() => undefined}>
+                <option value="judge">judge</option>
+              </select>
+            </label>
+            <br />
+            <label>
+              Rubric
+              <br />
+              <textarea
+                rows={3}
+                cols={60}
+                value={ev.rubric}
+                onChange={(e) => onChange(form.patchEval(workflow, step.id, ev.id, { rubric: e.target.value }))}
+              />
+            </label>
+            <br />
+            <ModelFields
+              label="Judge model"
+              value={ev.model}
+              onChange={(model) => onChange(form.patchEval(workflow, step.id, ev.id, { model }))}
+            />{" "}
+            <button onClick={() => onChange(form.removeEval(workflow, step.id, ev.id))}>Remove Eval {ev.id}</button>
+          </div>
+        ))}
+        <button onClick={() => onChange(form.addEval(workflow, step.id))}>Add Eval</button>
+      </fieldset>
+    </fieldset>
+  );
+}
+
+/** Transition panel: Guards. */
+export function TransitionPanel({ workflow, from, to, onChange }: Props & { from: string; to: string }) {
+  const t = workflow.transitions.find((x) => x.from === from && x.to === to);
+  if (!t) return null;
+  return (
+    <fieldset aria-label="Transition settings">
+      <legend>
+        Transition {from} to {to}
+      </legend>
+      <label>
+        <input
+          type="checkbox"
+          checked={t.guard?.type === "output-schema"}
+          onChange={(e) =>
+            onChange(form.setGuard(workflow, from, to, e.target.checked ? { type: "output-schema" } : undefined))
+          }
+        />{" "}
+        Guard: Output must match its schema
+      </label>
+      <br />
+      <label>
+        <input
+          type="checkbox"
+          checked={t.guard?.type === "operator-approval"}
+          onChange={(e) =>
+            onChange(form.setGuard(workflow, from, to, e.target.checked ? { type: "operator-approval" } : undefined))
+          }
+        />{" "}
+        Guard: Operator approval
+      </label>
+      <p>{t.guard ? "A Transition carries one Guard." : "No Guard: the Run moves on as soon as the Step completes."}</p>
+    </fieldset>
+  );
+}
+
+/** Workflow panel: Run Inputs. */
+export function WorkflowPanel({ workflow, onChange }: Props) {
+  return (
+    <fieldset aria-label="Run Inputs">
+      <legend>Run Inputs</legend>
+      {workflow.inputs.length === 0 && <p>No Run Inputs declared.</p>}
+      {workflow.inputs.map((i, k) => (
+        <div key={k} role="group" aria-label={`Run Input ${k + 1}`}>
+          <label>
+            Input name{" "}
+            <input value={i.name} onChange={(e) => onChange(form.patchInput(workflow, k, { name: e.target.value }))} />
+          </label>{" "}
+          <label>
+            Input type{" "}
+            <select
+              value={i.type}
+              onChange={(e) => onChange(form.patchInput(workflow, k, { type: e.target.value as typeof i.type }))}
+            >
+              <option>string</option>
+              <option>number</option>
+              <option>boolean</option>
+            </select>
+          </label>{" "}
+          <label>
+            Input description{" "}
+            <input
+              value={i.description ?? ""}
+              onChange={(e) => onChange(form.patchInput(workflow, k, { description: e.target.value || undefined }))}
+            />
+          </label>{" "}
+          <label>
+            <input
+              type="checkbox"
+              checked={i.required}
+              onChange={(e) => onChange(form.patchInput(workflow, k, { required: e.target.checked }))}
+            />{" "}
+            Required
+          </label>{" "}
+          <button onClick={() => onChange(form.removeInput(workflow, k))}>Remove Input {i.name}</button>
+        </div>
+      ))}
+      <button onClick={() => onChange(form.addInput(workflow))}>Add Run Input</button>
+    </fieldset>
+  );
+}

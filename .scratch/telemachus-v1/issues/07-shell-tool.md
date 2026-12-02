@@ -4,10 +4,14 @@
 
 **Blocked by:** 06: Run isolation and file tools
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The shell tool is offered only to Steps that grant it
-- [ ] Commands run with the Run's worktree as working directory
-- [ ] A missing POSIX shell is reported clearly before the Run starts
-- [ ] Command output and exit codes are returned to the model and shown in the Run view
-- [ ] Engine tests cover a granted Step, a denied Step, and missing-shell detection
+- [x] The shell tool is offered only to Steps that grant it
+- [x] Commands run with the Run's worktree as working directory
+- [x] A missing POSIX shell is reported clearly before the Run starts
+- [x] Command output and exit codes are returned to the model and shown in the Run view
+- [x] Engine tests cover a granted Step, a denied Step, and missing-shell detection
+
+## Comments
+
+Implemented and merged on `integration/telemachus-v1`; code review fixes in `fix/code-review`.

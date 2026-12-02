@@ -4,10 +4,14 @@
 
 **Blocked by:** 16: Per-Step measurements and OpenTelemetry
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Steps can declare one or more Evals, including an LLM judge with a rubric and judge model
-- [ ] Scores are recorded per Step and shown in the Run view
-- [ ] Scores are emitted as telemetry
-- [ ] A Run takes the same path whatever the Eval scores are
-- [ ] An Eval that fails to run is recorded as an error and doesn't fail the Run
+- [x] Steps can declare one or more Evals, including an LLM judge with a rubric and judge model
+- [x] Scores are recorded per Step and shown in the Run view
+- [x] Scores are emitted as telemetry
+- [x] A Run takes the same path whatever the Eval scores are
+- [x] An Eval that fails to run is recorded as an error and doesn't fail the Run
+
+## Comments
+
+Implemented and merged on `integration/telemachus-v1`; code review fixes in `fix/code-review`.

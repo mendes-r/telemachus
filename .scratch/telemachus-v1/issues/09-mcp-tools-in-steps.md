@@ -4,11 +4,15 @@
 
 **Blocked by:** 03: MCP servers in the Inventory; 04: Run a one-Step Workflow
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Only servers referenced by the Run's Steps are started
-- [ ] Secrets are resolved from the environment or `.env`; a missing secret is reported before the Run starts
-- [ ] Each Step is offered exactly its declared tools
-- [ ] Calls to undeclared tools are refused
-- [ ] Servers are shut down when the Run completes, fails or is cancelled
-- [ ] Engine tests use real stdio fixture servers and assert which processes were started
+- [x] Only servers referenced by the Run's Steps are started
+- [x] Secrets are resolved from the environment or `.env`; a missing secret is reported before the Run starts
+- [x] Each Step is offered exactly its declared tools
+- [x] Calls to undeclared tools are refused
+- [x] Servers are shut down when the Run completes, fails or is cancelled
+- [x] Engine tests use real stdio fixture servers and assert which processes were started
+
+## Comments
+
+Implemented and merged on `integration/telemachus-v1`; code review fixes in `fix/code-review`.

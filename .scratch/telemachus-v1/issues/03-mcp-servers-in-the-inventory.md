@@ -4,11 +4,15 @@
 
 **Blocked by:** 01: Walking skeleton
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] MCP servers from each known config format appear in the Inventory with where each was found
-- [ ] Each available server lists its tools (name and description)
-- [ ] Servers with unresolvable config syntax are marked "needs setup" with a reason, and aren't started
-- [ ] Conflicting definitions of the same server name are flagged
-- [ ] A server that fails to start shows as an Inventory problem, not a crash
-- [ ] Engine tests use small real stdio fixture MCP servers and fixture configs in every supported format
+- [x] MCP servers from each known config format appear in the Inventory with where each was found
+- [x] Each available server lists its tools (name and description)
+- [x] Servers with unresolvable config syntax are marked "needs setup" with a reason, and aren't started
+- [x] Conflicting definitions of the same server name are flagged
+- [x] A server that fails to start shows as an Inventory problem, not a crash
+- [x] Engine tests use small real stdio fixture MCP servers and fixture configs in every supported format
+
+## Comments
+
+Implemented and merged on `integration/telemachus-v1`; code review fixes in `fix/code-review`.

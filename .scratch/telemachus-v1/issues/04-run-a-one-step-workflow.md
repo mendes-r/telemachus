@@ -4,13 +4,17 @@
 
 **Blocked by:** 01: Walking skeleton
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The Workflow file is validated against a shared schema; Run mode lists the Workflows in the Workspace
-- [ ] The Run Inputs form is generated from the Workflow's declared Run Inputs and enforces their types
-- [ ] The Step receives the Workspace Context and the Run Inputs
-- [ ] Model provider and model are chosen per Step; a missing key produces a clear message before the Run starts
-- [ ] The Run view streams the Step's model activity and Output live
-- [ ] Runs are persisted, `.telemachus/runs/` is git-ignored, and Run history lists past Runs with status and Inputs
-- [ ] No secrets are written under `.telemachus`
-- [ ] Engine tests drive a full Run with the scripted fake model
+- [x] The Workflow file is validated against a shared schema; Run mode lists the Workflows in the Workspace
+- [x] The Run Inputs form is generated from the Workflow's declared Run Inputs and enforces their types
+- [x] The Step receives the Workspace Context and the Run Inputs
+- [x] Model provider and model are chosen per Step; a missing key produces a clear message before the Run starts
+- [x] The Run view streams the Step's model activity and Output live
+- [x] Runs are persisted, `.telemachus/runs/` is git-ignored, and Run history lists past Runs with status and Inputs
+- [x] No secrets are written under `.telemachus`
+- [x] Engine tests drive a full Run with the scripted fake model
+
+## Comments
+
+Implemented and merged on `integration/telemachus-v1`; code review fixes in `fix/code-review`.

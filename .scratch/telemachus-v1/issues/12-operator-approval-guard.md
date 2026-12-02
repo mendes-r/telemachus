@@ -4,12 +4,16 @@
 
 **Blocked by:** 11: Output-schema Guard and retries
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Reaching an approval Guard pauses the Run and shows a pending approval in the UI
-- [ ] Approving continues along the Transition
-- [ ] Rejecting with a comment retries the Step with the comment as feedback and counts as an attempt
-- [ ] A paused Run can be resumed after Telemachus restarts
-- [ ] The Operator can cancel a running or paused Run
-- [ ] Approvals, rejections and comments are stored with the Run
-- [ ] Engine tests include restarting the engine while a Run is paused
+- [x] Reaching an approval Guard pauses the Run and shows a pending approval in the UI
+- [x] Approving continues along the Transition
+- [x] Rejecting with a comment retries the Step with the comment as feedback and counts as an attempt
+- [x] A paused Run can be resumed after Telemachus restarts
+- [x] The Operator can cancel a running or paused Run
+- [x] Approvals, rejections and comments are stored with the Run
+- [x] Engine tests include restarting the engine while a Run is paused
+
+## Comments
+
+Implemented and merged on `integration/telemachus-v1`; code review fixes in `fix/code-review`.

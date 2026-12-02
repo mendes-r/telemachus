@@ -4,12 +4,16 @@
 
 **Blocked by:** 04: Run a one-Step Workflow
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Multi-Step sequences run in the order of their Transitions
-- [ ] Steps declare text or JSON-schema Outputs; JSON Outputs are produced as structured output
-- [ ] A Step's context contains only its direct predecessors' Outputs and the Outputs it explicitly declares by name
-- [ ] Only the first Step receives the Run Inputs
-- [ ] A scripted model that tries to address or invoke another Step has no effect on the order
-- [ ] The Run view shows progress Step by Step, with each Step's Output
-- [ ] Engine tests assert exactly what context each Step received
+- [x] Multi-Step sequences run in the order of their Transitions
+- [x] Steps declare text or JSON-schema Outputs; JSON Outputs are produced as structured output
+- [x] A Step's context contains only its direct predecessors' Outputs and the Outputs it explicitly declares by name
+- [x] Only the first Step receives the Run Inputs
+- [x] A scripted model that tries to address or invoke another Step has no effect on the order
+- [x] The Run view shows progress Step by Step, with each Step's Output
+- [x] Engine tests assert exactly what context each Step received
+
+## Comments
+
+Implemented and merged on `integration/telemachus-v1`; code review fixes in `fix/code-review`.

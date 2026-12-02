@@ -1,0 +1,189 @@
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { AIMessage } from "@langchain/core/messages";
+import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
+import { afterEach, expect, it } from "vitest";
+import { openEngine } from "../../src/engine/index.js";
+import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
+import { ScriptedChatModel } from "../support/scripted-chat-model.js";
+
+let ws: FixtureWorkspace;
+afterEach(() => ws?.cleanup());
+
+const FILE = ".telemachus/workflows/summarise.yaml";
+const workflow = (instruction: string) => `
+name: Summarise
+steps:
+  - id: write
+    instruction: ${instruction}
+    model: { name: writer }
+    evals:
+      - { id: concise, type: judge, rubric: Is it concise?, model: { name: judge } }
+  - id: polish
+    instruction: Polish it.
+    model: { name: writer }
+transitions:
+  - { from: write, to: polish }
+`;
+const git = (...args: string[]) =>
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: ws.dir, encoding: "utf8" }).trim();
+const usage = (i: number, o: number) => ({ input_tokens: i, output_tokens: o, total_tokens: i + o });
+const reply = (text: string, i: number, o: number) => new AIMessage({ content: text, usage_metadata: usage(i, o) });
+const verdict = (score: number) => new AIMessage(`{"score": ${score}, "reason": "ok"}`);
+
+/** An engine whose writer and judge play the given scripts, in order, across all Runs. */
+function engineWith(writer: AIMessage[], judge: AIMessage[], env: Record<string, string> = {}) {
+  const w = new ScriptedChatModel(writer);
+  const j = new ScriptedChatModel(judge);
+  return openEngine({
+    workspaceDir: ws.dir,
+    env: { ANTHROPIC_API_KEY: "k", ...env },
+    chatModelFactory: (spec) => (spec.model === "judge" ? j : w),
+    pricing: { writer: { inputPerMTok: 1000, outputPerMTok: 2000 } },
+  });
+}
+
+it("shows cost, tokens, latency, attempts and Eval scores per Run and per Step", async () => {
+  ws = createFixtureWorkspace({ [FILE]: workflow("Write.") });
+  const engine = await engineWith([reply("A", 1000, 500), reply("B", 200, 100)], [verdict(0.8)]);
+  const run = await (await engine.startRun("summarise", {})).done;
+
+  const { runs } = await engine.performance();
+  expect(runs).toHaveLength(1);
+  expect(runs[0]).toMatchObject({ runId: run.id, workflowId: "summarise", status: "succeeded", draft: false });
+  expect(runs[0].total).toMatchObject({ inputTokens: 1200, outputTokens: 600, attempts: 2 });
+  expect(runs[0].total.costUsd).toBeCloseTo(2.4, 6);
+  expect(runs[0].steps.write).toMatchObject({ inputTokens: 1000, outputTokens: 500, attempts: 1 });
+  expect(runs[0].steps.write.costUsd).toBeCloseTo(2, 6);
+  expect(runs[0].steps.write.scores).toEqual([{ id: "concise", score: 0.8, reason: "ok" }]);
+  expect(runs[0].steps.polish.scores).toEqual([]);
+});
+
+const edit = (instruction: string, commit: boolean) => {
+  writeFileSync(join(ws.dir, FILE), workflow(instruction));
+  if (!commit) return;
+  git("add", "-A");
+  git("commit", "-m", instruction);
+};
+
+it("compares Workflow Versions of a Workflow with mean figures, leaving Draft Runs out", async () => {
+  ws = createFixtureWorkspace({ [FILE]: workflow("Write v1.") });
+  const v1 = git("rev-parse", "HEAD");
+  const engine = await engineWith(
+    [
+      reply("a", 100, 100),
+      reply("b", 100, 100), // v1 run 1: 200 in, 200 out
+      reply("a", 300, 100),
+      reply("b", 300, 100), // v1 run 2: 600 in, 200 out
+      reply("a", 50, 10),
+      reply("b", 50, 10), // v2
+      reply("a", 9999, 9999),
+      reply("b", 9999, 9999), // draft
+    ],
+    [verdict(0.5), verdict(0.7), verdict(0.9), verdict(0.1)],
+  );
+  await (
+    await engine.startRun("summarise", {})
+  ).done;
+  await (
+    await engine.startRun("summarise", {})
+  ).done;
+  edit("Write v2.", true);
+  const v2 = git("rev-parse", "HEAD");
+  await (
+    await engine.startRun("summarise", {})
+  ).done;
+  edit("Write draft.", false);
+  const draft = await (await engine.startRun("summarise", {})).done;
+  expect(draft.draft).toBe(true);
+
+  const perf = await engine.performance();
+  expect(perf.runs.find((r) => r.runId === draft.id)?.draft).toBe(true);
+  const [wf] = perf.workflows;
+  expect(wf).toMatchObject({ workflowId: "summarise", workflowName: "Summarise" });
+  expect(wf.versions.map((v) => v.version)).toEqual([v2, v1]); // newest first
+  const [b, a] = wf.versions;
+  expect(a.runCount).toBe(2);
+  expect(a.mean).toMatchObject({ inputTokens: 400, outputTokens: 200, attempts: 2 });
+  expect(a.steps.write).toMatchObject({ inputTokens: 200, outputTokens: 100 });
+  expect(a.steps.write.scores.concise).toBeCloseTo(0.6, 6);
+  expect(b.runCount).toBe(1);
+  expect(b.mean).toMatchObject({ inputTokens: 100, outputTokens: 20 });
+  expect(b.steps.write.scores.concise).toBeCloseTo(0.9, 6);
+});
+
+it("shows how often each approval Guard was rejected", async () => {
+  ws = createFixtureWorkspace({
+    ".telemachus/workflows/pub.yaml": `
+name: Publish
+steps:
+  - { id: draft, instruction: Draft., model: { name: m } }
+  - { id: publish, instruction: Publish., model: { name: m } }
+transitions:
+  - { from: draft, to: publish, guard: { type: operator-approval } }
+`,
+  });
+  const model = new ScriptedChatModel(["d1", "d2", "pub", "d3", "pub"].map((t) => new AIMessage(t)));
+  const engine = await openEngine({
+    workspaceDir: ws.dir,
+    env: { ANTHROPIC_API_KEY: "k" },
+    chatModelFactory: () => model,
+  });
+  // Run 1: rejected once, then approved. Run 2: approved straight away.
+  const first = await (await engine.startRun("pub", {})).done;
+  await (
+    await engine.rejectRun(first.id, "Too vague")
+  ).done;
+  await (
+    await engine.approveRun(first.id)
+  ).done;
+  const second = await (await engine.startRun("pub", {})).done;
+  await (
+    await engine.approveRun(second.id)
+  ).done;
+
+  const { guards } = await engine.performance();
+  expect(guards).toEqual([
+    { workflowId: "pub", workflowName: "Publish", step: "draft", approved: 2, rejected: 1, rejectionRate: 1 / 3 },
+  ]);
+});
+
+const BASE = "https://langfuse.example/";
+
+it("links each Run and Step to its Langfuse trace when LANGFUSE_BASE_URL is configured", async () => {
+  ws = createFixtureWorkspace({ [FILE]: workflow("Write.") });
+  const exporter = new InMemorySpanExporter();
+  const tracerProvider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+  const model = new ScriptedChatModel([reply("A", 1, 1), reply("B", 1, 1)]);
+  const judge = new ScriptedChatModel([verdict(1)]);
+  const engine = await openEngine({
+    workspaceDir: ws.dir,
+    env: { ANTHROPIC_API_KEY: "k", LANGFUSE_BASE_URL: BASE },
+    chatModelFactory: (spec) => (spec.model === "judge" ? judge : model),
+    tracerProvider,
+  });
+  await (
+    await engine.startRun("summarise", {})
+  ).done;
+
+  const spans = exporter.getFinishedSpans();
+  const traceId = spans.find((s) => s.name.startsWith("invoke_workflow"))!.spanContext().traceId;
+  const stepSpan = (id: string) => spans.find((s) => s.name === `invoke_agent ${id}`)!.spanContext().spanId;
+  const [run] = (await engine.performance()).runs;
+  expect(run.traceUrl).toBe(`https://langfuse.example/trace/${traceId}`);
+  expect(run.steps.write.traceUrl).toBe(`https://langfuse.example/trace/${traceId}?observation=${stepSpan("write")}`);
+  expect(run.steps.polish.traceUrl).toBe(`https://langfuse.example/trace/${traceId}?observation=${stepSpan("polish")}`);
+});
+
+it("has no trace links without Langfuse, and still works with no tracing at all", async () => {
+  ws = createFixtureWorkspace({ [FILE]: workflow("Write.") });
+  const engine = await engineWith([reply("A", 1, 1), reply("B", 1, 1)], [verdict(1)]);
+  await (
+    await engine.startRun("summarise", {})
+  ).done;
+  const [run] = (await engine.performance()).runs;
+  expect(run.traceUrl).toBeUndefined();
+  expect(run.steps.write.traceUrl).toBeUndefined();
+  expect(run.total.attempts).toBe(2);
+});

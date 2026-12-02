@@ -4,9 +4,13 @@
 
 **Blocked by:** 06: Run isolation and file tools
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Runs of a committed Workflow record its Workflow Version
-- [ ] Runs started with uncommitted Workflow changes are marked Draft and have no Workflow Version
-- [ ] Draft Runs are visibly marked in the Run view and in Run history
-- [ ] Engine tests cover committed, modified and never-committed Workflow files
+- [x] Runs of a committed Workflow record its Workflow Version
+- [x] Runs started with uncommitted Workflow changes are marked Draft and have no Workflow Version
+- [x] Draft Runs are visibly marked in the Run view and in Run history
+- [x] Engine tests cover committed, modified and never-committed Workflow files
+
+## Comments
+
+Implemented and merged on `integration/telemachus-v1`; code review fixes in `fix/code-review`.

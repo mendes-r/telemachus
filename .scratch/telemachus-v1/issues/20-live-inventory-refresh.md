@@ -4,9 +4,13 @@
 
 **Blocked by:** 02: Skills in the Inventory; 03: MCP servers in the Inventory
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Adding, changing or removing a Resource file updates the Inventory in the open UI
-- [ ] Conflicts and "needs setup" states are recomputed
-- [ ] Runs already in progress keep the Resources they started with
-- [ ] Engine tests change fixture files and observe Inventory updates
+- [x] Adding, changing or removing a Resource file updates the Inventory in the open UI
+- [x] Conflicts and "needs setup" states are recomputed
+- [x] Runs already in progress keep the Resources they started with
+- [x] Engine tests change fixture files and observe Inventory updates
+
+## Comments
+
+Implemented and merged on `integration/telemachus-v1`; code review fixes in `fix/code-review`.
