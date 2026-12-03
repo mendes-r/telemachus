@@ -3,6 +3,7 @@ import type { RunEvent, RunRecord } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { api, errorMessage } from "./api.js";
 import { findRunWorkflow, reduceRun } from "./run-model.js";
+import { useLoadedWorkflows } from "./use-live-data.js";
 
 /** What the Operator can do to a Run. Each resolves true when it worked; on failure the reason is `actionError`. */
 export interface RunActions {
@@ -34,17 +35,12 @@ export function useRun(runId: string) {
   }, [runId, streamKey]);
   const events = stream.key === streamKey ? stream.events : NO_EVENTS;
 
-  // undefined until looked up; the Workflow is null when it is no longer in the Workspace.
-  const [header, setHeader] = useState<{ runId: string; run: RunRecord; workflow?: Workflow | null }>();
+  const [header, setHeader] = useState<{ runId: string; run: RunRecord }>();
   useEffect(() => {
     let current = true;
     api.runs
       .get(runId)
-      .then(async (run) => {
-        if (current) setHeader({ runId, run });
-        const entries = await api.workflows.list();
-        if (current) setHeader({ runId, run, workflow: findRunWorkflow(entries, run) });
-      })
+      .then((run) => current && setHeader({ runId, run }))
       // The header and graph are optional: the event stream still shows the Run.
       .catch(() => {});
     return () => {
@@ -52,6 +48,11 @@ export function useRun(runId: string) {
     };
   }, [runId]);
   const loaded = header?.runId === runId ? header : undefined;
+  // The Workflow as it is in the Workspace now, so a hand edit shows. Undefined until the Run and the list have
+  // arrived; null when the Workflow is no longer in the Workspace.
+  const workflows = useLoadedWorkflows();
+  const workflow: Workflow | null | undefined =
+    loaded && workflows ? findRunWorkflow(workflows, loaded.run) : undefined;
 
   const [failure, setFailure] = useState<{ runId: string; message: string } | null>(null);
   async function act(action: () => Promise<unknown>) {
@@ -74,7 +75,7 @@ export function useRun(runId: string) {
   return {
     model: reduceRun(events),
     run: loaded?.run,
-    workflow: loaded?.workflow,
+    workflow,
     actions,
     actionError: failure?.runId === runId ? failure.message : null,
   };

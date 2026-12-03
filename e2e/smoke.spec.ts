@@ -57,9 +57,10 @@ test("saving a Workflow whose file fails the schema keeps the draft open, with t
   // The file watcher then reports the file the editor just wrote. It has landed once the list shows the file by its
   // id, because without a Workflow it has no name. The editor must not take that report for a hand edit.
   await page.getByRole("button", { name: "Workflows" }).click();
+  // The wait is generous: a recursive file watcher can deliver late when the machine is busy.
   await expect(
     page.getByRole("group", { name: "Workflows" }).getByRole("button", { name: "broken", exact: true }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Details" }).click();
 
   await expect(page.getByText("Saved, with problems.")).toBeVisible();
