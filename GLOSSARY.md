@@ -32,6 +32,10 @@ _Avoid_: Revision, release
 One node of a **Workflow**: an instruction, a model, and the skills and MCP tools that are the only **Resources** available while it is active.
 _Avoid_: Node, stage, task, agent
 
+**Turn**:
+One model call within a **Step**, plus the tool calls it requested. A **Step** repeats Turns until it produces its **Output** or reaches its Turn limit.
+_Avoid_: Iteration, cycle, loop
+
 **Required Skill**:
 A skill a **Step** loads into context before it begins.
 
