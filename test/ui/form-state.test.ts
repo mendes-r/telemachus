@@ -14,6 +14,7 @@ import {
   renameStep,
   setFiles,
   setGuard,
+  stepIdProblem,
   toggleMcpTool,
   toggleRead,
   toggleSkill,
@@ -132,5 +133,20 @@ describe("addStep", () => {
     const original = wf();
     addStep(original);
     expect(original.steps).toHaveLength(2);
+  });
+});
+
+describe("stepIdProblem", () => {
+  it("accepts an unused id, and the Step's own id", () => {
+    expect(stepIdProblem(wf(), "a", "fresh")).toBeNull();
+    expect(stepIdProblem(wf(), "a", "a")).toBeNull();
+  });
+
+  it("refuses an empty id", () => {
+    expect(stepIdProblem(wf(), "a", "")).toMatch(/empty/);
+  });
+
+  it("refuses an id that another Step has, and says which", () => {
+    expect(stepIdProblem(wf(), "a", "b")).toBe('Another Step is already called "b".');
   });
 });

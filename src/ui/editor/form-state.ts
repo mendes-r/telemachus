@@ -76,6 +76,13 @@ export function toggleRead(wf: Workflow, stepId: string, readId: string, on: boo
   return step ? patchStep(wf, stepId, { reads: withList(step.reads, readId, on) }) : wf;
 }
 
+/** Why `text` can't be the id of the Step `stepId`, or null if it can. */
+export function stepIdProblem(wf: Workflow, stepId: string, text: string): string | null {
+  if (text === "") return "A Step id can't be empty.";
+  if (wf.steps.some((s) => s.id !== stepId && s.id === text)) return `Another Step is already called "${text}".`;
+  return null;
+}
+
 /** Renames a Step and everything that refers to it by id. */
 export function renameStep(wf: Workflow, from: string, to: string): Workflow {
   if (from === to) return wf;

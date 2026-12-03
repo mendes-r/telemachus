@@ -49,9 +49,15 @@ export function StepPanel({
   onRenamed,
 }: Props & { stepId: string; onRenamed: (id: string) => void }) {
   const step = workflow.steps.find((s) => s.id === stepId);
-  const [schemaText, setSchemaText] = useState<string | null>(null);
-  const [schemaError, setSchemaError] = useState("");
+  // What is typed in a field belongs to the Step it was typed for. Not keyed by Step: a rename moves the selection to
+  // the new id, and remounting then would drop focus from the field being typed in.
+  const [idEdit, setIdEdit] = useState<{ for: string; text: string } | null>(null);
+  const [schemaEdit, setSchemaEdit] = useState<{ for: string; text: string; error: string } | null>(null);
   if (!step) return null;
+  const idText = idEdit?.for === step.id ? idEdit.text : step.id;
+  const idProblem = form.stepIdProblem(workflow, step.id, idText);
+  const schemaText = schemaEdit?.for === step.id ? schemaEdit.text : null;
+  const schemaError = schemaEdit?.for === step.id ? schemaEdit.error : "";
   const skills = inventory ? skillOptions(inventory) : [];
   const tools = inventory ? mcpToolOptions(inventory) : [];
   const patch = (p: Partial<typeof step>) => onChange(form.patchStep(workflow, step.id, p));
@@ -98,14 +104,19 @@ export function StepPanel({
         <label>
           Step id{" "}
           <input
-            value={step.id}
+            value={idText}
+            aria-invalid={idProblem !== null}
             onChange={(e) => {
-              if (!e.target.value || workflow.steps.some((s) => s.id === e.target.value)) return;
-              onChange(form.renameStep(workflow, step.id, e.target.value));
-              onRenamed(e.target.value);
+              const text = e.target.value;
+              setIdEdit({ for: step.id, text });
+              if (form.stepIdProblem(workflow, step.id, text) !== null || text === step.id) return;
+              onChange(form.renameStep(workflow, step.id, text));
+              onRenamed(text);
             }}
+            onBlur={() => setIdEdit(null)}
           />
         </label>
+        {idProblem && <span role="alert"> {idProblem}</span>}
       </p>
       <p>
         <label>
@@ -241,9 +252,8 @@ export function StepPanel({
                 cols={60}
                 value={jsonText}
                 onChange={(e) => {
-                  setSchemaText(e.target.value);
                   const r = form.parseJsonSchemaText(e.target.value);
-                  setSchemaError(r.ok ? "" : r.error);
+                  setSchemaEdit({ for: step.id, text: e.target.value, error: r.ok ? "" : r.error });
                   if (r.ok) patch({ output: { type: "json", schema: r.schema } });
                 }}
               />
@@ -315,10 +325,7 @@ export function StepPanel({
               />
             </label>{" "}
             <label>
-              Eval type{" "}
-              <select value={ev.type} onChange={() => undefined}>
-                <option value="judge">judge</option>
-              </select>
+              Eval type <strong>{ev.type}</strong>
             </label>
             <br />
             <label>
