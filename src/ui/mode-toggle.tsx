@@ -1,8 +1,9 @@
 import { createContext, useContext } from "react";
 import { Badge } from "./badge.js";
-import { approvalsLabel } from "./run-mode.js";
 
 export type Mode = "builder" | "run";
+
+export const approvalsLabel = (n: number) => `${n} pending approval${n === 1 ? "" : "s"}`;
 
 /** The Builder/Run toggle: it changes only the view, never permissions. */
 export function ModeToggle({

@@ -347,7 +347,12 @@ export function StepPanel({
 }
 
 /** Transition panel: Guards. */
-export function TransitionPanel({ workflow, from, to, onChange }: Props & { from: string; to: string }) {
+export function TransitionPanel({
+  workflow,
+  from,
+  to,
+  onChange,
+}: Omit<Props, "inventory"> & { from: string; to: string }) {
   const t = workflow.transitions.find((x) => x.from === from && x.to === to);
   if (!t) return null;
   return (
