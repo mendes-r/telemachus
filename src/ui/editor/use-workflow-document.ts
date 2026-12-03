@@ -1,0 +1,101 @@
+import { useEffect, useReducer, useState } from "react";
+import type { WorkflowProblem } from "../../engine/validation.js";
+import type { Workflow } from "../../engine/workflow-schema.js";
+import type { WorkflowEntry } from "../../engine/workflows.js";
+import { api, errorMessage } from "../api.js";
+import { addStep } from "./form-state.js";
+import { closedDocument, documentStatus, reduceDocument } from "./workflow-document.js";
+
+const byId = (a: WorkflowEntry, b: WorkflowEntry) => a.id.localeCompare(b.id);
+
+/**
+ * Builder mode's Workflow list and the one Workflow open for editing: the draft, whether it is saved, and what the
+ * file on disk is doing. The rules for that live in `reduceDocument`; this wires them to the server.
+ */
+export function useWorkflowDocument() {
+  const [entries, setEntries] = useState<WorkflowEntry[]>([]);
+  const [state, dispatch] = useReducer(reduceDocument, closedDocument);
+  const [problems, setProblems] = useState<WorkflowProblem[]>([]);
+
+  // The list changes on disk, hand edits included: the open Workflow may need reloading, or flagging if it has edits.
+  useEffect(() => {
+    const received = (list: WorkflowEntry[]) => {
+      setEntries(list);
+      dispatch({ type: "listed", entries: list });
+    };
+    void api.workflows.list().then(received);
+    return api.workflows.subscribe(received);
+  }, []);
+
+  // Checked again whenever what the file holds changes: on open, on reload and on save.
+  useEffect(() => {
+    if (!state.id) return;
+    let current = true;
+    api.workflows
+      .validate(state.id)
+      .then((v) => current && setProblems(v?.problems ?? []))
+      // Validation is advisory: if it can't run, the editor shows no problems rather than blocking the edit.
+      .catch(() => current && setProblems([]));
+    return () => {
+      current = false;
+    };
+  }, [state.id, state.baseline]);
+
+  const entry = entries.find((w) => w.id === state.id);
+
+  async function create(name: string) {
+    try {
+      const created = await api.workflows.create(name);
+      setEntries((list) => [...list.filter((w) => w.id !== created.id), created].sort(byId));
+      dispatch({ type: "opened", entry: created });
+    } catch (e) {
+      dispatch({ type: "refused", message: errorMessage(e) });
+    }
+  }
+
+  async function save() {
+    const { id, draft } = state;
+    if (!id || !draft) return;
+    try {
+      dispatch({ type: "saved", entry: await api.workflows.save(id, draft), draft });
+    } catch (e) {
+      dispatch({ type: "refused", message: errorMessage(e) });
+    }
+  }
+
+  async function remove() {
+    const { id } = state;
+    if (!id) return;
+    try {
+      await api.workflows.remove(id);
+      setEntries((list) => list.filter((w) => w.id !== id));
+      dispatch({ type: "deleted" });
+    } catch (e) {
+      dispatch({ type: "refused", message: errorMessage(e) });
+    }
+  }
+
+  return {
+    entries,
+    /** The open Workflow's entry as the file holds it now. It has no Workflow when the file can't be read as one. */
+    entry,
+    id: state.id,
+    draft: state.draft,
+    /** The file changed on disk while the draft has unsaved edits. */
+    fileChanged: state.fileChanged,
+    /** Anything tied to the draft is stale once this changes: the draft was replaced by the file's content. */
+    loads: state.loads,
+    status: documentStatus(state),
+    problems,
+    open: (id: string) => {
+      const found = entries.find((w) => w.id === id);
+      if (found) dispatch({ type: "opened", entry: found });
+    },
+    reload: () => entry && dispatch({ type: "opened", entry }),
+    edit: (draft: Workflow) => dispatch({ type: "edited", draft }),
+    addStep: () => state.draft && dispatch({ type: "edited", draft: addStep(state.draft) }),
+    create,
+    save,
+    remove,
+  };
+}

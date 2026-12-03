@@ -134,6 +134,26 @@ export function setGuard(wf: Workflow, from: string, to: string, guard: Guard): 
   };
 }
 
+/** Appends a Step with an unused id. It uses the model of the last Step, or a default one for the first. */
+export function addStep(wf: Workflow): Workflow {
+  let n = wf.steps.length + 1;
+  while (wf.steps.some((s) => s.id === `step-${n}`)) n++;
+  const model = wf.steps[wf.steps.length - 1]?.model ?? { provider: "anthropic" as const, name: "claude-sonnet-4-5" };
+  const step: Step = {
+    id: `step-${n}`,
+    instruction: "Describe what this Step should do.",
+    model,
+    mcpTools: [],
+    reads: [],
+    output: { type: "text" },
+    evals: [],
+    maxAttempts: 3,
+    onExhausted: "fail",
+    skills: { required: [], available: [] },
+  };
+  return { ...wf, steps: [...wf.steps, step] };
+}
+
 export function addInput(wf: Workflow): Workflow {
   let n = wf.inputs.length + 1;
   while (wf.inputs.some((i) => i.name === `input-${n}`)) n++;
