@@ -74,6 +74,52 @@ test("saving a Workflow whose file fails the schema keeps the draft open, with t
   await expect(page.getByRole("list", { name: "Validation problems" })).toHaveCount(0);
 });
 
+test("a Step id can be cleared and retyped, and a taken id says why it isn't applied", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Workflows" }).click();
+  await page.getByLabel("New Workflow name").fill("Renamer");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByRole("button", { name: "Add Step" }).click();
+  await page.getByTestId("step-step-1").click();
+
+  const id = page.getByLabel("Step id");
+  await id.fill("");
+  await expect(page.getByText("A Step id can't be empty.")).toBeVisible();
+  await expect(page.getByTestId("step-step-1")).toBeVisible();
+
+  await id.fill("draft");
+  await expect(page.getByTestId("step-draft")).toBeVisible();
+  await expect(page.getByText("A Step id can't be empty.")).toHaveCount(0);
+
+  await id.fill("step-2");
+  await expect(page.getByText('Another Step is already called "step-2".')).toBeVisible();
+  await expect(page.getByTestId("step-draft")).toBeVisible();
+
+  // Leaving the field puts back the Step's real id.
+  await page.getByLabel("Instruction").click();
+  await expect(id).toHaveValue("draft");
+  await expect(page.getByText('Another Step is already called "step-2".')).toHaveCount(0);
+});
+
+test("each Step shows its own JSON schema, not the one last typed for another", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Workflows" }).click();
+  await page.getByLabel("New Workflow name").fill("Schemas");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByRole("button", { name: "Add Step" }).click();
+
+  await page.getByTestId("step-step-1").click();
+  await page.getByLabel("Output type").selectOption("json");
+  await page.getByRole("textbox", { name: "JSON schema" }).fill('{"type":"object","title":"First"}');
+
+  await page.getByTestId("step-step-2").click();
+  await page.getByLabel("Output type").selectOption("json");
+  await expect(page.getByRole("textbox", { name: "JSON schema" })).not.toHaveValue(/First/);
+
+  await page.getByTestId("step-step-1").click();
+  await expect(page.getByRole("textbox", { name: "JSON schema" })).toHaveValue(/First/);
+});
+
 test("a Run pauses at an approval Guard and completes after approval", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Run", exact: true }).click();
