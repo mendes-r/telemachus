@@ -57,11 +57,21 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
     return (await res.json()) as T;
   }
 
-  /** Server-sent events of one kind. A Run's stream is not resumable, so for it an error ends the stream. */
-  function stream<T>(path: string, event: string, listener: (value: T) => void, closeOnError = false) {
+  /**
+   * Server-sent events of one kind. `onOpen` is called each time the connection opens, again after a drop: the server
+   * does not replay what was missed, so a caller that must not go stale fetches again then. A Run's own stream is not
+   * resumable, so for it an error ends the stream.
+   */
+  function stream<T>(
+    path: string,
+    event: string,
+    listener: (value: T) => void,
+    options: { closeOnError?: boolean; onOpen?: () => void } = {},
+  ) {
     const source = new EventSource(path);
     source.addEventListener(event, (e) => listener(JSON.parse((e as MessageEvent<string>).data) as T));
-    if (closeOnError) source.addEventListener("error", () => source.close());
+    if (options.onOpen) source.addEventListener("open", options.onOpen);
+    if (options.closeOnError) source.addEventListener("error", () => source.close());
     return () => source.close();
   }
 
@@ -69,13 +79,14 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
     inventory: {
       get: () => request<Inventory>("GET", "/api/inventory"),
       /** Calls `listener` with a fresh Inventory whenever Resource files change. */
-      subscribe: (listener: (inventory: Inventory) => void) => stream("/api/inventory/events", "inventory", listener),
+      subscribe: (listener: (inventory: Inventory) => void, onOpen?: () => void) =>
+        stream("/api/inventory/events", "inventory", listener, { onOpen }),
     },
     workflows: {
       list: () => request<WorkflowEntry[]>("GET", "/api/workflows"),
       /** Calls `listener` with the Workflow list whenever Workflow files change, hand edits included. */
-      subscribe: (listener: (workflows: WorkflowEntry[]) => void) =>
-        stream("/api/workflows/events", "workflows", listener),
+      subscribe: (listener: (workflows: WorkflowEntry[]) => void, onOpen?: () => void) =>
+        stream("/api/workflows/events", "workflows", listener, { onOpen }),
       create: (name: string) => request<WorkflowEntry>("POST", "/api/workflows", { name }),
       /** Invalid Workflows are saved too: the returned entry carries their problems. */
       save: (id: string, workflow: Workflow) => request<WorkflowEntry>("PUT", `/api/workflows/${enc(id)}`, workflow),
@@ -95,6 +106,9 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
         request<{ id: string }>("POST", "/api/runs", { workflowId, inputs }),
       /** Run history, newest first. */
       list: () => request<RunRecord[]>("GET", "/api/runs"),
+      /** Calls `listener` with the history whenever a Run starts or resumes, pauses, finishes, is cancelled or discarded. */
+      subscribe: (listener: (runs: RunRecord[]) => void, onOpen?: () => void) =>
+        stream("/api/runs/events", "runs", listener, { onOpen }),
       get: (id: string) => request<RunRecord>("GET", `/api/runs/${enc(id)}`),
       /** The unified diff of a finished Run's branch. Rejects with code `run-discarded` once the branch is discarded. */
       diff: async (id: string) => (await request<{ diff: string }>("GET", `/api/runs/${enc(id)}/diff`)).diff,
@@ -106,7 +120,7 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       cancel: (id: string) => request<RunRecord>("POST", `/api/runs/${enc(id)}/cancel`),
       /** Replays the Run's events, then streams new ones. */
       events: (id: string, listener: (event: RunEvent) => void) =>
-        stream(`/api/runs/${enc(id)}/events`, "message", listener, true),
+        stream(`/api/runs/${enc(id)}/events`, "message", listener, { closeOnError: true }),
     },
     approvals: {
       list: () => request<PendingApproval[]>("GET", "/api/approvals"),

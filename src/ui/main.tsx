@@ -3,11 +3,12 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { WorkflowEditor } from "./editor/WorkflowEditor.js";
 import { ModeContext, type Mode } from "./mode-toggle.js";
-import { RunMode, usePendingApprovals } from "./run-mode.js";
+import { RunMode } from "./run-mode.js";
+import { useApprovals } from "./use-live-data.js";
 
 function App() {
   const [mode, setMode] = useState<Mode>("builder");
-  const approvals = usePendingApprovals();
+  const approvals = useApprovals();
   useEffect(() => {
     document.documentElement.dataset.mode = mode;
   }, [mode]);

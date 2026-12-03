@@ -3,6 +3,7 @@ import type { WorkflowProblem } from "../../engine/validation.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
 import type { WorkflowEntry } from "../../engine/workflows.js";
 import { api, errorMessage } from "../api.js";
+import { live, useWorkflows } from "../use-live-data.js";
 import { addStep } from "./form-state.js";
 import { closedDocument, documentStatus, reduceDocument } from "./workflow-document.js";
 
@@ -13,19 +14,19 @@ const byId = (a: WorkflowEntry, b: WorkflowEntry) => a.id.localeCompare(b.id);
  * file on disk is doing. The rules for that live in `reduceDocument`; this wires them to the server.
  */
 export function useWorkflowDocument() {
-  const [entries, setEntries] = useState<WorkflowEntry[]>([]);
+  const entries = useWorkflows();
   const [state, dispatch] = useReducer(reduceDocument, closedDocument);
   const [problems, setProblems] = useState<WorkflowProblem[]>([]);
 
   // The list changes on disk, hand edits included: the open Workflow may need reloading, or flagging if it has edits.
-  useEffect(() => {
-    const received = (list: WorkflowEntry[]) => {
-      setEntries(list);
-      dispatch({ type: "listed", entries: list });
-    };
-    void api.workflows.list().then(received);
-    return api.workflows.subscribe(received);
-  }, []);
+  useEffect(
+    () =>
+      live.workflows.subscribe(() => {
+        const list = live.workflows.get();
+        if (list) dispatch({ type: "listed", entries: list });
+      }),
+    [],
+  );
 
   // Checked again whenever what the file holds changes: on open, on reload and on save.
   useEffect(() => {
@@ -46,7 +47,7 @@ export function useWorkflowDocument() {
   async function create(name: string) {
     try {
       const created = await api.workflows.create(name);
-      setEntries((list) => [...list.filter((w) => w.id !== created.id), created].sort(byId));
+      live.workflows.update((list) => [...(list ?? []).filter((w) => w.id !== created.id), created].sort(byId));
       dispatch({ type: "opened", entry: created });
     } catch (e) {
       dispatch({ type: "refused", message: errorMessage(e) });
@@ -68,7 +69,7 @@ export function useWorkflowDocument() {
     if (!id) return;
     try {
       await api.workflows.remove(id);
-      setEntries((list) => list.filter((w) => w.id !== id));
+      live.workflows.update((list) => (list ?? []).filter((w) => w.id !== id));
       dispatch({ type: "deleted" });
     } catch (e) {
       dispatch({ type: "refused", message: errorMessage(e) });

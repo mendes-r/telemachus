@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -84,10 +84,26 @@ test("a Run pauses at an approval Guard and completes after approval", async ({ 
   await expect(panel).toBeVisible();
   await expect(panel.getByLabel("Output awaiting approval from draft")).toHaveText("Draft v1");
   await expect(page.getByText("Paused at draft")).toBeVisible();
+  // The mode toggle's badge follows the Run through the server's stream, with no polling.
+  await expect(page.getByRole("button", { name: /^Run ?1 pending approval$/ })).toBeVisible();
 
   await page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Approve" }).click();
   const runView = page.getByRole("region", { name: "Run view" });
   await expect(runView.locator("strong").first()).toHaveText("succeeded");
   await expect(page.getByLabel("Output of publish")).toHaveText("published");
   await expect(page.getByRole("region", { name: "Pending approval" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Run", exact: true })).toBeVisible();
+});
+
+test("Run mode lists a Workflow that appears on disk, without switching modes", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Start Run", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Approved" })).toBeVisible();
+
+  writeFileSync(
+    join(workspaceDir(), ".telemachus/workflows/added.yaml"),
+    "name: Added on disk\nsteps:\n  - { id: only, instruction: Do it., model: { name: m } }\n",
+  );
+  await expect(page.getByRole("button", { name: "Added on disk" })).toBeVisible();
 });
