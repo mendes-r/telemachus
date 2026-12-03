@@ -2,7 +2,8 @@ import { Fragment, useEffect, useState } from "react";
 import { ActionBar } from "./action-bar.js";
 import { WorkflowCanvas, type StepStatus } from "./editor/canvas.js";
 import { usd } from "./format.js";
-import type { Measure, RunEvent, RunSummary, WorkflowEntry } from "./types.js";
+import type { Measure, RunEvent, RunRecord, WorkflowEntry } from "../engine/index.js";
+import { api, ApiError, errorMessage } from "./api.js";
 import { VersionBadge } from "./version-badge.js";
 
 /** The diff of a finished Run's branch and the action to discard the branch and worktree. Telemachus never merges. */
@@ -15,19 +16,21 @@ function useRunBranch(runId: string, finished: boolean) {
     setDiscarded(false);
     setError(null);
     if (!finished) return;
-    fetch(`/api/runs/${runId}/diff`)
-      .then(async (res) => {
-        const body = await res.json();
-        if (res.ok) setDiff(body.diff);
-        else if (body.code === "run-discarded") setDiscarded(true);
-        else setError(body.error);
-      })
-      .catch((e) => setError(String(e)));
+    api.runs
+      .diff(runId)
+      .then(setDiff)
+      .catch((e) => {
+        if (e instanceof ApiError && e.code === "run-discarded") setDiscarded(true);
+        else setError(errorMessage(e));
+      });
   }, [runId, finished]);
   async function discard() {
-    const res = await fetch(`/api/runs/${runId}/discard`, { method: "POST" });
-    if (res.ok) setDiscarded(true);
-    else setError((await res.json()).error);
+    try {
+      await api.runs.discard(runId);
+      setDiscarded(true);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
   }
   return { diff, discarded, error, discard };
 }
@@ -38,15 +41,14 @@ function ApprovalControls({ runId, onDecided }: { runId: string; onDecided(): vo
   const [error, setError] = useState<string | null>(null);
   async function decide(action: "approve" | "reject") {
     setError(null);
-    const res = await fetch(`/api/runs/${runId}/${action}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ comment }),
-    });
-    if (res.ok) {
+    try {
+      if (action === "approve") await api.runs.approve(runId);
+      else await api.runs.reject(runId, comment);
       setComment("");
       onDecided();
-    } else setError((await res.json()).error);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
   }
   return (
     <>
@@ -71,6 +73,11 @@ function ApprovalControls({ runId, onDecided }: { runId: string; onDecided(): vo
       {error && <span role="alert">{error}</span>}
     </>
   );
+}
+
+/** The events of one type, narrowed to that type's fields. */
+function ofType<T extends RunEvent["type"]>(events: RunEvent[], type: T) {
+  return events.filter((e): e is Extract<RunEvent, { type: T }> => e.type === type);
 }
 
 interface Visit {
@@ -102,7 +109,7 @@ function deriveStepStatus(
 
 export function RunView({ runId }: { runId: string }) {
   const [events, setEvents] = useState<RunEvent[]>([]);
-  const [run, setRun] = useState<RunSummary>();
+  const [run, setRun] = useState<RunRecord>();
   // Bumped after the Operator acts, so the view reloads the Run and listens again.
   const [epoch, setEpoch] = useState(0);
   const [cancelError, setCancelError] = useState<string | null>(null);
@@ -111,9 +118,12 @@ export function RunView({ runId }: { runId: string }) {
   // The Step the details are filtered to, if any.
   const [filterStep, setFilterStep] = useState<string | null>(null);
   async function cancel() {
-    const res = await fetch(`/api/runs/${runId}/cancel`, { method: "POST" });
-    if (res.ok) setEpoch((n) => n + 1);
-    else setCancelError((await res.json()).error);
+    try {
+      await api.runs.cancel(runId);
+      setEpoch((n) => n + 1);
+    } catch (e) {
+      setCancelError(errorMessage(e));
+    }
   }
   useEffect(() => {
     setEvents([]);
@@ -121,28 +131,24 @@ export function RunView({ runId }: { runId: string }) {
     setCancelError(null);
     setFilterStep(null);
     setWorkflow(undefined);
-    fetch(`/api/runs/${runId}`)
-      .then((r) => r.json())
-      .then((r: RunSummary) => {
+    api.runs
+      .get(runId)
+      .then((r) => {
         setRun(r);
-        return fetch("/api/workflows")
-          .then((w) => w.json())
-          .then((all: WorkflowEntry[]) =>
-            setWorkflow(all.find((w) => w.workflow?.name === r.workflowName)?.workflow ?? null),
-          );
+        return api.workflows
+          .list()
+          .then((all) => setWorkflow(all.find((w) => w.workflow?.name === r.workflowName)?.workflow ?? null));
       })
+      // The header and graph are optional: the event stream below still shows the Run.
       .catch(() => {});
-    const source = new EventSource(`/api/runs/${runId}/events`);
-    source.onmessage = (m) => {
-      const event = JSON.parse(m.data) as RunEvent;
+    const stop = api.runs.events(runId, (event) => {
       setEvents((prev) => [...prev, event]);
       // Not on run-paused: a replayed pause may be followed by a decision. The server ends the stream itself.
-      if (event.type === "run-finished") source.close();
-    };
-    source.onerror = () => source.close();
-    return () => source.close();
+      if (event.type === "run-finished") stop();
+    });
+    return stop;
   }, [runId, epoch]);
-  const shown = filterStep ? events.filter((e) => e.step === filterStep) : events;
+  const shown = filterStep ? events.filter((e) => "step" in e && e.step === filterStep) : events;
   const activity = shown
     .filter((e) => e.type === "activity")
     .map((e) => e.text)
@@ -151,13 +157,14 @@ export function RunView({ runId }: { runId: string }) {
   const branch = useRunBranch(runId, finished !== undefined);
   // Paused now: the latest pause is not followed by a decision.
   const lastPause = events.findLastIndex((e) => e.type === "run-paused");
+  const lastPauseEvent = lastPause >= 0 ? events[lastPause] : undefined;
   const paused =
-    lastPause >= 0 && !events.slice(lastPause).some((e) => e.type === "approval-decided")
-      ? events[lastPause]
+    lastPauseEvent?.type === "run-paused" && !events.slice(lastPause).some((e) => e.type === "approval-decided")
+      ? lastPauseEvent
       : undefined;
   const pending = paused ? events.findLast((e) => e.type === "approval-requested") : undefined;
-  const measured = shown.filter((e) => e.type === "step-measured" && e.measure);
-  const sum = (f: (m: Measure) => number) => measured.reduce((n, e) => n + f(e.measure!), 0);
+  const measured = ofType(shown, "step-measured");
+  const sum = (f: (m: Measure) => number) => measured.reduce((n, e) => n + f(e.measure), 0);
   const row = (label: string, m: Measure) => (
     <tr>
       <th scope="row">{label}</th>
@@ -172,13 +179,12 @@ export function RunView({ runId }: { runId: string }) {
   const visits: Visit[] = [];
   const seen: Record<string, number> = {};
   for (const e of events) {
-    const id = e.step as string;
     if (e.type === "step-started") {
-      seen[id] = (seen[id] ?? 0) + 1;
-      visits.push({ id, visit: seen[id], state: finished || paused ? "stopped" : "active" });
+      seen[e.step] = (seen[e.step] ?? 0) + 1;
+      visits.push({ id: e.step, visit: seen[e.step], state: finished || paused ? "stopped" : "active" });
     } else if (e.type === "step-output") {
       const v = visits[visits.length - 1];
-      if (v && v.id === id) Object.assign(v, { state: "done", output: e.output as string });
+      if (v && v.id === e.step) Object.assign(v, { state: "done", output: e.output });
     }
   }
   const stepStatus = deriveStepStatus(visits, finished?.status, paused?.step);
@@ -270,7 +276,7 @@ export function RunView({ runId }: { runId: string }) {
           </thead>
           <tbody>
             {measured.map((e, i) => (
-              <Fragment key={i}>{row(e.step!, e.measure!)}</Fragment>
+              <Fragment key={i}>{row(e.step, e.measure)}</Fragment>
             ))}
             {!filterStep &&
               row("Run total", {
@@ -296,16 +302,14 @@ export function RunView({ runId }: { runId: string }) {
               </tr>
             </thead>
             <tbody>
-              {shown
-                .filter((e) => e.type === "step-scored" && e.result)
-                .map((e, i) => (
-                  <tr key={i}>
-                    <th scope="row">{e.step}</th>
-                    <td>{e.result!.id}</td>
-                    <td>{e.result!.error ? "error" : e.result!.score}</td>
-                    <td>{e.result!.error ?? e.result!.reason}</td>
-                  </tr>
-                ))}
+              {ofType(shown, "step-scored").map((e, i) => (
+                <tr key={i}>
+                  <th scope="row">{e.step}</th>
+                  <td>{e.result.id}</td>
+                  <td>{e.result.error ? "error" : e.result.score}</td>
+                  <td>{e.result.error ?? e.result.reason}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </>

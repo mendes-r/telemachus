@@ -6,7 +6,8 @@ import { EmptyState, RunIllustration } from "./empty-state.js";
 import { approvalsLabel } from "./mode-toggle.js";
 import { PerformanceScreen } from "./performance.js";
 import { RunView } from "./run-view.js";
-import type { RunSummary, WorkflowEntry } from "./types.js";
+import type { PendingApproval, RunRecord, WorkflowEntry } from "../engine/index.js";
+import { api, errorMessage } from "./api.js";
 import { VersionBadge } from "./version-badge.js";
 
 function RunForm({ entry, onStarted }: { entry: WorkflowEntry; onStarted: (id: string) => void }) {
@@ -21,15 +22,13 @@ function RunForm({ entry, onStarted }: { entry: WorkflowEntry; onStarted: (id: s
       if (d.type === "boolean") inputs[d.name] = v === true;
       else if (v !== undefined && v !== "") inputs[d.name] = d.type === "number" ? Number(v) : v;
     }
-    const res = await fetch("/api/runs", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ workflowId: entry.id, inputs }),
-    });
-    const body = await res.json();
-    if (!res.ok) return setError(body.error);
-    setError(null);
-    onStarted(body.id);
+    try {
+      const { id } = await api.runs.start(entry.id, inputs);
+      setError(null);
+      onStarted(id);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
   }
   return (
     <form onSubmit={submit} aria-label="Run Inputs">
@@ -59,19 +58,14 @@ function RunForm({ entry, onStarted }: { entry: WorkflowEntry; onStarted: (id: s
   );
 }
 
-export interface PendingApproval {
-  runId: string;
-  workflowName: string;
-  step: string;
-}
-
 /** Runs waiting at an approval Guard. One source for the Runs band and the mode toggle badge. */
 export function usePendingApprovals(): PendingApproval[] {
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   useEffect(() => {
+    // A failed poll keeps the last count; the next poll tries again.
     const load = () =>
-      fetch("/api/approvals")
-        .then((r) => r.json())
+      api.approvals
+        .list()
         .then(setApprovals)
         .catch(() => {});
     void load();
@@ -99,15 +93,10 @@ export function RunMode({ approvals }: { approvals: PendingApproval[] }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [band, setBand] = useState<RunBand | null>(null);
-  const [history, setHistory] = useState<RunSummary[]>([]);
-  const loadHistory = () =>
-    fetch("/api/runs")
-      .then((r) => r.json())
-      .then(setHistory);
+  const [history, setHistory] = useState<RunRecord[]>([]);
+  const loadHistory = () => api.runs.list().then(setHistory);
   useEffect(() => {
-    fetch("/api/workflows")
-      .then((r) => r.json())
-      .then(setWorkflows);
+    void api.workflows.list().then(setWorkflows);
     void loadHistory();
     const timer = setInterval(() => void loadHistory(), 3000);
     return () => clearInterval(timer);
