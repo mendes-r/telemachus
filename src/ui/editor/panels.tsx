@@ -7,6 +7,45 @@ import { mcpToolOptions, skillOptions } from "./pickers.js";
 type Props = { workflow: Workflow; inventory: Inventory | null; onChange: (next: Workflow) => void };
 const providers = [...PROVIDERS];
 
+/**
+ * A field for a whole number of 1 or more. It keeps what is typed, applies the number once it is valid, says why while it
+ * isn't, and puts the real value back when you leave it. `scope` names what the value belongs to, so text typed for one
+ * Step is never shown for another.
+ */
+function WholeNumberField({
+  label,
+  value,
+  scope,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  scope: string;
+  onChange: (n: number) => void;
+}) {
+  const [typed, setTyped] = useState<{ scope: string; text: string } | null>(null);
+  const isValid = (text: string) => text.trim() !== "" && Number.isInteger(Number(text)) && Number(text) >= 1;
+  const text = typed?.scope === scope ? typed.text : String(value);
+  return (
+    <>
+      <label>
+        {label}{" "}
+        <input
+          inputMode="numeric"
+          value={text}
+          aria-invalid={!isValid(text)}
+          onChange={(e) => {
+            setTyped({ scope, text: e.target.value });
+            if (isValid(e.target.value)) onChange(Number(e.target.value));
+          }}
+          onBlur={() => setTyped(null)}
+        />
+      </label>
+      {!isValid(text) && <span role="alert"> Enter a whole number, 1 or more.</span>}
+    </>
+  );
+}
+
 function ModelFields({
   value,
   onChange,
@@ -49,9 +88,18 @@ export function StepPanel({
   onRenamed,
 }: Props & { stepId: string; onRenamed: (id: string) => void }) {
   const step = workflow.steps.find((s) => s.id === stepId);
-  const [schemaText, setSchemaText] = useState<string | null>(null);
-  const [schemaError, setSchemaError] = useState("");
+  // What is typed in a field belongs to the Step it was typed for. Not keyed by Step: a rename moves the selection to
+  // the new id, and remounting then would drop focus from the field being typed in.
+  const [idEdit, setIdEdit] = useState<{ for: string; text: string } | null>(null);
+  const [schemaEdit, setSchemaEdit] = useState<{ for: string; text: string; error: string } | null>(null);
+  // Eval ids work the same way, keyed by the Step and the Eval id they were typed for. Eval rows are keyed by position
+  // so a rename doesn't remount the row and drop focus.
+  const [evalIdEdit, setEvalIdEdit] = useState<{ step: string; eval: string; text: string } | null>(null);
   if (!step) return null;
+  const idText = idEdit?.for === step.id ? idEdit.text : step.id;
+  const idProblem = form.stepIdProblem(workflow, step.id, idText);
+  const schemaText = schemaEdit?.for === step.id ? schemaEdit.text : null;
+  const schemaError = schemaEdit?.for === step.id ? schemaEdit.error : "";
   const skills = inventory ? skillOptions(inventory) : [];
   const tools = inventory ? mcpToolOptions(inventory) : [];
   const patch = (p: Partial<typeof step>) => onChange(form.patchStep(workflow, step.id, p));
@@ -68,7 +116,7 @@ export function StepPanel({
       <legend>{title} Skills</legend>
       {inventory && skills.length === 0 && <p>No Skills in the Inventory.</p>}
       {skills.map((s) => (
-        <label key={s.name} style={{ display: "block" }} title={s.description}>
+        <label key={s.name} className="block" title={s.description}>
           <input
             type="checkbox"
             checked={step.skills[kind].includes(s.name)}
@@ -79,7 +127,7 @@ export function StepPanel({
         </label>
       ))}
       {unknownSkills(kind).map((n) => (
-        <label key={n} style={{ display: "block" }}>
+        <label key={n} className="block">
           <input
             type="checkbox"
             checked
@@ -98,14 +146,19 @@ export function StepPanel({
         <label>
           Step id{" "}
           <input
-            value={step.id}
+            value={idText}
+            aria-invalid={idProblem !== null}
             onChange={(e) => {
-              if (!e.target.value || workflow.steps.some((s) => s.id === e.target.value)) return;
-              onChange(form.renameStep(workflow, step.id, e.target.value));
-              onRenamed(e.target.value);
+              const text = e.target.value;
+              setIdEdit({ for: step.id, text });
+              if (form.stepIdProblem(workflow, step.id, text) !== null || text === step.id) return;
+              onChange(form.renameStep(workflow, step.id, text));
+              onRenamed(text);
             }}
+            onBlur={() => setIdEdit(null)}
           />
         </label>
+        {idProblem && <span role="alert"> {idProblem}</span>}
       </p>
       <p>
         <label>
@@ -136,7 +189,7 @@ export function StepPanel({
               {o.note ? ` (${o.note})` : ""}
             </p>
           ) : (
-            <label key={`${o.server}/${o.tool}`} style={{ display: "block" }}>
+            <label key={`${o.server}/${o.tool}`} className="block">
               <input
                 type="checkbox"
                 checked={step.mcpTools.some((t) => t.server === o.server && t.tool === o.tool)}
@@ -149,7 +202,7 @@ export function StepPanel({
           ),
         )}
         {unknownTools.map((t) => (
-          <label key={`${t.server}/${t.tool}`} style={{ display: "block" }}>
+          <label key={`${t.server}/${t.tool}`} className="block">
             <input type="checkbox" checked onChange={() => onChange(form.toggleMcpTool(workflow, step.id, t, false))} />{" "}
             {t.server} / {t.tool} <strong>(not available in the Inventory)</strong>
           </label>
@@ -241,9 +294,8 @@ export function StepPanel({
                 cols={60}
                 value={jsonText}
                 onChange={(e) => {
-                  setSchemaText(e.target.value);
                   const r = form.parseJsonSchemaText(e.target.value);
-                  setSchemaError(r.ok ? "" : r.error);
+                  setSchemaEdit({ for: step.id, text: e.target.value, error: r.ok ? "" : r.error });
                   if (r.ok) patch({ output: { type: "json", schema: r.schema } });
                 }}
               />
@@ -257,7 +309,7 @@ export function StepPanel({
         <legend>Outputs read by name</legend>
         {others.length === 0 && <p>No other Steps.</p>}
         {others.map((o) => (
-          <label key={o.id} style={{ display: "block" }}>
+          <label key={o.id} className="block">
             <input
               type="checkbox"
               checked={step.reads.includes(o.id)}
@@ -269,7 +321,7 @@ export function StepPanel({
         {step.reads
           .filter((r) => !others.some((o) => o.id === r))
           .map((r) => (
-            <label key={r} style={{ display: "block" }}>
+            <label key={r} className="block">
               <input type="checkbox" checked onChange={() => onChange(form.toggleRead(workflow, step.id, r, false))} />{" "}
               {r} <strong>(no such Step)</strong>
             </label>
@@ -277,19 +329,18 @@ export function StepPanel({
       </fieldset>
 
       <p>
-        <label>
-          Maximum attempts{" "}
-          <input
-            type="number"
-            min={1}
-            step={1}
-            value={step.maxAttempts}
-            onChange={(e) => {
-              const n = Number(e.target.value);
-              if (Number.isInteger(n) && n >= 1) patch({ maxAttempts: n });
-            }}
-          />
-        </label>{" "}
+        <WholeNumberField
+          label="Maximum attempts"
+          value={step.maxAttempts}
+          scope={step.id}
+          onChange={(n) => patch({ maxAttempts: n })}
+        />{" "}
+        <WholeNumberField
+          label="Maximum Turns"
+          value={step.maxTurns}
+          scope={step.id}
+          onChange={(n) => patch({ maxTurns: n })}
+        />{" "}
         <label>
           When attempts run out{" "}
           <select value={step.onExhausted} onChange={(e) => patch({ onExhausted: e.target.value as "fail" | "pause" })}>
@@ -301,45 +352,51 @@ export function StepPanel({
 
       <fieldset aria-label="Evals">
         <legend>Evals</legend>
-        {step.evals.map((ev) => (
-          <div key={ev.id} role="group" aria-label={`Eval ${ev.id}`}>
-            <label>
-              Eval id{" "}
-              <input
-                value={ev.id}
-                onChange={(e) =>
-                  e.target.value &&
-                  !step.evals.some((x) => x.id === e.target.value) &&
-                  onChange(form.patchEval(workflow, step.id, ev.id, { id: e.target.value }))
-                }
-              />
-            </label>{" "}
-            <label>
-              Eval type{" "}
-              <select value={ev.type} onChange={() => undefined}>
-                <option value="judge">judge</option>
-              </select>
-            </label>
-            <br />
-            <label>
-              Rubric
+        {step.evals.map((ev, i) => {
+          const evalIdText = evalIdEdit?.step === step.id && evalIdEdit.eval === ev.id ? evalIdEdit.text : ev.id;
+          const evalIdProblem = form.evalIdProblem(workflow, step.id, ev.id, evalIdText);
+          return (
+            <div key={i} role="group" aria-label={`Eval ${ev.id}`}>
+              <label>
+                Eval id{" "}
+                <input
+                  value={evalIdText}
+                  aria-invalid={evalIdProblem !== null}
+                  onChange={(e) => {
+                    const text = e.target.value;
+                    setEvalIdEdit({ step: step.id, eval: ev.id, text });
+                    if (form.evalIdProblem(workflow, step.id, ev.id, text) !== null || text === ev.id) return;
+                    onChange(form.patchEval(workflow, step.id, ev.id, { id: text }));
+                    setEvalIdEdit({ step: step.id, eval: text, text });
+                  }}
+                  onBlur={() => setEvalIdEdit(null)}
+                />
+              </label>
+              {evalIdProblem && <span role="alert"> {evalIdProblem}</span>}{" "}
+              <label>
+                Eval type <strong>{ev.type}</strong>
+              </label>
               <br />
-              <textarea
-                rows={3}
-                cols={60}
-                value={ev.rubric}
-                onChange={(e) => onChange(form.patchEval(workflow, step.id, ev.id, { rubric: e.target.value }))}
-              />
-            </label>
-            <br />
-            <ModelFields
-              label="Judge model"
-              value={ev.model}
-              onChange={(model) => onChange(form.patchEval(workflow, step.id, ev.id, { model }))}
-            />{" "}
-            <button onClick={() => onChange(form.removeEval(workflow, step.id, ev.id))}>Remove Eval {ev.id}</button>
-          </div>
-        ))}
+              <label>
+                Rubric
+                <br />
+                <textarea
+                  rows={3}
+                  cols={60}
+                  value={ev.rubric}
+                  onChange={(e) => onChange(form.patchEval(workflow, step.id, ev.id, { rubric: e.target.value }))}
+                />
+              </label>
+              <br />
+              <ModelFields
+                label="Judge model"
+                value={ev.model}
+                onChange={(model) => onChange(form.patchEval(workflow, step.id, ev.id, { model }))}
+              />{" "}
+              <button onClick={() => onChange(form.removeEval(workflow, step.id, ev.id))}>Remove Eval {ev.id}</button>
+            </div>
+          );
+        })}
         <button onClick={() => onChange(form.addEval(workflow, step.id))}>Add Eval</button>
       </fieldset>
     </fieldset>
@@ -347,7 +404,12 @@ export function StepPanel({
 }
 
 /** Transition panel: Guards. */
-export function TransitionPanel({ workflow, from, to, onChange }: Props & { from: string; to: string }) {
+export function TransitionPanel({
+  workflow,
+  from,
+  to,
+  onChange,
+}: Omit<Props, "inventory"> & { from: string; to: string }) {
   const t = workflow.transitions.find((x) => x.from === from && x.to === to);
   if (!t) return null;
   return (

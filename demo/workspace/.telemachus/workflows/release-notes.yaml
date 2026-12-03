@@ -1,18 +1,26 @@
 name: Release notes
 inputs:
   - { name: version, type: string, description: "Version being released, e.g. 2.4.0" }
-  - { name: changes, type: string, description: "Raw list of changes, one per line" }
+  - { name: changes, type: string, required: false, description: "Extra changes not in CHANGELOG.md, separated by ;" }
 steps:
+  - id: gather
+    instruction: >-
+      GATHER the changes for this release, following the changelog-source skill.
+      Read CHANGELOG.md in the Workspace root (__WORKSPACE__).
+    model: { name: demo-researcher }
+    skills: { required: [changelog-source] }
+    mcpTools: [{ server: filesystem, tool: read_text_file }]
   - id: draft
     instruction: >-
-      DRAFT release notes from the Run Inputs, following the release-style skill.
+      DRAFT release notes from the gathered changes, following the release-style skill.
       If a reviewer left feedback, address it.
     model: { name: demo-writer }
     skills: { required: [release-style] }
+    reads: [gather]
   - id: review
     instruction: >-
       REVIEW the draft against the release-style skill. Choose next: "draft" to
-      send it back with feedback, or "publish" if it is ready.
+      send it back with feedback, or "remember" if it is ready.
     model: { name: demo-reviewer }
     skills: { required: [release-style] }
     reads: [draft]
@@ -23,14 +31,21 @@ steps:
         properties:
           verdict: { type: string, enum: [pass, revise] }
           feedback: { type: string }
-          next: { type: string, enum: [draft, publish] }
+          next: { type: string, enum: [draft, remember] }
         required: [verdict, feedback, next]
+  - id: remember
+    instruction: RECORD this release and its changes in the knowledge graph.
+    model: { name: demo-archivist }
+    reads: [gather]
+    mcpTools: [{ server: memory, tool: create_entities }]
   - id: publish
     instruction: PUBLISH the approved draft by writing it to RELEASE_NOTES.md.
     model: { name: demo-publisher }
     reads: [draft]
     files: { write: true, paths: ["RELEASE_NOTES.md"] }
 transitions:
+  - { from: gather, to: draft }
   - { from: draft, to: review }
   - { from: review, to: draft }
-  - { from: review, to: publish, guard: { type: operator-approval } }
+  - { from: review, to: remember, guard: { type: operator-approval } }
+  - { from: remember, to: publish }

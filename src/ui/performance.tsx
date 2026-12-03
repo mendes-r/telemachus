@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
-import type { Performance, RunPerformance, StepPerformance } from "../engine/index.js";
+import { useState } from "react";
+import type { RunPerformance, StepPerformance } from "../engine/index.js";
 import { num, secs, usd } from "./format.js";
+import { usePerformance } from "./use-live-data.js";
 
 const mean = (scores: StepPerformance["scores"]) => {
   const ok = scores.flatMap((s) => (s.score === undefined ? [] : [s.score]));
@@ -52,18 +53,9 @@ function RunDetail({ run }: { run: RunPerformance }) {
 
 /** Run mode's Performance screen. Reads only /api/performance, which reads only the Run store. */
 export function PerformanceScreen() {
-  const [data, setData] = useState<Performance | null>(null);
+  // Fetched again whenever a Run changes: the figures come only from the Run store.
+  const data = usePerformance();
   const [open, setOpen] = useState<string | null>(null);
-  useEffect(() => {
-    const load = () =>
-      fetch("/api/performance")
-        .then((r) => r.json())
-        .then(setData)
-        .catch(() => {});
-    void load();
-    const timer = setInterval(load, 5000);
-    return () => clearInterval(timer);
-  }, []);
   if (!data) return <p>Loading performance...</p>;
   const openRun = data.runs.find((r) => r.runId === open);
   return (

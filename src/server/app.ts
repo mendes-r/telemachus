@@ -77,9 +77,16 @@ export function createApp(engine: Engine): Hono {
     });
   });
   app.get("/api/runs", async (c) => c.json(await engine.listRuns()));
+  // One `runs` event, carrying the whole history, per Run that starts, pauses, finishes, is cancelled or discarded.
+  // Registered before /api/runs/:id, which would otherwise take "events" for a Run id.
+  app.get("/api/runs/events", (c) => sse(c, "runs", (listener) => engine.onRunsChange(listener)));
   app.get("/api/runs/:id", async (c) => {
     const run = await engine.getRun(c.req.param("id"));
     return run ? c.json(run) : c.json({ error: "No such Run" }, 404);
+  });
+  app.get("/api/runs/:id/workflow", async (c) => {
+    const found = await engine.runWorkflow(c.req.param("id"));
+    return found ? c.json(found) : c.json({ error: "No such Run" }, 404);
   });
   app.get("/api/runs/:id/diff", (c) =>
     guarded(c, async () => c.json({ diff: await engine.runDiff(c.req.param("id")) })),
@@ -115,8 +122,11 @@ export function createApp(engine: Engine): Hono {
         if (!replaying && (event.type === "run-finished" || event.type === "run-paused")) chain.then(finish);
       });
       replaying = false;
+      // Over once paused or finished. A Run whose status has changed but whose run-finished is not announced yet is
+      // still ending, so the stream stays open for it.
       const current = await engine.getRun(id);
-      if (!current || current.status !== "running") chain.then(finish);
+      if (!current || current.status === "paused" || current.events.some((e) => e.type === "run-finished"))
+        chain.then(finish);
       stream.onAbort(finish);
       await finished;
       unsubscribe();

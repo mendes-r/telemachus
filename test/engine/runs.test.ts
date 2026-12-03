@@ -89,6 +89,30 @@ it("emits live events: step start, model activity, Output, finish; late subscrib
   expect(replay).toEqual(live);
 });
 
+it("a subscriber that joins after a Run's status has changed, before run-finished is announced, still gets run-finished", async () => {
+  const { model, engine: p } = setup();
+  const engine = await p;
+  // The window is real work (stopping MCP servers, committing the Run's branch), so poll until a Run is inside it.
+  let joinedInTheWindow = false;
+  for (let attempt = 0; attempt < 5 && !joinedInTheWindow; attempt++) {
+    model.script.push(new AIMessage("The summary."));
+    const { id, done } = await engine.startRun("summarise", { topic: "t", words: 1 });
+    for (;;) {
+      const record = (await engine.getRun(id))!;
+      if (record.status !== "running") {
+        joinedInTheWindow = !record.events.some((e) => e.type === "run-finished");
+        break;
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    const seen: RunEvent[] = [];
+    await engine.subscribe(id, (e) => seen.push(e));
+    await done;
+    expect(seen.at(-1), `attempt ${attempt}`).toMatchObject({ type: "run-finished", status: "succeeded" });
+  }
+  expect(joinedInTheWindow, "never observed a Run between its status change and run-finished").toBe(true);
+});
+
 it("enforces Run Input types and required-ness before the Run starts", async () => {
   const { model, engine: p } = setup();
   const engine = await p;

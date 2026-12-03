@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { parse, stringify } from "yaml";
 import { EngineError } from "./runs.js";
 import { validateWorkflow, type WorkflowProblem } from "./validation.js";
-import { WorkflowSchema, type Workflow } from "./workflow-schema.js";
+import { DEFAULT_MAX_TURNS, WorkflowSchema, type Workflow } from "./workflow-schema.js";
 
 export interface WorkflowEntry {
   /** File name without extension. */
@@ -87,6 +87,7 @@ export function toFileForm(wf: Workflow): Record<string, unknown> {
     if (s.output.type !== "text") out.output = s.output;
     if (s.evals.length) out.evals = s.evals;
     if (s.maxAttempts !== 3) out.maxAttempts = s.maxAttempts;
+    if (s.maxTurns !== DEFAULT_MAX_TURNS) out.maxTurns = s.maxTurns;
     if (s.onExhausted !== "fail") out.onExhausted = s.onExhausted;
     return out;
   };

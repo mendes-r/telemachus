@@ -1,5 +1,5 @@
 // Test-only entry: serves the built UI over a fixture Workspace, with the scripted fake model (no API keys).
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage, AIMessageChunk } from "@langchain/core/messages";
 import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,14 +19,31 @@ steps:
 transitions:
   - { from: draft, to: publish, guard: { type: operator-approval } }
 `,
+  // Its model answers with an Output that breaks the schema, and the Step pauses the Run when it runs out of attempts.
+  ".telemachus/workflows/stuck.yaml": `
+name: Stuck
+steps:
+  - id: a
+    instruction: Extract.
+    maxAttempts: 1
+    onExhausted: pause
+    model: { name: m-stuck }
+    output: { type: json, schema: { type: object, properties: { title: { type: string } }, required: [title] } }
+  - { id: b, instruction: Use it., model: { name: m } }
+transitions:
+  - { from: a, to: b, guard: { type: output-schema } }
+`,
 });
 writeFileSync(join(tmpdir(), "telemachus-e2e-workspace.txt"), ws.dir);
 
 const model = new ScriptedChatModel([new AIMessage("Draft v1"), new AIMessage("published")]);
+const stuck = new ScriptedChatModel([
+  new AIMessageChunk({ content: "", tool_calls: [{ name: "extract", args: { title: 42 }, id: "t" }] }),
+]);
 const engine = await openEngine({
   workspaceDir: ws.dir,
   env: { ANTHROPIC_API_KEY: "k" },
-  chatModelFactory: () => model,
+  chatModelFactory: (spec) => (spec.model === "m-stuck" ? stuck : model),
 });
 const app = createApp(engine);
 const root = join(process.cwd(), "dist", "ui");

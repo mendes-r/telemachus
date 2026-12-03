@@ -32,6 +32,10 @@ _Avoid_: Revision, release
 One node of a **Workflow**: an instruction, a model, and the skills and MCP tools that are the only **Resources** available while it is active.
 _Avoid_: Node, stage, task, agent
 
+**Turn**:
+One model call within a **Step**, plus the tool calls it requested. A **Step** repeats Turns until it produces its **Output** or reaches its Turn limit, which the **Designer** sets for each **Step**. A **Step** that reaches the limit without an **Output** fails the **Run**.
+_Avoid_: Iteration, cycle, loop
+
 **Required Skill**:
 A skill a **Step** loads into context before it begins.
 
@@ -75,3 +79,13 @@ _Avoid_: Author, admin
 **Operator**:
 The person who starts **Runs** of a **Workflow** someone else designed, and reviews their results.
 _Avoid_: User, runner
+
+### Modes
+
+**Builder mode**:
+The view for designing **Workflows**. It is a view, not a role: switching modes never changes what anyone may do.
+_Avoid_: Editor mode, design mode
+
+**Run mode**:
+The view for starting, watching and reviewing **Runs**. A **Designer** may use it as freely as an **Operator**.
+_Avoid_: Runner, runner mode, operator mode

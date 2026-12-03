@@ -3,6 +3,9 @@ import { WorkflowSchema, type Workflow } from "../../src/engine/workflow-schema.
 import {
   addEval,
   addInput,
+  addResource,
+  addStep,
+  evalIdProblem,
   parseJsonSchemaText,
   parsePaths,
   patchEval,
@@ -13,6 +16,7 @@ import {
   renameStep,
   setFiles,
   setGuard,
+  stepIdProblem,
   toggleMcpTool,
   toggleRead,
   toggleSkill,
@@ -90,6 +94,15 @@ describe("Step panel state", () => {
     w = removeEval(w, "a", ids[0]!);
     expect(stepA(w).evals.map((e) => e.id)).toEqual([ids[1]]);
   });
+
+  it("says why an Eval id can't be applied", () => {
+    const w = addEval(addEval(wf(), "a"), "a");
+    const [a, b] = stepA(w).evals.map((e) => e.id);
+    expect(evalIdProblem(w, "a", a!, "")).toBe("An Eval id can't be empty.");
+    expect(evalIdProblem(w, "a", a!, b!)).toBe(`Another Eval on this Step is already called "${b}".`);
+    expect(evalIdProblem(w, "a", a!, a!)).toBeNull();
+    expect(evalIdProblem(w, "a", a!, "renamed")).toBeNull();
+  });
 });
 
 describe("Transition and Workflow panel state", () => {
@@ -106,5 +119,60 @@ describe("Transition and Workflow panel state", () => {
     expect(w.inputs).toEqual([{ name: "topic", type: "number", description: "What", required: false }]);
     w = removeInput(w, 0);
     expect(w.inputs).toEqual([]);
+  });
+});
+
+describe("addStep", () => {
+  it("appends a Step that passes the schema, with the previous Step's model", () => {
+    const next = addStep(wf());
+    expect(next.steps.map((s) => s.id)).toEqual(["a", "b", "step-3"]);
+    expect(next.steps[2]).toMatchObject({ model: { name: "m" }, output: { type: "text" }, maxAttempts: 3 });
+    expect(WorkflowSchema.safeParse(next).success).toBe(true);
+  });
+
+  it("skips ids that are already taken", () => {
+    const withStep3 = renameStep(wf(), "a", "step-3");
+    expect(addStep(withStep3).steps.map((s) => s.id)).toEqual(["step-3", "b", "step-4"]);
+  });
+
+  it("gives the first Step of an empty Workflow the default model", () => {
+    const empty = { ...wf(), steps: [], transitions: [] };
+    expect(addStep(empty).steps[0]).toMatchObject({ id: "step-1", model: { provider: "anthropic" } });
+  });
+
+  it("leaves the original Workflow alone", () => {
+    const original = wf();
+    addStep(original);
+    expect(original.steps).toHaveLength(2);
+  });
+});
+
+describe("stepIdProblem", () => {
+  it("accepts an unused id, and the Step's own id", () => {
+    expect(stepIdProblem(wf(), "a", "fresh")).toBeNull();
+    expect(stepIdProblem(wf(), "a", "a")).toBeNull();
+  });
+
+  it("refuses an empty id", () => {
+    expect(stepIdProblem(wf(), "a", "")).toMatch(/empty/);
+  });
+
+  it("refuses an id that another Step has, and says which", () => {
+    expect(stepIdProblem(wf(), "a", "b")).toBe('Another Step is already called "b".');
+  });
+});
+
+describe("addResource", () => {
+  const wf = addStep({ name: "W", inputs: [], steps: [], transitions: [] });
+
+  it("grants a dropped skill as Required, once", () => {
+    const next = addResource(wf, "step-1", { kind: "skill", name: "s" });
+    expect(next.steps[0]!.skills.required).toEqual(["s"]);
+    expect(addResource(next, "step-1", { kind: "skill", name: "s" })).toBe(next);
+  });
+
+  it("grants a dropped tool", () => {
+    const next = addResource(wf, "step-1", { kind: "tool", server: "a", tool: "b" });
+    expect(next.steps[0]!.mcpTools).toEqual([{ server: "a", tool: "b" }]);
   });
 });

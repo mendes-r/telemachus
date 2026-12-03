@@ -1,9 +1,16 @@
 # Telemachus demo
 
-`make demo` builds the UI and serves it on http://localhost:4300 (`PORT=... make demo` to change it) over a throwaway copy of `demo/workspace`. A rule-based stand-in model replaces the LLM, so no API keys are needed and every run behaves the same.
+`make demo` builds the UI and serves it on http://localhost:4300 (`PORT=... make demo` to change it) over a throwaway copy of `demo/workspace`. A rule-based stand-in model (`model.ts`) replaces the LLM, so no API keys are needed.
+
+The model is faked; the skills and MCP servers are not. `workspace/.mcp.json` configures two open-source servers from [modelcontextprotocol/servers](https://github.com/modelcontextprotocol/servers), started with `npx`:
+
+- `filesystem` (read-only): the gather Step reads `CHANGELOG.md` with `read_text_file`.
+- `memory`: the remember Step records the release with `create_entities`.
+
+They need Node 24+, and network access the first time. If the Inventory shows a server as failed because the first download was too slow, restart the demo. `__WORKSPACE__` is replaced with the temporary copy's path on start.
 
 Try it:
 
-1. **Builder**: the Inventory lists `AGENTS.md` and the `release-style` skill. Open the _Release notes_ Workflow on the canvas: draft → review (loops back to draft) → publish (behind an Operator-approval Guard).
-2. **Run**: pick _Release notes_, enter a version (`2.4.0`) and changes (`Add --json flag; Remove deprecated sync command; Faster startup`), start the Run.
-3. Watch review reject the first draft (missing "Breaking changes"), the draft revise, then the Run pause. Approve it (or reject with a comment) and see the `RELEASE_NOTES.md` diff on the Run's own branch.
+1. **Builder**: the Inventory lists `AGENTS.md`, the `changelog-source` and `release-style` skills, and both MCP servers with their tools. Open the _Release notes_ Workflow on the canvas: gather → draft → review (loops back to draft) → remember (behind an Operator-approval Guard) → publish.
+2. **Run**: pick _Release notes_, enter a version (`2.4.0`), optionally extra changes (`Add shell completions; Fix proxy support`), and start the Run.
+3. Watch gather read the changelog, review reject the first draft (missing "Breaking changes"), the draft revise, then the Run pause. Approve it (or reject with a comment), then see the release recorded in memory and the `RELEASE_NOTES.md` diff on the Run's own branch.

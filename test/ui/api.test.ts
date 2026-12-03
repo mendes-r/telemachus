@@ -1,0 +1,124 @@
+import { AIMessage } from "@langchain/core/messages";
+import type { Hono } from "hono";
+import { afterEach, expect, it } from "vitest";
+import { openEngine, type Engine, type RunEvent } from "../../src/engine/index.js";
+import { createApp } from "../../src/server/app.js";
+import { ApiError, createApi, type ApiDeps } from "../../src/ui/api.js";
+import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
+import { ScriptedChatModel } from "../support/scripted-chat-model.js";
+
+let ws: FixtureWorkspace;
+let engine: Engine;
+afterEach(async () => {
+  await engine?.close();
+  ws?.cleanup();
+});
+
+/** An EventSource that reads the app's SSE response in-process, so streams are tested without a network. */
+function sseOver(app: Hono): ApiDeps["EventSource"] {
+  return class {
+    private listeners = new Map<string, ((e: { data: string }) => void)[]>();
+    private closed = false;
+    constructor(url: string) {
+      void Promise.resolve(app.request(url))
+        .then((res) => res.text())
+        .then((text) => {
+          for (const block of text.split("\n\n")) {
+            const lines = block.split("\n");
+            const data = lines.find((l) => l.startsWith("data:"));
+            if (!data) continue;
+            const type =
+              lines
+                .find((l) => l.startsWith("event:"))
+                ?.slice(6)
+                .trim() ?? "message";
+            if (!this.closed) for (const l of this.listeners.get(type) ?? []) l({ data: data.slice(5).trim() });
+          }
+        });
+    }
+    addEventListener(type: string, listener: (e: { data: string }) => void) {
+      this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+    }
+    close() {
+      this.closed = true;
+    }
+  } as unknown as ApiDeps["EventSource"];
+}
+
+async function clientFor(files: Record<string, string>, env: Record<string, string>, script: AIMessage[] = []) {
+  ws = createFixtureWorkspace(files);
+  engine = await openEngine({
+    workspaceDir: ws.dir,
+    env,
+    chatModelFactory: () => new ScriptedChatModel([...script]),
+  });
+  const app = createApp(engine);
+  return createApi({ fetch: (url, init) => Promise.resolve(app.request(url, init)), EventSource: sseOver(app) });
+}
+
+const HELLO = {
+  ".telemachus/workflows/hello.yaml":
+    "name: Hello\ninputs:\n  - { name: who, type: string }\nsteps:\n  - { id: greet, instruction: Greet., model: { name: m } }\n",
+};
+
+it("creates, saves, validates, lists and removes Workflows through the engine's own types", async () => {
+  const api = await clientFor({}, {});
+  const created = await api.workflows.create("Starter");
+  expect(created).toMatchObject({ valid: true, workflow: { name: "Starter" } });
+
+  const saved = await api.workflows.save(created.id, { ...created.workflow!, name: "Renamed" });
+  expect(saved.workflow?.name).toBe("Renamed");
+  expect(await api.workflows.list()).toMatchObject([{ id: created.id, workflow: { name: "Renamed" } }]);
+  expect(await api.workflows.validate(created.id)).toMatchObject({ problems: [] });
+  expect(await api.workflows.validate("nope")).toBeUndefined();
+
+  await api.workflows.remove(created.id);
+  expect(await api.workflows.list()).toEqual([]);
+  await expect(api.workflows.remove(created.id)).rejects.toMatchObject({ code: "unknown-workflow", status: 404 });
+});
+
+it("starts a Run, replays its events, and serves the record, history, approvals and performance", async () => {
+  const api = await clientFor(HELLO, { ANTHROPIC_API_KEY: "k" }, [new AIMessage("Hi there")]);
+  const { id } = await api.runs.start("hello", { who: "Ada" });
+
+  const events: RunEvent[] = [];
+  await new Promise<void>((resolve) => {
+    const stop = api.runs.events(id, (event) => {
+      events.push(event);
+      if (event.type === "run-finished") {
+        stop();
+        resolve();
+      }
+    });
+  });
+  expect(events.map((e) => e.type)).toContain("step-output");
+  expect(events.at(-1)).toMatchObject({ type: "run-finished", status: "succeeded" });
+
+  expect(await api.runs.get(id)).toMatchObject({ id, workflowId: "hello", status: "succeeded" });
+  expect(await api.runs.list()).toMatchObject([{ id }]);
+  expect(await api.approvals.list()).toEqual([]);
+  expect(await api.performance.get()).toHaveProperty("runs");
+});
+
+it("diffs a finished Run's branch, then reports run-discarded once it is discarded", async () => {
+  const api = await clientFor(HELLO, { ANTHROPIC_API_KEY: "k" }, [new AIMessage("Hi there")]);
+  const { id } = await api.runs.start("hello", { who: "Ada" });
+  await engine.idle();
+
+  expect(await api.runs.diff(id)).toBe("");
+  await api.runs.discard(id);
+  await expect(api.runs.diff(id)).rejects.toMatchObject({ code: "run-discarded", status: 409 });
+});
+
+it("rejects with an ApiError carrying the engine's code, message and status", async () => {
+  const api = await clientFor(HELLO, {});
+  const missingKey = await api.runs.start("hello", { who: "Ada" }).catch((e) => e);
+  expect(missingKey).toBeInstanceOf(ApiError);
+  expect(missingKey).toMatchObject({ code: "missing-key", status: 400 });
+  expect(missingKey.message).toContain("ANTHROPIC_API_KEY");
+
+  await expect(api.runs.get("nope")).rejects.toMatchObject({ status: 404, message: "No such Run" });
+  await expect(api.runs.approve("nope")).rejects.toMatchObject({ code: "unknown-run" });
+  await expect(api.runs.reject("nope", "no")).rejects.toMatchObject({ code: "unknown-run" });
+  await expect(api.runs.cancel("nope")).rejects.toMatchObject({ code: "unknown-run" });
+});

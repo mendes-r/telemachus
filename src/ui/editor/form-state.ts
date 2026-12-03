@@ -1,4 +1,10 @@
-import type { Eval, RunInputDecl, Step, Workflow } from "../../engine/workflow-schema.js";
+import {
+  DEFAULT_MAX_TURNS,
+  type Eval,
+  type RunInputDecl,
+  type Step,
+  type Workflow,
+} from "../../engine/workflow-schema.js";
 
 /** Pure edits behind the Step, Transition and Workflow panels. Each returns a new Workflow. */
 
@@ -76,6 +82,22 @@ export function toggleRead(wf: Workflow, stepId: string, readId: string, on: boo
   return step ? patchStep(wf, stepId, { reads: withList(step.reads, readId, on) }) : wf;
 }
 
+/** Why `text` can't be the id of the Step `stepId`, or null if it can. */
+export function stepIdProblem(wf: Workflow, stepId: string, text: string): string | null {
+  if (text === "") return "A Step id can't be empty.";
+  if (wf.steps.some((s) => s.id !== stepId && s.id === text)) return `Another Step is already called "${text}".`;
+  return null;
+}
+
+/** Why `text` can't be the id of the Eval `evalId` on the Step `stepId`, or null if it can. */
+export function evalIdProblem(wf: Workflow, stepId: string, evalId: string, text: string): string | null {
+  if (text === "") return "An Eval id can't be empty.";
+  const step = wf.steps.find((s) => s.id === stepId);
+  if (step?.evals.some((e) => e.id !== evalId && e.id === text))
+    return `Another Eval on this Step is already called "${text}".`;
+  return null;
+}
+
 /** Renames a Step and everything that refers to it by id. */
 export function renameStep(wf: Workflow, from: string, to: string): Workflow {
   if (from === to) return wf;
@@ -134,6 +156,40 @@ export function setGuard(wf: Workflow, from: string, to: string, guard: Guard): 
   };
 }
 
+/** Something dragged out of the Inventory onto the canvas. */
+export type Dropped =
+  { kind: "step" } | { kind: "skill"; name: string } | { kind: "tool"; server: string; tool: string };
+
+/** Grants a dropped Resource to a Step: a skill becomes Required, unless the Step already declares it. */
+export function addResource(wf: Workflow, stepId: string, dropped: Dropped): Workflow {
+  const step = wf.steps.find((s) => s.id === stepId);
+  if (!step || dropped.kind === "step") return wf;
+  if (dropped.kind === "tool") return toggleMcpTool(wf, stepId, dropped, true);
+  const declared = [...step.skills.required, ...step.skills.available].includes(dropped.name);
+  return declared ? wf : toggleSkill(wf, stepId, "required", dropped.name, true);
+}
+
+/** Appends a Step with an unused id. It uses the model of the last Step, or a default one for the first. */
+export function addStep(wf: Workflow): Workflow {
+  let n = wf.steps.length + 1;
+  while (wf.steps.some((s) => s.id === `step-${n}`)) n++;
+  const model = wf.steps[wf.steps.length - 1]?.model ?? { provider: "anthropic" as const, name: "claude-sonnet-4-5" };
+  const step: Step = {
+    id: `step-${n}`,
+    instruction: "Describe what this Step should do.",
+    model,
+    mcpTools: [],
+    reads: [],
+    output: { type: "text" },
+    evals: [],
+    maxAttempts: 3,
+    maxTurns: DEFAULT_MAX_TURNS,
+    onExhausted: "fail",
+    skills: { required: [], available: [] },
+  };
+  return { ...wf, steps: [...wf.steps, step] };
+}
+
 export function addInput(wf: Workflow): Workflow {
   let n = wf.inputs.length + 1;
   while (wf.inputs.some((i) => i.name === `input-${n}`)) n++;
@@ -165,6 +221,7 @@ export const PANEL_FIELDS = {
     "output",
     "evals",
     "maxAttempts",
+    "maxTurns",
     "onExhausted",
     "model",
     "skills",

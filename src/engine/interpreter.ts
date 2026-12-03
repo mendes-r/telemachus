@@ -27,8 +27,6 @@ export interface SkillDef {
   content: string;
 }
 
-const MAX_MODEL_TURNS = 25;
-
 export interface StepContext {
   /** Every skill in the Inventory; a Step can only reach the ones it declares. */
   skills?: SkillDef[];
@@ -181,8 +179,10 @@ export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel
     );
   const loaded = new Set<string>();
   let output = "";
+  let answered = false;
   const usage = { inputTokens: 0, outputTokens: 0 };
-  for (let turn = 0; turn < MAX_MODEL_TURNS; turn++) {
+  // A Turn is one model call and the tool calls it asked for. The Step has `maxTurns` of them to produce its Output.
+  for (let turn = 0; turn < step.maxTurns; turn++) {
     let reply: any;
     let text = "";
     const chat = ctx.trace?.telemetry.chatSpan(ctx.trace.span, step.model);
@@ -219,6 +219,7 @@ export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel
     if (calls.length === 0) {
       if (!extractTool) {
         output = text;
+        answered = true;
         break;
       }
       messages.push(
@@ -274,8 +275,8 @@ export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel
       messages.push(new ToolMessage({ content: result, tool_call_id: call.id ?? wanted, name: call.name }));
     }
   }
-  if (extractTool)
-    throw new Error(`Step "${step.id}" never submitted its Output within ${MAX_MODEL_TURNS} model turns`);
+  // Still calling tools on the last Turn: a text Step has no Output, and a JSON Step never submitted one.
+  if (!answered) throw new Error(`Step "${step.id}" used all ${step.maxTurns} Turns without producing its Output`);
   return { output, usage };
 }
 

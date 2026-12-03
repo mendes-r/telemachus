@@ -57,6 +57,9 @@ export const TransitionSchema = z.object({
   guard: GuardSchema.optional(),
 });
 
+/** How many Turns a Step may take to produce its Output when its Workflow doesn't say. */
+export const DEFAULT_MAX_TURNS = 25;
+
 export const StepSchema = z.object({
   files: FileAccessSchema.optional(),
   /** Grants the shell tool: commands run in the Run's worktree. Absent means no shell. */
@@ -71,6 +74,8 @@ export const StepSchema = z.object({
   evals: z.array(EvalSchema).default([]),
   /** How many times the Step may run before a failed Guard exhausts it. */
   maxAttempts: z.number().int().min(1).default(3),
+  /** How many Turns the Step may take to produce its Output before the Run fails. */
+  maxTurns: z.number().int().min(1).default(DEFAULT_MAX_TURNS),
   /** What happens when attempts run out: the Run fails, or pauses for the Operator. */
   onExhausted: z.enum(["fail", "pause"]).default("fail"),
   model: z.object({

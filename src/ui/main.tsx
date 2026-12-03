@@ -1,34 +1,31 @@
-import { useState } from "react";
+import "./styles.css";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { useWorkflowDocument } from "./editor/use-workflow-document.js";
 import { WorkflowEditor } from "./editor/WorkflowEditor.js";
-import { InventoryScreen } from "./inventory.js";
 import { ModeToggle, type Mode } from "./mode-toggle.js";
-import { PerformanceScreen } from "./performance.js";
 import { RunMode } from "./run-mode.js";
+import { useApprovals } from "./use-live-data.js";
 
 function App() {
   const [mode, setMode] = useState<Mode>("builder");
+  const approvals = useApprovals();
+  // Held here so the open Workflow, unsaved edits included, survives switching modes.
+  const doc = useWorkflowDocument();
+  useEffect(() => {
+    document.documentElement.dataset.mode = mode;
+  }, [mode]);
   return (
-    <main style={{ fontFamily: "system-ui", margin: "1rem 2rem" }}>
-      <header style={{ display: "flex", gap: "1rem", alignItems: "center" }}>
-        <h1>Telemachus</h1>
-        <ModeToggle mode={mode} onChange={setMode} />
-      </header>
-      {mode === "builder" ? (
-        <>
-          <InventoryScreen />
-          <WorkflowEditor />
-        </>
-      ) : (
-        <>
-          <RunMode />
-          <section aria-label="Performance">
-            <h2>Performance</h2>
-            <PerformanceScreen />
-          </section>
-        </>
-      )}
-    </main>
+    <>
+      <main className="app-content docked">
+        {mode === "builder" ? (
+          <WorkflowEditor doc={doc} />
+        ) : (
+          <RunMode approvals={approvals} openWorkflowId={doc.id} openLayout={doc.draft?.layout} />
+        )}
+      </main>
+      <ModeToggle mode={mode} onChange={setMode} pendingApprovals={approvals.length} />
+    </>
   );
 }
 

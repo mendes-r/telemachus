@@ -45,6 +45,15 @@ export class WorkspaceGit {
     return version === "" ? { draft: true } : { draft: false, version };
   }
 
+  /** The text of a file at a commit, or undefined if the commit has no such file. */
+  async fileAt(commit: string, file: string): Promise<string | undefined> {
+    try {
+      return await git(this.workspaceDir, "show", `${commit}:${file}`);
+    } catch {
+      return undefined;
+    }
+  }
+
   async createWorktree(runId: string): Promise<RunWorktree> {
     const branch = `telemachus/run-${runId}`;
     const worktree = `${WORKTREES_DIR}/run-${runId}`;

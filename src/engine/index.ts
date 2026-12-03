@@ -14,7 +14,16 @@ import { aggregatePerformance, type Performance } from "./performance.js";
 import { WorkspaceGit } from "./workspace-git.js";
 import { Runs, type RunEvent, type RunHandle, type RunRecord } from "./runs.js";
 import { validateWorkflow, type ValidationResult } from "./validation.js";
-import { createWorkflow, deleteWorkflow, listWorkflows, saveWorkflow, type WorkflowEntry } from "./workflows.js";
+import {
+  createWorkflow,
+  deleteWorkflow,
+  listWorkflows,
+  parseWorkflow,
+  saveWorkflow,
+  WORKFLOWS_DIR,
+  type WorkflowEntry,
+} from "./workflows.js";
+import type { Workflow } from "./workflow-schema.js";
 
 export type { ModelSpec } from "./providers.js";
 export { createTracerProvider, langfuseExporterConfig } from "./telemetry.js";
@@ -53,6 +62,13 @@ export interface Inventory {
   problems: InventoryProblem[];
 }
 
+export interface RunWorkflow {
+  /** The Workflow the Run used, or null when it can't be read back from the Workspace's history. */
+  workflow: Workflow | null;
+  /** True when the Workflow file has changed since the Run started: edited, committed over, or deleted. */
+  changedSince: boolean;
+}
+
 export interface PendingApproval {
   runId: string;
   workflowName: string;
@@ -83,8 +99,15 @@ export interface Engine {
   /** Validates Inputs and provider keys, then starts a Run in the background. Throws EngineError for fixable problems. */
   startRun(workflowId: string, inputs: Record<string, unknown>): Promise<RunHandle>;
   getRun(id: string): Promise<RunRecord | undefined>;
+  /** The Workflow a Run used, for drawing its graph. Undefined if there is no such Run. */
+  runWorkflow(id: string): Promise<RunWorkflow | undefined>;
   /** Run history, newest first. */
   listRuns(): Promise<RunRecord[]>;
+  /**
+   * Calls `listener` with the Run history whenever a Run starts or resumes, pauses, finishes, is cancelled or is
+   * discarded. Not on every event of a running Run: a Run's own events come from `subscribe`. Returns an unsubscribe function.
+   */
+  onRunsChange(listener: (runs: RunRecord[]) => void): () => void;
   /** Unified diff of a finished Run's branch against where it started. Throws EngineError if running or discarded. */
   runDiff(id: string): Promise<string>;
   /** Removes a finished Run's worktree and branch. Telemachus never merges or pushes. */
@@ -262,9 +285,35 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     }
     return { valid: entry.valid, problems: entry.issues ?? [] };
   };
+  const runListeners = new Set<(runs: RunRecord[]) => void>();
+  let publishing = false;
+  let republish = false;
+  // Changes that arrive while the list is being read are folded into one more publish, so listeners see the latest.
+  const publishRuns = async () => {
+    if (closed || runListeners.size === 0) return;
+    if (publishing) {
+      republish = true;
+      return;
+    }
+    publishing = true;
+    try {
+      do {
+        republish = false;
+        const list = await runs.list();
+        if (closed) return;
+        for (const l of [...runListeners]) l(list);
+      } while (republish);
+    } catch {
+      // A Run file vanished mid-read; the change that caused it publishes again.
+    } finally {
+      publishing = false;
+    }
+  };
+  const git = new WorkspaceGit(workspaceDir);
   const runs = new Runs({
+    changed: () => void publishRuns(),
     store: new RunStore(workspaceDir),
-    git: new WorkspaceGit(workspaceDir),
+    git,
     env,
     chatModelFactory: options.chatModelFactory,
     pricing: options.pricing,
@@ -293,7 +342,31 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     validateWorkflow: validate,
     startRun: (id, inputs) => runs.start(id, inputs),
     getRun: (id) => runs.get(id),
+    runWorkflow: async (id) => {
+      const record = await runs.get(id);
+      if (!record) return undefined;
+      // A Draft has no commit to read back from, so it was snapshotted at start.
+      if (record.draft) return { workflow: record.draftWorkflow ?? null, changedSince: false };
+      if (!record.workflowVersion) return { workflow: null, changedSince: false };
+      // A Run recorded before its file was kept: look for the file by the Workflow's id.
+      const candidates = record.workflowFile
+        ? [record.workflowFile]
+        : [`${WORKFLOWS_DIR}/${record.workflowId}.yaml`, `${WORKFLOWS_DIR}/${record.workflowId}.yml`];
+      for (const file of candidates) {
+        const source = await git.fileAt(record.workflowVersion, file);
+        if (source === undefined) continue;
+        // Deleted, edited or committed over since: the graph still shows what the Run used, and says so.
+        const now = await git.workflowVersion(file);
+        const changedSince = now.draft || now.version !== record.workflowVersion;
+        return { workflow: parseWorkflow(record.workflowId, source).workflow ?? null, changedSince };
+      }
+      return { workflow: null, changedSince: false };
+    },
     listRuns: () => runs.list(),
+    onRunsChange(listener) {
+      runListeners.add(listener);
+      return () => void runListeners.delete(listener);
+    },
     runDiff: (id) => runs.diff(id),
     discardRun: (id) => runs.discard(id),
     pendingApprovals: async () =>
@@ -321,6 +394,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       clearTimeout(wfTimer);
       wfWatcher?.close();
       wfListeners.clear();
+      runListeners.clear();
       runs.close();
     },
   };

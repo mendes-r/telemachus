@@ -1,0 +1,97 @@
+import type { Workflow } from "../../engine/workflow-schema.js";
+import type { WorkflowEntry } from "../../engine/workflows.js";
+
+/**
+ * The editing session of one Workflow in Builder mode: the draft the Designer is changing, and what the file held when
+ * the draft was loaded or last saved. Everything here is pure, so the lifecycle is tested without a browser.
+ */
+export interface DocumentState {
+  /** The open Workflow's id, or null when none is open. */
+  id: string | null;
+  /** What the Designer is editing. Null when none is open, or when the file can't be read as a Workflow. */
+  draft: Workflow | null;
+  /** The file's state when the draft was loaded or last saved, to tell the Designer's own saves from hand edits. */
+  baseline: string;
+  /** The draft differs from what was loaded or saved. */
+  dirty: boolean;
+  /** The file changed on disk while the draft had unsaved edits. */
+  fileChanged: boolean;
+  message: string;
+  /** What the server said when the last create, save or delete was refused. */
+  failure: string | null;
+  /** How many times the draft has been replaced by the file's content. Anything tied to the old draft is stale. */
+  loads: number;
+}
+
+export const closedDocument: DocumentState = {
+  id: null,
+  draft: null,
+  baseline: "",
+  dirty: false,
+  fileChanged: false,
+  message: "",
+  failure: null,
+  loads: 0,
+};
+
+/**
+ * What a Workflow file holds, as far as the editor can tell: the Workflow, or why the file isn't one. The same
+ * measure for every comparison, so a file that fails the schema reads the same whether it was loaded or just saved.
+ */
+export const fingerprint = (entry: WorkflowEntry) => JSON.stringify(entry.workflow ?? entry.problems);
+
+export type DocumentEvent =
+  /** The Designer opened a Workflow, or reloaded it from its file. */
+  | { type: "opened"; entry: WorkflowEntry }
+  | { type: "edited"; draft: Workflow }
+  /** A save went through: `entry` is the file as saved, `draft` is what was sent. */
+  | { type: "saved"; entry: WorkflowEntry; draft: Workflow }
+  | { type: "refused"; message: string }
+  /** The Workflow list changed on disk, hand edits included. */
+  | { type: "listed"; entries: WorkflowEntry[] }
+  | { type: "deleted" };
+
+const load = (state: DocumentState, entry: WorkflowEntry): DocumentState => ({
+  id: entry.id,
+  draft: entry.workflow ?? null,
+  baseline: fingerprint(entry),
+  dirty: false,
+  fileChanged: false,
+  message: "",
+  failure: null,
+  loads: state.loads + 1,
+});
+
+export function reduceDocument(state: DocumentState, event: DocumentEvent): DocumentState {
+  switch (event.type) {
+    case "opened":
+      return load(state, event.entry);
+    case "edited":
+      return state.id === null ? state : { ...state, draft: event.draft, dirty: true, failure: null };
+    case "saved":
+      if (state.id !== event.entry.id) return state;
+      return {
+        ...state,
+        baseline: fingerprint(event.entry),
+        // Edits made while the save was in flight are not in the file.
+        dirty: state.draft !== event.draft,
+        // The save has overwritten whatever changed on disk.
+        fileChanged: false,
+        failure: null,
+        message: event.entry.valid ? "Saved." : "Saved, with problems.",
+      };
+    case "refused":
+      return { ...state, failure: event.message };
+    case "listed": {
+      const entry = event.entries.find((w) => w.id === state.id);
+      if (!entry || fingerprint(entry) === state.baseline) return state;
+      return state.dirty ? { ...state, fileChanged: true } : load(state, entry);
+    }
+    case "deleted":
+      return { ...closedDocument, loads: state.loads + 1 };
+  }
+}
+
+/** The status the action bar shows. */
+export const documentStatus = (state: DocumentState) =>
+  state.failure ?? (state.dirty ? "Unsaved changes" : state.message);
