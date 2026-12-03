@@ -1,0 +1,126 @@
+import type {
+  EngineErrorCode,
+  Inventory,
+  PendingApproval,
+  Performance,
+  RunEvent,
+  RunRecord,
+  ValidationResult,
+  WorkflowEntry,
+} from "../engine/index.js";
+import type { Workflow } from "../engine/workflow-schema.js";
+
+/** A request the server refused. `code` is the engine's typed error when the failure was one. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code?: EngineErrorCode;
+  readonly problems?: string[];
+  constructor(status: number, message: string, code?: EngineErrorCode, problems?: string[]) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.problems = problems;
+  }
+}
+
+/** The text to show for a failed call: the server's message for an ApiError, otherwise what the browser threw. */
+export const errorMessage = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
+
+/** What the client needs from an EventSource: the real one satisfies it, so tests can swap their own. */
+export type StreamSource = Pick<EventSource, "addEventListener" | "close">;
+
+export interface ApiDeps {
+  fetch(input: string, init?: RequestInit): Promise<Response>;
+  EventSource: new (url: string) => StreamSource;
+}
+
+type ErrorBody = { error?: string; code?: EngineErrorCode; problems?: string[] };
+
+/**
+ * The only place that knows the server's URLs, request bodies and error envelope. Every call resolves to the
+ * engine's own types and rejects with an ApiError when the server refuses it. Streams return their unsubscribe function.
+ */
+export function createApi({ fetch, EventSource }: ApiDeps) {
+  const enc = encodeURIComponent;
+
+  async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const res = await fetch(path, {
+      method,
+      headers: body === undefined ? undefined : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const e = (await res.json().catch(() => undefined)) as ErrorBody | undefined;
+      throw new ApiError(res.status, e?.error ?? `Request failed (${res.status})`, e?.code, e?.problems);
+    }
+    return (await res.json()) as T;
+  }
+
+  /** Server-sent events of one kind. A Run's stream is not resumable, so for it an error ends the stream. */
+  function stream<T>(path: string, event: string, listener: (value: T) => void, closeOnError = false) {
+    const source = new EventSource(path);
+    source.addEventListener(event, (e) => listener(JSON.parse((e as MessageEvent<string>).data) as T));
+    if (closeOnError) source.addEventListener("error", () => source.close());
+    return () => source.close();
+  }
+
+  return {
+    inventory: {
+      get: () => request<Inventory>("GET", "/api/inventory"),
+      /** Calls `listener` with a fresh Inventory whenever Resource files change. */
+      subscribe: (listener: (inventory: Inventory) => void) => stream("/api/inventory/events", "inventory", listener),
+    },
+    workflows: {
+      list: () => request<WorkflowEntry[]>("GET", "/api/workflows"),
+      /** Calls `listener` with the Workflow list whenever Workflow files change, hand edits included. */
+      subscribe: (listener: (workflows: WorkflowEntry[]) => void) =>
+        stream("/api/workflows/events", "workflows", listener),
+      create: (name: string) => request<WorkflowEntry>("POST", "/api/workflows", { name }),
+      /** Invalid Workflows are saved too: the returned entry carries their problems. */
+      save: (id: string, workflow: Workflow) => request<WorkflowEntry>("PUT", `/api/workflows/${enc(id)}`, workflow),
+      remove: async (id: string) => void (await request("DELETE", `/api/workflows/${enc(id)}`)),
+      /** Undefined if there is no such Workflow. */
+      validate: async (id: string) => {
+        try {
+          return await request<ValidationResult>("GET", `/api/workflows/${enc(id)}/validation`);
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 404) return undefined;
+          throw e;
+        }
+      },
+    },
+    runs: {
+      start: (workflowId: string, inputs: Record<string, unknown>) =>
+        request<{ id: string }>("POST", "/api/runs", { workflowId, inputs }),
+      /** Run history, newest first. */
+      list: () => request<RunRecord[]>("GET", "/api/runs"),
+      get: (id: string) => request<RunRecord>("GET", `/api/runs/${enc(id)}`),
+      /** The unified diff of a finished Run's branch. Rejects with code `run-discarded` once the branch is discarded. */
+      diff: async (id: string) => (await request<{ diff: string }>("GET", `/api/runs/${enc(id)}/diff`)).diff,
+      discard: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/discard`)),
+      approve: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/approve`)),
+      /** Rejects the Output with a comment, which the Step receives as feedback. */
+      reject: async (id: string, comment: string) =>
+        void (await request("POST", `/api/runs/${enc(id)}/reject`, { comment })),
+      cancel: (id: string) => request<RunRecord>("POST", `/api/runs/${enc(id)}/cancel`),
+      /** Replays the Run's events, then streams new ones. */
+      events: (id: string, listener: (event: RunEvent) => void) =>
+        stream(`/api/runs/${enc(id)}/events`, "message", listener, true),
+    },
+    approvals: {
+      list: () => request<PendingApproval[]>("GET", "/api/approvals"),
+    },
+    performance: {
+      get: () => request<Performance>("GET", "/api/performance"),
+    },
+  };
+}
+
+export type Api = ReturnType<typeof createApi>;
+
+/** The client for the browser. The wrapper keeps `fetch` from being called with the wrong `this`. */
+export const api = createApi({
+  fetch: (input, init) => globalThis.fetch(input, init),
+  EventSource: globalThis.EventSource,
+});

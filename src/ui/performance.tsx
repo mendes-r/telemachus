@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Performance, RunPerformance, StepPerformance } from "../engine/index.js";
+import { api } from "./api.js";
 import { num, secs, usd } from "./format.js";
 
 const mean = (scores: StepPerformance["scores"]) => {
@@ -55,9 +56,10 @@ export function PerformanceScreen() {
   const [data, setData] = useState<Performance | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   useEffect(() => {
+    // A failed poll keeps the figures on screen; the next poll tries again.
     const load = () =>
-      fetch("/api/performance")
-        .then((r) => r.json())
+      api.performance
+        .get()
         .then(setData)
         .catch(() => {});
     void load();

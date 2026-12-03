@@ -1,21 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import type { ValidationResult, WorkflowProblem } from "../../engine/validation.js";
+import type { WorkflowProblem } from "../../engine/validation.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
 import type { WorkflowEntry } from "../../engine/workflows.js";
 import type { Inventory } from "../../engine/index.js";
 import { ActionBar, ActionCircle } from "../action-bar.js";
+import { api, errorMessage } from "../api.js";
 import { BuilderIllustration, EmptyState } from "../empty-state.js";
 import { Dock } from "../dock.js";
 import { InventoryScreen } from "../inventory.js";
 import { edgeId, WorkflowCanvas } from "./canvas.js";
 import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
 import { WorkflowList } from "./workflow-list.js";
-
-const json = (method: string, body?: unknown): RequestInit => ({
-  method,
-  headers: { "content-type": "application/json" },
-  body: body === undefined ? undefined : JSON.stringify(body),
-});
 
 const InventoryIcon = (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
@@ -50,6 +45,8 @@ export function WorkflowEditor() {
   const [selection, setSelection] = useState<{ step?: string; transition?: string } | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [message, setMessage] = useState("");
+  /** What the server said when the last create, save or delete was refused. */
+  const [failure, setFailure] = useState<string | null>(null);
   const [inventory, setInventory] = useState<Inventory | null>(null);
   const [band, setBand] = useState<string | null>(null);
   const [newNameRequest, setNewNameRequest] = useState(0);
@@ -60,9 +57,11 @@ export function WorkflowEditor() {
   };
 
   const validate = (id: string) =>
-    fetch(`/api/workflows/${id}/validation`)
-      .then((r) => (r.ok ? (r.json() as Promise<ValidationResult>) : undefined))
-      .then((v) => setProblems(v?.problems ?? []));
+    api.workflows
+      .validate(id)
+      .then((v) => setProblems(v?.problems ?? []))
+      // Validation is advisory: if it can't run, the editor shows no problems rather than blocking the edit.
+      .catch(() => setProblems([]));
 
   const load = (entry: WorkflowEntry) => {
     baseline.current = JSON.stringify(entry.workflow ?? entry.problems);
@@ -71,24 +70,19 @@ export function WorkflowEditor() {
     setFileChanged(false);
     setSelection(null);
     setMessage("");
+    setFailure(null);
     setConfirmingDelete(false);
     void validate(entry.id);
   };
 
   useEffect(() => {
-    fetch("/api/workflows")
-      .then((r) => r.json())
-      .then(setEntries);
-    const events = new EventSource("/api/workflows/events");
-    events.addEventListener("workflows", (e) => setEntries(JSON.parse((e as MessageEvent).data)));
-    const inv = new EventSource("/api/inventory/events");
-    fetch("/api/inventory")
-      .then((r) => r.json())
-      .then(setInventory);
-    inv.addEventListener("inventory", (e) => setInventory(JSON.parse((e as MessageEvent).data)));
+    void api.workflows.list().then(setEntries);
+    const stopWorkflows = api.workflows.subscribe(setEntries);
+    const stopInventory = api.inventory.subscribe(setInventory);
+    void api.inventory.get().then(setInventory);
     return () => {
-      events.close();
-      inv.close();
+      stopWorkflows();
+      stopInventory();
     };
   }, []);
 
@@ -108,28 +102,42 @@ export function WorkflowEditor() {
   const edit = (next: Workflow) => {
     setDraft(next);
     setDirty(true);
+    setFailure(null);
   };
 
   async function create(name: string) {
-    const entry = (await (await fetch("/api/workflows", json("POST", { name }))).json()) as WorkflowEntry;
-    setEntries((l) => [...l.filter((w) => w.id !== entry.id), entry].sort((a, b) => a.id.localeCompare(b.id)));
-    open(entry);
+    try {
+      const entry = await api.workflows.create(name);
+      setEntries((l) => [...l.filter((w) => w.id !== entry.id), entry].sort((a, b) => a.id.localeCompare(b.id)));
+      open(entry);
+    } catch (e) {
+      setFailure(errorMessage(e));
+    }
   }
   async function save() {
     if (!openId || !draft) return;
-    const entry = (await (await fetch(`/api/workflows/${openId}`, json("PUT", draft))).json()) as WorkflowEntry;
-    baseline.current = JSON.stringify(entry.workflow);
-    setDirty(false);
-    setMessage(entry.valid ? "Saved." : "Saved, with problems.");
-    void validate(openId);
+    try {
+      const entry = await api.workflows.save(openId, draft);
+      baseline.current = JSON.stringify(entry.workflow);
+      setDirty(false);
+      setFailure(null);
+      setMessage(entry.valid ? "Saved." : "Saved, with problems.");
+      void validate(openId);
+    } catch (e) {
+      setFailure(errorMessage(e));
+    }
   }
   async function remove() {
     if (!openId) return;
     setConfirmingDelete(false);
-    await fetch(`/api/workflows/${openId}`, json("DELETE"));
-    setEntries((l) => l.filter((w) => w.id !== openId));
-    setOpenId(null);
-    setDraft(null);
+    try {
+      await api.workflows.remove(openId);
+      setEntries((l) => l.filter((w) => w.id !== openId));
+      setOpenId(null);
+      setDraft(null);
+    } catch (e) {
+      setFailure(errorMessage(e));
+    }
   }
 
   // Cmd+S / Ctrl+S saves the open Workflow. The listener always calls the latest save.
@@ -174,7 +182,7 @@ export function WorkflowEditor() {
   const step = draft?.steps.find((s) => s.id === selection?.step);
   const transition = draft?.transitions.find((t) => edgeId(t.from, t.to) === selection?.transition);
 
-  const status = dirty ? "Unsaved changes" : message;
+  const status = failure ?? (dirty ? "Unsaved changes" : message);
   const openName = draft?.name ?? current?.workflow?.name ?? openId ?? "";
 
   const details = !draft ? (

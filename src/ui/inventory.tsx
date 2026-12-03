@@ -1,16 +1,13 @@
 import { useEffect, useState } from "react";
-import type { Inventory as InventoryData } from "./types.js";
+import type { Inventory as InventoryData } from "../engine/index.js";
+import { api } from "./api.js";
 
 export function InventoryScreen() {
   const [inventory, setInventory] = useState<InventoryData | null>(null);
   useEffect(() => {
-    fetch("/api/inventory")
-      .then((r) => r.json())
-      .then(setInventory);
+    void api.inventory.get().then(setInventory);
     // Live refresh: the engine pushes a fresh Inventory when Resource files change.
-    const events = new EventSource("/api/inventory/events");
-    events.addEventListener("inventory", (e) => setInventory(JSON.parse((e as MessageEvent<string>).data)));
-    return () => events.close();
+    return api.inventory.subscribe(setInventory);
   }, []);
   if (!inventory) return <p>Loading inventory...</p>;
   return (
