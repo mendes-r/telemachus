@@ -56,8 +56,8 @@ test("a Run pauses at an approval Guard and completes after approval", async ({ 
   await expect(page.getByText("Paused at draft")).toBeVisible();
 
   await page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Approve" }).click();
-  // The Run view's own status can lag, so read the outcome from the Runs band (Run history).
-  await page.getByRole("button", { name: "Runs", exact: true }).click();
-  await expect(page.getByRole("button", { name: /Approved .* succeeded/ })).toBeVisible();
+  const runView = page.getByRole("region", { name: "Run view" });
+  await expect(runView.locator("strong").first()).toHaveText("succeeded");
   await expect(page.getByLabel("Output of publish")).toHaveText("published");
+  await expect(page.getByRole("region", { name: "Pending approval" })).toHaveCount(0);
 });

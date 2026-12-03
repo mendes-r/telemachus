@@ -172,7 +172,7 @@ export function RunMode({ approvals }: { approvals: PendingApproval[] }) {
     <div className="dock-layout">
       <div className="dock-content">
         {runId ? (
-          <RunView runId={runId} />
+          <RunView key={runId} runId={runId} />
         ) : (
           <section aria-label="Run view">
             <EmptyState
