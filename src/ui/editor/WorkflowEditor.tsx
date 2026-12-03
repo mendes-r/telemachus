@@ -1,15 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import type { WorkflowProblem } from "../../engine/validation.js";
-import type { Workflow } from "../../engine/workflow-schema.js";
-import type { WorkflowEntry } from "../../engine/workflows.js";
 import type { Inventory } from "../../engine/index.js";
 import { ActionBar, ActionCircle } from "../action-bar.js";
-import { api, errorMessage } from "../api.js";
+import { api } from "../api.js";
 import { BuilderIllustration, EmptyState } from "../empty-state.js";
 import { Dock } from "../dock.js";
 import { InventoryScreen } from "../inventory.js";
 import { edgeId, WorkflowCanvas } from "./canvas.js";
 import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
+import { useWorkflowDocument } from "./use-workflow-document.js";
 import { WorkflowList } from "./workflow-list.js";
 
 const InventoryIcon = (
@@ -32,118 +30,43 @@ const DetailsIcon = (
   </svg>
 );
 
+type Selection = { step?: string; transition?: string };
+
 /** Builder mode: create, open, edit, save and delete Workflows on a canvas. */
 export function WorkflowEditor() {
-  const [entries, setEntries] = useState<WorkflowEntry[]>([]);
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Workflow | null>(null);
-  /** What the file held when the draft was loaded or last saved, to tell edits from hand edits. */
-  const baseline = useRef<string>("");
-  const [dirty, setDirty] = useState(false);
-  const [fileChanged, setFileChanged] = useState(false);
-  const [problems, setProblems] = useState<WorkflowProblem[]>([]);
-  const [selection, setSelection] = useState<{ step?: string; transition?: string } | null>(null);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [message, setMessage] = useState("");
-  /** What the server said when the last create, save or delete was refused. */
-  const [failure, setFailure] = useState<string | null>(null);
+  const doc = useWorkflowDocument();
+  const { draft } = doc;
   const [inventory, setInventory] = useState<Inventory | null>(null);
   const [band, setBand] = useState<string | null>(null);
   const [newNameRequest, setNewNameRequest] = useState(0);
-  const select = (next: { step?: string; transition?: string } | null) => {
+
+  // Selection and the delete confirmation belong to one draft: when the draft is replaced by the file's content,
+  // or the Workflow is deleted, they start again.
+  const [view, setView] = useState<{ loads: number; selection: Selection | null; confirmingDelete: boolean }>({
+    loads: 0,
+    selection: null,
+    confirmingDelete: false,
+  });
+  const fresh: typeof view =
+    view.loads === doc.loads ? view : { loads: doc.loads, selection: null, confirmingDelete: false };
+  const { selection, confirmingDelete } = fresh;
+  const setSelection = (next: Selection | null) => setView({ loads: doc.loads, selection: next, confirmingDelete });
+  const setConfirmingDelete = (next: boolean) => setView({ loads: doc.loads, selection, confirmingDelete: next });
+  const select = (next: Selection | null) => {
     setSelection(next);
     // Selecting a Step or Transition opens Details; clicking empty canvas leaves the dock as it is.
     if (next) setBand("details");
   };
 
-  const validate = (id: string) =>
-    api.workflows
-      .validate(id)
-      .then((v) => setProblems(v?.problems ?? []))
-      // Validation is advisory: if it can't run, the editor shows no problems rather than blocking the edit.
-      .catch(() => setProblems([]));
-
-  const load = (entry: WorkflowEntry) => {
-    baseline.current = JSON.stringify(entry.workflow ?? entry.problems);
-    setDraft(entry.workflow ?? null);
-    setDirty(false);
-    setFileChanged(false);
-    setSelection(null);
-    setMessage("");
-    setFailure(null);
-    setConfirmingDelete(false);
-    void validate(entry.id);
-  };
-
   useEffect(() => {
-    void api.workflows.list().then(setEntries);
-    const stopWorkflows = api.workflows.subscribe(setEntries);
-    const stopInventory = api.inventory.subscribe(setInventory);
     void api.inventory.get().then(setInventory);
-    return () => {
-      stopWorkflows();
-      stopInventory();
-    };
+    return api.inventory.subscribe(setInventory);
   }, []);
 
-  // A change to the open Workflow's file that did not come from this editor.
-  const current = entries.find((w) => w.id === openId);
-  const onDisk = JSON.stringify(current?.workflow ?? current?.problems);
-  useEffect(() => {
-    if (!openId || !current || onDisk === baseline.current) return;
-    if (dirty) setFileChanged(true);
-    else load(current);
-  }, [onDisk]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const open = (entry: WorkflowEntry) => {
-    setOpenId(entry.id);
-    load(entry);
-  };
-  const edit = (next: Workflow) => {
-    setDraft(next);
-    setDirty(true);
-    setFailure(null);
-  };
-
-  async function create(name: string) {
-    try {
-      const entry = await api.workflows.create(name);
-      setEntries((l) => [...l.filter((w) => w.id !== entry.id), entry].sort((a, b) => a.id.localeCompare(b.id)));
-      open(entry);
-    } catch (e) {
-      setFailure(errorMessage(e));
-    }
-  }
-  async function save() {
-    if (!openId || !draft) return;
-    try {
-      const entry = await api.workflows.save(openId, draft);
-      baseline.current = JSON.stringify(entry.workflow);
-      setDirty(false);
-      setFailure(null);
-      setMessage(entry.valid ? "Saved." : "Saved, with problems.");
-      void validate(openId);
-    } catch (e) {
-      setFailure(errorMessage(e));
-    }
-  }
-  async function remove() {
-    if (!openId) return;
-    setConfirmingDelete(false);
-    try {
-      await api.workflows.remove(openId);
-      setEntries((l) => l.filter((w) => w.id !== openId));
-      setOpenId(null);
-      setDraft(null);
-    } catch (e) {
-      setFailure(errorMessage(e));
-    }
-  }
-
   // Cmd+S / Ctrl+S saves the open Workflow. The listener always calls the latest save.
-  const saveRef = useRef(save);
+  const saveRef = useRef(doc.save);
   useEffect(() => {
-    saveRef.current = save;
+    saveRef.current = doc.save;
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -156,42 +79,31 @@ export function WorkflowEditor() {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  function addStep() {
-    if (!draft) return;
-    let n = draft.steps.length + 1;
-    while (draft.steps.some((s) => s.id === `step-${n}`)) n++;
-    const model = draft.steps[draft.steps.length - 1]?.model ?? {
-      provider: "anthropic" as const,
-      name: "claude-sonnet-4-5",
-    };
-    const step: Workflow["steps"][number] = {
-      id: `step-${n}`,
-      instruction: "Describe what this Step should do.",
-      model,
-      mcpTools: [],
-      reads: [],
-      output: { type: "text" },
-      evals: [],
-      maxAttempts: 3,
-      onExhausted: "fail",
-      skills: { required: [], available: [] },
-    };
-    edit({ ...draft, steps: [...draft.steps, step] });
-  }
-
   const step = draft?.steps.find((s) => s.id === selection?.step);
   const transition = draft?.transitions.find((t) => edgeId(t.from, t.to) === selection?.transition);
 
-  const status = failure ?? (dirty ? "Unsaved changes" : message);
-  const openName = draft?.name ?? current?.workflow?.name ?? openId ?? "";
+  const openId = doc.id;
+  const openName = draft?.name ?? doc.entry?.workflow?.name ?? openId ?? "";
+  const fileProblems = doc.entry?.problems ?? [];
 
   const details = !draft ? (
-    <p>Open a Workflow to see its settings.</p>
+    openId ? (
+      <>
+        <p>This file is not a valid Workflow, so it can't be edited here. It reloads when you fix it in your editor.</p>
+        <ul aria-label="File problems" className="problem-list">
+          {fileProblems.map((p) => (
+            <li key={p}>{p}</li>
+          ))}
+        </ul>
+      </>
+    ) : (
+      <p>Open a Workflow to see its settings.</p>
+    )
   ) : (
     <>
-      {problems.length > 0 && (
+      {doc.problems.length > 0 && (
         <ul aria-label="Validation problems" className="problem-list">
-          {problems.map((p) => (
+          {doc.problems.map((p) => (
             <li key={p.message}>
               {p.step ? <strong>{p.step}: </strong> : null}
               {p.message}
@@ -204,19 +116,19 @@ export function WorkflowEditor() {
           workflow={draft}
           inventory={inventory}
           stepId={step.id}
-          onChange={edit}
+          onChange={doc.edit}
           onRenamed={(id) => setSelection({ step: id })}
         />
       )}
-      {transition && <TransitionPanel workflow={draft} from={transition.from} to={transition.to} onChange={edit} />}
+      {transition && <TransitionPanel workflow={draft} from={transition.from} to={transition.to} onChange={doc.edit} />}
       {!step && !transition && (
         <>
           <p>
             <label>
-              Name <input value={draft.name} onChange={(e) => edit({ ...draft, name: e.target.value })} />
+              Name <input value={draft.name} onChange={(e) => doc.edit({ ...draft, name: e.target.value })} />
             </label>
           </p>
-          <WorkflowPanel workflow={draft} inventory={inventory} onChange={edit} />
+          <WorkflowPanel workflow={draft} inventory={inventory} onChange={doc.edit} />
         </>
       )}
     </>
@@ -237,23 +149,21 @@ export function WorkflowEditor() {
             }}
           />
         )}
-        {openId && !draft && (
-          <p role="alert">This file cannot be shown on the canvas: {current?.problems?.join("; ")}</p>
-        )}
+        {openId && !draft && <p role="alert">This file cannot be shown on the canvas: {fileProblems.join("; ")}</p>}
         {openId && draft && (
           <WorkflowCanvas
             workflow={draft}
-            problems={problems}
+            problems={doc.problems}
             selectedStep={selection?.step}
             selectedTransition={selection?.transition}
-            onChange={edit}
+            onChange={doc.edit}
             onSelect={select}
           />
         )}
         <ActionBar label="Workflow actions">
           {openName && <span className="bar-label">{openName}</span>}
-          {draft && <ActionCircle label="Add Step" icon={AddStepIcon} onClick={addStep} />}
-          {draft && <ActionCircle label="Save" icon={SaveIcon} onClick={() => void save()} />}
+          {draft && <ActionCircle label="Add Step" icon={AddStepIcon} onClick={doc.addStep} />}
+          {draft && <ActionCircle label="Save" icon={SaveIcon} onClick={() => void doc.save()} />}
           {openId &&
             (confirmingDelete ? (
               <div
@@ -267,7 +177,7 @@ export function WorkflowEditor() {
                 }}
               >
                 <span>Delete {openName}?</span>
-                <button type="button" onClick={() => void remove()}>
+                <button type="button" onClick={() => void doc.remove()}>
                   Delete
                 </button>
                 <button type="button" autoFocus onClick={() => setConfirmingDelete(false)}>
@@ -277,15 +187,15 @@ export function WorkflowEditor() {
             ) : (
               <ActionCircle label="Delete Workflow" icon={DeleteIcon} onClick={() => setConfirmingDelete(true)} />
             ))}
-          {status && (
+          {doc.status && (
             <span className="status-pill" role="status">
-              {status}
+              {doc.status}
             </span>
           )}
-          {fileChanged && (
+          {doc.fileChanged && (
             <span className="status-pill" role="alert">
               The file changed on disk.{" "}
-              <button type="button" onClick={() => current && load(current)}>
+              <button type="button" onClick={doc.reload}>
                 Reload from file
               </button>
             </span>
@@ -300,15 +210,14 @@ export function WorkflowEditor() {
             icon: WorkflowsIcon,
             panel: (
               <WorkflowList
-                entries={entries.map((w) => ({ id: w.id, name: w.workflow?.name ?? w.id, valid: w.valid }))}
+                entries={doc.entries.map((w) => ({ id: w.id, name: w.workflow?.name ?? w.id, valid: w.valid }))}
                 openId={openId}
                 onOpen={(id) => {
-                  const entry = entries.find((w) => w.id === id);
-                  if (entry) open(entry);
+                  doc.open(id);
                   setBand(null);
                 }}
                 onCreate={async (name) => {
-                  await create(name);
+                  await doc.create(name);
                   setBand(null);
                 }}
                 focusNewName={newNameRequest}

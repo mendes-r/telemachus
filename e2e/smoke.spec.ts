@@ -43,6 +43,36 @@ test("a Workflow created and edited in the UI is saved to its file and reloads u
   await expect(page.getByLabel("Instruction")).toHaveValue("Say hello to the Operator.");
 });
 
+test("saving a Workflow whose file fails the schema keeps the draft open, with the problems", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Workflows" }).click();
+  await page.getByLabel("New Workflow name").fill("Broken");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByTestId("step-step-1").click();
+  await page.getByLabel("Instruction").fill("");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+
+  await expect(page.getByText("Saved, with problems.")).toBeVisible();
+
+  // The file watcher then reports the file the editor just wrote. It has landed once the list shows the file by its
+  // id, because without a Workflow it has no name. The editor must not take that report for a hand edit.
+  await page.getByRole("button", { name: "Workflows" }).click();
+  await expect(
+    page.getByRole("group", { name: "Workflows" }).getByRole("button", { name: "broken", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Details" }).click();
+
+  await expect(page.getByText("Saved, with problems.")).toBeVisible();
+  await expect(page.getByTestId("step-step-1")).toBeVisible();
+  await expect(page.getByLabel("Instruction")).toHaveValue("");
+  await expect(page.getByRole("list", { name: "Validation problems" })).toBeVisible();
+
+  await page.getByLabel("Instruction").fill("Say hello.");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Validation problems" })).toHaveCount(0);
+});
+
 test("a Run pauses at an approval Guard and completes after approval", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Run", exact: true }).click();

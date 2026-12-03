@@ -3,6 +3,7 @@ import { WorkflowSchema, type Workflow } from "../../src/engine/workflow-schema.
 import {
   addEval,
   addInput,
+  addStep,
   parseJsonSchemaText,
   parsePaths,
   patchEval,
@@ -106,5 +107,30 @@ describe("Transition and Workflow panel state", () => {
     expect(w.inputs).toEqual([{ name: "topic", type: "number", description: "What", required: false }]);
     w = removeInput(w, 0);
     expect(w.inputs).toEqual([]);
+  });
+});
+
+describe("addStep", () => {
+  it("appends a Step that passes the schema, with the previous Step's model", () => {
+    const next = addStep(wf());
+    expect(next.steps.map((s) => s.id)).toEqual(["a", "b", "step-3"]);
+    expect(next.steps[2]).toMatchObject({ model: { name: "m" }, output: { type: "text" }, maxAttempts: 3 });
+    expect(WorkflowSchema.safeParse(next).success).toBe(true);
+  });
+
+  it("skips ids that are already taken", () => {
+    const withStep3 = renameStep(wf(), "a", "step-3");
+    expect(addStep(withStep3).steps.map((s) => s.id)).toEqual(["step-3", "b", "step-4"]);
+  });
+
+  it("gives the first Step of an empty Workflow the default model", () => {
+    const empty = { ...wf(), steps: [], transitions: [] };
+    expect(addStep(empty).steps[0]).toMatchObject({ id: "step-1", model: { provider: "anthropic" } });
+  });
+
+  it("leaves the original Workflow alone", () => {
+    const original = wf();
+    addStep(original);
+    expect(original.steps).toHaveLength(2);
   });
 });
