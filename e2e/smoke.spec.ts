@@ -79,7 +79,8 @@ test("a Step id can be cleared and retyped, and a taken id says why it isn't app
   await page.getByRole("button", { name: "Workflows" }).click();
   await page.getByLabel("New Workflow name").fill("Renamer");
   await page.getByRole("button", { name: "Create", exact: true }).click();
-  await page.getByRole("button", { name: "Add Step" }).click();
+  await page.getByRole("button", { name: "Inventory" }).click();
+  await page.getByRole("button", { name: "New Step" }).click();
   await page.getByTestId("step-step-1").click();
 
   const id = page.getByLabel("Step id");
@@ -138,7 +139,8 @@ test("each Step shows its own JSON schema, not the one last typed for another", 
   await page.getByRole("button", { name: "Workflows" }).click();
   await page.getByLabel("New Workflow name").fill("Schemas");
   await page.getByRole("button", { name: "Create", exact: true }).click();
-  await page.getByRole("button", { name: "Add Step" }).click();
+  await page.getByRole("button", { name: "Inventory" }).click();
+  await page.getByRole("button", { name: "New Step" }).click();
 
   await page.getByTestId("step-step-1").click();
   await page.getByLabel("Output type").selectOption("json");
@@ -211,7 +213,8 @@ test("an Eval id can be cleared and retyped, and a taken id says why it isn't ap
   await page.getByRole("button", { name: "Workflows" }).click();
   await page.getByLabel("New Workflow name").fill("Evaluator");
   await page.getByRole("button", { name: "Create", exact: true }).click();
-  await page.getByRole("button", { name: "Add Step" }).click();
+  await page.getByRole("button", { name: "Inventory" }).click();
+  await page.getByRole("button", { name: "New Step" }).click();
   await page.getByTestId("step-step-1").click();
   await page.getByRole("button", { name: "Add Eval" }).click();
   await page.getByRole("button", { name: "Add Eval" }).click();
@@ -229,4 +232,104 @@ test("an Eval id can be cleared and retyped, and a taken id says why it isn't ap
   // Leaving the field puts back the Eval's real id.
   await page.getByLabel("Instruction").click();
   await expect(second!).toHaveValue("eval-2");
+});
+
+test("dragging from the Inventory adds a Step, which is still there after a mode switch", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Workflows" }).click();
+  await page.getByLabel("New Workflow name").fill("Dragged");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByRole("button", { name: "Inventory" }).click();
+  await page
+    .getByRole("button", { name: "New Step" })
+    .dragTo(page.getByLabel("Workflow canvas"), { targetPosition: { x: 80, y: 80 } });
+  await expect(page.getByTestId("step-step-2")).toBeVisible();
+
+  // Run mode shows the same Workflow as its file holds it, without the unsaved Step.
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.getByTestId("step-step-1")).toBeVisible();
+  await expect(page.getByTestId("step-step-2")).toHaveCount(0);
+  await page.getByRole("button", { name: "Builder" }).click();
+  await expect(page.getByTestId("step-step-2")).toBeVisible();
+});
+
+test("Run mode fills the screen with the open Workflow, with Steps where Builder mode left them", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Workflows" }).click();
+  await page.getByLabel("New Workflow name").fill("Moved");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  const step = page.getByTestId("step-step-1");
+  const node = page.locator('.react-flow__node[data-id="step-1"]');
+  const box = (await step.boundingBox())!;
+  await page.mouse.move(box.x + 40, box.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 240, box.y + 160, { steps: 10 });
+  await page.mouse.up();
+  const moved = await node.getAttribute("style");
+  const position = /translate\([^)]*\)/.exec(moved!)![0];
+
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(node).toHaveAttribute("style", new RegExp(position.replace(/[()]/g, "\\$&")));
+  const canvas = (await page.getByLabel("Workflow canvas").boundingBox())!;
+  expect(canvas.height).toBeGreaterThanOrEqual(page.viewportSize()!.height);
+});
+
+test("a closing Dock band shows its collapsed icon and label at once, with the panel still in view", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const button = page.getByRole("button", { name: "Inventory" });
+  await button.click();
+  await expect(page.locator(".dock-band.open")).toHaveCSS("width", "320px");
+
+  const frame = await button.evaluate(async (el: HTMLElement) => {
+    el.click();
+    await new Promise((r) => setTimeout(r, 100));
+    const band = el.parentElement!;
+    return {
+      writing: getComputedStyle(el.querySelector(".dock-band-label")!).writingMode,
+      opacity: getComputedStyle(el).opacity,
+      panel: getComputedStyle(band.querySelector(".dock-panel")!).opacity,
+      width: band.getBoundingClientRect().width,
+    };
+  });
+  expect(frame).toMatchObject({ writing: "vertical-rl", opacity: "1", panel: "1" });
+  expect(frame.width).toBeGreaterThan(200);
+  await expect(page.getByRole("region", { name: "Inventory panel" })).toHaveCount(0);
+});
+
+test("the mode switch stays exactly in place across modes and open Dock bands", async ({ page }) => {
+  await page.goto("/");
+  const toggle = page.getByRole("group", { name: "Mode", exact: true });
+  const start = await toggle.boundingBox();
+  await page.getByRole("button", { name: "Workflows" }).click();
+  await page.getByLabel("New Workflow name").fill("Switch");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  expect(await toggle.boundingBox()).toEqual(start);
+  await page.getByRole("button", { name: "Inventory" }).click();
+  expect(await toggle.boundingBox()).toEqual(start);
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  expect(await toggle.boundingBox()).toEqual(start);
+});
+
+test("the canvas controls stay put across modes, and the Workflow's buttons sit beside its name", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Workflows" }).click();
+  await page.getByLabel("New Workflow name").fill("Steady");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  const zoom = page.getByRole("button", { name: "Zoom In" });
+  const start = await zoom.boundingBox();
+  // Past the Dock's slide, which the graph is refitted through.
+  await page.waitForTimeout(800);
+  const node = page.getByTestId("step-step-1");
+  const drawn = await node.boundingBox();
+  const title = (await page.locator(".workflow-title").boundingBox())!;
+  const save = (await page.getByRole("button", { name: "Save", exact: true }).boundingBox())!;
+  expect(save.x).toBeGreaterThan(title.x + title.width);
+  expect(Math.abs(save.y + save.height / 2 - (title.y + title.height / 2))).toBeLessThan(2);
+
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Run inputs" })).toBeVisible();
+  expect(await zoom.boundingBox()).toEqual(start);
+  await expect.poll(() => node.boundingBox()).toEqual(drawn);
 });

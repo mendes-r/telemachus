@@ -8,14 +8,17 @@ import {
   type Connection,
   type Edge,
   type Node,
+  type ReactFlowInstance,
   type OnEdgesChange,
   type OnNodesChange,
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/style.css";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import type { WorkflowProblem } from "../../engine/validation.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
+import { DRAG_TYPE, readDropped } from "./drag.js";
+import { addResource, addStep } from "./form-state.js";
 
 export type StepStatus = "not-started" | "running" | "waiting" | "succeeded" | "failed";
 
@@ -37,43 +40,83 @@ type StepNodeData = {
   label: string;
   instruction: string;
   model: string;
+  skills: string[];
+  tools: string[];
   problems: string[];
   status?: StepStatus;
 };
 
+const partIcon = (d: string) => (
+  <svg
+    aria-hidden="true"
+    viewBox="0 0 24 24"
+    width="16"
+    height="16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+  >
+    <path d={d} />
+  </svg>
+);
+const BrainIcon = partIcon(
+  "M12 5a3 3 0 0 0-6 .5A3 3 0 0 0 4 11a3 3 0 0 0 2 5 3 3 0 0 0 6 1zm0 0a3 3 0 0 1 6 .5 3 3 0 0 1 2 5.5 3 3 0 0 1-2 5 3 3 0 0 1-6 1z",
+);
+const BodyIcon = partIcon("M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM5 21v-3a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v3");
+const ToolsIcon = partIcon("M14 7a4 4 0 0 0 5 5l-8 8-3-3 8-8a4 4 0 0 1-2-2zM14 7a4 4 0 0 1 5-4l-2 3 2 2 3-2");
+
+function Part({ label, icon, items }: { label: string; icon: ReactNode; items: string[] }) {
+  return (
+    <div className="step-node-part" role="group" aria-label={label} title={label}>
+      {icon}
+      <ul>
+        {items.length === 0 && <li className="none">No {label.toLowerCase()}</li>}
+        {items.map((x) => (
+          <li key={x}>{x}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** A Step box: its name, then three bands for the brain (skills), the body (model) and the tools (MCP). */
 function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
   return (
     <div
       data-testid={`step-${data.label}`}
+      title={data.instruction}
       className={`step-node${data.problems.length ? " has-problems" : ""}${selected ? " selected" : ""}${data.status ? ` step-status-${data.status}` : ""}`}
     >
       <Handle type="target" position={Position.Left} />
-      <strong>
-        {data.problems.length > 0 && (
-          <svg
-            className="step-node-warning"
-            role="img"
-            aria-label="Has validation problems"
-            viewBox="0 0 24 24"
-            width="14"
-            height="14"
-            fill="currentColor"
-          >
-            <path d="M12 2 1 21h22L12 2zm-1 7h2v6h-2V9zm0 8h2v2h-2v-2z" />
-          </svg>
-        )}{" "}
-        {data.label}
-      </strong>
-      <div>{data.model}</div>
-      {data.status && (
-        <div className={`step-node-status status-${data.status}`}>
-          <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-            <path d={STATUS[data.status].icon} />
-          </svg>{" "}
-          {STATUS[data.status].label}
-        </div>
-      )}
-      <div className="step-node-instruction">{data.instruction}</div>
+      <div className="step-node-title">
+        <strong>
+          {data.problems.length > 0 && (
+            <svg
+              className="step-node-warning"
+              role="img"
+              aria-label="Has validation problems"
+              viewBox="0 0 24 24"
+              width="14"
+              height="14"
+              fill="currentColor"
+            >
+              <path d="M12 2 1 21h22L12 2zm-1 7h2v6h-2V9zm0 8h2v2h-2v-2z" />
+            </svg>
+          )}{" "}
+          {data.label}
+        </strong>
+        {data.status && (
+          <div className={`step-node-status status-${data.status}`}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+              <path d={STATUS[data.status].icon} />
+            </svg>{" "}
+            {STATUS[data.status].label}
+          </div>
+        )}
+      </div>
+      <Part label="Skills" icon={BrainIcon} items={data.skills} />
+      <Part label="Model" icon={BodyIcon} items={[data.model]} />
+      <Part label="Tools" icon={ToolsIcon} items={data.tools} />
       <Handle type="source" position={Position.Right} />
     </div>
   );
@@ -99,10 +142,14 @@ export function autoLayout(wf: Workflow): Record<string, { x: number; y: number 
     const d = depth.get(s.id) ?? Math.max(0, ...depth.values()) + 1;
     const row = rows.get(d) ?? 0;
     rows.set(d, row + 1);
-    out[s.id] = { x: d * 280, y: row * 140 };
+    out[s.id] = { x: d * 340, y: row * 220 };
   }
   return out;
 }
+
+/** The Workflow with some Steps drawn elsewhere. */
+export const withLayout = (wf: Workflow, layout: Workflow["layout"]): Workflow =>
+  layout ? { ...wf, layout: { ...wf.layout, ...layout } } : wf;
 
 export const edgeId = (from: string, to: string) => `${from}->${to}`;
 
@@ -122,15 +169,35 @@ export interface CanvasProps {
 export function WorkflowCanvas(props: CanvasProps) {
   const { workflow, problems = [], readOnly = false, onChange, onSelect } = props;
   const positions = useMemo(() => ({ ...autoLayout(workflow), ...workflow.layout }), [workflow]);
+  // React Flow hides a node until it knows its size. The nodes are rebuilt from the Workflow on every edit, so the
+  // sizes it measured are kept here and handed back, or the whole graph blinks while a Step is dragged.
+  const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
+  const [flow, setFlow] = useState<ReactFlowInstance<Node<StepNodeData>> | null>(null);
+  // A Workflow is often opened from a Dock band that is still sliding shut, so the canvas is still widening when the
+  // graph is first fitted. It is fitted again as the width settles.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!flow || !box.current) return;
+    const observer = new ResizeObserver(() => void flow.fitView({ maxZoom: 1 }));
+    observer.observe(box.current);
+    const stop = setTimeout(() => observer.disconnect(), 700);
+    return () => {
+      clearTimeout(stop);
+      observer.disconnect();
+    };
+  }, [flow]);
   const nodes: Node<StepNodeData>[] = workflow.steps.map((s) => ({
     id: s.id,
     type: "step",
     position: positions[s.id]!,
+    measured: sizes[s.id],
     selected: props.selectedStep === s.id,
     data: {
       label: s.id,
       instruction: s.instruction,
       model: s.model.name,
+      skills: [...s.skills.required, ...s.skills.available.map((name) => `${name} (available)`)],
+      tools: s.mcpTools.map((t) => `${t.server}: ${t.tool}`),
       problems: problems.filter((p) => p.step === s.id).map((p) => p.message),
       status: props.stepStatus?.[s.id],
     },
@@ -156,6 +223,11 @@ export function WorkflowCanvas(props: CanvasProps) {
   });
 
   const onNodesChange = (changes: Parameters<OnNodesChange<Node<StepNodeData>>>[0]) => {
+    for (const c of changes) {
+      if (c.type !== "dimensions" || !c.dimensions) continue;
+      const size = c.dimensions;
+      setSizes((all) => ({ ...all, [c.id]: size }));
+    }
     if (readOnly || !onChange) return;
     let next = workflow;
     for (const c of changes) {
@@ -191,12 +263,41 @@ export function WorkflowCanvas(props: CanvasProps) {
     onChange({ ...workflow, transitions: [...workflow.transitions, { from: c.source, to: c.target }] });
   };
 
+  const onDragOver = (e: DragEvent) => {
+    if (readOnly || !onChange || !e.dataTransfer.types.includes(DRAG_TYPE)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  };
+  // Dropped on a Step, a skill or tool is granted to it; dropped on empty canvas, it makes a new Step there.
+  const onDrop = (e: DragEvent) => {
+    const dropped = readDropped(e.dataTransfer.getData(DRAG_TYPE));
+    if (readOnly || !onChange || !flow || !dropped) return;
+    e.preventDefault();
+    const target = (e.target as Element).closest(".react-flow__node")?.getAttribute("data-id");
+    if (target && dropped.kind !== "step") {
+      onChange(addResource(workflow, target, dropped));
+      return;
+    }
+    const added = addStep(workflow);
+    const id = added.steps.at(-1)!.id;
+    const at = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+    onChange(addResource({ ...added, layout: { ...positions, ...added.layout, [id]: at } }, id, dropped));
+  };
+
   return (
-    <div className="canvas" aria-label="Workflow canvas" data-readonly={readOnly}>
+    <div
+      ref={box}
+      className="canvas"
+      aria-label="Workflow canvas"
+      data-readonly={readOnly}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+    >
       <ReactFlow
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        onInit={setFlow}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}

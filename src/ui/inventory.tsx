@@ -1,11 +1,25 @@
+import { draggableResource } from "./editor/drag.js";
 import { useInventory } from "./use-live-data.js";
 
-export function InventoryScreen() {
+export function InventoryScreen({ onAddStep }: { onAddStep?: () => void }) {
   // Live: the engine pushes a fresh Inventory when Resource files change.
   const inventory = useInventory();
   if (!inventory) return <p>Loading inventory...</p>;
   return (
     <section aria-label="Inventory">
+      {onAddStep && (
+        <>
+          <button
+            type="button"
+            className="drag-item new-step"
+            onClick={onAddStep}
+            {...draggableResource({ kind: "step" })}
+          >
+            New Step
+          </button>
+          <p>Drag New Step, a skill or a tool onto the canvas. Drop a skill or tool on a Step to add it there.</p>
+        </>
+      )}
       <h3>AGENTS.md (Workspace Context)</h3>
       {inventory.agentsMd.length === 0 ? (
         <p>No AGENTS.md found in this Workspace.</p>
@@ -26,7 +40,7 @@ export function InventoryScreen() {
           {inventory.skills.map((s) => (
             <li key={s.path}>
               <details>
-                <summary>
+                <summary className="drag-item" {...draggableResource({ kind: "skill", name: s.name })}>
                   <strong>{s.name}</strong> - {s.description} (<code>{s.path}</code>)
                 </summary>
                 <pre>{s.content}</pre>
@@ -47,7 +61,11 @@ export function InventoryScreen() {
               {s.reason && <em> ({s.reason})</em>}
               <ul>
                 {s.tools.map((t) => (
-                  <li key={t.name}>
+                  <li
+                    key={t.name}
+                    className="drag-item"
+                    {...draggableResource({ kind: "tool", server: s.name, tool: t.name })}
+                  >
                     <code>{t.name}</code> {t.description}
                   </li>
                 ))}
