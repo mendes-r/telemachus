@@ -5,6 +5,7 @@ import type {
   Performance,
   RunEvent,
   RunRecord,
+  RunWorkflow,
   ValidationResult,
   WorkflowEntry,
 } from "../engine/index.js";
@@ -110,6 +111,8 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       subscribe: (listener: (runs: RunRecord[]) => void, onOpen?: () => void) =>
         stream("/api/runs/events", "runs", listener, { onOpen }),
       get: (id: string) => request<RunRecord>("GET", `/api/runs/${enc(id)}`),
+      /** The Workflow the Run used, as its graph is drawn. */
+      workflow: (id: string) => request<RunWorkflow>("GET", `/api/runs/${enc(id)}/workflow`),
       /** The unified diff of a finished Run's branch. Rejects with code `run-discarded` once the branch is discarded. */
       diff: async (id: string) => (await request<{ diff: string }>("GET", `/api/runs/${enc(id)}/diff`)).diff,
       discard: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/discard`)),

@@ -205,3 +205,28 @@ test("Run mode lists a Workflow that appears on disk, without switching modes", 
   );
   await expect(page.getByRole("button", { name: "Added on disk" })).toBeVisible();
 });
+
+test("an Eval id can be cleared and retyped, and a taken id says why it isn't applied", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Workflows" }).click();
+  await page.getByLabel("New Workflow name").fill("Evaluator");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByRole("button", { name: "Add Step" }).click();
+  await page.getByTestId("step-step-1").click();
+  await page.getByRole("button", { name: "Add Eval" }).click();
+  await page.getByRole("button", { name: "Add Eval" }).click();
+
+  const [first, second] = await page.getByLabel("Eval id").all();
+  await first!.fill("");
+  await expect(page.getByText("An Eval id can't be empty.")).toBeVisible();
+  await first!.fill("grader");
+  await expect(page.getByLabel("Eval grader")).toBeVisible();
+  await expect(page.getByText("An Eval id can't be empty.")).toHaveCount(0);
+
+  await second!.fill("grader");
+  await expect(page.getByText('Another Eval on this Step is already called "grader".')).toBeVisible();
+
+  // Leaving the field puts back the Eval's real id.
+  await page.getByLabel("Instruction").click();
+  await expect(second!).toHaveValue("eval-2");
+});

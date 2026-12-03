@@ -8,14 +8,15 @@
 
 **Blocked by:** none
 
-**Status:** open (Eval id remains)
+**Status:** resolved
 
 - [x] A Step id can be cleared and retyped; an empty or duplicate id shows why it isn't applied
 - [x] A rename still moves the selection to the new id
 - [x] The Eval type control no longer pretends to be changeable
 - [x] Each Step shows its own JSON schema
 - [x] Covered by e2e cases (the repo has no component test setup)
-- [ ] The Eval id input has the same silent-drop pattern (`e.target.value && !step.evals.some(...)`), and each Eval's `key` is its id, so a valid rename remounts the row and the field loses focus after one keystroke. Give it the same treatment as the Step id.
+- [x] An Eval id can be cleared and retyped; an empty or duplicate id shows why it isn't applied, and the Eval's real id returns on blur
+- [x] Eval rows are keyed by position, so a valid rename no longer remounts the row and drops focus
 
 ## Comments
 

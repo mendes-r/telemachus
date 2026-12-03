@@ -83,7 +83,7 @@ const label = (v: { id: string; visit: number }) => (v.visit > 1 ? `${v.id} (vis
 
 /** Follows one Run and renders it. What the Run is doing comes from `useRun`; this only draws it. */
 export function RunView({ runId }: { runId: string }) {
-  const { model, run, workflow, actions, actionError } = useRun(runId);
+  const { model, run, workflow, changedSince, actions, actionError } = useRun(runId);
   // The Step the details are filtered to, if any.
   const [filterStep, setFilterStep] = useState<string | null>(null);
   const { finished, paused, pending } = model;
@@ -112,7 +112,14 @@ export function RunView({ runId }: { runId: string }) {
           onSelect={(sel) => setFilterStep(sel?.step && sel.step !== filterStep ? sel.step : null)}
         />
       )}
-      {workflow === null && <p>The Workflow of this Run is no longer in the Workspace, so its graph is not shown.</p>}
+      {changedSince && (
+        <p role="status">
+          The Workflow file has changed since this Run started. The graph shows the Workflow the Run used.
+        </p>
+      )}
+      {workflow === null && (
+        <p>The Workflow this Run used can't be read back from the Workspace, so its graph is not shown.</p>
+      )}
       {filterStep && <p>Showing details for {filterStep}. Click it again or the empty canvas to show all.</p>}
       {finished?.error && <p role="alert">{finished.error}</p>}
       {paused && (

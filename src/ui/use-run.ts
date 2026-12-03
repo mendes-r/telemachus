@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import type { RunEvent, RunRecord } from "../engine/index.js";
+import type { RunEvent, RunRecord, RunWorkflow } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { api, errorMessage } from "./api.js";
-import { findRunWorkflow, reduceRun } from "./run-model.js";
+import { reduceRun } from "./run-model.js";
 import { useLoadedWorkflows } from "./use-live-data.js";
 
 /** What the Operator can do to a Run. Each resolves true when it worked; on failure the reason is `actionError`. */
@@ -48,11 +48,25 @@ export function useRun(runId: string) {
     };
   }, [runId]);
   const loaded = header?.runId === runId ? header : undefined;
-  // The Workflow as it is in the Workspace now, so a hand edit shows. Undefined until the Run and the list have
-  // arrived; null when the Workflow is no longer in the Workspace.
+  // The Workflow the Run used, read back by the engine. It is fetched again whenever the Workflow list changes, so an
+  // edit to the file while the Run is open shows as a changed-since notice.
   const workflows = useLoadedWorkflows();
-  const workflow: Workflow | null | undefined =
-    loaded && workflows ? findRunWorkflow(workflows, loaded.run) : undefined;
+  const [drawn, setDrawn] = useState<{ runId: string; value: RunWorkflow }>();
+  useEffect(() => {
+    let current = true;
+    api.runs
+      .workflow(runId)
+      .then((value) => current && setDrawn({ runId, value }))
+      // The graph is optional: the event stream still shows the Run.
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [runId, workflows]);
+  const shown = drawn?.runId === runId ? drawn.value : undefined;
+  // Undefined until the engine answers; null when the Workflow can't be read back.
+  const workflow: Workflow | null | undefined = shown?.workflow;
+  const changedSince = shown?.changedSince ?? false;
 
   const [failure, setFailure] = useState<{ runId: string; message: string } | null>(null);
   async function act(action: () => Promise<unknown>) {
@@ -76,6 +90,7 @@ export function useRun(runId: string) {
     model: reduceRun(events),
     run: loaded?.run,
     workflow,
+    changedSince,
     actions,
     actionError: failure?.runId === runId ? failure.message : null,
   };

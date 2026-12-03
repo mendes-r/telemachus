@@ -4,6 +4,7 @@ import {
   addEval,
   addInput,
   addStep,
+  evalIdProblem,
   parseJsonSchemaText,
   parsePaths,
   patchEval,
@@ -91,6 +92,15 @@ describe("Step panel state", () => {
     expect(stepA(w).evals[0]).toMatchObject({ type: "judge", rubric: "Is it kind?" });
     w = removeEval(w, "a", ids[0]!);
     expect(stepA(w).evals.map((e) => e.id)).toEqual([ids[1]]);
+  });
+
+  it("says why an Eval id can't be applied", () => {
+    const w = addEval(addEval(wf(), "a"), "a");
+    const [a, b] = stepA(w).evals.map((e) => e.id);
+    expect(evalIdProblem(w, "a", a!, "")).toBe("An Eval id can't be empty.");
+    expect(evalIdProblem(w, "a", a!, b!)).toBe(`Another Eval on this Step is already called "${b}".`);
+    expect(evalIdProblem(w, "a", a!, a!)).toBeNull();
+    expect(evalIdProblem(w, "a", a!, "renamed")).toBeNull();
   });
 });
 

@@ -6,14 +6,16 @@ Needs a new engine call that reads a Workflow file at a commit (the **Run** reco
 
 **Blocked by:** none
 
-**Status:** open
+**Status:** resolved
 
-- [ ] The engine can return a Workflow as of a **Workflow Version**
-- [ ] The Run view draws that Workflow for a **Run** with a **Workflow Version**
-- [ ] A **Draft Run** has a defined behaviour, covered by a test
-- [ ] If the file changed since, the view says so rather than drawing it silently
-- [ ] A **Run** whose Workflow was deleted still shows its graph
+- [x] The engine can return a Workflow as of a **Workflow Version**
+- [x] The Run view draws that Workflow for a **Run** with a **Workflow Version**
+- [x] A **Draft Run** has a defined behaviour, covered by a test
+- [x] If the file changed since, the view says so rather than drawing it silently
+- [x] A **Run** whose Workflow was deleted still shows its graph
 
 ## Comments
 
-`findRunWorkflow()` in `src/ui/run-model.ts` is the one place that picks the Workflow, so the UI change is confined to it and `useRun`. A client-side "changed since" flag was rejected: `WorkflowEntry` carries no version, and adding one would mean a `git status` and `git log` per Workflow on every list and every live push.
+Decision for **Draft Runs**: snapshot the Workflow into the Run record at start (`draftWorkflow`). Every other Run reads its file back from its **Workflow Version** with `git show`, and the Run records the file's path (`workflowFile`) for that.
+
+The "changed since" check is made on the server, in `runWorkflow` in `src/engine/index.ts`, by comparing the file's current version with the Run's. A client-side flag was rejected earlier: `WorkflowEntry` carries no version, and adding one would mean a `git status` and `git log` per Workflow on every list and every live push. The Run view fetches `GET /api/runs/:id/workflow` and refetches it when the Workflow list changes.
