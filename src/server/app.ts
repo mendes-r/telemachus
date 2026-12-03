@@ -77,6 +77,9 @@ export function createApp(engine: Engine): Hono {
     });
   });
   app.get("/api/runs", async (c) => c.json(await engine.listRuns()));
+  // One `runs` event, carrying the whole history, per Run that starts, pauses, finishes, is cancelled or discarded.
+  // Registered before /api/runs/:id, which would otherwise take "events" for a Run id.
+  app.get("/api/runs/events", (c) => sse(c, "runs", (listener) => engine.onRunsChange(listener)));
   app.get("/api/runs/:id", async (c) => {
     const run = await engine.getRun(c.req.param("id"));
     return run ? c.json(run) : c.json({ error: "No such Run" }, 404);
