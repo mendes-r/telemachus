@@ -15,7 +15,6 @@ export function InventoryScreen() {
   if (!inventory) return <p>Loading inventory...</p>;
   return (
     <section aria-label="Inventory">
-      <h2>Inventory</h2>
       <h3>AGENTS.md (Workspace Context)</h3>
       {inventory.agentsMd.length === 0 ? (
         <p>No AGENTS.md found in this Workspace.</p>
