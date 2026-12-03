@@ -1,4 +1,4 @@
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage, AIMessageChunk } from "@langchain/core/messages";
 import { afterEach, describe, expect, it } from "vitest";
 import { openEngine, type Engine, type RunEvent, type RunRecord, type WorkflowEntry } from "../../src/engine/index.js";
 import { findRunWorkflow, reduceRun, runDetails } from "../../src/ui/run-model.js";
@@ -115,6 +115,32 @@ describe("reduceRun", () => {
     expect(model.phase).toBe("paused");
     expect(model.pending).toMatchObject({ output: "v2" });
     expect(model.events.filter((e) => e.type === "approval-decided")).toHaveLength(1);
+  });
+
+  it("is paused with nothing to approve when a Step runs out of attempts and pauses the Run", () => {
+    const model = reduceRun([
+      started("a"),
+      { type: "attempt-failed", step: "a", attempt: 1, maxAttempts: 1, errors: ["bad"], output: "x" },
+      { type: "run-paused", step: "a", reason: "Step a ran out of attempts" },
+    ]);
+    expect(model).toMatchObject({ phase: "paused", status: "paused", pending: undefined });
+    expect(model.paused).toMatchObject({ step: "a" });
+    expect(model.stepStatus).toEqual({ a: "waiting" });
+  });
+
+  it("does not take an earlier approval request for the pause a later Step ends in", () => {
+    const model = reduceRun([
+      started("a"),
+      output("a", "A"),
+      requested("a", "A"),
+      paused("a"),
+      decided("a", "approved"),
+      started("b"),
+      { type: "attempt-failed", step: "b", attempt: 1, maxAttempts: 1, errors: ["bad"], output: "x" },
+      { type: "run-paused", step: "b", reason: "Step b ran out of attempts" },
+    ]);
+    expect(model).toMatchObject({ phase: "paused", pending: undefined });
+    expect(model.paused).toMatchObject({ step: "b" });
   });
 
   it("is finished, not paused, when the Run is cancelled while paused", () => {
@@ -250,6 +276,38 @@ transitions:
     expect(model).toMatchObject({ phase: "finished", status: done.status, pending: undefined });
     expect(lastOutputs(done)).toEqual(done.outputs);
     expect(model.events.filter((e) => e.type === "approval-decided")).toHaveLength(done.approvals.length);
+  });
+
+  it("agrees on a Run paused because a Step ran out of attempts: nothing to approve, and it can be cancelled", async () => {
+    ws = createFixtureWorkspace({
+      ".telemachus/workflows/g.yaml": `
+name: Guarded
+steps:
+  - id: a
+    instruction: Extract.
+    maxAttempts: 1
+    onExhausted: pause
+    model: { name: m-a }
+    output: { type: json, schema: { type: object, properties: { title: { type: string } }, required: [title] } }
+  - { id: b, instruction: Use it., model: { name: m-b } }
+transitions:
+  - { from: a, to: b, guard: { type: output-schema } }
+`,
+    });
+    const bad = new AIMessageChunk({ content: "", tool_calls: [{ name: "extract", args: { title: 42 }, id: "t" }] });
+    engine = await openEngine({
+      workspaceDir: ws.dir,
+      env: { ANTHROPIC_API_KEY: "k" },
+      chatModelFactory: () => new ScriptedChatModel([bad]),
+    });
+    const record = await (await engine.startRun("g", {})).done;
+    expect(record.status).toBe("paused");
+    expect(record.pendingApproval).toBeUndefined();
+    expect(reduceRun(record.events)).toMatchObject({ phase: "paused", pending: undefined });
+
+    const cancelled = await engine.cancelRun(record.id);
+    expect(cancelled.status).toBe("cancelled");
+    expect(reduceRun(cancelled.events)).toMatchObject({ phase: "finished", status: "cancelled" });
   });
 
   it("agrees on a Run cancelled while it waits for approval", async () => {

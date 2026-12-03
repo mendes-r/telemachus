@@ -244,7 +244,8 @@ export function RunView({ runId }: { runId: string }) {
           )
         ) : pending ? (
           <ApprovalControls actions={actions} />
-        ) : model.phase === "live" ? (
+        ) : model.phase === "live" || model.phase === "paused" ? (
+          // A pause with an Output pending is handled above. Any other pause has nothing to approve; it can be cancelled.
           <button type="button" className="action-pill" onClick={() => void actions.cancel()}>
             Cancel Run
           </button>

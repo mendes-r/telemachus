@@ -120,6 +120,25 @@ test("each Step shows its own JSON schema, not the one last typed for another", 
   await expect(page.getByRole("textbox", { name: "JSON schema" })).toHaveValue(/First/);
 });
 
+test("a Run paused because a Step ran out of attempts has nothing to approve and can be cancelled", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Start Run", exact: true }).click();
+  await page.getByRole("button", { name: "Stuck" }).click();
+  await page.getByRole("form", { name: "Run Inputs" }).getByRole("button", { name: "Start Run" }).click();
+
+  await expect(page.getByText(/Paused at a:/)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Pending approval" })).toHaveCount(0);
+  const actions = page.getByRole("toolbar", { name: "Run actions" });
+  await expect(actions.getByRole("button", { name: "Approve" })).toHaveCount(0);
+
+  await actions.getByRole("button", { name: "Cancel Run" }).click();
+  await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("cancelled");
+  await expect(page.getByText(/Paused at a:/)).toHaveCount(0);
+});
+
 test("a Run pauses at an approval Guard and completes after approval", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Run", exact: true }).click();

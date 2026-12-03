@@ -62,7 +62,10 @@ export function reduceRun(events: RunEvent[]): RunModel {
     !events.slice(lastPause).some((e) => e.type === "approval-decided")
       ? lastPauseEvent
       : undefined;
-  const pending = paused ? events.findLast((e) => e.type === "approval-requested") : undefined;
+  // An approval pause announces the Output and then the pause, one after the other. Any other pause (a Step out of
+  // attempts) has nothing to approve, even if an earlier Step asked for approval.
+  const beforePause = lastPause > 0 ? events[lastPause - 1] : undefined;
+  const pending = paused && beforePause?.type === "approval-requested" ? beforePause : undefined;
 
   // The path taken: one entry per visit, so a Step reached again by a loop appears again.
   const visits: Visit[] = [];
