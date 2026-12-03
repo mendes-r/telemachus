@@ -1,0 +1,81 @@
+import { useEffect, useState } from "react";
+import type { RunEvent, RunRecord } from "../engine/index.js";
+import type { Workflow } from "../engine/workflow-schema.js";
+import { api, errorMessage } from "./api.js";
+import { findRunWorkflow, reduceRun } from "./run-model.js";
+
+/** What the Operator can do to a Run. Each resolves true when it worked; on failure the reason is `actionError`. */
+export interface RunActions {
+  approve(): Promise<boolean>;
+  reject(comment: string): Promise<boolean>;
+  cancel(): Promise<boolean>;
+}
+
+const NO_EVENTS: RunEvent[] = [];
+
+/**
+ * Follows one Run: its events as a RunModel, its record for the header, the Workflow it came from, and the Operator's
+ * actions. After an action the stream is reopened by itself, because a Run's stream ends when it pauses or finishes and
+ * the action is what sets it going again.
+ */
+export function useRun(runId: string) {
+  const [generation, setGeneration] = useState(0);
+  const streamKey = `${runId}:${generation}`;
+
+  // State belongs to the stream or Run it was loaded for; a change of key reads as empty until the replay arrives.
+  const [stream, setStream] = useState<{ key: string; events: RunEvent[] }>({ key: streamKey, events: NO_EVENTS });
+  useEffect(() => {
+    const stop = api.runs.events(runId, (event) => {
+      setStream((s) => ({ key: streamKey, events: s.key === streamKey ? [...s.events, event] : [event] }));
+      // Not on run-paused: a replayed pause may be followed by a decision. The server ends the stream itself.
+      if (event.type === "run-finished") stop();
+    });
+    return stop;
+  }, [runId, streamKey]);
+  const events = stream.key === streamKey ? stream.events : NO_EVENTS;
+
+  // undefined until looked up; the Workflow is null when it is no longer in the Workspace.
+  const [header, setHeader] = useState<{ runId: string; run: RunRecord; workflow?: Workflow | null }>();
+  useEffect(() => {
+    let current = true;
+    api.runs
+      .get(runId)
+      .then(async (run) => {
+        if (current) setHeader({ runId, run });
+        const entries = await api.workflows.list();
+        if (current) setHeader({ runId, run, workflow: findRunWorkflow(entries, run) });
+      })
+      // The header and graph are optional: the event stream still shows the Run.
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [runId]);
+  const loaded = header?.runId === runId ? header : undefined;
+
+  const [failure, setFailure] = useState<{ runId: string; message: string } | null>(null);
+  async function act(action: () => Promise<unknown>) {
+    try {
+      await action();
+      setFailure(null);
+      setGeneration((n) => n + 1);
+      return true;
+    } catch (e) {
+      setFailure({ runId, message: errorMessage(e) });
+      return false;
+    }
+  }
+  const actions: RunActions = {
+    approve: () => act(() => api.runs.approve(runId)),
+    reject: (comment) => act(() => api.runs.reject(runId, comment)),
+    cancel: () => act(() => api.runs.cancel(runId)),
+  };
+
+  return {
+    model: reduceRun(events),
+    run: loaded?.run,
+    workflow: loaded?.workflow,
+    actions,
+    actionError: failure?.runId === runId ? failure.message : null,
+  };
+}

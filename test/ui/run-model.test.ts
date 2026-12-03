@@ -1,0 +1,264 @@
+import { AIMessage } from "@langchain/core/messages";
+import { afterEach, describe, expect, it } from "vitest";
+import { openEngine, type Engine, type RunEvent, type RunRecord, type WorkflowEntry } from "../../src/engine/index.js";
+import { findRunWorkflow, reduceRun, runDetails } from "../../src/ui/run-model.js";
+import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
+import { ScriptedChatModel } from "../support/scripted-chat-model.js";
+
+const measure = (n: number) => ({
+  inputTokens: n,
+  outputTokens: n * 2,
+  costUsd: n / 100,
+  latencyMs: n * 10,
+  attempts: 1,
+});
+const started = (step: string): RunEvent => ({ type: "step-started", step });
+const output = (step: string, text: string): RunEvent => ({ type: "step-output", step, output: text });
+const requested = (step: string, text: string): RunEvent => ({ type: "approval-requested", step, output: text });
+const paused = (step: string): RunEvent => ({ type: "run-paused", step, reason: "waiting for approval" });
+const decided = (step: string, decision: "approved" | "rejected", comment?: string): RunEvent => ({
+  type: "approval-decided",
+  step,
+  decision,
+  comment,
+});
+const finished = (status: "succeeded" | "failed" | "cancelled", error?: string): RunEvent => ({
+  type: "run-finished",
+  status,
+  error,
+});
+
+describe("reduceRun", () => {
+  it("is loading, and reads as running, until the first event arrives", () => {
+    const model = reduceRun([]);
+    expect(model).toMatchObject({ phase: "loading", status: "running", visits: [], stepStatus: {} });
+  });
+
+  it("follows a Run that is still going: the visited Step is active and shows as running", () => {
+    const model = reduceRun([{ type: "run-started" }, started("a")]);
+    expect(model).toMatchObject({ phase: "live", status: "running" });
+    expect(model.visits).toEqual([{ id: "a", visit: 1, state: "active" }]);
+    expect(model.stepStatus).toEqual({ a: "running" });
+  });
+
+  it("follows a Run to success: every Step with Output succeeded", () => {
+    const model = reduceRun([
+      { type: "run-started" },
+      started("a"),
+      output("a", "A"),
+      started("b"),
+      output("b", "B"),
+      finished("succeeded"),
+    ]);
+    expect(model).toMatchObject({ phase: "finished", status: "succeeded" });
+    expect(model.visits.map((v) => [v.id, v.state, v.output])).toEqual([
+      ["a", "done", "A"],
+      ["b", "done", "B"],
+    ]);
+    expect(model.stepStatus).toEqual({ a: "succeeded", b: "succeeded" });
+  });
+
+  it("counts a Step reached again by a loop as another visit", () => {
+    const model = reduceRun([
+      started("a"),
+      output("a", "1"),
+      started("b"),
+      output("b", "x"),
+      started("a"),
+      output("a", "2"),
+      finished("succeeded"),
+    ]);
+    expect(model.visits.map((v) => [v.id, v.visit, v.output])).toEqual([
+      ["a", 1, "1"],
+      ["b", 1, "x"],
+      ["a", 2, "2"],
+    ]);
+  });
+
+  it("pauses at an approval Guard with the Step's Output pending and the Step waiting", () => {
+    const model = reduceRun([
+      started("draft"),
+      output("draft", "Draft v1"),
+      requested("draft", "Draft v1"),
+      paused("draft"),
+    ]);
+    expect(model).toMatchObject({ phase: "paused", status: "paused" });
+    expect(model.pending).toMatchObject({ step: "draft", output: "Draft v1" });
+    expect(model.paused).toMatchObject({ step: "draft" });
+    expect(model.stepStatus).toEqual({ draft: "waiting" });
+  });
+
+  it("is live again once the Operator approves, and no longer pending", () => {
+    const model = reduceRun([
+      started("draft"),
+      output("draft", "Draft v1"),
+      requested("draft", "Draft v1"),
+      paused("draft"),
+      decided("draft", "approved"),
+      started("publish"),
+    ]);
+    expect(model).toMatchObject({ phase: "live", status: "running", pending: undefined, paused: undefined });
+    expect(model.stepStatus).toEqual({ draft: "succeeded", publish: "running" });
+  });
+
+  it("pauses again after a rejection, with the new Output pending", () => {
+    const model = reduceRun([
+      started("draft"),
+      output("draft", "v1"),
+      requested("draft", "v1"),
+      paused("draft"),
+      decided("draft", "rejected", "Too long"),
+      output("draft", "v2"),
+      requested("draft", "v2"),
+      paused("draft"),
+    ]);
+    expect(model.phase).toBe("paused");
+    expect(model.pending).toMatchObject({ output: "v2" });
+    expect(model.events.filter((e) => e.type === "approval-decided")).toHaveLength(1);
+  });
+
+  it("is finished, not paused, when the Run is cancelled while paused", () => {
+    const model = reduceRun([
+      started("draft"),
+      output("draft", "v1"),
+      requested("draft", "v1"),
+      paused("draft"),
+      finished("cancelled"),
+    ]);
+    expect(model).toMatchObject({ phase: "finished", status: "cancelled", paused: undefined, pending: undefined });
+    expect(model.stepStatus).toEqual({ draft: "succeeded" });
+  });
+
+  it("shows a Step that never produced Output as failed when the Run failed, and as not started when cancelled", () => {
+    const failed = reduceRun([started("a"), finished("failed", "boom")]);
+    expect(failed.stepStatus).toEqual({ a: "failed" });
+    expect(failed.finished?.error).toBe("boom");
+    expect(reduceRun([started("a"), finished("cancelled")]).stepStatus).toEqual({ a: "not-started" });
+  });
+
+  it("gives the same model for the same events, however they were delivered", () => {
+    const events: RunEvent[] = [started("a"), output("a", "A"), requested("a", "A"), paused("a")];
+    const incremental = events.map((_, i) => reduceRun(events.slice(0, i + 1))).at(-1);
+    expect(incremental).toEqual(reduceRun(events));
+  });
+});
+
+describe("runDetails", () => {
+  const events: RunEvent[] = [
+    started("a"),
+    { type: "activity", step: "a", text: "Hel" },
+    { type: "activity", step: "a", text: "lo" },
+    { type: "step-measured", step: "a", measure: measure(1) },
+    { type: "skill-loaded", step: "a", skill: "style", how: "required" },
+    output("a", "A"),
+    started("b"),
+    { type: "activity", step: "b", text: "World" },
+    { type: "attempt-failed", step: "b", attempt: 1, maxAttempts: 2, errors: ["bad"], output: "x" },
+    { type: "step-measured", step: "b", measure: measure(2) },
+    { type: "step-scored", step: "b", result: { id: "tone", score: 0.5 } },
+    output("b", "B"),
+    finished("succeeded"),
+  ];
+  const model = reduceRun(events);
+
+  it("covers the whole Run, with the model's text in order and totals summed", () => {
+    const d = runDetails(model, null);
+    expect(d.activity).toBe("HelloWorld");
+    expect(d.visits.map((v) => v.id)).toEqual(["a", "b"]);
+    expect(d.measured).toHaveLength(2);
+    expect(d.total).toEqual({ inputTokens: 3, outputTokens: 6, costUsd: 0.03, latencyMs: 30, attempts: 2 });
+    expect(d.failedAttempts).toHaveLength(1);
+    expect(d.scores).toHaveLength(1);
+    expect(d.skillsLoaded).toHaveLength(1);
+  });
+
+  it("narrows every list to one Step", () => {
+    const d = runDetails(model, "b");
+    expect(d.activity).toBe("World");
+    expect(d.visits.map((v) => v.id)).toEqual(["b"]);
+    expect(d.measured.map((e) => e.step)).toEqual(["b"]);
+    expect(d.skillsLoaded).toEqual([]);
+    expect(d.failedAttempts).toHaveLength(1);
+  });
+});
+
+describe("findRunWorkflow", () => {
+  const entry = (id: string, name: string): WorkflowEntry => ({
+    id,
+    valid: true,
+    workflow: { name, inputs: [], steps: [], transitions: [] } as unknown as NonNullable<WorkflowEntry["workflow"]>,
+  });
+
+  it("finds the Workflow by id, even when two Workflows share a name", () => {
+    const entries = [entry("first", "Release"), entry("second", "Release")];
+    expect(findRunWorkflow(entries, { workflowId: "second" })).toBe(entries[1].workflow);
+  });
+
+  it("still finds a Workflow that has been renamed since the Run", () => {
+    expect(findRunWorkflow([entry("w", "New name")], { workflowId: "w" })?.name).toBe("New name");
+  });
+
+  it("is null when the Workflow is no longer in the Workspace", () => {
+    expect(findRunWorkflow([entry("w", "W")], { workflowId: "gone" })).toBeNull();
+  });
+});
+
+describe("reduceRun against the engine's own Run record", () => {
+  let ws: FixtureWorkspace;
+  let engine: Engine;
+  afterEach(async () => {
+    await engine?.close();
+    ws?.cleanup();
+  });
+
+  const say = (s: string) => new AIMessage(s);
+  const WORKFLOW = `
+name: Approved
+steps:
+  - { id: draft, instruction: Draft it., maxAttempts: 3, model: { name: m-draft } }
+  - { id: publish, instruction: Publish it., model: { name: m-publish } }
+transitions:
+  - { from: draft, to: publish, guard: { type: operator-approval } }
+`;
+  async function open(draft: ScriptedChatModel, publish: ScriptedChatModel) {
+    ws = createFixtureWorkspace({ ".telemachus/workflows/a.yaml": WORKFLOW });
+    engine = await openEngine({
+      workspaceDir: ws.dir,
+      env: { ANTHROPIC_API_KEY: "k" },
+      chatModelFactory: (spec) => (spec.model === "m-draft" ? draft : publish),
+    });
+  }
+
+  /** The last Output of each Step the model shows, which is what the record keeps in `outputs`. */
+  const lastOutputs = (record: RunRecord) =>
+    Object.fromEntries(
+      reduceRun(record.events).visits.flatMap((v) => (v.output === undefined ? [] : [[v.id, v.output]])),
+    );
+
+  it("agrees on a Run paused at approval, after a rejection, and on completion", async () => {
+    await open(new ScriptedChatModel([say("Draft v1"), say("Draft v2")]), new ScriptedChatModel([say("published")]));
+
+    const first = await (await engine.startRun("a", {})).done;
+    expect(reduceRun(first.events)).toMatchObject({ phase: "paused", pending: first.pendingApproval });
+
+    const second = await (await engine.rejectRun(first.id, "Too long")).done;
+    expect(second.pendingApproval).toEqual({ step: "draft", output: "Draft v2" });
+    expect(reduceRun(second.events)).toMatchObject({ phase: "paused", pending: second.pendingApproval });
+
+    const done = await (await engine.approveRun(first.id)).done;
+    const model = reduceRun(done.events);
+    expect(model).toMatchObject({ phase: "finished", status: done.status, pending: undefined });
+    expect(lastOutputs(done)).toEqual(done.outputs);
+    expect(model.events.filter((e) => e.type === "approval-decided")).toHaveLength(done.approvals.length);
+  });
+
+  it("agrees on a Run cancelled while it waits for approval", async () => {
+    await open(new ScriptedChatModel([say("Draft v1")]), new ScriptedChatModel([]));
+    const paused = await (await engine.startRun("a", {})).done;
+    const cancelled = await engine.cancelRun(paused.id);
+
+    const model = reduceRun((await engine.getRun(paused.id))!.events);
+    expect(cancelled.status).toBe("cancelled");
+    expect(model).toMatchObject({ phase: "finished", status: cancelled.status, paused: undefined, pending: undefined });
+  });
+});
