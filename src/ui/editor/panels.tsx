@@ -68,7 +68,7 @@ export function StepPanel({
       <legend>{title} Skills</legend>
       {inventory && skills.length === 0 && <p>No Skills in the Inventory.</p>}
       {skills.map((s) => (
-        <label key={s.name} style={{ display: "block" }} title={s.description}>
+        <label key={s.name} className="block" title={s.description}>
           <input
             type="checkbox"
             checked={step.skills[kind].includes(s.name)}
@@ -79,7 +79,7 @@ export function StepPanel({
         </label>
       ))}
       {unknownSkills(kind).map((n) => (
-        <label key={n} style={{ display: "block" }}>
+        <label key={n} className="block">
           <input
             type="checkbox"
             checked
@@ -136,7 +136,7 @@ export function StepPanel({
               {o.note ? ` (${o.note})` : ""}
             </p>
           ) : (
-            <label key={`${o.server}/${o.tool}`} style={{ display: "block" }}>
+            <label key={`${o.server}/${o.tool}`} className="block">
               <input
                 type="checkbox"
                 checked={step.mcpTools.some((t) => t.server === o.server && t.tool === o.tool)}
@@ -149,7 +149,7 @@ export function StepPanel({
           ),
         )}
         {unknownTools.map((t) => (
-          <label key={`${t.server}/${t.tool}`} style={{ display: "block" }}>
+          <label key={`${t.server}/${t.tool}`} className="block">
             <input type="checkbox" checked onChange={() => onChange(form.toggleMcpTool(workflow, step.id, t, false))} />{" "}
             {t.server} / {t.tool} <strong>(not available in the Inventory)</strong>
           </label>
@@ -257,7 +257,7 @@ export function StepPanel({
         <legend>Outputs read by name</legend>
         {others.length === 0 && <p>No other Steps.</p>}
         {others.map((o) => (
-          <label key={o.id} style={{ display: "block" }}>
+          <label key={o.id} className="block">
             <input
               type="checkbox"
               checked={step.reads.includes(o.id)}
@@ -269,7 +269,7 @@ export function StepPanel({
         {step.reads
           .filter((r) => !others.some((o) => o.id === r))
           .map((r) => (
-            <label key={r} style={{ display: "block" }}>
+            <label key={r} className="block">
               <input type="checkbox" checked onChange={() => onChange(form.toggleRead(workflow, step.id, r, false))} />{" "}
               {r} <strong>(no such Step)</strong>
             </label>

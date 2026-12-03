@@ -17,31 +17,63 @@ import { useMemo } from "react";
 import type { WorkflowProblem } from "../../engine/validation.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
 
-type StepNodeData = { label: string; instruction: string; model: string; problems: string[] };
+export type StepStatus = "not-started" | "running" | "waiting" | "succeeded" | "failed";
+
+const STATUS: Record<StepStatus, { label: string; icon: string }> = {
+  "not-started": {
+    label: "Not started",
+    icon: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z",
+  },
+  running: { label: "Running", icon: "M12 2a10 10 0 1 0 10 10h-3a7 7 0 1 1-7-7V2z" },
+  waiting: { label: "Waiting for approval", icon: "M6 4h4v16H6zm8 0h4v16h-4z" },
+  succeeded: { label: "Succeeded", icon: "M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z" },
+  failed: {
+    label: "Failed",
+    icon: "M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z",
+  },
+};
+
+type StepNodeData = {
+  label: string;
+  instruction: string;
+  model: string;
+  problems: string[];
+  status?: StepStatus;
+};
 
 function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
   return (
     <div
       data-testid={`step-${data.label}`}
-      style={{
-        background: "#fff",
-        color: "#111",
-        border: `2px solid ${data.problems.length ? "#c0392b" : selected ? "#2563eb" : "#888"}`,
-        borderRadius: 6,
-        padding: 8,
-        width: 200,
-        fontSize: 12,
-      }}
+      className={`step-node${data.problems.length ? " has-problems" : ""}${selected ? " selected" : ""}${data.status ? ` step-status-${data.status}` : ""}`}
     >
       <Handle type="target" position={Position.Left} />
-      <strong>{data.label}</strong>
+      <strong>
+        {data.problems.length > 0 && (
+          <svg
+            className="step-node-warning"
+            role="img"
+            aria-label="Has validation problems"
+            viewBox="0 0 24 24"
+            width="14"
+            height="14"
+            fill="currentColor"
+          >
+            <path d="M12 2 1 21h22L12 2zm-1 7h2v6h-2V9zm0 8h2v2h-2v-2z" />
+          </svg>
+        )}{" "}
+        {data.label}
+      </strong>
       <div>{data.model}</div>
-      <div style={{ color: "#555", maxHeight: 36, overflow: "hidden" }}>{data.instruction}</div>
-      {data.problems.map((p) => (
-        <div key={p} role="alert" style={{ color: "#c0392b" }}>
-          {p}
+      {data.status && (
+        <div className={`step-node-status status-${data.status}`}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+            <path d={STATUS[data.status].icon} />
+          </svg>{" "}
+          {STATUS[data.status].label}
         </div>
-      ))}
+      )}
+      <div className="step-node-instruction">{data.instruction}</div>
       <Handle type="source" position={Position.Right} />
     </div>
   );
@@ -80,6 +112,8 @@ export interface CanvasProps {
   readOnly?: boolean;
   selectedStep?: string | null;
   selectedTransition?: string | null;
+  /** Status of each Step, shown on the Step when given (a Run's graph). */
+  stepStatus?: Record<string, StepStatus>;
   onChange?: (workflow: Workflow) => void;
   onSelect?: (selection: { step?: string; transition?: string } | null) => void;
 }
@@ -98,6 +132,7 @@ export function WorkflowCanvas(props: CanvasProps) {
       instruction: s.instruction,
       model: s.model.name,
       problems: problems.filter((p) => p.step === s.id).map((p) => p.message),
+      status: props.stepStatus?.[s.id],
     },
   }));
   const edges: Edge[] = workflow.transitions.map((t) => {
@@ -116,8 +151,7 @@ export function WorkflowCanvas(props: CanvasProps) {
       label: label || undefined,
       selected: props.selectedTransition === id,
       markerEnd: { type: MarkerType.ArrowClosed },
-      style: issues.length ? { stroke: "#c0392b" } : undefined,
-      labelStyle: issues.length ? { fill: "#c0392b" } : undefined,
+      className: issues.length ? "has-problems" : undefined,
     };
   });
 
@@ -158,11 +192,7 @@ export function WorkflowCanvas(props: CanvasProps) {
   };
 
   return (
-    <div
-      style={{ width: "100%", height: 420, border: "1px solid #ccc" }}
-      aria-label="Workflow canvas"
-      data-readonly={readOnly}
-    >
+    <div className="canvas" aria-label="Workflow canvas" data-readonly={readOnly}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -171,6 +201,7 @@ export function WorkflowCanvas(props: CanvasProps) {
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
         onPaneClick={() => onSelect?.(null)}
+        onNodeClick={readOnly ? (_, node) => onSelect?.({ step: node.id }) : undefined}
         nodesDraggable={!readOnly}
         nodesConnectable={!readOnly}
         elementsSelectable={!readOnly}

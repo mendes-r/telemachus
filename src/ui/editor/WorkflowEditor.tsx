@@ -3,14 +3,38 @@ import type { ValidationResult, WorkflowProblem } from "../../engine/validation.
 import type { Workflow } from "../../engine/workflow-schema.js";
 import type { WorkflowEntry } from "../../engine/workflows.js";
 import type { Inventory } from "../../engine/index.js";
+import { ActionBar, ActionCircle } from "../action-bar.js";
+import { BuilderIllustration, EmptyState } from "../empty-state.js";
+import { Dock } from "../dock.js";
+import { InventoryScreen } from "../inventory.js";
 import { edgeId, WorkflowCanvas } from "./canvas.js";
 import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
+import { WorkflowSwitcher } from "./workflow-switcher.js";
 
 const json = (method: string, body?: unknown): RequestInit => ({
   method,
   headers: { "content-type": "application/json" },
   body: body === undefined ? undefined : JSON.stringify(body),
 });
+
+const InventoryIcon = (
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
+    <path d="M3 7h18v13H3zM8 7V4h8v3" />
+  </svg>
+);
+const icon = (d: string) => (
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
+    <path d={d} />
+  </svg>
+);
+const AddStepIcon = icon("M12 5v14M5 12h14");
+const SaveIcon = icon("M5 3h11l3 3v15H5zM8 3v6h7V3M8 21v-7h8v7");
+const DeleteIcon = icon("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13");
+const DetailsIcon = (
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
+    <path d="M4 6h16M4 12h16M4 18h10" />
+  </svg>
+);
 
 /** Builder mode: create, open, edit, save and delete Workflows on a canvas. */
 export function WorkflowEditor() {
@@ -23,9 +47,16 @@ export function WorkflowEditor() {
   const [fileChanged, setFileChanged] = useState(false);
   const [problems, setProblems] = useState<WorkflowProblem[]>([]);
   const [selection, setSelection] = useState<{ step?: string; transition?: string } | null>(null);
-  const [newName, setNewName] = useState("");
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [message, setMessage] = useState("");
   const [inventory, setInventory] = useState<Inventory | null>(null);
+  const [band, setBand] = useState<string | null>(null);
+  const [newNameRequest, setNewNameRequest] = useState(0);
+  const select = (next: { step?: string; transition?: string } | null) => {
+    setSelection(next);
+    // Selecting a Step or Transition opens Details; clicking empty canvas leaves the dock as it is.
+    if (next) setBand("details");
+  };
 
   const validate = (id: string) =>
     fetch(`/api/workflows/${id}/validation`)
@@ -39,6 +70,7 @@ export function WorkflowEditor() {
     setFileChanged(false);
     setSelection(null);
     setMessage("");
+    setConfirmingDelete(false);
     void validate(entry.id);
   };
 
@@ -77,11 +109,8 @@ export function WorkflowEditor() {
     setDirty(true);
   };
 
-  async function create(e: React.FormEvent) {
-    e.preventDefault();
-    if (!newName.trim()) return;
-    const entry = (await (await fetch("/api/workflows", json("POST", { name: newName }))).json()) as WorkflowEntry;
-    setNewName("");
+  async function create(name: string) {
+    const entry = (await (await fetch("/api/workflows", json("POST", { name }))).json()) as WorkflowEntry;
     setEntries((l) => [...l.filter((w) => w.id !== entry.id), entry].sort((a, b) => a.id.localeCompare(b.id)));
     open(entry);
   }
@@ -94,12 +123,29 @@ export function WorkflowEditor() {
     void validate(openId);
   }
   async function remove() {
-    if (!openId || !window.confirm(`Delete Workflow "${openId}"? Its file is removed.`)) return;
+    if (!openId) return;
+    setConfirmingDelete(false);
     await fetch(`/api/workflows/${openId}`, json("DELETE"));
     setEntries((l) => l.filter((w) => w.id !== openId));
     setOpenId(null);
     setDraft(null);
   }
+
+  // Cmd+S / Ctrl+S saves the open Workflow. The listener always calls the latest save.
+  const saveRef = useRef(save);
+  useEffect(() => {
+    saveRef.current = save;
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void saveRef.current();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
 
   function addStep() {
     if (!draft) return;
@@ -126,84 +172,139 @@ export function WorkflowEditor() {
 
   const step = draft?.steps.find((s) => s.id === selection?.step);
   const transition = draft?.transitions.find((t) => edgeId(t.from, t.to) === selection?.transition);
-  const untied = problems.filter((p) => !p.step && !p.transition);
 
-  return (
-    <section aria-label="Workflow editor">
-      <h2>Workflow editor</h2>
-      <form onSubmit={create}>
-        <label>
-          New Workflow name <input value={newName} onChange={(e) => setNewName(e.target.value)} />
-        </label>
-        <button type="submit">Create Workflow</button>
-      </form>
-      {entries.length === 0 && <p>No Workflows yet. Create one above.</p>}
-      <ul>
-        {entries.map((w) => (
-          <li key={w.id}>
-            <button aria-current={w.id === openId} onClick={() => open(w)}>
-              {w.workflow?.name ?? w.id}
-            </button>
-            {!w.valid && <small> (has problems)</small>}
-          </li>
-        ))}
-      </ul>
-      {openId && !draft && (
-        <div>
-          <p role="alert">This file cannot be shown on the canvas: {current?.problems?.join("; ")}</p>
-          <button onClick={remove}>Delete Workflow</button>
-        </div>
+  const status = dirty ? "Unsaved changes" : message;
+  const openName = draft?.name ?? current?.workflow?.name ?? openId ?? "";
+
+  const details = !draft ? (
+    <p>Open a Workflow to see its settings.</p>
+  ) : (
+    <>
+      {problems.length > 0 && (
+        <ul aria-label="Validation problems" className="problem-list">
+          {problems.map((p) => (
+            <li key={p.message}>
+              {p.step ? <strong>{p.step}: </strong> : null}
+              {p.message}
+            </li>
+          ))}
+        </ul>
       )}
-      {openId && draft && (
-        <div>
+      {step && (
+        <StepPanel
+          workflow={draft}
+          inventory={inventory}
+          stepId={step.id}
+          onChange={edit}
+          onRenamed={(id) => setSelection({ step: id })}
+        />
+      )}
+      {transition && (
+        <TransitionPanel
+          workflow={draft}
+          inventory={inventory}
+          from={transition.from}
+          to={transition.to}
+          onChange={edit}
+        />
+      )}
+      {!step && !transition && (
+        <>
           <p>
             <label>
               Name <input value={draft.name} onChange={(e) => edit({ ...draft, name: e.target.value })} />
-            </label>{" "}
-            <button onClick={addStep}>Add Step</button> <button onClick={save}>Save</button>{" "}
-            <button onClick={remove}>Delete Workflow</button> {dirty ? "Unsaved changes" : message}
+            </label>
           </p>
-          {fileChanged && (
-            <p role="alert">
-              The file changed on disk. <button onClick={() => current && load(current)}>Reload from file</button>
-            </p>
-          )}
+          <WorkflowPanel workflow={draft} inventory={inventory} onChange={edit} />
+        </>
+      )}
+    </>
+  );
+
+  return (
+    <div className="dock-layout">
+      <section aria-label="Workflow editor" className="dock-content">
+        <h2>Workflow editor</h2>
+        {!openId && (
+          <EmptyState
+            illustration={<BuilderIllustration />}
+            title="No Workflow open"
+            action="New Workflow"
+            onAction={() => setNewNameRequest((n) => n + 1)}
+          />
+        )}
+        {openId && !draft && (
+          <p role="alert">This file cannot be shown on the canvas: {current?.problems?.join("; ")}</p>
+        )}
+        {openId && draft && (
           <WorkflowCanvas
             workflow={draft}
             problems={problems}
             selectedStep={selection?.step}
             selectedTransition={selection?.transition}
             onChange={edit}
-            onSelect={setSelection}
+            onSelect={select}
           />
-          {step && (
-            <StepPanel
-              workflow={draft}
-              inventory={inventory}
-              stepId={step.id}
-              onChange={edit}
-              onRenamed={(id) => setSelection({ step: id })}
-            />
+        )}
+        <ActionBar label="Workflow actions">
+          <WorkflowSwitcher
+            entries={entries.map((w) => ({ id: w.id, name: w.workflow?.name ?? w.id, valid: w.valid }))}
+            openId={openId}
+            onOpen={(id) => {
+              const entry = entries.find((w) => w.id === id);
+              if (entry) open(entry);
+            }}
+            onCreate={create}
+            focusNewName={newNameRequest}
+          />
+          {draft && <ActionCircle label="Add Step" icon={AddStepIcon} onClick={addStep} />}
+          {draft && <ActionCircle label="Save" icon={SaveIcon} onClick={() => void save()} />}
+          {openId &&
+            (confirmingDelete ? (
+              <div
+                className="delete-confirm"
+                role="group"
+                aria-label="Confirm delete"
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape") return;
+                  e.preventDefault();
+                  setConfirmingDelete(false);
+                }}
+              >
+                <span>Delete {openName}?</span>
+                <button type="button" onClick={() => void remove()}>
+                  Delete
+                </button>
+                <button type="button" autoFocus onClick={() => setConfirmingDelete(false)}>
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <ActionCircle label="Delete Workflow" icon={DeleteIcon} onClick={() => setConfirmingDelete(true)} />
+            ))}
+          {status && (
+            <span className="status-pill" role="status">
+              {status}
+            </span>
           )}
-          {transition && (
-            <TransitionPanel
-              workflow={draft}
-              inventory={inventory}
-              from={transition.from}
-              to={transition.to}
-              onChange={edit}
-            />
+          {fileChanged && (
+            <span className="status-pill" role="alert">
+              The file changed on disk.{" "}
+              <button type="button" onClick={() => current && load(current)}>
+                Reload from file
+              </button>
+            </span>
           )}
-          {!step && !transition && <WorkflowPanel workflow={draft} inventory={inventory} onChange={edit} />}
-          {untied.length > 0 && (
-            <ul aria-label="Validation problems">
-              {untied.map((p) => (
-                <li key={p.message}>{p.message}</li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </section>
+        </ActionBar>
+      </section>
+      <Dock
+        bands={[
+          { id: "inventory", label: "Inventory", icon: InventoryIcon, panel: <InventoryScreen /> },
+          { id: "details", label: "Details", icon: DetailsIcon, panel: details },
+        ]}
+        openId={band}
+        onChange={setBand}
+      />
+    </div>
   );
 }
