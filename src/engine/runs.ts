@@ -480,8 +480,11 @@ export class Runs {
   async subscribe(id: string, listener: Listener): Promise<() => void> {
     const live = this.live.get(id);
     if (live) {
-      for (const e of [...live.record.events]) listener(e);
-      if (live.record.status !== "running") return () => {}; // already announced in the replay
+      const replayed = [...live.record.events];
+      for (const e of replayed) listener(e);
+      // Already announced in the replay. A Run whose status has changed is not over until run-finished is announced:
+      // that waits on stopping MCP servers and committing the Run's branch, so a listener must still be added.
+      if (live.record.status === "paused" || replayed.some((e) => e.type === "run-finished")) return () => {};
       live.listeners.add(listener);
       return () => live.listeners.delete(listener);
     }

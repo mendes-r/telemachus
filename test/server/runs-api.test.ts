@@ -57,6 +57,31 @@ it("lists Workflows, starts a Run, streams its events over SSE and lists history
   expect(await (await app.request("/api/runs")).json()).toMatchObject([{ id, status: "succeeded" }]);
 });
 
+it("ends a Run's event stream with run-finished even when it is opened just as the Run ends", async () => {
+  const { engine, app } = await appWith({ ANTHROPIC_API_KEY: "k" });
+  let openedInTheWindow = false;
+  for (let attempt = 0; attempt < 5 && !openedInTheWindow; attempt++) {
+    const { id } = await engine.startRun("hello", { who: "Ada" });
+    // Poll until the Run's status has changed but its run-finished event has not been announced yet.
+    for (;;) {
+      const record = (await engine.getRun(id))!;
+      if (record.status !== "running") {
+        openedInTheWindow = !record.events.some((e) => e.type === "run-finished");
+        break;
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    const body = await (await app.request(`/api/runs/${id}/events`)).text();
+    const types = body
+      .split("\n")
+      .filter((l) => l.startsWith("data:"))
+      .map((l) => JSON.parse(l.slice(5)).type);
+    expect(types.at(-1), `attempt ${attempt}`).toBe("run-finished");
+    await engine.idle();
+  }
+  expect(openedInTheWindow, "never observed a Run between its status change and run-finished").toBe(true);
+});
+
 it("serves a finished Run's diff and lets the Operator discard its branch", async () => {
   ws = createFixtureWorkspace({
     ".telemachus/workflows/w.yaml":
