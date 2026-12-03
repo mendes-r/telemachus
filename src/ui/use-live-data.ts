@@ -11,6 +11,8 @@ const NONE: never[] = [];
 
 /** Every Workflow in the Workspace, live. Empty until the first list arrives. */
 export const useWorkflows = () => useStore(live.workflows) ?? NONE;
+/** The same list, but undefined until it has arrived: for a reader that must tell "none yet" from "not found". */
+export const useLoadedWorkflows = () => useStore(live.workflows);
 /** Undefined until the first Inventory arrives. */
 export const useInventory = () => useStore(live.inventory);
 /** Run history, newest first, live. Empty until the first list arrives. */
