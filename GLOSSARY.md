@@ -33,7 +33,7 @@ One node of a **Workflow**: an instruction, a model, and the skills and MCP tool
 _Avoid_: Node, stage, task, agent
 
 **Turn**:
-One model call within a **Step**, plus the tool calls it requested. A **Step** repeats Turns until it produces its **Output** or reaches its Turn limit.
+One model call within a **Step**, plus the tool calls it requested. A **Step** repeats Turns until it produces its **Output** or reaches its Turn limit, which the **Designer** sets for each **Step**. A **Step** that reaches the limit without an **Output** fails the **Run**.
 _Avoid_: Iteration, cycle, loop
 
 **Required Skill**:

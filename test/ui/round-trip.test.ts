@@ -53,6 +53,7 @@ describe("panel edits round-trip through the Workflow file", () => {
     w = form.patchStep(w, "b", {
       model: { provider: "ollama", name: "llama" },
       maxAttempts: 7,
+      maxTurns: 40,
       onExhausted: "pause",
       shell: true,
     });
