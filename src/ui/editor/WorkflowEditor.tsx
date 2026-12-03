@@ -9,7 +9,7 @@ import { Dock } from "../dock.js";
 import { InventoryScreen } from "../inventory.js";
 import { edgeId, WorkflowCanvas } from "./canvas.js";
 import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
-import { WorkflowSwitcher } from "./workflow-switcher.js";
+import { WorkflowList } from "./workflow-list.js";
 
 const json = (method: string, body?: unknown): RequestInit => ({
   method,
@@ -30,6 +30,7 @@ const icon = (d: string) => (
 const AddStepIcon = icon("M12 5v14M5 12h14");
 const SaveIcon = icon("M5 3h11l3 3v15H5zM8 3v6h7V3M8 21v-7h8v7");
 const DeleteIcon = icon("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13");
+const WorkflowsIcon = icon("M4 5h7v6H4zM13 13h7v6h-7zM11 8h3a2 2 0 0 1 2 2v3");
 const DetailsIcon = (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
     <path d="M4 6h16M4 12h16M4 18h10" />
@@ -230,7 +231,10 @@ export function WorkflowEditor() {
             illustration={<BuilderIllustration />}
             title="No Workflow open"
             action="New Workflow"
-            onAction={() => setNewNameRequest((n) => n + 1)}
+            onAction={() => {
+              setBand("workflows");
+              setNewNameRequest((n) => n + 1);
+            }}
           />
         )}
         {openId && !draft && (
@@ -247,16 +251,7 @@ export function WorkflowEditor() {
           />
         )}
         <ActionBar label="Workflow actions">
-          <WorkflowSwitcher
-            entries={entries.map((w) => ({ id: w.id, name: w.workflow?.name ?? w.id, valid: w.valid }))}
-            openId={openId}
-            onOpen={(id) => {
-              const entry = entries.find((w) => w.id === id);
-              if (entry) open(entry);
-            }}
-            onCreate={create}
-            focusNewName={newNameRequest}
-          />
+          {openName && <span className="bar-label">{openName}</span>}
           {draft && <ActionCircle label="Add Step" icon={AddStepIcon} onClick={addStep} />}
           {draft && <ActionCircle label="Save" icon={SaveIcon} onClick={() => void save()} />}
           {openId &&
@@ -299,6 +294,27 @@ export function WorkflowEditor() {
       </section>
       <Dock
         bands={[
+          {
+            id: "workflows",
+            label: "Workflows",
+            icon: WorkflowsIcon,
+            panel: (
+              <WorkflowList
+                entries={entries.map((w) => ({ id: w.id, name: w.workflow?.name ?? w.id, valid: w.valid }))}
+                openId={openId}
+                onOpen={(id) => {
+                  const entry = entries.find((w) => w.id === id);
+                  if (entry) open(entry);
+                  setBand(null);
+                }}
+                onCreate={async (name) => {
+                  await create(name);
+                  setBand(null);
+                }}
+                focusNewName={newNameRequest}
+              />
+            ),
+          },
           { id: "inventory", label: "Inventory", icon: InventoryIcon, panel: <InventoryScreen /> },
           { id: "details", label: "Details", icon: DetailsIcon, panel: details },
         ]}

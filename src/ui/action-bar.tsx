@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { BarModeToggle } from "./mode-toggle.js";
 
 export interface ActionBarProps {
   /** Accessible name of the toolbar, for example "Workflow actions". */
@@ -12,6 +13,7 @@ export function ActionBar({ label, children }: ActionBarProps) {
   return (
     <div className="action-bar-anchor">
       <div className="action-bar" role="toolbar" aria-label={label}>
+        <BarModeToggle />
         {children}
       </div>
     </div>
