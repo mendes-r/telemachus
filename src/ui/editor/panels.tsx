@@ -7,6 +7,45 @@ import { mcpToolOptions, skillOptions } from "./pickers.js";
 type Props = { workflow: Workflow; inventory: Inventory | null; onChange: (next: Workflow) => void };
 const providers = [...PROVIDERS];
 
+/**
+ * A field for a whole number of 1 or more. It keeps what is typed, applies the number once it is valid, says why while it
+ * isn't, and puts the real value back when you leave it. `scope` names what the value belongs to, so text typed for one
+ * Step is never shown for another.
+ */
+function WholeNumberField({
+  label,
+  value,
+  scope,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  scope: string;
+  onChange: (n: number) => void;
+}) {
+  const [typed, setTyped] = useState<{ scope: string; text: string } | null>(null);
+  const isValid = (text: string) => text.trim() !== "" && Number.isInteger(Number(text)) && Number(text) >= 1;
+  const text = typed?.scope === scope ? typed.text : String(value);
+  return (
+    <>
+      <label>
+        {label}{" "}
+        <input
+          inputMode="numeric"
+          value={text}
+          aria-invalid={!isValid(text)}
+          onChange={(e) => {
+            setTyped({ scope, text: e.target.value });
+            if (isValid(e.target.value)) onChange(Number(e.target.value));
+          }}
+          onBlur={() => setTyped(null)}
+        />
+      </label>
+      {!isValid(text) && <span role="alert"> Enter a whole number, 1 or more.</span>}
+    </>
+  );
+}
+
 function ModelFields({
   value,
   onChange,
@@ -287,19 +326,18 @@ export function StepPanel({
       </fieldset>
 
       <p>
-        <label>
-          Maximum attempts{" "}
-          <input
-            type="number"
-            min={1}
-            step={1}
-            value={step.maxAttempts}
-            onChange={(e) => {
-              const n = Number(e.target.value);
-              if (Number.isInteger(n) && n >= 1) patch({ maxAttempts: n });
-            }}
-          />
-        </label>{" "}
+        <WholeNumberField
+          label="Maximum attempts"
+          value={step.maxAttempts}
+          scope={step.id}
+          onChange={(n) => patch({ maxAttempts: n })}
+        />{" "}
+        <WholeNumberField
+          label="Maximum Turns"
+          value={step.maxTurns}
+          scope={step.id}
+          onChange={(n) => patch({ maxTurns: n })}
+        />{" "}
         <label>
           When attempts run out{" "}
           <select value={step.onExhausted} onChange={(e) => patch({ onExhausted: e.target.value as "fail" | "pause" })}>

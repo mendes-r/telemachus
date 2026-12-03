@@ -1,4 +1,10 @@
-import type { Eval, RunInputDecl, Step, Workflow } from "../../engine/workflow-schema.js";
+import {
+  DEFAULT_MAX_TURNS,
+  type Eval,
+  type RunInputDecl,
+  type Step,
+  type Workflow,
+} from "../../engine/workflow-schema.js";
 
 /** Pure edits behind the Step, Transition and Workflow panels. Each returns a new Workflow. */
 
@@ -155,6 +161,7 @@ export function addStep(wf: Workflow): Workflow {
     output: { type: "text" },
     evals: [],
     maxAttempts: 3,
+    maxTurns: DEFAULT_MAX_TURNS,
     onExhausted: "fail",
     skills: { required: [], available: [] },
   };
@@ -192,6 +199,7 @@ export const PANEL_FIELDS = {
     "output",
     "evals",
     "maxAttempts",
+    "maxTurns",
     "onExhausted",
     "model",
     "skills",

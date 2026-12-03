@@ -101,6 +101,38 @@ test("a Step id can be cleared and retyped, and a taken id says why it isn't app
   await expect(page.getByText('Another Step is already called "step-2".')).toHaveCount(0);
 });
 
+test("a Step's Turn limit and attempts can be cleared, retyped and saved to the file", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Workflows" }).click();
+  await page.getByLabel("New Workflow name").fill("Limits");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByTestId("step-step-1").click();
+
+  const turns = page.getByLabel("Maximum Turns");
+  await expect(turns).toHaveValue("25");
+  await turns.fill("");
+  await expect(page.getByText("Enter a whole number, 1 or more.")).toBeVisible();
+  await turns.fill("0");
+  await expect(page.getByText("Enter a whole number, 1 or more.")).toBeVisible();
+  await turns.fill("40");
+  await expect(page.getByText("Enter a whole number, 1 or more.")).toHaveCount(0);
+
+  const attempts = page.getByLabel("Maximum attempts");
+  await attempts.fill("");
+  await attempts.fill("5");
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  const file = readFileSync(join(workspaceDir(), ".telemachus/workflows/limits.yaml"), "utf8");
+  expect(file).toContain("maxTurns: 40");
+  expect(file).toContain("maxAttempts: 5");
+
+  // An invalid entry is not applied, and leaving the field puts the Step's real value back.
+  await turns.fill("0");
+  await page.getByLabel("Instruction").click();
+  await expect(turns).toHaveValue("40");
+});
+
 test("each Step shows its own JSON schema, not the one last typed for another", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Workflows" }).click();
