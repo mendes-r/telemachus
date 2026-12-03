@@ -3,6 +3,7 @@ import { ActionBar } from "./action-bar.js";
 import { Dock } from "./dock.js";
 import { WorkflowCanvas } from "./editor/canvas.js";
 import { EmptyState, RunIllustration } from "./empty-state.js";
+import { approvalsLabel } from "./mode-toggle.js";
 import { PerformanceScreen } from "./performance.js";
 import { RunView } from "./run-view.js";
 import type { RunSummary, WorkflowEntry } from "./types.js";
@@ -89,8 +90,6 @@ const svgIcon = (path: string) => (
 const StartIcon = svgIcon("M7 4l13 8-13 8z");
 const RunsIcon = svgIcon("M4 6h16M4 12h16M4 18h16");
 const PerformanceIcon = svgIcon("M4 20V10M10 20V4M16 20v-8M22 20H2");
-
-export const approvalsLabel = (n: number) => `${n} pending approval${n === 1 ? "" : "s"}`;
 
 type RunBand = "start" | "runs" | "performance";
 

@@ -200,15 +200,7 @@ export function WorkflowEditor() {
           onRenamed={(id) => setSelection({ step: id })}
         />
       )}
-      {transition && (
-        <TransitionPanel
-          workflow={draft}
-          inventory={inventory}
-          from={transition.from}
-          to={transition.to}
-          onChange={edit}
-        />
-      )}
+      {transition && <TransitionPanel workflow={draft} from={transition.from} to={transition.to} onChange={edit} />}
       {!step && !transition && (
         <>
           <p>
