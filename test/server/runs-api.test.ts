@@ -57,6 +57,34 @@ it("lists Workflows, starts a Run, streams its events over SSE and lists history
   expect(await (await app.request("/api/runs")).json()).toMatchObject([{ id, status: "succeeded" }]);
 });
 
+it("GET /api/runs/events pushes the Run history when a Run changes, and is not taken for a Run id", async () => {
+  const { app } = await appWith({ ANTHROPIC_API_KEY: "k" });
+  const res = await app.request("/api/runs/events");
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-type")).toContain("text/event-stream");
+  const reader = res.body!.getReader();
+  const started = await post(app, { workflowId: "hello", inputs: { who: "Ada" } });
+  const { id } = (await started.json()) as { id: string };
+
+  const decoder = new TextDecoder();
+  let text = "";
+  while (!(text.includes(id) && text.includes('"status":"succeeded"'))) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    text += decoder.decode(value);
+  }
+  expect(text).toContain("event: runs");
+  const lastRuns = JSON.parse(
+    text
+      .split("\n\n")
+      .filter((b) => b.includes("event: runs"))
+      .at(-1)!
+      .split("data: ")[1],
+  );
+  expect(lastRuns).toMatchObject([{ id, status: "succeeded" }]);
+  await reader.cancel();
+});
+
 it("ends a Run's event stream with run-finished even when it is opened just as the Run ends", async () => {
   const { engine, app } = await appWith({ ANTHROPIC_API_KEY: "k" });
   let openedInTheWindow = false;

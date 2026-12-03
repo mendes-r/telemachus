@@ -153,6 +153,8 @@ export class Runs {
       findShell(): string | undefined;
       /** Opens the durable graph checkpointer; called once, on first use. */
       openCheckpointer(): Checkpointer;
+      /** Called after the Run list has changed: a Run started or resumed, paused, finished, was cancelled or discarded. */
+      changed?(): void;
     },
   ) {}
 
@@ -241,6 +243,7 @@ export class Runs {
     const abort = new AbortController();
     const entry: LiveRun = { record, listeners, abort };
     this.live.set(record.id, entry);
+    this.deps.changed?.();
     const emit: Listener = (event) => {
       if (abort.signal.aborted) return; // a cancelled Run's lingering work says nothing more
       record.events.push(event);
@@ -352,6 +355,7 @@ export class Runs {
         // Not finished: the pause is already announced by "run-paused"; the checkpoint keeps the Run's state.
         await this.deps.store.save(record);
         this.live.delete(record.id);
+        this.deps.changed?.();
         return record;
       }
       record.finishedAt = new Date().toISOString();
@@ -365,6 +369,7 @@ export class Runs {
       await this.deps.store.save(record);
       await this.checkpointer().deleteThread(record.id);
       this.live.delete(record.id);
+      this.deps.changed?.();
       for (const l of listeners) l(finished);
       return record;
     })();
@@ -426,6 +431,7 @@ export class Runs {
     record.events.push({ type: "run-finished", status: "cancelled" });
     await this.deps.store.save(record);
     await this.checkpointer().deleteThread(id);
+    this.deps.changed?.();
     return record;
   }
 
@@ -465,6 +471,7 @@ export class Runs {
     await this.deps.git.discard(record);
     record.discarded = true;
     await this.deps.store.save(record);
+    this.deps.changed?.();
   }
 
   async list(): Promise<RunRecord[]> {

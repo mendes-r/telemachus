@@ -85,6 +85,11 @@ export interface Engine {
   getRun(id: string): Promise<RunRecord | undefined>;
   /** Run history, newest first. */
   listRuns(): Promise<RunRecord[]>;
+  /**
+   * Calls `listener` with the Run history whenever a Run starts or resumes, pauses, finishes, is cancelled or is
+   * discarded. Not on every event of a running Run: a Run's own events come from `subscribe`. Returns an unsubscribe function.
+   */
+  onRunsChange(listener: (runs: RunRecord[]) => void): () => void;
   /** Unified diff of a finished Run's branch against where it started. Throws EngineError if running or discarded. */
   runDiff(id: string): Promise<string>;
   /** Removes a finished Run's worktree and branch. Telemachus never merges or pushes. */
@@ -262,7 +267,32 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     }
     return { valid: entry.valid, problems: entry.issues ?? [] };
   };
+  const runListeners = new Set<(runs: RunRecord[]) => void>();
+  let publishing = false;
+  let republish = false;
+  // Changes that arrive while the list is being read are folded into one more publish, so listeners see the latest.
+  const publishRuns = async () => {
+    if (closed || runListeners.size === 0) return;
+    if (publishing) {
+      republish = true;
+      return;
+    }
+    publishing = true;
+    try {
+      do {
+        republish = false;
+        const list = await runs.list();
+        if (closed) return;
+        for (const l of [...runListeners]) l(list);
+      } while (republish);
+    } catch {
+      // A Run file vanished mid-read; the change that caused it publishes again.
+    } finally {
+      publishing = false;
+    }
+  };
   const runs = new Runs({
+    changed: () => void publishRuns(),
     store: new RunStore(workspaceDir),
     git: new WorkspaceGit(workspaceDir),
     env,
@@ -294,6 +324,10 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     startRun: (id, inputs) => runs.start(id, inputs),
     getRun: (id) => runs.get(id),
     listRuns: () => runs.list(),
+    onRunsChange(listener) {
+      runListeners.add(listener);
+      return () => void runListeners.delete(listener);
+    },
     runDiff: (id) => runs.diff(id),
     discardRun: (id) => runs.discard(id),
     pendingApprovals: async () =>
@@ -321,6 +355,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       clearTimeout(wfTimer);
       wfWatcher?.close();
       wfListeners.clear();
+      runListeners.clear();
       runs.close();
     },
   };
