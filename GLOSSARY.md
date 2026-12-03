@@ -75,3 +75,13 @@ _Avoid_: Author, admin
 **Operator**:
 The person who starts **Runs** of a **Workflow** someone else designed, and reviews their results.
 _Avoid_: User, runner
+
+### Modes
+
+**Builder mode**:
+The view for designing **Workflows**. It is a view, not a role: switching modes never changes what anyone may do.
+_Avoid_: Editor mode, design mode
+
+**Run mode**:
+The view for starting, watching and reviewing **Runs**. A **Designer** may use it as freely as an **Operator**.
+_Avoid_: Runner, runner mode, operator mode

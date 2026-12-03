@@ -207,6 +207,7 @@ export function WorkflowCanvas(props: CanvasProps) {
         elementsSelectable={!readOnly}
         deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]}
         fitView
+        fitViewOptions={{ maxZoom: 1 }}
       >
         <Background />
         <Controls showInteractive={false} />

@@ -1,38 +1,52 @@
 :root {
-  --work-area: #f7f6f2;
-  --text: #1a1d24;
-  --status-not-started: #4b5563;
-  --status-running: #1d4ed8;
-  --status-waiting: #92400e;
-  --status-succeeded: #166534;
-  --status-failed: #a93226;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --radius-panel: 16px;
-  --radius-pill: 999px;
+  --radius-panel: 0;
+  --radius-pill: 0;
+  --slide-ms: 180ms;
 }
 
+/* Builder mode: GitHub light high contrast. */
 :root[data-mode="builder"] {
-  --frame: #252b48;
-  --frame-muted: #445069;
-  --accent: #5b9a8b;
-  --primary-fill: #f7e987;
-  --on-primary: #252b48;
-  --on-frame: #f7e987;
-  --text-secondary: #445069;
-  --border: #5b9a8b;
-  --surface: #ffffff;
+  color-scheme: light;
+  --work-area: #ffffff;
+  --text: #0e1116;
+  --text-secondary: #4b535d;
+  --frame: #e0e6eb;
+  --frame-muted: #d0d7de;
+  --on-frame: #0e1116;
+  --border: #66707b;
+  --line: #66707b;
+  --surface: #d0d7de;
+  --accent: #0349b4;
+  --primary-fill: #0349b4;
+  --on-primary: #ffffff;
+  --status-not-started: #4b535d;
+  --status-running: #0349b4;
+  --status-waiting: #744500;
+  --status-succeeded: #055d20;
+  --status-failed: #a0111f;
 }
 
+/* Run mode: GitHub dark. */
 :root[data-mode="run"] {
-  --frame: #27374d;
-  --frame-muted: #526d82;
-  --accent: #526d82;
-  --primary-fill: #27374d;
-  --on-primary: #ffffff;
-  --on-frame: #ffffff;
-  --text-secondary: #3f566a;
-  --border: #9db2bf;
-  --surface: #dde6ed;
+  color-scheme: dark;
+  --work-area: #0d1117;
+  --text: #e6edf3;
+  --text-secondary: #9da7b3;
+  --frame: #161b22;
+  --frame-muted: #21262d;
+  --on-frame: #e6edf3;
+  --border: #6e7681;
+  --line: #6e7681;
+  --surface: #21262d;
+  --accent: #58a6ff;
+  --primary-fill: #3fb950;
+  --on-primary: #0d1117;
+  --status-not-started: #9da7b3;
+  --status-running: #58a6ff;
+  --status-waiting: #e3b341;
+  --status-succeeded: #3fb950;
+  --status-failed: #ff7b72;
 }
 
 * {
@@ -44,8 +58,8 @@ body {
   background: var(--work-area);
   color: var(--text);
   font-family: var(--font);
-  font-size: 1rem;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 h1,
@@ -56,30 +70,16 @@ h3 {
   margin: 0 0 0.5em;
 }
 h1 {
-  font-size: 2.75rem;
+  font-size: 18px;
   font-weight: 800;
 }
 h2 {
-  font-size: 2rem;
+  font-size: 15px;
   font-weight: 800;
 }
 h3 {
-  font-size: 1.375rem;
+  font-size: 13px;
   font-weight: 700;
-}
-
-.app-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.75rem 2rem;
-  background: var(--frame);
-  color: var(--on-frame);
-}
-.app-bar h1 {
-  margin: 0;
-  font-size: 1.5rem;
 }
 
 .app-content {
@@ -93,10 +93,13 @@ h3 {
   gap: 0.25rem;
   padding: 0.25rem;
   border-radius: var(--radius-pill);
-  background: var(--frame);
-  border: 2px solid var(--on-frame);
+  background: var(--frame-muted);
+  border: 1px solid var(--on-frame);
 }
 .mode-toggle button {
+  min-height: 24px;
+  padding: 0.1rem 0.7rem;
+  font-size: 12px;
   background: transparent;
   color: var(--on-frame);
   border-color: transparent;
@@ -122,15 +125,17 @@ button,
 input,
 select {
   border-radius: var(--radius-pill);
-  border: 2px solid var(--border);
+  border: 1px solid var(--border);
   background: var(--work-area);
-  padding: 0.35rem 1rem;
+  padding: 0.2rem 0.75rem;
+  font-size: 13px;
+  min-height: 28px;
 }
 textarea {
   border-radius: var(--radius-panel);
-  border: 2px solid var(--border);
+  border: 1px solid var(--border);
   background: var(--work-area);
-  padding: 0.5rem 0.75rem;
+  padding: 0.35rem 0.6rem;
 }
 input[type="checkbox"],
 input[type="radio"] {
@@ -155,10 +160,11 @@ button.primary {
   border-color: var(--primary-fill);
 }
 button.icon-only {
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
   padding: 0;
-  border-radius: 50%;
+  border-radius: 0;
   display: inline-grid;
   place-items: center;
 }
@@ -168,11 +174,8 @@ button:disabled {
 }
 
 :focus-visible {
-  outline: 3px solid var(--frame);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
-}
-.app-bar :focus-visible {
-  outline-color: var(--on-frame);
 }
 
 section {
@@ -183,7 +186,7 @@ label.block {
 }
 code {
   background: var(--surface);
-  border-radius: 6px;
+  border-radius: 0;
   padding: 0 0.3em;
 }
 [role="alert"] {
@@ -208,17 +211,17 @@ code {
 
 .canvas {
   width: 100%;
-  height: 420px;
-  border: 2px solid var(--border);
+  height: 360px;
+  border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   overflow: hidden;
   background: var(--work-area);
 }
 .step-node {
-  background: var(--work-area);
+  background: var(--frame);
   color: var(--text);
-  border: 2px solid var(--border);
-  border-radius: 12px;
+  border: 1px solid var(--border);
+  border-radius: 0;
   padding: 8px;
   width: 200px;
   font-size: 12px;
@@ -248,13 +251,13 @@ code {
 .dock-layout {
   display: flex;
   align-items: stretch;
-  min-height: calc(100vh - 4.5rem);
+  min-height: 100vh;
 }
 .dock-content {
   flex: 1;
   min-width: 0;
   margin: 0;
-  padding: 1.5rem 2rem 3rem;
+  padding: 1rem 1.5rem 3.5rem;
 }
 .dock {
   display: flex;
@@ -266,15 +269,17 @@ code {
 .dock-band {
   display: flex;
   flex-direction: column;
-  width: 40px;
+  width: 36px;
+  overflow: hidden;
   border-left: 1px solid var(--frame-muted);
 }
 .dock-band-button {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.75rem;
-  padding: 1rem 0;
+  gap: 0.6rem;
+  padding: 0.75rem 0;
+  min-height: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -288,17 +293,40 @@ code {
   font-weight: 700;
 }
 .badge {
-  min-width: 1.5rem;
-  padding: 0 0.4rem;
+  min-width: 1.25rem;
+  padding: 0 0.35rem;
   border-radius: var(--radius-pill);
   background: var(--on-frame);
   color: var(--frame);
-  font-size: 0.8rem;
+  font-size: 11px;
   text-align: center;
 }
 .dock-band.open {
   flex-direction: column;
-  width: 360px;
+  width: 320px;
+  animation: dock-open var(--slide-ms) ease-out;
+}
+.dock-band.open.closing {
+  animation: dock-close var(--slide-ms) ease-in forwards;
+}
+@keyframes dock-open {
+  from {
+    width: 36px;
+  }
+}
+@keyframes dock-close {
+  from {
+    width: var(--from, 320px);
+  }
+  to {
+    width: 36px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock-band.open,
+  .dock-band.open.closing {
+    animation: none;
+  }
 }
 .dock-band[data-width="wide"] {
   width: 50vw;
@@ -306,38 +334,32 @@ code {
 .dock-band.open .dock-band-button {
   flex-direction: row;
   justify-content: flex-start;
-  padding: 1rem 1.25rem;
+  padding: 0.6rem 1rem;
   width: 100%;
 }
 .dock-band.open .dock-band-label {
   writing-mode: horizontal-tb;
-  font-size: 1.25rem;
+  font-size: 15px;
 }
 .dock-panel {
   flex: 1;
-  margin: 0 0.75rem 0.75rem;
-  padding: 1rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem 1rem;
   overflow-y: auto;
-  max-height: calc(100vh - 9rem);
-  background: var(--work-area);
-  color: var(--text);
-  border-radius: var(--radius-panel);
+  max-height: calc(100vh - 3rem);
 }
 .dock :focus-visible {
   outline-color: var(--on-frame);
 }
-.dock-panel :focus-visible {
-  outline-color: var(--frame);
-}
 .problem-list {
   margin: 0 0 1rem;
   padding: 0.75rem 1rem 0.75rem 2rem;
-  border: 2px solid var(--status-failed);
+  border: 1px solid var(--status-failed);
   border-radius: var(--radius-panel);
   color: var(--status-failed);
 }
 .canvas[data-readonly="false"] {
-  height: max(420px, 65vh);
+  height: max(360px, 70vh);
 }
 .step-node-warning {
   color: var(--status-failed);
@@ -363,10 +385,10 @@ code {
 }
 .dock-panel .pinned {
   position: sticky;
-  top: -1rem;
+  top: -0.75rem;
   z-index: 1;
-  margin: -1rem -1rem 1rem;
-  padding: 1rem;
+  margin: -0.75rem -0.75rem 0.75rem;
+  padding: 0.75rem;
   background: var(--work-area);
   border-bottom: 2px solid var(--border);
 }
@@ -392,17 +414,18 @@ code {
   bottom: 0;
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.5rem 0.75rem;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
   border-radius: var(--radius-pill);
   background: var(--frame);
   color: var(--on-frame);
+  border: 1px solid var(--line);
 }
 .action-bar :focus-visible {
   outline-color: var(--on-frame);
 }
 .action-bar .action-circle,
-.action-bar .switcher-pill {
+.action-bar .bar-label-unused {
   position: relative;
   background: var(--primary-fill);
   color: var(--on-primary);
@@ -420,7 +443,7 @@ code {
   border-radius: var(--radius-pill);
   background: var(--frame);
   color: var(--on-frame);
-  font-size: 0.85rem;
+  font-size: 12px;
   pointer-events: none;
 }
 .status-pill,
@@ -430,38 +453,11 @@ code {
   gap: 0.5rem;
   padding: 0.25rem 0.75rem;
   border-radius: var(--radius-pill);
-  border: 2px solid var(--on-frame);
+  border: 1px solid var(--on-frame);
   color: var(--on-frame);
 }
 .action-bar [role="alert"] {
   color: var(--on-frame);
-}
-.switcher {
-  position: relative;
-}
-.switcher-popup {
-  position: absolute;
-  bottom: calc(100% + 0.75rem);
-  left: 0;
-  min-width: 18rem;
-  padding: 1rem;
-  border-radius: var(--radius-panel);
-  background: var(--work-area);
-  color: var(--text);
-  border: 2px solid var(--frame);
-}
-.switcher-popup ul {
-  list-style: none;
-  margin: 0 0 0.75rem;
-  padding: 0;
-  max-height: 40vh;
-  overflow-y: auto;
-}
-.switcher-popup li {
-  margin-bottom: 0.25rem;
-}
-.switcher-popup :focus-visible {
-  outline-color: var(--frame);
 }
 
 /* Run action bar */
@@ -513,21 +509,21 @@ code {
   flex-direction: column;
   align-items: center;
   gap: 1rem;
-  padding: 3rem 1rem;
+  padding: 2rem 1rem;
   text-align: center;
 }
 .empty-title {
   margin: 0;
-  font-size: 1.5rem;
+  font-size: 15px;
   font-weight: 700;
-  color: var(--frame);
+  color: var(--text);
 }
 .illustration {
-  width: min(24rem, 100%);
+  width: min(120px, 100%);
   height: auto;
 }
 .illustration .ill-frame {
-  fill: var(--frame);
+  fill: var(--frame-muted);
 }
 .illustration .ill-accent {
   fill: var(--accent);
@@ -536,11 +532,203 @@ code {
   fill: var(--primary-fill);
 }
 .illustration .ill-surface {
-  fill: var(--surface);
+  fill: var(--text-secondary);
 }
 .illustration .ill-line {
   fill: none;
-  stroke: var(--frame-muted);
+  stroke: var(--line);
   stroke-width: 6;
-  stroke-linecap: round;
+  stroke-linecap: butt;
+}
+
+/* Form alignment: label above field, every field the full width of its container. */
+.dock-panel label:not(.block),
+.workflow-list label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin-bottom: 0.6rem;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.dock-panel label:not(.block) > :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea),
+.workflow-list label > input {
+  width: 100%;
+  font-weight: 400;
+  color: var(--text);
+}
+.dock-panel label.block {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+.dock-panel fieldset {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+}
+.workflow-list li > button {
+  width: 100%;
+  text-align: left;
+  border-radius: var(--radius-panel);
+}
+.workflow-list form > button {
+  width: 100%;
+}
+.delete-confirm {
+  gap: 0.4rem;
+}
+.delete-confirm button {
+  min-height: 24px;
+  padding: 0 0.6rem;
+}
+
+.dock-band.closing[data-width="wide"] {
+  --from: 50vw;
+}
+
+/* One flat colour on the frame: dock, action bar and its popup share the frame fill, with light-on-dark tokens. */
+/* Inside the frame, fields share the frame fill so the bars stay one flat colour. */
+.dock,
+.action-bar {
+  --work-area: var(--frame);
+  --surface: var(--frame-muted);
+}
+
+.dock-panel fieldset {
+  border-color: var(--line);
+}
+.dock-panel .pinned {
+  border-bottom-color: var(--line);
+}
+.action-bar .mode-toggle {
+  border: 0;
+  background: var(--frame-muted);
+}
+.action-bar .mode-toggle button[aria-pressed="true"] {
+  background: var(--on-frame);
+  color: var(--frame);
+}
+.action-bar .mode-toggle + * {
+  margin-left: 0.25rem;
+}
+
+/* The Workflow canvas fills the content area edge to edge. */
+.canvas {
+  border: 0;
+  border-radius: 0;
+}
+.dock-content {
+  padding: 0;
+}
+.dock-content > h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  margin: 0;
+}
+.dock-content > :not(.canvas):not(.action-bar-anchor):not(h2) {
+  margin-left: 1.5rem;
+  margin-right: 1.5rem;
+}
+.dock-content > .empty-state,
+.dock-content > .run-view {
+  margin-top: 1rem;
+}
+.canvas[data-readonly="false"] {
+  flex: 1;
+  height: auto;
+  min-height: 100vh;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  min-height: 0;
+  width: 14px;
+  height: 14px;
+  accent-color: var(--on-frame);
+}
+.dock-panel fieldset {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding: 0.5rem 0 0;
+}
+
+.dock-content > section[aria-label="Run view"] {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 0;
+}
+
+.workflow-list ul {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+}
+.workflow-list li {
+  margin-bottom: 0.25rem;
+}
+.workflow-list li > button[aria-current="true"] {
+  background: var(--on-frame);
+  color: var(--frame);
+}
+.bar-label {
+  padding: 0 0.5rem;
+  font-weight: 600;
+  color: var(--on-frame);
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* React Flow chrome on the dark scheme. */
+.react-flow__controls {
+  box-shadow: none;
+}
+.react-flow__controls-button {
+  background: var(--frame);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  margin-bottom: 4px;
+  padding: 0;
+}
+.react-flow__controls-button:hover {
+  background: var(--frame-muted);
+}
+.react-flow__controls-button svg {
+  fill: currentColor;
+  max-width: 12px;
+  max-height: 12px;
+}
+.react-flow__attribution {
+  background: transparent;
+  color: var(--text-secondary);
+}
+.react-flow__attribution a {
+  color: var(--text-secondary);
+}
+.react-flow__background pattern circle {
+  fill: var(--line);
+  opacity: 0.5;
+}
+/* A checkbox sits on one line with its text. */
+.dock-panel label:has(> input[type="checkbox"]),
+.dock-panel label:has(> input[type="radio"]) {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text);
+  font-weight: 400;
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ActionBar } from "./action-bar.js";
 import { Dock } from "./dock.js";
 import { WorkflowCanvas } from "./editor/canvas.js";
 import { EmptyState, RunIllustration } from "./empty-state.js";
@@ -192,6 +193,7 @@ export function RunMode({ approvals }: { approvals: PendingApproval[] }) {
               action="Start a Run"
               onAction={() => setBand("start")}
             />
+            <ActionBar label="Run actions">{null}</ActionBar>
           </section>
         )}
       </div>

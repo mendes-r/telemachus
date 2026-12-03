@@ -1,3 +1,4 @@
+import { createContext, useContext } from "react";
 import { Badge } from "./badge.js";
 import { approvalsLabel } from "./run-mode.js";
 
@@ -24,4 +25,20 @@ export function ModeToggle({
       </button>
     </div>
   );
+}
+
+export interface ModeControl {
+  mode: Mode;
+  onChange(mode: Mode): void;
+  pendingApprovals: number;
+}
+
+/** Lets the Dock show the mode toggle without each mode passing it down. */
+export const ModeContext = createContext<ModeControl | null>(null);
+
+/** The mode toggle for the action bar, or nothing outside an app. */
+export function BarModeToggle() {
+  const ctx = useContext(ModeContext);
+  if (!ctx) return null;
+  return <ModeToggle mode={ctx.mode} onChange={ctx.onChange} pendingApprovals={ctx.pendingApprovals} />;
 }
