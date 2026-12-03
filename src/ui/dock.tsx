@@ -16,7 +16,7 @@ export interface DockBand<Id extends string = string> {
 }
 
 /** Keep in step with --slide-ms in styles.css. */
-const SLIDE_MS = 180;
+const SLIDE_MS = 500;
 
 export interface DockProps<Id extends string> {
   bands: DockBand<Id>[];
@@ -28,19 +28,16 @@ export interface DockProps<Id extends string> {
 /** A column of thin bands on the right. At most one is open; an open panel sits beside the content, never over it. */
 export function Dock<Id extends string>({ bands, openId, onChange }: DockProps<Id>) {
   const buttons = useRef(new Map<Id, HTMLButtonElement>());
-  // A band that was just collapsed stays rendered until its slide-out ends.
-  const [closing, setClosing] = useState<Id | null>(null);
-  const previous = useRef<Id | null>(openId);
+  // A band that was just collapsed, or replaced by another, stays rendered until its slide-out ends. It is worked out
+  // during render so the panel is never removed and put back.
+  const [slide, setSlide] = useState<{ open: Id | null; closing: Id | null }>({ open: openId, closing: null });
+  if (slide.open !== openId) setSlide({ open: openId, closing: slide.open });
+  const { closing } = slide;
   useEffect(() => {
-    const was = previous.current;
-    previous.current = openId;
-    if (was && !openId) {
-      setClosing(was);
-      const t = setTimeout(() => setClosing(null), SLIDE_MS);
-      return () => clearTimeout(t);
-    }
-    setClosing(null);
-  }, [openId]);
+    if (!closing) return;
+    const t = setTimeout(() => setSlide((s) => ({ ...s, closing: null })), SLIDE_MS);
+    return () => clearTimeout(t);
+  }, [closing]);
 
   useEffect(() => {
     if (!openId) return;
@@ -63,7 +60,7 @@ export function Dock<Id extends string>({ bands, openId, onChange }: DockProps<I
         return (
           <div
             key={band.id}
-            className={`dock-band${shown ? " open" : ""}${!open && shown ? " closing" : ""}`}
+            className={`dock-band${open ? " open" : shown ? " closing" : ""}`}
             data-width={shown ? (band.openWidth ?? "default") : undefined}
           >
             <button
@@ -84,7 +81,7 @@ export function Dock<Id extends string>({ bands, openId, onChange }: DockProps<I
               <Badge count={band.badge ?? 0} label={band.badgeLabel} />
             </button>
             {shown && (
-              <div className="dock-panel" id={panelId} role="region" aria-label={`${band.label} panel`}>
+              <div className="dock-panel" id={panelId} role="region" aria-label={`${band.label} panel`} inert={!open}>
                 {band.panel}
               </div>
             )}

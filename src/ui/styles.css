@@ -2,7 +2,8 @@
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --radius-panel: 0;
   --radius-pill: 0;
-  --slide-ms: 180ms;
+  --slide-ms: 500ms;
+  --dock-head: 44px;
 }
 
 /* Builder mode: GitHub light high contrast. */
@@ -86,31 +87,6 @@ h3 {
   padding: 1.5rem 2rem 3rem;
   max-width: 1200px;
   margin: 0 auto;
-}
-
-.mode-toggle {
-  display: inline-flex;
-  gap: 0.25rem;
-  padding: 0.25rem;
-  border-radius: var(--radius-pill);
-  background: var(--frame-muted);
-  border: 1px solid var(--on-frame);
-}
-.mode-toggle button {
-  min-height: 24px;
-  padding: 0.1rem 0.7rem;
-  font-size: 12px;
-  background: transparent;
-  color: var(--on-frame);
-  border-color: transparent;
-}
-.mode-toggle button:hover {
-  background: var(--frame-muted);
-}
-.mode-toggle button[aria-pressed="true"] {
-  background: var(--on-frame);
-  color: var(--frame);
-  border-color: var(--on-frame);
 }
 
 button,
@@ -222,8 +198,8 @@ code {
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 0;
-  padding: 8px;
-  width: 200px;
+  padding: 0;
+  width: 220px;
   font-size: 12px;
 }
 .step-node.selected {
@@ -233,10 +209,35 @@ code {
 .step-node.has-problems {
   border-color: var(--status-failed);
 }
-.step-node-instruction {
+.step-node-title {
+  padding: 6px 8px;
+}
+.step-node-part {
+  display: flex;
+  gap: 6px;
+  padding: 6px 8px;
+  min-height: 34px;
+  border-top: 1px solid var(--line);
+}
+.step-node-part svg {
+  flex-shrink: 0;
+}
+.step-node-part ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.step-node-part .none {
   color: var(--text-secondary);
-  max-height: 36px;
-  overflow: hidden;
+}
+.drag-item {
+  cursor: grab;
+}
+.new-step {
+  width: 100%;
+  border-style: dashed;
 }
 .react-flow__edge-path {
   stroke: var(--accent);
@@ -301,41 +302,56 @@ code {
   font-size: 11px;
   text-align: center;
 }
+.dock-band {
+  position: relative;
+  transition: width var(--slide-ms) ease-in-out;
+}
+/* Collapsed, the button is the whole bar, so hovering and clicking work anywhere on it. */
+.dock-band:not(.open) .dock-band-button {
+  flex: 1;
+}
 .dock-band.open {
-  flex-direction: column;
   width: 320px;
-  animation: dock-open var(--slide-ms) ease-out;
 }
-.dock-band.open.closing {
-  animation: dock-close var(--slide-ms) ease-in forwards;
+.dock-band.open[data-width="wide"] {
+  width: 50vw;
 }
-@keyframes dock-open {
-  from {
-    width: 36px;
-  }
+/*
+ * A closing band is already a collapsed one: its icon and label are in place from the first frame, and the panel
+ * sits beside them, unchanged, while the band narrows over it.
+ */
+.dock-band.closing .dock-band-button {
+  position: relative;
+  z-index: 2;
+  width: 35px;
+  background: var(--frame);
 }
-@keyframes dock-close {
-  from {
-    width: var(--from, 320px);
-  }
-  to {
-    width: 36px;
-  }
+.dock-band.closing .dock-panel {
+  position: absolute;
+  top: var(--dock-head);
+  bottom: 0;
+  left: 35px;
+}
+/* The panel keeps its full width while the band slides, so its content doesn't reflow. */
+.dock-band .dock-panel {
+  width: 319px;
+}
+.dock-band[data-width="wide"] .dock-panel {
+  width: calc(50vw - 1px);
 }
 @media (prefers-reduced-motion: reduce) {
-  .dock-band.open,
-  .dock-band.open.closing {
-    animation: none;
+  .dock-band {
+    transition: none;
   }
-}
-.dock-band[data-width="wide"] {
-  width: 50vw;
 }
 .dock-band.open .dock-band-button {
   flex-direction: row;
   justify-content: flex-start;
-  padding: 0.6rem 1rem;
+  height: var(--dock-head);
+  flex-shrink: 0;
+  padding: 0 7px;
   width: 100%;
+  white-space: nowrap;
 }
 .dock-band.open .dock-band-label {
   writing-mode: horizontal-tb;
@@ -378,11 +394,6 @@ code {
 .react-flow__edge.has-problems .react-flow__edge-path {
   stroke: var(--status-failed);
 }
-.mode-toggle .badge {
-  margin-left: 0.4rem;
-  background: var(--status-failed);
-  color: var(--work-area);
-}
 .dock-panel .pinned {
   position: sticky;
   top: -0.75rem;
@@ -424,8 +435,7 @@ code {
 .action-bar :focus-visible {
   outline-color: var(--on-frame);
 }
-.action-bar .action-circle,
-.action-bar .bar-label-unused {
+.action-bar .action-circle {
   position: relative;
   background: var(--primary-fill);
   color: var(--on-primary);
@@ -586,10 +596,6 @@ code {
   padding: 0 0.6rem;
 }
 
-.dock-band.closing[data-width="wide"] {
-  --from: 50vw;
-}
-
 /* One flat colour on the frame: dock, action bar and its popup share the frame fill, with light-on-dark tokens. */
 /* Inside the frame, fields share the frame fill so the bars stay one flat colour. */
 .dock,
@@ -603,17 +609,6 @@ code {
 }
 .dock-panel .pinned {
   border-bottom-color: var(--line);
-}
-.action-bar .mode-toggle {
-  border: 0;
-  background: var(--frame-muted);
-}
-.action-bar .mode-toggle button[aria-pressed="true"] {
-  background: var(--on-frame);
-  color: var(--frame);
-}
-.action-bar .mode-toggle + * {
-  margin-left: 0.25rem;
 }
 
 /* The Workflow canvas fills the content area edge to edge. */
@@ -679,15 +674,6 @@ input[type="radio"] {
   background: var(--on-frame);
   color: var(--frame);
 }
-.bar-label {
-  padding: 0 0.5rem;
-  font-weight: 600;
-  color: var(--on-frame);
-  max-width: 14rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 /* React Flow chrome on the dark scheme. */
 .react-flow__controls {
@@ -731,4 +717,157 @@ input[type="radio"] {
   gap: 0.5rem;
   color: var(--text);
   font-weight: 400;
+}
+
+/* Run mode's preview of the open Workflow fills the screen, as the Builder canvas does. */
+.dock-content > section[aria-label="Run view"]:not(.run-view) > .canvas {
+  flex: 1;
+  height: auto;
+  min-height: 100vh;
+}
+
+/* Every button on the bottom bar looks like the canvas's zoom and fit controls. */
+.action-bar.action-bar button {
+  height: 28px;
+  min-height: 0;
+  background: var(--frame);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 0;
+}
+.action-bar.action-bar button.icon-only {
+  width: 28px;
+}
+.action-bar.action-bar button:hover:not(:disabled) {
+  background: var(--frame-muted);
+}
+.action-bar.action-bar button[aria-pressed="true"] {
+  background: var(--on-frame);
+  color: var(--frame);
+  border-color: var(--on-frame);
+}
+.action-circle > span,
+.action-circle svg {
+  display: block;
+}
+.action-circle svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* No bar behind the bottom buttons: each floats on the canvas, like the zoom and fit controls. */
+.action-bar.action-bar {
+  gap: 4px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+.action-bar.action-bar .status-pill,
+.action-bar.action-bar .delete-confirm {
+  background: var(--frame);
+  color: var(--on-frame);
+  border: 1px solid var(--line);
+  border-radius: 0;
+}
+/* The open Workflow's name and its buttons, top left, on the same line as an open Dock band's title. */
+.dock-content .action-bar-anchor.titled {
+  position: absolute;
+  top: 0;
+  bottom: auto;
+  left: 15px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: var(--dock-head);
+  margin: 0;
+}
+.action-bar-anchor.titled .action-bar {
+  position: static;
+}
+.workflow-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* At the top of the window, a tooltip has to open downwards. */
+.action-bar-anchor.titled .action-circle[data-tooltip]::after {
+  top: calc(100% + 0.5rem);
+  bottom: auto;
+}
+/* Run mode's preview sits edge to edge like the Builder canvas, so the graph and its controls don't move. */
+.dock-content > section[aria-label="Run view"]:not(.run-view) {
+  margin: 0;
+}
+
+/*
+ * The mode switch: a track with a thumb that slides under the chosen mode. It is fixed to the window, centred on the
+ * space beside the three collapsed Dock bands, so neither the mode, its buttons nor an open band can move it.
+ */
+.mode-toggle {
+  position: fixed;
+  bottom: 16px;
+  left: calc(50% - 54px);
+  translate: -50% 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 176px;
+  height: 32px;
+  padding: 2px;
+  background: var(--frame-muted);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.mode-toggle::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc(50% - 2px);
+  border-radius: 14px;
+  background: var(--text);
+  transition: translate 200ms ease;
+}
+.mode-toggle[data-mode="run"]::before {
+  translate: 100% 0;
+}
+.mode-toggle button {
+  position: relative;
+  min-height: 0;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 13px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+}
+.mode-toggle button:hover,
+.mode-toggle button[aria-pressed="true"] {
+  background: transparent;
+}
+.mode-toggle button[aria-pressed="true"] {
+  color: var(--work-area);
+}
+/* Out of the flow, so a pending approval doesn't shift the labels. */
+.mode-toggle .badge {
+  position: absolute;
+  top: -8px;
+  right: 2px;
+  background: var(--status-failed);
+  color: var(--work-area);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mode-toggle::before {
+    transition: none;
+  }
+}
+/* The mode's own buttons sit on the line above the switch. */
+.action-bar-anchor {
+  bottom: 56px;
+}
+.dock-content > .run-view {
+  padding-bottom: 6.5rem;
 }

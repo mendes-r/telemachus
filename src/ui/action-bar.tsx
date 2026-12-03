@@ -1,19 +1,20 @@
 import type { ReactNode } from "react";
-import { BarModeToggle } from "./mode-toggle.js";
 
 export interface ActionBarProps {
   /** Accessible name of the toolbar, for example "Workflow actions". */
   label: string;
   /** The mode's controls, left to right: pills, circles and status. */
   children: ReactNode;
+  /** The open Workflow's name. With it, the bar sits top left with its buttons beside the name. */
+  title?: string;
 }
 
-/** A floating bar centred along the bottom of the content area, filled with the mode's frame colour. */
-export function ActionBar({ label, children }: ActionBarProps) {
+/** Floating buttons centred along the bottom of the content area, above the mode switch. */
+export function ActionBar({ label, children, title }: ActionBarProps) {
   return (
-    <div className="action-bar-anchor">
+    <div className={title ? "action-bar-anchor titled" : "action-bar-anchor"}>
+      {title && <p className="workflow-title">{title}</p>}
       <div className="action-bar" role="toolbar" aria-label={label}>
-        <BarModeToggle />
         {children}
       </div>
     </div>

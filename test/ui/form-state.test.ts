@@ -3,6 +3,7 @@ import { WorkflowSchema, type Workflow } from "../../src/engine/workflow-schema.
 import {
   addEval,
   addInput,
+  addResource,
   addStep,
   evalIdProblem,
   parseJsonSchemaText,
@@ -158,5 +159,20 @@ describe("stepIdProblem", () => {
 
   it("refuses an id that another Step has, and says which", () => {
     expect(stepIdProblem(wf(), "a", "b")).toBe('Another Step is already called "b".');
+  });
+});
+
+describe("addResource", () => {
+  const wf = addStep({ name: "W", inputs: [], steps: [], transitions: [] });
+
+  it("grants a dropped skill as Required, once", () => {
+    const next = addResource(wf, "step-1", { kind: "skill", name: "s" });
+    expect(next.steps[0]!.skills.required).toEqual(["s"]);
+    expect(addResource(next, "step-1", { kind: "skill", name: "s" })).toBe(next);
+  });
+
+  it("grants a dropped tool", () => {
+    const next = addResource(wf, "step-1", { kind: "tool", server: "a", tool: "b" });
+    expect(next.steps[0]!.mcpTools).toEqual([{ server: "a", tool: "b" }]);
   });
 });

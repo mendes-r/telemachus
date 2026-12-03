@@ -2,7 +2,8 @@ import { Fragment, useEffect, useState } from "react";
 import type { Measure } from "../engine/index.js";
 import { ActionBar } from "./action-bar.js";
 import { api, ApiError, errorMessage } from "./api.js";
-import { WorkflowCanvas } from "./editor/canvas.js";
+import { withLayout, WorkflowCanvas } from "./editor/canvas.js";
+import type { Workflow } from "../engine/workflow-schema.js";
 import { usd } from "./format.js";
 import { runDetails } from "./run-model.js";
 import { useRun, type RunActions } from "./use-run.js";
@@ -82,7 +83,15 @@ const row = (label: string, m: Measure) => (
 const label = (v: { id: string; visit: number }) => (v.visit > 1 ? `${v.id} (visit ${v.visit})` : v.id);
 
 /** Follows one Run and renders it. What the Run is doing comes from `useRun`; this only draws it. */
-export function RunView({ runId }: { runId: string }) {
+export function RunView({
+  runId,
+  openWorkflowId,
+  openLayout,
+}: {
+  runId: string;
+  openWorkflowId?: string | null;
+  openLayout?: Workflow["layout"];
+}) {
   const { model, run, workflow, changedSince, actions, actionError } = useRun(runId);
   // The Step the details are filtered to, if any.
   const [filterStep, setFilterStep] = useState<string | null>(null);
@@ -103,7 +112,7 @@ export function RunView({ runId }: { runId: string }) {
       </p>
       {workflow && (
         <WorkflowCanvas
-          workflow={workflow}
+          workflow={withLayout(workflow, run?.workflowId === openWorkflowId ? openLayout : undefined)}
           readOnly
           stepStatus={Object.fromEntries(
             workflow.steps.map((st) => [st.id, model.stepStatus[st.id] ?? ("not-started" as const)]),

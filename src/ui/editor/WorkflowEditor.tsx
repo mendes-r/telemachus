@@ -6,7 +6,7 @@ import { InventoryScreen } from "../inventory.js";
 import { useInventory } from "../use-live-data.js";
 import { edgeId, WorkflowCanvas } from "./canvas.js";
 import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
-import { useWorkflowDocument } from "./use-workflow-document.js";
+import type { useWorkflowDocument } from "./use-workflow-document.js";
 import { WorkflowList } from "./workflow-list.js";
 
 const InventoryIcon = (
@@ -19,7 +19,6 @@ const icon = (d: string) => (
     <path d={d} />
   </svg>
 );
-const AddStepIcon = icon("M12 5v14M5 12h14");
 const SaveIcon = icon("M5 3h11l3 3v15H5zM8 3v6h7V3M8 21v-7h8v7");
 const DeleteIcon = icon("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13");
 const WorkflowsIcon = icon("M4 5h7v6H4zM13 13h7v6h-7zM11 8h3a2 2 0 0 1 2 2v3");
@@ -32,8 +31,7 @@ const DetailsIcon = (
 type Selection = { step?: string; transition?: string };
 
 /** Builder mode: create, open, edit, save and delete Workflows on a canvas. */
-export function WorkflowEditor() {
-  const doc = useWorkflowDocument();
+export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocument> }) {
   const { draft } = doc;
   const inventory = useInventory() ?? null;
   const [band, setBand] = useState<string | null>(null);
@@ -146,6 +144,7 @@ export function WorkflowEditor() {
         {openId && !draft && <p role="alert">This file cannot be shown on the canvas: {fileProblems.join("; ")}</p>}
         {openId && draft && (
           <WorkflowCanvas
+            key={openId}
             workflow={draft}
             problems={doc.problems}
             selectedStep={selection?.step}
@@ -154,9 +153,7 @@ export function WorkflowEditor() {
             onSelect={select}
           />
         )}
-        <ActionBar label="Workflow actions">
-          {openName && <span className="bar-label">{openName}</span>}
-          {draft && <ActionCircle label="Add Step" icon={AddStepIcon} onClick={doc.addStep} />}
+        <ActionBar label="Workflow actions" title={openName}>
           {draft && <ActionCircle label="Save" icon={SaveIcon} onClick={() => void doc.save()} />}
           {openId &&
             (confirmingDelete ? (
@@ -218,7 +215,12 @@ export function WorkflowEditor() {
               />
             ),
           },
-          { id: "inventory", label: "Inventory", icon: InventoryIcon, panel: <InventoryScreen /> },
+          {
+            id: "inventory",
+            label: "Inventory",
+            icon: InventoryIcon,
+            panel: <InventoryScreen onAddStep={draft ? doc.addStep : undefined} />,
+          },
           { id: "details", label: "Details", icon: DetailsIcon, panel: details },
         ]}
         openId={band}

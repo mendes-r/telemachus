@@ -1,12 +1,13 @@
 import { useState } from "react";
-import { ActionBar } from "./action-bar.js";
+import { ActionBar, ActionCircle } from "./action-bar.js";
 import { Dock } from "./dock.js";
-import { WorkflowCanvas } from "./editor/canvas.js";
+import { withLayout, WorkflowCanvas } from "./editor/canvas.js";
 import { EmptyState, RunIllustration } from "./empty-state.js";
 import { approvalsLabel } from "./mode-toggle.js";
 import { PerformanceScreen } from "./performance.js";
 import { RunView } from "./run-view.js";
 import type { PendingApproval, WorkflowEntry } from "../engine/index.js";
+import type { Workflow } from "../engine/workflow-schema.js";
 import { api, errorMessage } from "./api.js";
 import { useRuns, useWorkflows } from "./use-live-data.js";
 import { VersionBadge } from "./version-badge.js";
@@ -71,13 +72,24 @@ const PerformanceIcon = svgIcon("M4 20V10M10 20V4M16 20v-8M22 20H2");
 type RunBand = "start" | "runs" | "performance";
 
 /** Run mode: start Runs, follow them, and read Performance, in the same dock as Builder mode. */
-export function RunMode({ approvals }: { approvals: PendingApproval[] }) {
+export function RunMode({
+  approvals,
+  openWorkflowId = null,
+  openLayout,
+}: {
+  approvals: PendingApproval[];
+  /** The Workflow open in Builder mode, already selected here. */
+  openWorkflowId?: string | null;
+  /** Where Builder mode has its Steps, saved or not. Positions have no effect on Runs. */
+  openLayout?: Workflow["layout"];
+}) {
   const workflows = useWorkflows();
   const history = useRuns();
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(openWorkflowId);
   const [runId, setRunId] = useState<string | null>(null);
   const [band, setBand] = useState<RunBand | null>(null);
   const entry = workflows.find((w) => w.id === selected);
+  const shown = entry?.workflow && withLayout(entry.workflow, entry.id === openWorkflowId ? openLayout : undefined);
 
   const startPanel = (
     <>
@@ -97,7 +109,7 @@ export function RunMode({ approvals }: { approvals: PendingApproval[] }) {
           </li>
         ))}
       </ul>
-      {entry?.workflow && <WorkflowCanvas workflow={entry.workflow} readOnly />}
+      {runId && shown && <WorkflowCanvas workflow={shown} readOnly />}
       {entry?.valid && (
         <RunForm
           key={entry.id}
@@ -147,16 +159,24 @@ export function RunMode({ approvals }: { approvals: PendingApproval[] }) {
     <div className="dock-layout">
       <div className="dock-content">
         {runId ? (
-          <RunView key={runId} runId={runId} />
+          <RunView key={runId} runId={runId} openWorkflowId={openWorkflowId} openLayout={openLayout} />
         ) : (
           <section aria-label="Run view">
-            <EmptyState
-              illustration={<RunIllustration />}
-              title="No Run selected"
-              action="Start a Run"
-              onAction={() => setBand("start")}
-            />
-            <ActionBar label="Run actions">{null}</ActionBar>
+            {entry && shown ? (
+              <WorkflowCanvas key={entry.id} workflow={shown} readOnly />
+            ) : (
+              <EmptyState
+                illustration={<RunIllustration />}
+                title="No Run selected"
+                action="Start a Run"
+                onAction={() => setBand("start")}
+              />
+            )}
+            <ActionBar label="Run actions" title={shown?.name}>
+              {entry?.workflow ? (
+                <ActionCircle label="Run inputs" icon={StartIcon} onClick={() => setBand("start")} />
+              ) : null}
+            </ActionBar>
           </section>
         )}
       </div>

@@ -1,11 +1,13 @@
-import { createContext, useContext } from "react";
 import { Badge } from "./badge.js";
 
 export type Mode = "builder" | "run";
 
 export const approvalsLabel = (n: number) => `${n} pending approval${n === 1 ? "" : "s"}`;
 
-/** The Builder/Run toggle: it changes only the view, never permissions. */
+/**
+ * The Builder/Run switch: it changes only the view, never permissions. The app renders it once, outside both modes, so
+ * it stays put and its thumb can slide across.
+ */
 export function ModeToggle({
   mode,
   onChange,
@@ -16,7 +18,7 @@ export function ModeToggle({
   pendingApprovals?: number;
 }) {
   return (
-    <div role="group" aria-label="Mode" className="mode-toggle">
+    <div role="group" aria-label="Mode" className="mode-toggle" data-mode={mode}>
       <button aria-pressed={mode === "builder"} onClick={() => onChange("builder")}>
         Builder
       </button>
@@ -26,20 +28,4 @@ export function ModeToggle({
       </button>
     </div>
   );
-}
-
-export interface ModeControl {
-  mode: Mode;
-  onChange(mode: Mode): void;
-  pendingApprovals: number;
-}
-
-/** Lets the Dock show the mode toggle without each mode passing it down. */
-export const ModeContext = createContext<ModeControl | null>(null);
-
-/** The mode toggle for the action bar, or nothing outside an app. */
-export function BarModeToggle() {
-  const ctx = useContext(ModeContext);
-  if (!ctx) return null;
-  return <ModeToggle mode={ctx.mode} onChange={ctx.onChange} pendingApprovals={ctx.pendingApprovals} />;
 }

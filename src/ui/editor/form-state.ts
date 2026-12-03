@@ -156,6 +156,19 @@ export function setGuard(wf: Workflow, from: string, to: string, guard: Guard): 
   };
 }
 
+/** Something dragged out of the Inventory onto the canvas. */
+export type Dropped =
+  { kind: "step" } | { kind: "skill"; name: string } | { kind: "tool"; server: string; tool: string };
+
+/** Grants a dropped Resource to a Step: a skill becomes Required, unless the Step already declares it. */
+export function addResource(wf: Workflow, stepId: string, dropped: Dropped): Workflow {
+  const step = wf.steps.find((s) => s.id === stepId);
+  if (!step || dropped.kind === "step") return wf;
+  if (dropped.kind === "tool") return toggleMcpTool(wf, stepId, dropped, true);
+  const declared = [...step.skills.required, ...step.skills.available].includes(dropped.name);
+  return declared ? wf : toggleSkill(wf, stepId, "required", dropped.name, true);
+}
+
 /** Appends a Step with an unused id. It uses the model of the last Step, or a default one for the first. */
 export function addStep(wf: Workflow): Workflow {
   let n = wf.steps.length + 1;
