@@ -48,6 +48,10 @@ export interface RunRecord {
   workflowVersion?: string;
   /** True when the Workflow file had uncommitted changes at start: a Draft Run has no Workflow Version. */
   draft?: boolean;
+  /** The Workflow file the Run used, relative to the Workspace root. Absent on Runs recorded before it was kept. */
+  workflowFile?: string;
+  /** A Draft Run's Workflow as it was at start, since a Draft has no Workflow Version to read it back from. */
+  draftWorkflow?: Workflow;
   inputs: Record<string, RunInputValue>;
   status: RunStatus;
   startedAt: string;
@@ -175,7 +179,8 @@ export class Runs {
         id: randomUUID(),
         workflowId,
         workflowName: workflow.name,
-        ...(entry.file ? await this.versionFields(entry.file) : { draft: true }),
+        ...(await this.versionFields(entry.file, workflow)),
+        ...(entry.file ? { workflowFile: entry.file } : {}),
         inputs: inputs as Record<string, RunInputValue>,
         status: "running",
         startedAt: new Date().toISOString(),
@@ -191,9 +196,12 @@ export class Runs {
     );
   }
 
-  private async versionFields(file: string) {
-    const version = await this.deps.git.workflowVersion(file);
-    return { draft: version.draft, ...(version.draft ? {} : { workflowVersion: version.version }) };
+  /** Where the Run's Workflow can be read back from: its Workflow Version, or a snapshot when it is a Draft. */
+  private async versionFields(file: string | undefined, workflow: Workflow) {
+    const version = file ? await this.deps.git.workflowVersion(file) : { draft: true as const };
+    return version.draft
+      ? { draft: true, draftWorkflow: workflow }
+      : { draft: false, workflowVersion: version.version };
   }
 
   /** Checks everything a Run needs from the Workspace before it starts or resumes. Returns the shell path, if any Step needs one. */

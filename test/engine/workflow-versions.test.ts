@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AIMessage } from "@langchain/core/messages";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { openEngine } from "../../src/engine/index.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
@@ -71,4 +71,66 @@ it("keeps the Workflow Version and Draft flag in Run history", async () => {
   const [listed] = await engine.listRuns();
   expect(listed.workflowVersion).toBe(record.workflowVersion);
   expect(listed.draft).toBe(false);
+});
+
+const EDITED = `
+name: Work
+steps:
+  - id: work
+    instruction: Do the work carefully.
+    model: { name: m }
+`;
+
+describe("a Run's Workflow as it was when the Run used it", () => {
+  it("draws the Workflow of its Workflow Version, unchanged", async () => {
+    ws = createFixtureWorkspace({ [FILE]: WORKFLOW });
+    const engine = await engineFor();
+    const record = await (await engine.startRun("work", {})).done;
+    expect(await engine.runWorkflow(record.id)).toMatchObject({
+      workflow: { steps: [{ id: "work" }] },
+      changedSince: false,
+    });
+  });
+
+  it("draws the Workflow the Run used after the file is committed over, and says it changed", async () => {
+    ws = createFixtureWorkspace({ [FILE]: WORKFLOW });
+    const engine = await engineFor();
+    const record = await (await engine.startRun("work", {})).done;
+    writeFileSync(join(ws.dir, FILE), EDITED);
+    git(ws.dir, "add", "-A");
+    git(ws.dir, "commit", "-m", "reword the work");
+    expect(await engine.runWorkflow(record.id)).toMatchObject({
+      workflow: { steps: [{ id: "work" }] },
+      changedSince: true,
+    });
+  });
+
+  it("draws the Workflow the Run used after the file is deleted, and says it changed", async () => {
+    ws = createFixtureWorkspace({ [FILE]: WORKFLOW });
+    const engine = await engineFor();
+    const record = await (await engine.startRun("work", {})).done;
+    rmSync(join(ws.dir, FILE));
+    git(ws.dir, "add", "-A");
+    git(ws.dir, "commit", "-m", "remove work");
+    expect(await engine.runWorkflow(record.id)).toMatchObject({
+      workflow: { steps: [{ id: "work" }] },
+      changedSince: true,
+    });
+  });
+
+  it("snapshots a Draft Run's Workflow at start, since a Draft has no version to read back", async () => {
+    ws = createFixtureWorkspace({ [FILE]: WORKFLOW });
+    writeFileSync(join(ws.dir, FILE), EDITED);
+    const engine = await engineFor();
+    const record = await (await engine.startRun("work", {})).done;
+    expect(await engine.runWorkflow(record.id)).toMatchObject({
+      workflow: { steps: [{ id: "work", instruction: "Do the work carefully." }] },
+      changedSince: false,
+    });
+  });
+
+  it("is undefined for a Run that does not exist", async () => {
+    ws = createFixtureWorkspace({ [FILE]: WORKFLOW });
+    expect(await (await engineFor()).runWorkflow("no-such-run")).toBeUndefined();
+  });
 });

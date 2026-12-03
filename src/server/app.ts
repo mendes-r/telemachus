@@ -84,6 +84,10 @@ export function createApp(engine: Engine): Hono {
     const run = await engine.getRun(c.req.param("id"));
     return run ? c.json(run) : c.json({ error: "No such Run" }, 404);
   });
+  app.get("/api/runs/:id/workflow", async (c) => {
+    const found = await engine.runWorkflow(c.req.param("id"));
+    return found ? c.json(found) : c.json({ error: "No such Run" }, 404);
+  });
   app.get("/api/runs/:id/diff", (c) =>
     guarded(c, async () => c.json({ diff: await engine.runDiff(c.req.param("id")) })),
   );

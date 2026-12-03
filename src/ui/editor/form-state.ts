@@ -89,6 +89,15 @@ export function stepIdProblem(wf: Workflow, stepId: string, text: string): strin
   return null;
 }
 
+/** Why `text` can't be the id of the Eval `evalId` on the Step `stepId`, or null if it can. */
+export function evalIdProblem(wf: Workflow, stepId: string, evalId: string, text: string): string | null {
+  if (text === "") return "An Eval id can't be empty.";
+  const step = wf.steps.find((s) => s.id === stepId);
+  if (step?.evals.some((e) => e.id !== evalId && e.id === text))
+    return `Another Eval on this Step is already called "${text}".`;
+  return null;
+}
+
 /** Renames a Step and everything that refers to it by id. */
 export function renameStep(wf: Workflow, from: string, to: string): Workflow {
   if (from === to) return wf;

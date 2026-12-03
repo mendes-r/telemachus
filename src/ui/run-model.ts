@@ -1,5 +1,4 @@
-import type { Measure, RunEvent, WorkflowEntry } from "../engine/index.js";
-import type { Workflow } from "../engine/workflow-schema.js";
+import type { Measure, RunEvent } from "../engine/index.js";
 import type { StepStatus } from "./editor/canvas.js";
 
 type Of<T extends RunEvent["type"]> = Extract<RunEvent, { type: T }>;
@@ -131,12 +130,4 @@ export function runDetails(model: RunModel, step: string | null): RunDetails {
     scores: ofType(shown, "step-scored"),
     skillsLoaded: ofType(shown, "skill-loaded"),
   };
-}
-
-/**
- * The Workflow a Run was started from, as it is now in the Workspace; null if it has been deleted. Matched by id: two
- * Workflows can share a name, and a renamed one is still the same Workflow.
- */
-export function findRunWorkflow(entries: WorkflowEntry[], run: { workflowId: string }): Workflow | null {
-  return entries.find((e) => e.id === run.workflowId)?.workflow ?? null;
 }

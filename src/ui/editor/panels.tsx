@@ -92,6 +92,9 @@ export function StepPanel({
   // the new id, and remounting then would drop focus from the field being typed in.
   const [idEdit, setIdEdit] = useState<{ for: string; text: string } | null>(null);
   const [schemaEdit, setSchemaEdit] = useState<{ for: string; text: string; error: string } | null>(null);
+  // Eval ids work the same way, keyed by the Step and the Eval id they were typed for. Eval rows are keyed by position
+  // so a rename doesn't remount the row and drop focus.
+  const [evalIdEdit, setEvalIdEdit] = useState<{ step: string; eval: string; text: string } | null>(null);
   if (!step) return null;
   const idText = idEdit?.for === step.id ? idEdit.text : step.id;
   const idProblem = form.stepIdProblem(workflow, step.id, idText);
@@ -349,42 +352,51 @@ export function StepPanel({
 
       <fieldset aria-label="Evals">
         <legend>Evals</legend>
-        {step.evals.map((ev) => (
-          <div key={ev.id} role="group" aria-label={`Eval ${ev.id}`}>
-            <label>
-              Eval id{" "}
-              <input
-                value={ev.id}
-                onChange={(e) =>
-                  e.target.value &&
-                  !step.evals.some((x) => x.id === e.target.value) &&
-                  onChange(form.patchEval(workflow, step.id, ev.id, { id: e.target.value }))
-                }
-              />
-            </label>{" "}
-            <label>
-              Eval type <strong>{ev.type}</strong>
-            </label>
-            <br />
-            <label>
-              Rubric
+        {step.evals.map((ev, i) => {
+          const evalIdText = evalIdEdit?.step === step.id && evalIdEdit.eval === ev.id ? evalIdEdit.text : ev.id;
+          const evalIdProblem = form.evalIdProblem(workflow, step.id, ev.id, evalIdText);
+          return (
+            <div key={i} role="group" aria-label={`Eval ${ev.id}`}>
+              <label>
+                Eval id{" "}
+                <input
+                  value={evalIdText}
+                  aria-invalid={evalIdProblem !== null}
+                  onChange={(e) => {
+                    const text = e.target.value;
+                    setEvalIdEdit({ step: step.id, eval: ev.id, text });
+                    if (form.evalIdProblem(workflow, step.id, ev.id, text) !== null || text === ev.id) return;
+                    onChange(form.patchEval(workflow, step.id, ev.id, { id: text }));
+                    setEvalIdEdit({ step: step.id, eval: text, text });
+                  }}
+                  onBlur={() => setEvalIdEdit(null)}
+                />
+              </label>
+              {evalIdProblem && <span role="alert"> {evalIdProblem}</span>}{" "}
+              <label>
+                Eval type <strong>{ev.type}</strong>
+              </label>
               <br />
-              <textarea
-                rows={3}
-                cols={60}
-                value={ev.rubric}
-                onChange={(e) => onChange(form.patchEval(workflow, step.id, ev.id, { rubric: e.target.value }))}
-              />
-            </label>
-            <br />
-            <ModelFields
-              label="Judge model"
-              value={ev.model}
-              onChange={(model) => onChange(form.patchEval(workflow, step.id, ev.id, { model }))}
-            />{" "}
-            <button onClick={() => onChange(form.removeEval(workflow, step.id, ev.id))}>Remove Eval {ev.id}</button>
-          </div>
-        ))}
+              <label>
+                Rubric
+                <br />
+                <textarea
+                  rows={3}
+                  cols={60}
+                  value={ev.rubric}
+                  onChange={(e) => onChange(form.patchEval(workflow, step.id, ev.id, { rubric: e.target.value }))}
+                />
+              </label>
+              <br />
+              <ModelFields
+                label="Judge model"
+                value={ev.model}
+                onChange={(model) => onChange(form.patchEval(workflow, step.id, ev.id, { model }))}
+              />{" "}
+              <button onClick={() => onChange(form.removeEval(workflow, step.id, ev.id))}>Remove Eval {ev.id}</button>
+            </div>
+          );
+        })}
         <button onClick={() => onChange(form.addEval(workflow, step.id))}>Add Eval</button>
       </fieldset>
     </fieldset>

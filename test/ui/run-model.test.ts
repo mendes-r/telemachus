@@ -1,7 +1,7 @@
 import { AIMessage, AIMessageChunk } from "@langchain/core/messages";
 import { afterEach, describe, expect, it } from "vitest";
-import { openEngine, type Engine, type RunEvent, type RunRecord, type WorkflowEntry } from "../../src/engine/index.js";
-import { findRunWorkflow, reduceRun, runDetails } from "../../src/ui/run-model.js";
+import { openEngine, type Engine, type RunEvent, type RunRecord } from "../../src/engine/index.js";
+import { reduceRun, runDetails } from "../../src/ui/run-model.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
@@ -205,27 +205,6 @@ describe("runDetails", () => {
     expect(d.measured.map((e) => e.step)).toEqual(["b"]);
     expect(d.skillsLoaded).toEqual([]);
     expect(d.failedAttempts).toHaveLength(1);
-  });
-});
-
-describe("findRunWorkflow", () => {
-  const entry = (id: string, name: string): WorkflowEntry => ({
-    id,
-    valid: true,
-    workflow: { name, inputs: [], steps: [], transitions: [] } as unknown as NonNullable<WorkflowEntry["workflow"]>,
-  });
-
-  it("finds the Workflow by id, even when two Workflows share a name", () => {
-    const entries = [entry("first", "Release"), entry("second", "Release")];
-    expect(findRunWorkflow(entries, { workflowId: "second" })).toBe(entries[1].workflow);
-  });
-
-  it("still finds a Workflow that has been renamed since the Run", () => {
-    expect(findRunWorkflow([entry("w", "New name")], { workflowId: "w" })?.name).toBe("New name");
-  });
-
-  it("is null when the Workflow is no longer in the Workspace", () => {
-    expect(findRunWorkflow([entry("w", "W")], { workflowId: "gone" })).toBeNull();
   });
 });
 
