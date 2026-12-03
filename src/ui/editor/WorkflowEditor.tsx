@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import type { Inventory } from "../../engine/index.js";
 import { ActionBar, ActionCircle } from "../action-bar.js";
-import { api } from "../api.js";
 import { BuilderIllustration, EmptyState } from "../empty-state.js";
 import { Dock } from "../dock.js";
 import { InventoryScreen } from "../inventory.js";
+import { useInventory } from "../use-live-data.js";
 import { edgeId, WorkflowCanvas } from "./canvas.js";
 import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
 import { useWorkflowDocument } from "./use-workflow-document.js";
@@ -36,7 +35,7 @@ type Selection = { step?: string; transition?: string };
 export function WorkflowEditor() {
   const doc = useWorkflowDocument();
   const { draft } = doc;
-  const [inventory, setInventory] = useState<Inventory | null>(null);
+  const inventory = useInventory() ?? null;
   const [band, setBand] = useState<string | null>(null);
   const [newNameRequest, setNewNameRequest] = useState(0);
 
@@ -57,11 +56,6 @@ export function WorkflowEditor() {
     // Selecting a Step or Transition opens Details; clicking empty canvas leaves the dock as it is.
     if (next) setBand("details");
   };
-
-  useEffect(() => {
-    void api.inventory.get().then(setInventory);
-    return api.inventory.subscribe(setInventory);
-  }, []);
 
   // Cmd+S / Ctrl+S saves the open Workflow. The listener always calls the latest save.
   const saveRef = useRef(doc.save);

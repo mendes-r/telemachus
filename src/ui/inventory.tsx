@@ -1,14 +1,8 @@
-import { useEffect, useState } from "react";
-import type { Inventory as InventoryData } from "../engine/index.js";
-import { api } from "./api.js";
+import { useInventory } from "./use-live-data.js";
 
 export function InventoryScreen() {
-  const [inventory, setInventory] = useState<InventoryData | null>(null);
-  useEffect(() => {
-    void api.inventory.get().then(setInventory);
-    // Live refresh: the engine pushes a fresh Inventory when Resource files change.
-    return api.inventory.subscribe(setInventory);
-  }, []);
+  // Live: the engine pushes a fresh Inventory when Resource files change.
+  const inventory = useInventory();
   if (!inventory) return <p>Loading inventory...</p>;
   return (
     <section aria-label="Inventory">

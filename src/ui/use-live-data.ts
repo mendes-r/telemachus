@@ -1,0 +1,21 @@
+import { useSyncExternalStore } from "react";
+import { api } from "./api.js";
+import { createLiveData, type Store } from "./live-data.js";
+
+/** The browser's stores. Components read them through the hooks below. */
+export const live = createLiveData(api);
+
+const useStore = <T>(store: Store<T>) => useSyncExternalStore(store.subscribe, store.get);
+
+const NONE: never[] = [];
+
+/** Every Workflow in the Workspace, live. Empty until the first list arrives. */
+export const useWorkflows = () => useStore(live.workflows) ?? NONE;
+/** Undefined until the first Inventory arrives. */
+export const useInventory = () => useStore(live.inventory);
+/** Run history, newest first, live. Empty until the first list arrives. */
+export const useRuns = () => useStore(live.runs) ?? NONE;
+/** Runs waiting at an approval Guard, live. */
+export const useApprovals = () => useStore(live.approvals) ?? NONE;
+/** Undefined until the first figures arrive. They are fetched again whenever a Run changes. */
+export const usePerformance = () => useStore(live.performance);

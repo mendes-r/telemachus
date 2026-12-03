@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ActionBar } from "./action-bar.js";
 import { Dock } from "./dock.js";
 import { WorkflowCanvas } from "./editor/canvas.js";
@@ -6,8 +6,9 @@ import { EmptyState, RunIllustration } from "./empty-state.js";
 import { approvalsLabel } from "./mode-toggle.js";
 import { PerformanceScreen } from "./performance.js";
 import { RunView } from "./run-view.js";
-import type { PendingApproval, RunRecord, WorkflowEntry } from "../engine/index.js";
+import type { PendingApproval, WorkflowEntry } from "../engine/index.js";
 import { api, errorMessage } from "./api.js";
+import { useRuns, useWorkflows } from "./use-live-data.js";
 import { VersionBadge } from "./version-badge.js";
 
 function RunForm({ entry, onStarted }: { entry: WorkflowEntry; onStarted: (id: string) => void }) {
@@ -58,24 +59,6 @@ function RunForm({ entry, onStarted }: { entry: WorkflowEntry; onStarted: (id: s
   );
 }
 
-/** Runs waiting at an approval Guard. One source for the Runs band and the mode toggle badge. */
-export function usePendingApprovals(): PendingApproval[] {
-  const [approvals, setApprovals] = useState<PendingApproval[]>([]);
-  useEffect(() => {
-    // A failed poll keeps the last count; the next poll tries again.
-    const load = () =>
-      api.approvals
-        .list()
-        .then(setApprovals)
-        .catch(() => {});
-    void load();
-    // Runs pause and resume out of sight, so keep the count fresh in both modes.
-    const timer = setInterval(load, 3000);
-    return () => clearInterval(timer);
-  }, []);
-  return approvals;
-}
-
 const svgIcon = (path: string) => (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
     <path d={path} />
@@ -89,18 +72,11 @@ type RunBand = "start" | "runs" | "performance";
 
 /** Run mode: start Runs, follow them, and read Performance, in the same dock as Builder mode. */
 export function RunMode({ approvals }: { approvals: PendingApproval[] }) {
-  const [workflows, setWorkflows] = useState<WorkflowEntry[]>([]);
+  const workflows = useWorkflows();
+  const history = useRuns();
   const [selected, setSelected] = useState<string | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [band, setBand] = useState<RunBand | null>(null);
-  const [history, setHistory] = useState<RunRecord[]>([]);
-  const loadHistory = () => api.runs.list().then(setHistory);
-  useEffect(() => {
-    void api.workflows.list().then(setWorkflows);
-    void loadHistory();
-    const timer = setInterval(() => void loadHistory(), 3000);
-    return () => clearInterval(timer);
-  }, []);
   const entry = workflows.find((w) => w.id === selected);
 
   const startPanel = (
@@ -129,7 +105,6 @@ export function RunMode({ approvals }: { approvals: PendingApproval[] }) {
           onStarted={(id) => {
             setRunId(id);
             setBand(null);
-            setTimeout(loadHistory, 500);
           }}
         />
       )}
