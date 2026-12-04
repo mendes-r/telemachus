@@ -272,6 +272,11 @@ code {
   stroke: var(--accent);
 }
 
+/* The label carries the full wording as its hover text, which React Flow would otherwise keep the pointer from. */
+.react-flow__edge-text {
+  pointer-events: all;
+}
+
 /* Dock */
 .app-content.docked {
   max-width: none;
@@ -511,6 +516,11 @@ code {
 .step-node-status {
   font-weight: 600;
   margin-top: 4px;
+}
+.step-node-visits {
+  margin-left: auto;
+  padding-left: 8px;
+  color: var(--muted);
 }
 .step-node-status svg {
   vertical-align: middle;

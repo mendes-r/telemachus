@@ -12,7 +12,9 @@ import { fail, type Telemetry } from "./telemetry.js";
 import type { EvalResult } from "./scoring.js";
 import type { ToolOutcome } from "./tool-outcome.js";
 import type { SkillDef } from "./interpreter.js";
+import type { ReadBack } from "./run-workflow.js";
 import type { RunStore } from "./run-store.js";
+import { validateWorkflow } from "./validation.js";
 import type { RunWorktree, WorkspaceGit } from "./workspace-git.js";
 import type { RunInputDecl, Workflow } from "./workflow-schema.js";
 import type { WorkflowEntry } from "./workflows.js";
@@ -30,8 +32,9 @@ export type RunEvent =
   | { type: "step-output"; step: string; output: string }
   | { type: "attempt-failed"; step: string; attempt: number; maxAttempts: number; errors: string[]; output: string }
   | { type: "run-paused"; step: string; reason: string }
-  | { type: "approval-requested"; step: string; output: string }
-  | { type: "approval-decided"; step: string; decision: "approved" | "rejected"; comment?: string }
+  /** `to` is the target of the Guard's Transition; absent on Runs recorded before it was kept. */
+  | { type: "approval-requested"; step: string; output: string; to?: string }
+  | { type: "approval-decided"; step: string; decision: "approved" | "rejected"; comment?: string; to?: string }
   | {
       type: "step-measured";
       step: string;
@@ -94,6 +97,7 @@ export type EngineErrorCode =
   | "run-discarded"
   | "missing-shell"
   | "not-awaiting-approval"
+  | "cannot-resume"
   | "run-not-active"
   | "comment-required"
   | McpUsageErrorCode;
@@ -152,6 +156,8 @@ export class Runs {
       pricing?: Pricing;
       telemetry: Telemetry;
       workflow(id: string): Promise<WorkflowEntry | undefined>;
+      /** The Workflow a Run started with, which is what it resumes with. */
+      runWorkflow(record: RunRecord): Promise<ReadBack>;
       workspaceContext(): Promise<{ path: string; content: string }[]>;
       skills(): Promise<SkillDef[]>;
       /** Locates a POSIX shell; undefined when there is none. */
@@ -247,7 +253,7 @@ export class Runs {
     workflow: Workflow,
     host: McpHost,
     shellPath: string | undefined,
-    decision?: ApprovalDecision & { step: string },
+    decision?: ApprovalDecision & { step: string; to?: string },
   ): RunHandle {
     const listeners = new Set<Listener>();
     const abort = new AbortController();
@@ -290,6 +296,7 @@ export class Runs {
           emit({
             type: "approval-decided",
             step: decision.step,
+            ...(decision.to ? { to: decision.to } : {}),
             decision: decision.approved ? "approved" : "rejected",
             ...(decision.comment !== undefined ? { comment: decision.comment } : {}),
           });
@@ -327,13 +334,15 @@ export class Runs {
         );
         invoking.catch(() => {});
         const result = (await Promise.race([invoking, cancelled])) as {
-          __interrupt__?: { value: { kind?: "approval"; step: string; reason?: string; output?: string } }[];
+          __interrupt__?: {
+            value: { kind?: "approval"; step: string; to?: string; reason?: string; output?: string };
+          }[];
         };
         const paused = result.__interrupt__?.[0]?.value;
         if (paused?.kind === "approval") {
           record.status = "paused";
           record.pendingApproval = { step: paused.step, output: paused.output ?? "" };
-          emit({ type: "approval-requested", step: paused.step, output: paused.output ?? "" });
+          emit({ type: "approval-requested", step: paused.step, to: paused.to, output: paused.output ?? "" });
           emit({
             type: "run-paused",
             step: paused.step,
@@ -407,23 +416,33 @@ export class Runs {
       const record = await this.get(id);
       if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
       if (record.status !== "paused" || !record.pendingApproval) throw notWaiting();
-      const entry = await this.deps.workflow(record.workflowId);
-      if (!entry?.valid || !entry.workflow)
-        throw new EngineError(
-          "invalid-workflow",
-          `Workflow "${record.workflowId}" is not valid`,
-          entry?.problems ?? [],
-        );
-      const shellPath = await this.preflight(record.workflowId, entry.workflow);
-      const host = await this.startHost(entry.workflow);
+      const workflow = await this.resumable(record);
+      const shellPath = await this.preflight(record.workflowId, workflow);
+      const host = await this.startHost(workflow);
       const { step } = record.pendingApproval;
+      const asked = record.events.findLast((e) => e.type === "approval-requested");
       record.status = "running";
       delete record.pendingApproval;
       delete record.error;
-      return this.drive(record, entry.workflow, host, shellPath, { ...decision, step });
+      return this.drive(record, workflow, host, shellPath, { ...decision, step, to: asked?.to });
     } finally {
       this.deciding.delete(id);
     }
+  }
+
+  /**
+   * The Workflow a paused Run resumes with, or a refusal that leaves it paused. Skills are read in place, so one the
+   * Workflow uses may be gone by now; the Step would silently run without it.
+   */
+  private async resumable(record: RunRecord): Promise<Workflow> {
+    const refuse = (reasons: string[]) =>
+      new EngineError("cannot-resume", `This Run can't be resumed: ${reasons.join("; ")}`, reasons);
+    const read = await this.deps.runWorkflow(record);
+    if (!read.workflow) throw refuse([read.reason]);
+    const skills = (await this.deps.skills()).map((s) => s.name);
+    const gone = validateWorkflow(read.workflow, { skills, mcpServers: [] }).filter((p) => p.rule === "unknown-skill");
+    if (gone.length > 0) throw refuse(gone.map((p) => p.message));
+    return read.workflow;
   }
 
   /** Cancels a running or paused Run. A running Run's MCP servers are stopped; a paused Run's checkpoint is dropped. */

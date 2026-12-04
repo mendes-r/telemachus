@@ -17,6 +17,14 @@ export const FILE_LABELS = { read: "Read files", write: "Read and write" } as co
 export const SHELL_LABEL = "Shell";
 export const mcpLabel = (server: string, tool: string) => `${server} / ${tool}`;
 
+const GUARD_WORDS = {
+  "operator-approval": { short: "approval", full: "Guard: Operator approval" },
+  "output-schema": { short: "schema", full: "Guard: Output matches its schema" },
+} as const;
+
+/** What a Transition says on the graph, and in full on hover and to screen readers. Nothing without a Guard. */
+export const transitionLabel = (guard: Workflow["transitions"][number]["guard"]) => guard && GUARD_WORDS[guard.type];
+
 /** A Step's skills, each once and by name, with how it is loaded: a skill named both ways is a Required Skill. */
 export function attachedSkills(step: Step): { name: string; loading: keyof typeof LOADING_LABELS }[] {
   return [...new Set([...step.skills.required, ...step.skills.available])]

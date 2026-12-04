@@ -198,3 +198,17 @@ it("the Operator can cancel a paused Run", async () => {
   expect(record.events.at(-1)).toMatchObject({ type: "run-finished", status: "cancelled" });
   await expect(engine.approveRun(paused.id)).rejects.toMatchObject({ code: "not-awaiting-approval" });
 });
+
+it("records which Transition each approval request and decision is on", async () => {
+  const draft = new ScriptedChatModel([say("Draft v1"), say("Draft v2")]);
+  const publish = new ScriptedChatModel([say("published")]);
+  const engine = await open({ "m-draft": draft, "m-publish": publish });
+  const first = await (await engine.startRun("a", {})).done;
+  const again = await (await engine.rejectRun(first.id, "Too long")).done;
+  const record = await (await engine.approveRun(again.id)).done;
+
+  const onGuard = record.events.flatMap((e) =>
+    e.type === "approval-requested" || e.type === "approval-decided" ? [e.to] : [],
+  );
+  expect(onGuard).toEqual(["publish", "publish", "publish", "publish"]);
+});

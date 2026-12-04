@@ -13,16 +13,9 @@ import { openCheckpointer } from "./checkpoints.js";
 import { aggregatePerformance, type Performance } from "./performance.js";
 import { WorkspaceGit } from "./workspace-git.js";
 import { Runs, type RunEvent, type RunHandle, type RunRecord } from "./runs.js";
+import { readRunWorkflow } from "./run-workflow.js";
 import { validateWorkflow, type ValidationResult } from "./validation.js";
-import {
-  createWorkflow,
-  deleteWorkflow,
-  listWorkflows,
-  parseWorkflow,
-  saveWorkflow,
-  WORKFLOWS_DIR,
-  type WorkflowEntry,
-} from "./workflows.js";
+import { createWorkflow, deleteWorkflow, listWorkflows, saveWorkflow, type WorkflowEntry } from "./workflows.js";
 import type { Workflow } from "./workflow-schema.js";
 
 export type { ModelSpec } from "./providers.js";
@@ -323,6 +316,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     telemetry: new Telemetry(options.tracerProvider),
     // A Run starts the servers itself and checks their tools then, so validation here does not start them too.
     workflow: (id) => workflowEntry(id, true),
+    runWorkflow: (record) => readRunWorkflow(git, record),
     workspaceDir,
     // Not inventory(): that would start every MCP server, and a Run starts only the ones its Steps use.
     workspaceContext: readAgentsMd,
@@ -348,22 +342,12 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     runWorkflow: async (id) => {
       const record = await runs.get(id);
       if (!record) return undefined;
-      // A Draft has no commit to read back from, so it was snapshotted at start.
-      if (record.draft) return { workflow: record.draftWorkflow ?? null, changedSince: false };
-      if (!record.workflowVersion) return { workflow: null, changedSince: false };
-      // A Run recorded before its file was kept: look for the file by the Workflow's id.
-      const candidates = record.workflowFile
-        ? [record.workflowFile]
-        : [`${WORKFLOWS_DIR}/${record.workflowId}.yaml`, `${WORKFLOWS_DIR}/${record.workflowId}.yml`];
-      for (const file of candidates) {
-        const source = await git.fileAt(record.workflowVersion, file);
-        if (source === undefined) continue;
-        // Deleted, edited or committed over since: the graph still shows what the Run used, and says so.
-        const now = await git.workflowVersion(file);
-        const changedSince = now.draft || now.version !== record.workflowVersion;
-        return { workflow: parseWorkflow(record.workflowId, source).workflow ?? null, changedSince };
-      }
-      return { workflow: null, changedSince: false };
+      const { workflow, file } = await readRunWorkflow(git, record);
+      // A Draft's snapshot has no file to compare with.
+      if (!file) return { workflow, changedSince: false };
+      // Deleted, edited or committed over since: the graph still shows what the Run used, and says so.
+      const now = await git.workflowVersion(file);
+      return { workflow, changedSince: now.draft || now.version !== record.workflowVersion };
     },
     listRuns: () => runs.list(),
     onRunsChange(listener) {

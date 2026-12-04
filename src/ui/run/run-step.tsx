@@ -3,7 +3,7 @@ import { STATUS } from "../editor/canvas.js";
 import { count, Section } from "../editor/panels.js";
 import { secs, usd } from "../format.js";
 import { runDetails, type RunDetails, type RunModel, type ToolCall, type Visit } from "../run-model.js";
-import type { RunSelection } from "./run-mode-state.js";
+import type { StepSelection } from "./run-mode-state.js";
 import { StepAnatomy } from "./step-anatomy.js";
 import { EvalScores, Measurements } from "./tables.js";
 
@@ -158,8 +158,8 @@ export function RunStep({
   model: RunModel;
   /** Absent when the Run's Workflow can't be read back. */
   step: Step | undefined;
-  selection: RunSelection;
-  onSelect: (selection: RunSelection) => void;
+  selection: StepSelection;
+  onSelect: (selection: StepSelection) => void;
 }) {
   const id = selection.step;
   const visits = model.visits.filter((v) => v.id === id);

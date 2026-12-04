@@ -4,9 +4,16 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Transitions selectable and keyboard reachable in Run mode; panel shows Guard, approvals, rejections with comments, schema failures
-- [ ] Step box shows status and 'N Visits' when more than one
-- [ ] Transition labels shortened to 'approval' / 'schema' in both modes, full wording on hover and for screen readers
-- [ ] Smoke test selects a Transition
+- [x] Transitions selectable and keyboard reachable in Run mode; panel shows Guard, approvals, rejections with comments, schema failures
+- [x] Step box shows status and 'N Visits' when more than one
+- [x] Transition labels shortened to 'approval' / 'schema' in both modes, full wording on hover and for screen readers
+- [x] Smoke test selects a Transition
+
+## Comments
+
+- `approval-requested` and `approval-decided` events now carry `to`, the target of the Guard's Transition. On older Runs a decision goes to the Step's only approval Guard; with several, each of them shows it, marked "Transition not recorded".
+- `attempt-failed` is unchanged: the schema check is of the Step's Output, so each schema-guarded Transition from the Step shows the failures and says which others share the check. Bad-`next` errors are left out, matched by their wording (`ui/run/transition-history.ts`).
+- `RunSelection` is now a Step (`StepSelection`) or `{ transition: { from, to } }`. With no Run, a selected Transition shows its Guard.
+- The Visit count is the number of `step-started` events, so it can be short on older Runs that looped back to a Step without one.

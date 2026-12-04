@@ -24,3 +24,4 @@
 - The Step panel's "Approvals" list is gone: rejections are in Attempts, an approval shows under the Output. The rest belongs to Transitions (08).
 - Fixed: the canvas and the Run actions bar had the same React key, which left a second graph behind on New Run.
 - e2e has a looping fixture Workflow, "Looped".
+- After merging 08: its Visit counts come from `reduceRun`, so they are now right on older records too (its comment saying otherwise is out of date).

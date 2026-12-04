@@ -20,6 +20,7 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409> = {
   "run-active": 409,
   "run-discarded": 409,
   "not-awaiting-approval": 409,
+  "cannot-resume": 409,
   "run-not-active": 409,
 };
 
