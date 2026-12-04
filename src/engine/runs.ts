@@ -219,7 +219,8 @@ export class Runs {
 
     const skills = await this.deps.skills();
     const needsShell = workflow.steps.some(
-      (s) => s.shell || findSkills(skills, s.skills.required).some((k) => k.scripts.length > 0),
+      (s) =>
+        s.shell || findSkills(skills, [...s.skills.required, ...s.skills.available]).some((k) => k.scripts.length > 0),
     );
     const shellPath = needsShell ? this.deps.findShell() : undefined;
     if (needsShell && !shellPath) throw new EngineError("missing-shell", MISSING_SHELL_MESSAGE);
