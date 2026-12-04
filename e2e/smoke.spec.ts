@@ -1074,3 +1074,32 @@ test("chips say how a skill is loaded, and what +N hides, without a pointer", as
     /lint \(On demand\).*\+1: release \(Always loaded, has scripts\)/,
   );
 });
+
+test("Performance is a full-width page in place of the canvas and panel, opened and left by keyboard", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await runMode(page).click();
+  await openWorkflow(page, "Approved");
+  await edge(page).click();
+  const canvas = page.getByLabel("Workflow canvas");
+  await expect(canvas).toBeVisible();
+
+  const toggle = page.getByRole("button", { name: "Performance", exact: true });
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  const performance = page.getByRole("region", { name: "Performance" });
+  await expect(performance.getByRole("heading", { name: "Workflow Versions" })).toBeVisible();
+  await expect(performance.getByRole("heading", { name: "Approval Guards" })).toBeVisible();
+  await expect(canvas).toHaveCount(0);
+  await expect(page.getByRole("complementary", { name: "Dock" })).toBeHidden();
+  expect((await performance.boundingBox())!.width).toBe(page.viewportSize()!.width);
+
+  // Esc must not close the panel nobody can see: it is as it was on the way back.
+  await page.keyboard.press("Escape");
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(canvas).toBeVisible();
+  await expect(performance).toHaveCount(0);
+  await expect(panel(page).getByRole("form", { name: "Run Inputs" })).toBeVisible();
+});
