@@ -949,3 +949,14 @@ input[type="radio"] {
   --work-area: var(--frame);
   --surface: var(--frame-muted);
 }
+
+/* On the canvas, over the graph, so it takes the frame's colours as the zoom controls do. */
+.react-flow__panel .canvas-add-step {
+  background: var(--frame);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 0;
+}
+.react-flow__panel .canvas-add-step:hover {
+  background: var(--frame-muted);
+}

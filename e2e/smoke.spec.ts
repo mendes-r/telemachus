@@ -27,8 +27,12 @@ async function openWorkflow(page: Page, name: string) {
 /** Adds a Step from the panel, with nothing selected. */
 async function addStep(page: Page) {
   if ((await edge(page).getAttribute("aria-expanded")) !== "true") await edge(page).click();
-  await page.getByRole("button", { name: "Add Step" }).click();
+  // The new Step is selected; click empty canvas to get back to the Workflow.
+  if (!(await panel(page).getByRole("button", { name: "Add Step" }).isVisible())) await clickEmptyCanvas(page);
+  await panel(page).getByRole("button", { name: "Add Step" }).click();
 }
+
+const clickEmptyCanvas = (page: Page) => page.locator(".react-flow__pane").click({ position: { x: 20, y: 300 } });
 
 test("the toggle switches between Builder and Run mode", async ({ page }) => {
   await page.goto("/");
@@ -437,4 +441,79 @@ test("the Workflow switcher is worked by keyboard", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect(list).toHaveCount(0);
   await expect(switcher(page)).toBeFocused();
+});
+
+test("dragging from a Step's output dot into empty space adds a Step and its Transition, ready for a Guard", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await createWorkflow(page, "Dragged");
+  // Past the window in which the graph is refitted as the canvas settles.
+  await page.waitForTimeout(800);
+  const dot = page.locator('.react-flow__node[data-id="step-1"] .react-flow__handle.source');
+  const from = (await dot.boundingBox())!;
+  const drop = { x: from.x + 120, y: from.y + 150 };
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(drop.x, drop.y, { steps: 10 });
+  await page.mouse.up();
+
+  await expect(panel(page).getByLabel("Step id")).toHaveValue("step-2");
+  await expect(page.locator(".react-flow__edge")).toHaveCount(1);
+  // The new Step's input dot is where the drag ended.
+  const input = page.locator('.react-flow__node[data-id="step-2"] .react-flow__handle.target');
+  await expect
+    .poll(async () => {
+      const box = (await input.boundingBox())!;
+      return Math.hypot(box.x + box.width / 2 - drop.x, box.y + box.height / 2 - drop.y);
+    })
+    .toBeLessThan(20);
+
+  await page.locator(".react-flow__edge").press("Enter");
+  await panel(page).getByRole("group", { name: "Guard" }).getByRole("radio", { name: "Operator approval" }).check();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(/^Saved/)).toBeVisible();
+  const file = readFileSync(join(workspaceDir(), ".telemachus/workflows/dragged.yaml"), "utf8");
+  expect(file).toMatch(/from: step-1\s+to: step-2\s+guard:\s+type: operator-approval/);
+});
+
+test("a drag from an output dot that ends on a Step, or starts at an input dot, adds no Step", async ({ page }) => {
+  await page.goto("/");
+  await createWorkflow(page, "Misses");
+  await page.waitForTimeout(800);
+  const node = page.locator('.react-flow__node[data-id="step-1"]');
+  const dragFrom = async (dot: "source" | "target", to: (box: { x: number; y: number }) => [number, number]) => {
+    const box = (await node.locator(`.react-flow__handle.${dot}`).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(...to(box), { steps: 10 });
+    await page.mouse.up();
+  };
+  const body = (await node.boundingBox())!;
+  await dragFrom("source", () => [body.x + body.width / 2, body.y + 10]);
+  await dragFrom("target", (box) => [box.x - 100, box.y + 100]);
+  await expect(page.locator(".react-flow__node")).toHaveCount(1);
+});
+
+test("Add Step on the canvas and in the panel works by keyboard and selects the new Step", async ({ page }) => {
+  await page.goto("/");
+  await createWorkflow(page, "Buttons");
+  const canvasButton = page.getByLabel("Workflow canvas").getByRole("button", { name: "Add Step" });
+  await canvasButton.press("Enter");
+  await expect(panel(page).getByLabel("Step id")).toHaveValue("step-2");
+  // Focus is at the new Step's fields, so the next Tab reaches the first one.
+  await page.keyboard.press("Tab");
+  await expect(panel(page).getByLabel("Step id")).toBeFocused();
+
+  await clickEmptyCanvas(page);
+  await panel(page).getByRole("button", { name: "Add Step" }).press("Enter");
+  await expect(panel(page).getByLabel("Step id")).toHaveValue("step-3");
+  await page.keyboard.press("Tab");
+  await expect(panel(page).getByLabel("Step id")).toBeFocused();
+  // The new Step is brought into view.
+  await expect(page.getByTestId("step-step-3")).toBeInViewport({ ratio: 1 });
+
+  // Run mode's graph has no way to add one.
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Add Step" })).toHaveCount(0);
 });

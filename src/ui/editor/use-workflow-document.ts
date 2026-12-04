@@ -4,7 +4,6 @@ import type { Workflow } from "../../engine/workflow-schema.js";
 import type { WorkflowEntry } from "../../engine/workflows.js";
 import { api, errorMessage } from "../api.js";
 import { live, useWorkflows } from "../use-live-data.js";
-import { addStep } from "./form-state.js";
 import { closedDocument, documentStatus, reduceDocument } from "./workflow-document.js";
 
 const byId = (a: WorkflowEntry, b: WorkflowEntry) => a.id.localeCompare(b.id);
@@ -94,7 +93,6 @@ export function useWorkflowDocument() {
     },
     reload: () => entry && dispatch({ type: "opened", entry }),
     edit: (draft: Workflow) => dispatch({ type: "edited", draft }),
-    addStep: () => state.draft && dispatch({ type: "edited", draft: addStep(state.draft) }),
     create,
     save,
     remove,

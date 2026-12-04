@@ -3,7 +3,8 @@ import { ActionBar, ActionCircle } from "../action-bar.js";
 import { BuilderIllustration, EmptyState } from "../empty-state.js";
 import { Dock } from "../dock.js";
 import { useInventory } from "../use-live-data.js";
-import { edgeId, WorkflowCanvas } from "./canvas.js";
+import { edgeId, WorkflowCanvas, type StepDrag } from "./canvas.js";
+import { addStep, addStepAfter } from "./form-state.js";
 import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
 import type { useWorkflowDocument } from "./use-workflow-document.js";
 import { WorkflowSwitcher, type SwitcherState } from "./workflow-switcher.js";
@@ -28,23 +29,39 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
   const [panel, setPanel] = useState<"details" | null>(null);
   const [switcher, setSwitcher] = useState<SwitcherState>("closed");
 
-  // Selection and the delete confirmation belong to one draft: when the draft is replaced by the file's content,
-  // or the Workflow is deleted, they start again.
-  const [view, setView] = useState<{ loads: number; selection: Selection | null; confirmingDelete: boolean }>({
-    loads: 0,
-    selection: null,
-    confirmingDelete: false,
-  });
+  // Selection, the delete confirmation and the Step just added belong to one draft: when the draft is replaced by the
+  // file's content, or the Workflow is deleted, they start again.
+  const [view, setView] = useState<{
+    loads: number;
+    selection: Selection | null;
+    confirmingDelete: boolean;
+    added: { id: string } | null;
+  }>({ loads: 0, selection: null, confirmingDelete: false, added: null });
   const fresh: typeof view =
-    view.loads === doc.loads ? view : { loads: doc.loads, selection: null, confirmingDelete: false };
-  const { selection, confirmingDelete } = fresh;
-  const setSelection = (next: Selection | null) => setView({ loads: doc.loads, selection: next, confirmingDelete });
-  const setConfirmingDelete = (next: boolean) => setView({ loads: doc.loads, selection, confirmingDelete: next });
+    view.loads === doc.loads ? view : { loads: doc.loads, selection: null, confirmingDelete: false, added: null };
+  const { selection, confirmingDelete, added } = fresh;
+  const setSelection = (next: Selection | null) => setView({ ...fresh, selection: next });
+  const setConfirmingDelete = (next: boolean) => setView({ ...fresh, confirmingDelete: next });
   const select = (next: Selection | null) => {
     setSelection(next);
     // Selecting a Step or Transition opens the panel; clicking empty canvas leaves it as it is.
     if (next) setPanel("details");
   };
+
+  /** Adds a Step and selects it. */
+  const add = (drag?: StepDrag) => {
+    if (!draft) return;
+    const next = drag ? addStepAfter(draft, drag.from, drag.position, drag.drawn) : addStep(draft);
+    const { id } = next.steps[next.steps.length - 1]!;
+    doc.edit(next);
+    setView({ ...fresh, selection: { step: id }, added: { id } });
+    setPanel("details");
+  };
+  // The control that added the Step may be gone with the panel it was in, so focus goes to the new Step's fields.
+  const stepFields = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (added) stepFields.current?.focus();
+  }, [added]);
 
   // Cmd+S / Ctrl+S saves the open Workflow. The listener always calls the latest save.
   const saveRef = useRef(doc.save);
@@ -95,13 +112,15 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
         </ul>
       )}
       {step && (
-        <StepPanel
-          workflow={draft}
-          inventory={inventory}
-          stepId={step.id}
-          onChange={doc.edit}
-          onRenamed={(id) => setSelection({ step: id })}
-        />
+        <div ref={stepFields} tabIndex={-1}>
+          <StepPanel
+            workflow={draft}
+            inventory={inventory}
+            stepId={step.id}
+            onChange={doc.edit}
+            onRenamed={(id) => setSelection({ step: id })}
+          />
+        </div>
       )}
       {transition && <TransitionPanel workflow={draft} from={transition.from} to={transition.to} onChange={doc.edit} />}
       {!step && !transition && (
@@ -113,7 +132,7 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
           </p>
           <WorkflowPanel workflow={draft} inventory={inventory} onChange={doc.edit} />
           <p>
-            <button type="button" onClick={doc.addStep}>
+            <button type="button" onClick={() => add()}>
               Add Step
             </button>
           </p>
@@ -145,6 +164,8 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
             selectedTransition={selection?.transition}
             onChange={doc.edit}
             onSelect={select}
+            onAddStep={add}
+            added={added}
           />
         )}
         <ActionBar

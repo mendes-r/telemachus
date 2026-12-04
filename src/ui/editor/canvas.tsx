@@ -3,11 +3,13 @@ import {
   Controls,
   Handle,
   MarkerType,
+  Panel,
   Position,
   ReactFlow,
   type Connection,
   type Edge,
   type Node,
+  type OnConnectEnd,
   type ReactFlowInstance,
   type OnEdgesChange,
   type OnNodesChange,
@@ -161,11 +163,22 @@ export interface CanvasProps {
   stepStatus?: Record<string, StepStatus>;
   onChange?: (workflow: Workflow) => void;
   onSelect?: (selection: { step?: string; transition?: string } | null) => void;
+  /** The Designer asked for a new Step: with the button, or by dragging from a Step's output dot into empty space. */
+  onAddStep?: (drag?: StepDrag) => void;
+  /** A Step just added. It is brought into view if it isn't. A new object for each addition. */
+  added?: { id: string } | null;
+}
+
+/** A drag from a Step's output dot: where the new Step goes, and where the others are drawn now. */
+export interface StepDrag {
+  from: string;
+  position: { x: number; y: number };
+  drawn: Record<string, { x: number; y: number }>;
 }
 
 /** The Workflow drawn as a graph. The Workflow it is given is the only state; every edit goes out through onChange. */
 export function WorkflowCanvas(props: CanvasProps) {
-  const { workflow, problems = [], readOnly = false, onChange, onSelect } = props;
+  const { workflow, problems = [], readOnly = false, onChange, onSelect, onAddStep, added } = props;
   const positions = useMemo(() => ({ ...autoLayout(workflow), ...workflow.layout }), [workflow]);
   // React Flow hides a node until it knows its size. The nodes are rebuilt from the Workflow on every edit, so the
   // sizes it measured are kept here and handed back, or the whole graph blinks while a Step is dragged.
@@ -184,6 +197,24 @@ export function WorkflowCanvas(props: CanvasProps) {
       observer.disconnect();
     };
   }, [flow]);
+  useEffect(() => {
+    if (!flow || !added) return;
+    // After the panel has opened and narrowed the canvas (--slide-ms in styles.css).
+    const settled = setTimeout(() => {
+      const canvas = box.current?.getBoundingClientRect();
+      const node = box.current
+        ?.querySelector(`.react-flow__node[data-id="${CSS.escape(added.id)}"]`)
+        ?.getBoundingClientRect();
+      if (!canvas || !node) return;
+      const inView =
+        node.left >= canvas.left &&
+        node.right <= canvas.right &&
+        node.top >= canvas.top &&
+        node.bottom <= canvas.bottom;
+      if (!inView) void flow.fitView({ maxZoom: flow.getZoom(), duration: 200 });
+    }, 600);
+    return () => clearTimeout(settled);
+  }, [flow, added]);
   const nodes: Node<StepNodeData>[] = workflow.steps.map((s) => ({
     id: s.id,
     type: "step",
@@ -261,6 +292,17 @@ export function WorkflowCanvas(props: CanvasProps) {
     onChange({ ...workflow, transitions: [...workflow.transitions, { from: c.source, to: c.target }] });
   };
 
+  const onConnectEnd: OnConnectEnd = (event, { fromNode, fromHandle }) => {
+    if (readOnly || !flow || !fromNode || fromHandle?.type !== "source") return;
+    const { clientX: x, clientY: y } = "changedTouches" in event ? event.changedTouches[0]! : event;
+    // A touch event's target is where the drag began, so what it ended on is looked up. Only empty canvas counts.
+    if (!document.elementFromPoint(x, y)?.classList.contains("react-flow__pane")) return;
+    const at = flow.screenToFlowPosition({ x, y });
+    // The input dot is halfway down the Step's left side: the new Step is placed with it where the drag ended.
+    const height = sizes[fromNode.id]?.height ?? 0;
+    onAddStep?.({ from: fromNode.id, position: { x: at.x, y: at.y - height / 2 }, drawn: positions });
+  };
+
   return (
     <div ref={box} className="canvas" aria-label="Workflow canvas" data-readonly={readOnly}>
       <ReactFlow
@@ -271,6 +313,7 @@ export function WorkflowCanvas(props: CanvasProps) {
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
+        onConnectEnd={onConnectEnd}
         onPaneClick={() => onSelect?.(null)}
         // Clicking what is already selected changes no selection, but must still open a collapsed panel.
         onNodeClick={(_, node) => onSelect?.({ step: node.id })}
@@ -284,6 +327,13 @@ export function WorkflowCanvas(props: CanvasProps) {
       >
         <Background />
         <Controls showInteractive={false} />
+        {!readOnly && onAddStep && (
+          <Panel position="top-right">
+            <button type="button" className="canvas-add-step" onClick={() => onAddStep()}>
+              Add Step
+            </button>
+          </Panel>
+        )}
       </ReactFlow>
     </div>
   );
