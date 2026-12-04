@@ -604,6 +604,8 @@ code {
   margin-bottom: 0.25rem;
 }
 .dock-panel fieldset {
+  /* A fieldset won't shrink below an unwrapped line by default, which pushes the panel off screen. */
+  min-width: 0;
   margin: 0 0 0.75rem;
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--border);

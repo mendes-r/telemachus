@@ -980,6 +980,16 @@ steps:
   await expect(tools.getByRole("button", { name: "Add Tool" })).toBeFocused();
 });
 
+test("a long one-line description doesn't push the Step panel off screen", async ({ page }) => {
+  writeFileSync(join(workspaceDir(), ".telemachus/workflows/anatomy.yaml"), anatomy);
+  await page.goto("/");
+  await openWorkflow(page, "Anatomy");
+  await page.getByTestId("step-full").click({ position: { x: 20, y: 12 } });
+  const line = panel(page).locator(".row-line").first();
+  await line.evaluate((e) => (e.textContent = "a long description ".repeat(30)));
+  await expect(panel(page).getByRole("button", { name: "Add skill" })).toBeInViewport({ ratio: 1 });
+});
+
 test("chips say how a skill is loaded, and what +N hides, without a pointer", async ({ page }) => {
   writeFileSync(join(workspaceDir(), ".telemachus/workflows/anatomy.yaml"), anatomy);
   await page.goto("/");
