@@ -93,6 +93,11 @@ export function reduceRun(events: RunEvent[]): RunModel {
   };
 }
 
+/** How many Visits each visited Step has had. */
+export function visitCounts(model: RunModel): Record<string, number> {
+  return Object.fromEntries(model.visits.map((v) => [v.id, v.visit]));
+}
+
 /** One Tool call as the Run view shows it. */
 export interface ToolCall {
   step: string;

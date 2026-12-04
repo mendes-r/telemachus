@@ -1,9 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { WorkflowSchema } from "../../src/engine/workflow-schema.js";
-import { autoLayout, skillChips, toolChips } from "../../src/ui/editor/step-box.js";
+import { autoLayout, skillChips, toolChips, transitionLabel } from "../../src/ui/editor/step-box.js";
 
 const step = (extra: object) =>
   WorkflowSchema.parse({ name: "W", steps: [{ id: "a", instruction: "A", model: { name: "m" }, ...extra }] }).steps[0]!;
+
+describe("transitionLabel", () => {
+  it("shortens a Guard to one word and keeps the full wording", () => {
+    expect(transitionLabel({ type: "operator-approval" })).toEqual({
+      short: "approval",
+      full: "Guard: Operator approval",
+    });
+    expect(transitionLabel({ type: "output-schema" })).toEqual({
+      short: "schema",
+      full: "Guard: Output matches its schema",
+    });
+    expect(transitionLabel(undefined)).toBeUndefined();
+  });
+});
 
 describe("Step box", () => {
   it("shows each skill once, by name, marking those with Skill Scripts", () => {

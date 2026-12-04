@@ -1,10 +1,14 @@
 import type { RunRecord } from "../../engine/index.js";
 
-/** What is selected on Run mode's graph. A Visit is named when the selection came from one (Steps taken). */
-export interface RunSelection {
+/** A selected Step. A Visit is named when the selection came from one (Steps taken). */
+export interface StepSelection {
   step: string;
   visit?: number;
+  transition?: never;
 }
+
+/** What is selected on Run mode's graph: a Step or a Transition. */
+export type RunSelection = StepSelection | { transition: { from: string; to: string }; step?: never };
 
 /** What each Run Input field holds: a checkbox's state, or the text typed. */
 export type InputValues = Record<string, string | boolean>;

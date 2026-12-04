@@ -1,6 +1,6 @@
 import { STATUS } from "../editor/canvas.js";
 import { runDetails, type RunModel, type ToolCall } from "../run-model.js";
-import type { RunSelection } from "./run-mode-state.js";
+import type { StepSelection } from "./run-mode-state.js";
 import { EvalScores, Measurements } from "./tables.js";
 import { visitLabel } from "./visit-label.js";
 
@@ -36,7 +36,7 @@ function ToolCallItem({ call }: { call: ToolCall }) {
 }
 
 /** The panel with a Run open and a Step selected: what happened to that Step. */
-export function RunStep({ model, selection }: { model: RunModel; selection: RunSelection }) {
+export function RunStep({ model, selection }: { model: RunModel; selection: StepSelection }) {
   const { step, visit } = selection;
   const details = runDetails(model, step);
   const status = model.stepStatus[step];
