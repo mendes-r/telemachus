@@ -208,6 +208,70 @@ describe("runDetails", () => {
   });
 });
 
+describe("runDetails: Tool calls", () => {
+  const toolCall = (step: string, tool: string, args: unknown, result: string, refused?: boolean): RunEvent => ({
+    type: "tool-call",
+    step,
+    tool,
+    args,
+    result,
+    ...(refused ? { refused } : {}),
+  });
+  const callsOf = (...events: RunEvent[]) => runDetails(reduceRun(events), null).toolCalls;
+
+  it("lists each call with its Tool, arguments and result, in order, narrowed to one Step", () => {
+    const model = reduceRun([
+      started("a"),
+      toolCall("a", "read_file", { path: "x" }, "contents"),
+      started("b"),
+      toolCall("b", "search", { pattern: "y" }, "No matches."),
+    ]);
+    expect(runDetails(model, null).toolCalls).toEqual([
+      { step: "a", tool: "read_file", args: { path: "x" }, output: "contents", refused: false },
+      { step: "b", tool: "search", args: { pattern: "y" }, output: "No matches.", refused: false },
+    ]);
+    expect(runDetails(model, "b").toolCalls.map((c) => c.tool)).toEqual(["search"]);
+  });
+
+  it("separates a Skill Script call into skill, script, arguments, output and exit code", () => {
+    const args = { skill: "build", script: "hello.sh", args: ["a b"] };
+    expect(callsOf(toolCall("a", "run_script", args, "one\ntwo\nExit code: 3"))).toEqual([
+      {
+        step: "a",
+        tool: "run_script",
+        args: ["a b"],
+        script: { skill: "build", name: "hello.sh" },
+        output: "one\ntwo",
+        exit: "Exit code: 3",
+        refused: false,
+      },
+    ]);
+  });
+
+  it("reads a script that printed nothing, one that was killed, and one called without arguments", () => {
+    const args = { skill: "build", script: "s.sh" };
+    const calls = callsOf(
+      toolCall("a", "run_script", args, "Exit code: 0"),
+      toolCall("a", "run_script", args, "partial\nKilled by SIGKILL (timeout 120s)"),
+    );
+    expect(calls.map((c) => [c.args, c.output, c.exit])).toEqual([
+      [[], "", "Exit code: 0"],
+      [[], "partial", "Killed by SIGKILL (timeout 120s)"],
+    ]);
+  });
+
+  it("marks refused calls: those the engine flags, and a file Tool's refusal", () => {
+    const calls = callsOf(
+      toolCall("a", "run_script", { skill: "x", script: "y" }, "Refused: no", true),
+      toolCall("a", "run_command", { command: "ls" }, 'Tool "run_command" is not available to this Step.', true),
+      toolCall("a", "write_file", { path: "/etc/x" }, 'Refused: "/etc/x" is outside the worktree'),
+      toolCall("a", "mcp_tool", {}, "Refused: said the server"),
+    );
+    expect(calls.map((c) => c.refused)).toEqual([true, true, true, false]);
+    expect(calls[0]!.exit).toBeUndefined();
+  });
+});
+
 describe("reduceRun against the engine's own Run record", () => {
   let ws: FixtureWorkspace;
   let engine: Engine;
