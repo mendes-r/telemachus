@@ -1,5 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { readSkillScripts, type SkillScript } from "./skill-scripts.js";
 
 /** A skill found in the Workspace, in the shared Resource shape. */
 export interface SkillResource {
@@ -11,6 +12,8 @@ export interface SkillResource {
   /** Path of the skill file relative to the Workspace root, POSIX separators. */
   path: string;
   content: string;
+  /** Executable files directly in the skill's `scripts` folder. */
+  scripts: SkillScript[];
 }
 
 export type Resource = SkillResource;
@@ -86,6 +89,7 @@ export function skillsReader(location: string): ResourceReader {
             location,
             path,
             content,
+            scripts: await readSkillScripts(workspaceDir, `${location}/${dir}`),
           });
       }
       return { resources, problems };

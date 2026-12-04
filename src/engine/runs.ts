@@ -5,7 +5,7 @@ import { emptyMeasurements, recordStep, type Measure, type Measurements, type Pr
 import { isSpanContextValid } from "@opentelemetry/api";
 import { Command } from "@langchain/langgraph";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
-import { buildGraph, type ApprovalDecision } from "./interpreter.js";
+import { buildGraph, findSkills, type ApprovalDecision } from "./interpreter.js";
 import { McpUsageError, startMcpHost, type McpHost, type McpUsageErrorCode } from "./mcp-host.js";
 import { missingEnv, type Env } from "./providers.js";
 import { fail, type Telemetry } from "./telemetry.js";
@@ -217,7 +217,10 @@ export class Runs {
         );
     }
 
-    const needsShell = workflow.steps.some((s) => s.shell);
+    const skills = await this.deps.skills();
+    const needsShell = workflow.steps.some(
+      (s) => s.shell || findSkills(skills, s.skills.required).some((k) => k.scripts.length > 0),
+    );
     const shellPath = needsShell ? this.deps.findShell() : undefined;
     if (needsShell && !shellPath) throw new EngineError("missing-shell", MISSING_SHELL_MESSAGE);
     return shellPath;
@@ -307,6 +310,7 @@ export class Runs {
           telemetry: this.deps.telemetry,
           runSpan,
           runId: record.id,
+          workspaceDir: this.deps.workspaceDir,
           worktreeDir: this.deps.git.absolute(wt.worktree),
           shellPath,
           checkpointer: this.checkpointer(),

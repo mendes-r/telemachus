@@ -28,6 +28,7 @@ describe("Inventory: skills", () => {
         location: ".agents/skills",
         path: ".agents/skills/plan/SKILL.md",
         content: skillMd("plan", "Make a plan"),
+        scripts: [],
       },
       {
         kind: "skill",
@@ -36,6 +37,7 @@ describe("Inventory: skills", () => {
         location: ".github/skills",
         path: ".github/skills/review/SKILL.md",
         content: skillMd("review", "Review code", "Look hard.\n"),
+        scripts: [],
       },
       {
         kind: "skill",
@@ -44,6 +46,7 @@ describe("Inventory: skills", () => {
         location: ".claude/skills",
         path: ".claude/skills/tdd/SKILL.md",
         content: skillMd("tdd", "Test first"),
+        scripts: [],
       },
     ]);
     expect(conflicts).toEqual([]);

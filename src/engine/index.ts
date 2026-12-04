@@ -45,6 +45,7 @@ import {
 
 export type { McpServerResource, McpServerStatus, McpToolInfo } from "./mcp.js";
 export type { InventoryConflict, InventoryProblem, SkillResource } from "./resources.js";
+export type { SkillScript } from "./skill-scripts.js";
 export type ChatModelFactory = (spec: ModelSpec) => BaseChatModel;
 
 export interface AgentsMdResource {

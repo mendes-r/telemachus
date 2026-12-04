@@ -9,6 +9,7 @@ const skill = (name: string) => ({
   location: ".claude/skills",
   path: `.claude/skills/${name}/SKILL.md`,
   content: "x",
+  scripts: [],
 });
 const inv: Inventory = {
   agentsMd: [],
