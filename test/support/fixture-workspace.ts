@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -19,8 +19,14 @@ export interface FixtureWorkspace {
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, stdio: "pipe" });
 
-/** Creates a temporary git repo containing `files` (path -> content), committed on `main`. */
-export function createFixtureWorkspace(files: Record<string, string> = {}): FixtureWorkspace {
+/**
+ * Creates a temporary git repo containing `files` (path -> content), committed on `main`.
+ * The paths listed in `executable` get the executable bit.
+ */
+export function createFixtureWorkspace(
+  files: Record<string, string> = {},
+  { executable = [] }: { executable?: string[] } = {},
+): FixtureWorkspace {
   const dir = mkdtempSync(join(tmpdir(), "telemachus-ws-"));
   git(dir, "init", "-b", "main");
   for (const [rel, content] of Object.entries(files)) {
@@ -28,6 +34,7 @@ export function createFixtureWorkspace(files: Record<string, string> = {}): Fixt
     mkdirSync(dirname(abs), { recursive: true });
     writeFileSync(abs, content);
   }
+  for (const rel of executable) chmodSync(join(dir, rel), 0o755);
   git(dir, "add", "-A");
   git(dir, "commit", "--allow-empty", "-m", "fixture");
   return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };

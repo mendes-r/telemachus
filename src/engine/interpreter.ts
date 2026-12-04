@@ -16,6 +16,7 @@ import { isSpanContextValid, type Span } from "@opentelemetry/api";
 import { costUsd, type Pricing } from "./measurements.js";
 import { createFileTools } from "./file-tools.js";
 import { createShellTool } from "./shell-tool.js";
+import { createRunScriptTool, scriptNames, type SkillScript } from "./skill-scripts.js";
 import type { RunEvent } from "./runs.js";
 import { runEvals } from "./scoring.js";
 import { fail, setUsage, type Telemetry } from "./telemetry.js";
@@ -25,6 +26,12 @@ export interface SkillDef {
   name: string;
   description: string;
   content: string;
+  scripts: SkillScript[];
+}
+
+/** The skills a Step's names refer to; where a name has several copies, the first one counts. */
+export function findSkills(skills: SkillDef[], names: string[]): SkillDef[] {
+  return names.flatMap((n) => skills.find((s) => s.name === n) ?? []);
 }
 
 export interface StepContext {
@@ -44,6 +51,8 @@ export interface StepContext {
   trace?: { telemetry: Telemetry; span: Span };
   /** Built-in file tools the Step is granted; the only built-in tools it is offered. */
   fileTools?: StructuredToolInterface[];
+  /** Where Skill Scripts are run from and in. Without it, none can be called. */
+  scripts?: { workspaceDir: string; worktreeRoot: string; shell: string };
   /** Targets of the Step's outgoing Transitions when there is more than one; `next` must be one of them. */
   branches?: string[];
 }
@@ -60,7 +69,9 @@ export interface InterpreterDeps {
   runId: string;
   /** Absolute path of the Run's worktree; file tools are confined to it. */
   worktreeDir: string;
-  /** Path of the POSIX shell used by Steps that grant the shell tool. */
+  /** Path of the Workspace; Skill Scripts run from its skill folders. */
+  workspaceDir: string;
+  /** Path of the POSIX shell used by Steps that grant the shell tool or have Skill Scripts. */
   shellPath?: string;
   emit(event: RunEvent): void;
   /** Where graph state (including retry and pause state) is checkpointed. In memory for now. */
@@ -104,14 +115,14 @@ const chunkText = (content: unknown): string => {
 
 /** Step runner: builds the Step's context, runs the model (and its skill-loading tool calls), and returns the Step's Output. */
 export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel, emit: (e: RunEvent) => void) {
-  const inventory = new Map<string, SkillDef>();
-  for (const s of ctx.skills ?? []) if (!inventory.has(s.name)) inventory.set(s.name, s);
-  const find = (names: string[]) => names.flatMap((n) => inventory.get(n) ?? []);
+  const find = (names: string[]) => findSkills(ctx.skills ?? [], names);
   const required = find(step.skills.required);
   const available = find(step.skills.available.filter((n) => !step.skills.required.includes(n)));
 
   const context = ctx.workspaceContext.map((a) => `## ${a.path}\n${a.content}`).join("\n\n");
-  const requiredText = required.map((k) => `## Skill: ${k.name}\n${k.content}`).join("\n\n");
+  const requiredText = required
+    .map((k) => [`## Skill: ${k.name}\n${k.content}`, scriptNames(k)].filter(Boolean).join("\n\n"))
+    .join("\n\n");
   const availableText = available.map((k) => `- ${k.name}: ${k.description}`).join("\n");
   const system = [
     context && `# Workspace Context\n${context}`,
@@ -147,6 +158,11 @@ export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel
   const fileTools = new Map((ctx.fileTools ?? []).map((t) => [t.name, t]));
   // A JSON-output Step answers by calling `extract`, a tool whose arguments are the Output schema,
   // so it can use its declared tools first and its real token usage is reported like any other Step's.
+  // Only skills already in context bring their Skill Scripts.
+  const runScript =
+    ctx.scripts && required.some((k) => k.scripts.length > 0)
+      ? createRunScriptTool({ ...ctx.scripts, inContext: () => required })
+      : undefined;
   const extractTool =
     step.output.type === "json"
       ? tool(async () => "", {
@@ -159,6 +175,7 @@ export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel
     ...(available.length > 0 ? [loadSkill] : []),
     ...mcpTools.values(),
     ...fileTools.values(),
+    ...(runScript ? [runScript.tool] : []),
     ...(extractTool ? [extractTool] : []),
   ];
   const callable =
@@ -209,7 +226,7 @@ export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel
         chat.end();
       }
     }
-    const calls: { name: string; args: { name?: unknown }; id?: string }[] = reply?.tool_calls ?? [];
+    const calls: { name: string; args: Record<string, unknown>; id?: string }[] = reply?.tool_calls ?? [];
     const extracted = extractTool ? calls.find((c) => c.name === EXTRACT_TOOL) : undefined;
     if (extracted) {
       output = JSON.stringify(extracted.args, null, 2);
@@ -230,7 +247,9 @@ export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel
     }
     messages.push(reply as BaseMessage);
     for (const call of calls) {
-      const mcpTool = mcpTools.get(call.name) ?? fileTools.get(call.name);
+      const script = call.name === runScript?.tool.name ? runScript : undefined;
+      const mcpTool: StructuredToolInterface | undefined =
+        mcpTools.get(call.name) ?? fileTools.get(call.name) ?? script?.tool;
       if (mcpTool) {
         const invoke = async () => {
           try {
@@ -242,7 +261,15 @@ export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel
         const result = ctx.trace
           ? await ctx.trace.telemetry.toolCall(ctx.trace.span, { name: call.name, id: call.id }, invoke)
           : await invoke();
-        emit({ type: "tool-call", step: step.id, tool: call.name, args: call.args, result });
+        const refused = script !== undefined && script.refusal(call.args) !== undefined;
+        emit({
+          type: "tool-call",
+          step: step.id,
+          tool: call.name,
+          args: call.args,
+          result,
+          ...(refused ? { refused } : {}),
+        });
         messages.push(new ToolMessage({ content: result, tool_call_id: call.id ?? call.name, name: call.name }));
         continue;
       }
@@ -347,6 +374,15 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
               ...(step.files ? createFileTools(deps.worktreeDir, step.files) : []),
               ...(step.shell && deps.shellPath ? [createShellTool(deps.worktreeDir, deps.shellPath)] : []),
             ],
+            ...(deps.shellPath
+              ? {
+                  scripts: {
+                    workspaceDir: deps.workspaceDir,
+                    worktreeRoot: deps.worktreeDir,
+                    shell: deps.shellPath,
+                  },
+                }
+              : {}),
             ...(i === 0 ? { runInputs: deps.runInputs } : {}),
             upstream: upstreamIds.map((id) => ({ step: id, output: state.outputs[id] })),
             ...(state.feedback[step.id] ? { feedback: state.feedback[step.id]! } : {}),

@@ -1,8 +1,8 @@
-import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { win32 } from "node:path";
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
+import { runProcess } from "./process.js";
 
 /**
  * Finds a POSIX shell, or undefined. Windows has none by default: Git Bash or WSL's bash must be installed.
@@ -28,38 +28,13 @@ export function findPosixShell(
 }
 
 export const MISSING_SHELL_MESSAGE =
-  "This Workflow grants a shell tool, but no POSIX shell was found. Install Git Bash or WSL (on Windows) so that `sh` or `bash` is available, then try again.";
-
-const TIMEOUT_MS = 120_000;
-const MAX_OUTPUT = 30_000;
+  "This Workflow grants a shell tool or declares a skill with Skill Scripts, but no POSIX shell was found. Install Git Bash or WSL (on Windows) so that `sh` or `bash` is available, then try again.";
 
 /** The shell tool: runs one command with the Run's worktree as working directory. */
 export function createShellTool(worktreeRoot: string, shell: string) {
-  return tool(
-    (args: { command: string }) =>
-      new Promise<string>((done) => {
-        const child = spawn(shell, ["-c", args.command], { cwd: worktreeRoot, stdio: ["ignore", "pipe", "pipe"] });
-        let output = "";
-        const collect = (b: Buffer) => {
-          if (output.length <= MAX_OUTPUT) output += b.toString("utf8");
-        };
-        child.stdout.on("data", collect);
-        child.stderr.on("data", collect);
-        const timer = setTimeout(() => child.kill("SIGKILL"), TIMEOUT_MS);
-        const finish = (note: string) => {
-          clearTimeout(timer);
-          const text = output.length > MAX_OUTPUT ? `${output.slice(0, MAX_OUTPUT)}\n[output truncated]` : output;
-          done(`${text}${text && !text.endsWith("\n") ? "\n" : ""}${note}`);
-        };
-        child.on("error", (e) => finish(`Error: ${e.message}`));
-        child.on("close", (code, signal) =>
-          finish(signal ? `Killed by ${signal} (timeout ${TIMEOUT_MS / 1000}s)` : `Exit code: ${code}`),
-        );
-      }),
-    {
-      name: "run_command",
-      description: "Run a shell command in the Run's worktree. Returns combined output and the exit code.",
-      schema: z.object({ command: z.string() }),
-    },
-  );
+  return tool((args: { command: string }) => runProcess(shell, ["-c", args.command], { cwd: worktreeRoot }), {
+    name: "run_command",
+    description: "Run a shell command in the Run's worktree. Returns combined output and the exit code.",
+    schema: z.object({ command: z.string() }),
+  });
 }
