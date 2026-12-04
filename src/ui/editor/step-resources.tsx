@@ -62,7 +62,7 @@ export function SkillsPart({ workflow, inventory, step, onChange }: Props) {
   const set = (name: string, loading: form.SkillLoading | undefined) =>
     onChange(form.setSkill(workflow, step.id, name, loading));
   return (
-    <section aria-label="Skills" className="step-part">
+    <section aria-label="Skills" className="step-part" tabIndex={-1}>
       <h3>Skills</h3>
       <Picker
         label="Add skill"
@@ -159,7 +159,7 @@ export function ToolsPart({ workflow, inventory, step, onChange }: Props) {
   }
 
   return (
-    <section aria-label="Tools" className="step-part">
+    <section aria-label="Tools" className="step-part" tabIndex={-1}>
       <h3>Tools</h3>
       <Picker label="Add Tool" search="Search Tools" items={items} />
       {!step.files && !step.shell && step.mcpTools.length === 0 && (
