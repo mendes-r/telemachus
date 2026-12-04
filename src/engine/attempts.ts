@@ -5,43 +5,68 @@ export type RejectedOutput = { step: string; visit: number; attempt: number; out
   { errors: string[]; comment?: never } | { comment: string; errors?: never }
 );
 
-interface Position {
+/** One Visit of a Step, with the events that belong to it. Visits count from 1 for each Step. */
+export interface StepVisit {
+  step: string;
   visit: number;
-  attempt: number;
-  /** The Output the Visit produced, until it is rejected. */
-  output?: string;
+  /** False for a Visit older Runs made without `step-started`: its figures include the earlier Visit's. */
+  announced: boolean;
+  events: RunEvent[];
+}
+
+/** What a Step only does while it is working on an Output. */
+const WORK = new Set<RunEvent["type"]>([
+  "skill-loaded",
+  "skill-refused",
+  "activity",
+  "tool-call",
+  "attempt-failed",
+  "step-measured",
+  "step-output",
+]);
+
+/** The Visits of a Run, in the order they began, read from its events. */
+export function stepVisits(events: RunEvent[]): StepVisit[] {
+  const visits: StepVisit[] = [];
+  const current = new Map<string, { visit: StepVisit; hasOutput: boolean }>();
+  for (const e of events) {
+    if (!("step" in e)) continue;
+    let at = current.get(e.step);
+    // Older Runs could loop back to a Step without `step-started`: a Step working again after an Output that wasn't
+    // rejected is on a new Visit.
+    if (!at || e.type === "step-started" || (at.hasOutput && WORK.has(e.type))) {
+      const visit: StepVisit = {
+        step: e.step,
+        visit: (at?.visit.visit ?? 0) + 1,
+        announced: e.type === "step-started",
+        events: [],
+      };
+      at = { visit, hasOutput: false };
+      current.set(e.step, at);
+      visits.push(visit);
+    }
+    at.visit.events.push(e);
+    if (e.type === "step-output") at.hasOutput = true;
+    else if (e.type === "approval-decided" && e.decision === "rejected") at.hasOutput = false;
+  }
+  return visits;
 }
 
 /** The rejected Outputs of a Run, in order, read from its events. */
 export function rejectedOutputs(events: RunEvent[]): RejectedOutput[] {
-  const rejected: RejectedOutput[] = [];
-  const positions = new Map<string, Position>();
-  const nextVisit = (step: string) => {
-    const position: Position = { visit: (positions.get(step)?.visit ?? 0) + 1, attempt: 1 };
-    positions.set(step, position);
-    return position;
-  };
-  // Older Runs could loop back to a Step without `step-started`: a Step producing again, unrejected, is a new Visit.
-  const producing = (step: string) => {
-    const position = positions.get(step);
-    return position && position.output === undefined ? position : nextVisit(step);
-  };
-  for (const e of events) {
-    if (e.type === "step-started") nextVisit(e.step);
-    else if (e.type === "step-output") producing(e.step).output = e.output;
-    else if (e.type === "attempt-failed") {
-      const position = producing(e.step);
-      const { visit, attempt } = position;
-      rejected.push({ step: e.step, visit, attempt, output: e.output, errors: e.errors });
-      position.attempt++;
-    } else if (e.type === "approval-decided" && e.decision === "rejected") {
-      const position = positions.get(e.step);
-      if (position?.output === undefined) continue;
-      const { visit, attempt, output } = position;
-      rejected.push({ step: e.step, visit, attempt, output, comment: e.comment ?? "" });
-      position.attempt++;
-      delete position.output;
+  return stepVisits(events).flatMap(({ step, visit, events }) => {
+    const rejected: RejectedOutput[] = [];
+    /** The Output the Visit produced, until it is rejected. */
+    let output: string | undefined;
+    for (const e of events) {
+      const attempt = rejected.length + 1;
+      if (e.type === "step-output") output = e.output;
+      else if (e.type === "attempt-failed") rejected.push({ step, visit, attempt, output: e.output, errors: e.errors });
+      else if (e.type === "approval-decided" && e.decision === "rejected" && output !== undefined) {
+        rejected.push({ step, visit, attempt, output, comment: e.comment ?? "" });
+        output = undefined;
+      }
     }
-  }
-  return rejected;
+    return rejected;
+  });
 }
