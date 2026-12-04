@@ -1,4 +1,5 @@
 import type { Measure, RunEvent } from "../engine/index.js";
+import { measurementsOf } from "../engine/measurements.js";
 import { RUN_SCRIPT_TOOL } from "../engine/tool-names.js";
 import type { StepStatus } from "./editor/canvas.js";
 
@@ -128,7 +129,8 @@ export interface RunDetails {
   activity: string;
   approvals: Of<"approval-decided">[];
   failedAttempts: Of<"attempt-failed">[];
-  measured: Of<"step-measured">[];
+  /** One entry per Step, summed over its Visits. */
+  measured: { step: string; measure: Measure }[];
   /** The sum of `measured`. */
   total: Measure;
   scores: Of<"step-scored">[];
@@ -141,8 +143,7 @@ const ofType = <T extends RunEvent["type"]>(events: RunEvent[], type: T) =>
 
 export function runDetails(model: RunModel, step: string | null): RunDetails {
   const shown = step ? model.events.filter((e) => "step" in e && e.step === step) : model.events;
-  const measured = ofType(shown, "step-measured");
-  const sum = (f: (m: Measure) => number) => measured.reduce((n, e) => n + f(e.measure), 0);
+  const { steps, total } = measurementsOf(shown);
   return {
     visits: step ? model.visits.filter((v) => v.id === step) : model.visits,
     activity: ofType(shown, "activity")
@@ -150,14 +151,8 @@ export function runDetails(model: RunModel, step: string | null): RunDetails {
       .join(""),
     approvals: ofType(shown, "approval-decided"),
     failedAttempts: ofType(shown, "attempt-failed"),
-    measured,
-    total: {
-      inputTokens: sum((m) => m.inputTokens),
-      outputTokens: sum((m) => m.outputTokens),
-      costUsd: sum((m) => m.costUsd),
-      latencyMs: sum((m) => m.latencyMs),
-      attempts: sum((m) => m.attempts),
-    },
+    measured: Object.entries(steps).map(([step, measure]) => ({ step, measure })),
+    total,
     scores: ofType(shown, "step-scored"),
     skillsLoaded: ofType(shown, "skill-loaded"),
     toolCalls: ofType(shown, "tool-call").map(readToolCall),

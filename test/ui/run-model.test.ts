@@ -198,6 +198,20 @@ describe("runDetails", () => {
     expect(d.skillsLoaded).toHaveLength(1);
   });
 
+  it("gives one figure per Step, counting each Attempt once after a rejection", () => {
+    // The second measure of a Visit includes the first.
+    const d = runDetails(
+      reduceRun([
+        started("a"),
+        { type: "step-measured", step: "a", measure: measure(1) },
+        { type: "step-measured", step: "a", measure: measure(3) },
+      ]),
+      null,
+    );
+    expect(d.measured).toEqual([{ step: "a", measure: measure(3) }]);
+    expect(d.total).toEqual(measure(3));
+  });
+
   it("narrows every list to one Step", () => {
     const d = runDetails(model, "b");
     expect(d.activity).toBe("World");
