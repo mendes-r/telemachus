@@ -443,6 +443,27 @@ test("one panel follows the selection and collapses to a thin edge", async ({ pa
   await expect(stepName(page)).toHaveValue("a");
 });
 
+test("Run Inputs are folded under their names, and open when one has a problem", async ({ page }) => {
+  const file = (id: string) => join(workspaceDir(), `.telemachus/workflows/${id}.yaml`);
+  const input = "  - { name: topic, type: string }\n";
+  writeFileSync(file("folded"), `${chain("Folded")}inputs:\n${input}`);
+  writeFileSync(file("doubled"), `${chain("Doubled")}inputs:\n${input}${input}`);
+  await page.goto("/");
+  await openWorkflow(page, "Folded");
+  await edge(page).click();
+  const section = panel(page).getByRole("group", { name: "Run Inputs" });
+  const name = section.getByLabel("Input name");
+  await expect(section.locator("summary")).toHaveText("Run Inputs topic");
+  await expect(name).toBeHidden();
+
+  await section.locator("summary").press("Enter");
+  await name.fill("subject");
+  await expect(section.locator("summary")).toHaveText("Run Inputs subject");
+
+  await openWorkflow(page, "Doubled");
+  await expect(section.getByLabel("Input name").first()).toBeVisible();
+});
+
 test("a Transition's Guard is one choice of three", async ({ page }) => {
   writeFileSync(join(workspaceDir(), ".telemachus/workflows/guarded.yaml"), chain("Guarded"));
   const file = () => readFileSync(join(workspaceDir(), ".telemachus/workflows/guarded.yaml"), "utf8");
