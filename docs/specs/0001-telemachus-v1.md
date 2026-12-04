@@ -12,7 +12,7 @@ Finally, there is no way to tell whether a workflow is actually performing: what
 
 Telemachus is a local web app, started from inside a Workspace, that adds enforced **Workflows** to it without taking ownership of anything already there.
 
-- It **reads Resources in place**: AGENTS.md, skills and MCP configs from every location the common hosts use. It shows them as one **Inventory** and flags conflicts. It never moves or rewrites them.
+- It **reads Resources in place**: AGENTS.md, skills and MCP configs from every location the common hosts use. Together they form the **Inventory**, with conflicts flagged. It never moves or rewrites them.
 - In **Builder mode**, a **Designer** draws a **Workflow** on a canvas: **Steps** joined by **Transitions**. Each Step declares its instruction, model, **Required Skills** and **Available Skills**, MCP tools, the file paths it may touch, its **Outputs**, and its **Evals**. The Workflow is saved as a declarative file under `.telemachus`, next to the Resources, and is versioned with git like everything else.
 - In **Run mode**, an **Operator** starts a **Run** by filling in the Workflow's **Run Inputs**. Telemachus executes the Run itself. The order of Steps is fixed by the graph, so the model cannot skip or invent a Step. Each Step sees only its own Resources plus the **Workspace Context**, and only the Outputs of the Steps that lead to it. Optional **Guards** (an Output schema, or Operator approval) must hold before a Transition is taken. A failed Guard sends the Step back with feedback.
 - Each Run works on its own git branch, isolated from the Operator's working copy. When it completes, the Operator reviews the diff and merges it with their normal git workflow. Telemachus never merges or pushes.
@@ -27,13 +27,13 @@ Telemachus is a local web app, started from inside a Workspace, that adds enforc
 3. As a Designer, I want Telemachus to find every AGENTS.md in my Workspace, so that I can see the Workspace Context my Steps will receive.
 4. As a Designer, I want Telemachus to find skills in every known skills location (for example `.github/skills`, `.claude/skills` and `.agents/skills`), so that I don't have to move them to suit Telemachus.
 5. As a Designer, I want Telemachus to find MCP server configs in every known location (for example `.vscode/mcp.json`, `.mcp.json` and `.cursor/mcp.json`), so that my existing servers are available to Steps.
-6. As a Designer, I want to see all found Resources in one Inventory, grouped by kind, so that I understand what my Workspace contains.
-7. As a Designer, I want each Resource in the Inventory to show where it was found, so that I can trace it back to its file.
-8. As a Designer, I want to see a skill's name, description and contents in the Inventory, so that I can decide which Steps should use it.
-9. As a Designer, I want to see each MCP server's tools in the Inventory, so that I can choose which tools a Step may call.
-10. As a Designer, I want the Inventory to flag when the same skill or MCP server name is defined differently in two locations, so that I resolve the conflict myself instead of Telemachus guessing.
+6. As a Designer, I want to see what my Workspace contains where I use it (AGENTS.md in the Workflow's Workspace section, skills and MCP tools in the Step's pickers), so that I understand what I can build with.
+7. As a Designer, I want each Resource to show where it was found when I open it, so that I can trace it back to its file.
+8. As a Designer, I want to see a skill's name, description and contents in the skill picker, so that I can decide which Steps should use it.
+9. As a Designer, I want to see each MCP server's tools in the Tool picker, so that I can choose which tools a Step may call.
+10. As a Designer, I want to be told when the same skill or MCP server name is defined differently in two locations, so that I resolve the conflict myself instead of Telemachus guessing.
 11. As a Designer, I want MCP servers whose config uses syntax Telemachus can't resolve (such as VS Code input variables) to be marked "needs setup", so that I know why they're unavailable.
-12. As a Designer, I want the Inventory to refresh when Resource files change on disk, so that edits made in my IDE appear without restarting.
+12. As a Designer, I want the pickers and the Workspace section to refresh when Resource files change on disk, so that edits made in my IDE appear without restarting.
 13. As a Designer, I want Telemachus never to modify, move or regenerate my Resources, so that my Workspace keeps working in my IDEs without Telemachus.
 14. As a Designer, I want removing `.telemachus` to leave my Workspace exactly as it would be without Telemachus, so that adopting it carries no lock-in.
 
@@ -148,7 +148,7 @@ Telemachus is a local web app, started from inside a Workspace, that adds enforc
 - **Workspace git** (inside the engine). Creates a worktree and a `telemachus/run-<id>` branch per Run, records the Workflow file's commit (or detects uncommitted changes and marks a Draft Run), produces diffs, and discards branches. It never merges or pushes.
 - **Local server.** A thin HTTP plus streaming (SSE or WebSocket) adapter over the engine. No business logic.
 - **UI.** React with React Flow. A Builder/Run toggle that changes only the view, not permissions:
-  - Builder mode has the Inventory and the Workflow editor.
+  - Builder mode has the Workflow editor, which presents the Inventory where it is used (see [spec 0002](0002-builder-step-anatomy.md)).
   - Run mode has the Run view and Performance.
   - Workflows are read-only in Run mode.
 

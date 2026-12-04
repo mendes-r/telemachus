@@ -29,7 +29,7 @@ The committed state of a **Workflow** that a **Run** used. Performance is compar
 _Avoid_: Revision, release
 
 **Step**:
-One node of a **Workflow**: an instruction, a model, and the skills and **Tools** that are the only ones available while it is active.
+One node of a **Workflow**: an instruction, a model, and the skills and **Tools** that are the only ones available while it is active. A skill brings its **Skill Scripts** with it.
 _Avoid_: Node, stage, task, agent
 
 **Turn**:
@@ -43,11 +43,11 @@ A skill a **Step** loads into context before it begins.
 A skill a **Step** may load on demand. Skills the **Step** doesn't declare can't be loaded at all.
 
 **Tool**:
-Anything the model can call during a **Step**: a built-in file or shell Tool, an MCP tool, or a **Skill Script**. A **Step** is offered only the Tools it declares or that come with its skills.
+Anything the model can call during a **Step**: a built-in file or shell Tool, or an MCP tool. A **Step** is offered only the Tools it declares. A **Skill Script** is not a Tool: it is part of its skill.
 _Avoid_: Function, capability, action
 
 **Skill Script**:
-An executable file in a skill's own `scripts` folder, offered to the model as a **Tool**. It comes only with its skill: a **Step** that declares the skill may call its Skill Scripts once that skill is in context, and no other **Step** can. It runs as trusted code, with the same reach as the user's own scripts.
+An executable file in a skill's own `scripts` folder, which the model may run. It is part of the skill and is never declared or listed on its own: a **Step** that declares the skill may call its Skill Scripts once that skill is in context, and no other **Step** can. It runs as trusted code, with the same reach as the user's own scripts.
 _Avoid_: Script tool, custom tool, helper, command
 
 **Transition**:
