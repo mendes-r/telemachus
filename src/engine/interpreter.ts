@@ -324,6 +324,8 @@ export interface ApprovalDecision {
 export interface ApprovalRequest {
   kind: "approval";
   step: string;
+  /** The target of the Transition the Guard is on. */
+  to: string;
   output: string;
 }
 
@@ -487,6 +489,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       const decision = interrupt({
         kind: "approval",
         step: t.from,
+        to: t.to,
         output: state.outputs[t.from],
       } satisfies ApprovalRequest) as ApprovalDecision;
       if (decision.approved)

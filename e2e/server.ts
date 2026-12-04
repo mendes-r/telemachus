@@ -44,6 +44,21 @@ steps:
 transitions:
   - { from: a, to: b, guard: { type: output-schema } }
 `,
+    // Its review sends the first draft back, so a Run visits each of those Steps twice.
+    ".telemachus/workflows/looped.yaml": `
+name: Looped
+steps:
+  - { id: write, instruction: Write the piece., model: { name: m-loop } }
+  - id: review
+    instruction: Review the piece.
+    model: { name: m-loop }
+    output: { type: json, schema: { type: object, properties: { next: { type: string } }, required: [next] } }
+  - { id: ship, instruction: Ship it., model: { name: m-loop } }
+transitions:
+  - { from: write, to: review }
+  - { from: review, to: write }
+  - { from: review, to: ship }
+`,
   },
   { executable: [".claude/skills/release/scripts/tag.sh"] },
 );
@@ -58,10 +73,20 @@ const model = repeating(
 const stuck = repeating(
   new AIMessageChunk({ content: "", tool_calls: [{ name: "extract", args: { title: 42 }, id: "t" }] }),
 );
+const loop = repeating((messages) => {
+  const asked = messages.map((m) => String(m.content)).join("\n");
+  if (asked.includes("Review the piece."))
+    return new AIMessageChunk({
+      content: "",
+      tool_calls: [{ name: "extract", args: { next: asked.includes("Second draft") ? "ship" : "write" }, id: "t" }],
+    });
+  if (asked.includes("Ship it.")) return new AIMessage("shipped");
+  return new AIMessage(asked.includes('"next"') && asked.includes('"write"') ? "Second draft" : "First draft");
+});
 const engine = await openEngine({
   workspaceDir: ws.dir,
   env: { ANTHROPIC_API_KEY: "k" },
-  chatModelFactory: (spec) => (spec.model === "m-stuck" ? stuck : model),
+  chatModelFactory: (spec) => (spec.model === "m-stuck" ? stuck : spec.model === "m-loop" ? loop : model),
 });
 const app = createApp(engine);
 const root = join(process.cwd(), "dist", "ui");

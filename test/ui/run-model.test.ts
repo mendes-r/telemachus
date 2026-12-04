@@ -169,6 +169,97 @@ describe("reduceRun", () => {
   });
 });
 
+describe("reduceRun: a Step redone after a rejection", () => {
+  const upToRejection = [
+    started("a"),
+    output("a", "v1"),
+    requested("a", "v1"),
+    paused("a"),
+    decided("a", "rejected", "Too long"),
+  ];
+
+  it("reads as running, with no Output until the next one", () => {
+    const model = reduceRun(upToRejection);
+    expect(model.stepStatus).toEqual({ a: "running" });
+    expect(model.visits).toEqual([{ id: "a", visit: 1, state: "active" }]);
+  });
+
+  it("reads as waiting or failed when no Attempts are left", () => {
+    expect(reduceRun([...upToRejection, paused("a")]).stepStatus).toEqual({ a: "waiting" });
+    expect(reduceRun([...upToRejection, finished("failed", "out")]).stepStatus).toEqual({ a: "failed" });
+  });
+});
+
+// Older records could loop back to a Step without `step-started`.
+const unannounced: RunEvent[] = [
+  started("a"),
+  { type: "step-measured", step: "a", measure: measure(1) },
+  output("a", "1"),
+  started("b"),
+  output("b", "x"),
+  { type: "activity", step: "a", text: "again" },
+  { type: "step-measured", step: "a", measure: { ...measure(3), attempts: 2 } },
+  output("a", "2"),
+  finished("succeeded"),
+];
+
+describe("reduceRun: older records", () => {
+  it("counts a Visit that was never announced", () => {
+    expect(reduceRun(unannounced).visits.map((v) => [v.id, v.visit, v.output])).toEqual([
+      ["a", 1, "1"],
+      ["b", 1, "x"],
+      ["a", 2, "2"],
+    ]);
+  });
+});
+
+describe("runDetails: one Visit", () => {
+  const toolCall: RunEvent = { type: "tool-call", step: "a", tool: "search", args: {}, result: "none" };
+  const model = reduceRun([
+    started("a"),
+    { type: "activity", step: "a", text: "one" },
+    { type: "step-measured", step: "a", measure: measure(1) },
+    output("a", "1"),
+    started("a"),
+    toolCall,
+    { type: "activity", step: "a", text: "two" },
+    { type: "attempt-failed", step: "a", attempt: 1, maxAttempts: 3, errors: ["bad"], output: "x" },
+    { type: "step-measured", step: "a", measure: measure(2) },
+    output("a", "2"),
+    { type: "step-scored", step: "a", result: { id: "tone", score: 0.5 } },
+  ]);
+
+  it("holds only what happened in that Visit", () => {
+    const first = runDetails(model, "a", 1);
+    expect(first).toMatchObject({ activity: "one", toolCalls: [], rejected: [], scores: [], total: measure(1) });
+    const second = runDetails(model, "a", 2);
+    expect(second).toMatchObject({ activity: "two", total: measure(2) });
+    expect(second.toolCalls).toHaveLength(1);
+    expect(second.scores).toHaveLength(1);
+    expect(second.rejected).toEqual([{ step: "a", visit: 2, attempt: 1, output: "x", errors: ["bad"] }]);
+  });
+
+  it("gives the text of the Attempt now running apart from the rejected ones", () => {
+    const redo = reduceRun([
+      started("a"),
+      { type: "activity", step: "a", text: "first" },
+      output("a", "v1"),
+      decided("a", "rejected", "no"),
+      { type: "activity", step: "a", text: "second" },
+    ]);
+    expect(runDetails(redo, "a", 1)).toMatchObject({ activity: "firstsecond", attemptActivity: "second" });
+  });
+
+  it("takes the earlier Visit's figures out of an unannounced one, which includes them", () => {
+    const old = reduceRun(unannounced);
+    expect(runDetails(old, "a", 1)).toMatchObject({ total: measure(1), activity: "" });
+    expect(runDetails(old, "a", 2)).toMatchObject({
+      activity: "again",
+      total: { inputTokens: 2, outputTokens: 4, latencyMs: 20, attempts: 1 },
+    });
+  });
+});
+
 describe("replayStream", () => {
   const events = [started("a"), output("a", "A"), paused("a")];
 

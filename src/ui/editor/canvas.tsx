@@ -21,7 +21,7 @@ import type { WorkflowProblem } from "../../engine/validation.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
 import { useInventory } from "../use-live-data.js";
 import { skillOptions } from "./pickers.js";
-import { autoLayout, MAX_CHIPS, skillChips, toolChips, type Chip } from "./step-box.js";
+import { autoLayout, MAX_CHIPS, skillChips, toolChips, transitionLabel, type Chip } from "./step-box.js";
 
 export type StepStatus = "not-started" | "running" | "waiting" | "succeeded" | "failed";
 
@@ -49,6 +49,7 @@ type StepNodeData = {
   onOpenPart?: (part: StepPart) => void;
   problems: string[];
   status?: StepStatus;
+  visits?: number;
 };
 
 export type StepPart = "Skills" | "Tools";
@@ -148,6 +149,9 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
               <path d={STATUS[data.status].icon} />
             </svg>{" "}
             {STATUS[data.status].label}
+            {data.visits !== undefined && data.visits > 1 && (
+              <span className="step-node-visits">{data.visits} Visits</span>
+            )}
           </div>
         )}
       </div>
@@ -173,6 +177,8 @@ export interface CanvasProps {
   selectedTransition?: string | null;
   /** Status of each Step, shown on the Step when given (a Run's graph). */
   stepStatus?: Record<string, StepStatus>;
+  /** How many Visits each Step has had, shown beside its status when more than one. */
+  visitCounts?: Record<string, number>;
   onChange?: (workflow: Workflow) => void;
   onSelect?: (selection: { step?: string; transition?: string } | null) => void;
   /** The Designer asked for a new Step: with the button, or by dragging from a Step's output dot into empty space. */
@@ -249,22 +255,28 @@ export function WorkflowCanvas(props: CanvasProps) {
       onOpenPart: !readOnly && onOpenPart ? (part: StepPart) => onOpenPart(s.id, part) : undefined,
       problems: problems.filter((p) => p.step === s.id).map((p) => p.message),
       status: props.stepStatus?.[s.id],
+      visits: props.visitCounts?.[s.id],
     },
   }));
   const edges: Edge[] = workflow.transitions.map((t) => {
     const id = edgeId(t.from, t.to);
     const issues = problems.filter((p) => p.transition?.from === t.from && p.transition.to === t.to);
-    const label = [
-      t.guard ? `guard: ${t.guard.type === "operator-approval" ? "operator approval" : "output schema"}` : "",
-      ...issues.map((i) => i.message),
-    ]
-      .filter(Boolean)
-      .join(" | ");
+    const guard = transitionLabel(t.guard);
+    const messages = issues.map((i) => i.message);
+    const label = [guard?.short, ...messages].filter(Boolean).join(" | ");
+    const full = [guard?.full, ...messages].filter(Boolean).join(" | ");
     return {
       id,
       source: t.from,
       target: t.to,
-      label: label || undefined,
+      // The title is the hover text of the label; the line itself carries the same words for screen readers.
+      label: label ? (
+        <>
+          <title>{full}</title>
+          {label}
+        </>
+      ) : undefined,
+      ariaLabel: [`Transition from ${t.from} to ${t.to}`, full].filter(Boolean).join(", "),
       selected: props.selectedTransition === id,
       markerEnd: { type: MarkerType.ArrowClosed },
       className: issues.length ? "has-problems" : undefined,
@@ -297,13 +309,15 @@ export function WorkflowCanvas(props: CanvasProps) {
     if (next !== workflow) onChange(next);
   };
   const onEdgesChange = (changes: Parameters<OnEdgesChange>[0]) => {
+    // Selecting is not editing, as for Steps.
+    for (const c of changes) {
+      if (c.type === "select" && c.selected) onSelect?.({ transition: c.id });
+    }
     if (readOnly || !onChange) return;
     let next = workflow;
     for (const c of changes) {
       if (c.type === "remove") {
         next = { ...next, transitions: next.transitions.filter((t) => edgeId(t.from, t.to) !== c.id) };
-      } else if (c.type === "select" && c.selected) {
-        onSelect?.({ transition: c.id });
       }
     }
     if (next !== workflow) onChange(next);
@@ -351,12 +365,12 @@ export function WorkflowCanvas(props: CanvasProps) {
         onPaneClick={() => onSelect?.(null)}
         // Clicking what is already selected changes no selection, but must still open a collapsed panel.
         onNodeClick={(_, node) => onSelect?.({ step: node.id })}
-        onEdgeClick={readOnly ? undefined : (_, edge) => onSelect?.({ transition: edge.id })}
+        onEdgeClick={(_, edge) => onSelect?.({ transition: edge.id })}
         nodesDraggable={!readOnly}
         nodesConnectable={!readOnly}
         elementsSelectable={!readOnly || !!onSelect}
-        // A read-only graph's Transitions can't be selected, so they take no focus.
-        edgesFocusable={!readOnly}
+        // Transitions take focus only where selecting them does something.
+        edgesFocusable={!readOnly || !!onSelect}
         deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]}
         fitView
         fitViewOptions={{ maxZoom: 1 }}

@@ -15,4 +15,3 @@
 - With no graph there is no empty canvas to click, so the panel has **Back to the Run** while a Step is selected.
 - The pinned approval block stays: a decision there is refused with the reason, and Cancel Run still works.
 - The changed-since notice is not shown when there is no graph for it to describe.
-- 06: `RunStep` must cope with a Run that has no Workflow (no anatomy).
