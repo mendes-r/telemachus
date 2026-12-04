@@ -299,14 +299,17 @@ export function RunView({
               Discard branch
             </button>
           )
-        ) : pending ? (
-          <ApprovalControls actions={actions} />
-        ) : model.phase === "live" || model.phase === "paused" ? (
-          // A pause with an Output pending is handled above. Any other pause has nothing to approve; it can be cancelled.
-          <button type="button" className="action-pill" onClick={() => void actions.cancel()}>
-            Cancel Run
-          </button>
-        ) : null}
+        ) : (
+          <>
+            {pending && <ApprovalControls actions={actions} />}
+            {/* A pending approval too: a decision can be refused, leaving cancelling as the way out. */}
+            {(pending || model.phase === "live" || model.phase === "paused") && (
+              <button type="button" className="action-pill" onClick={() => void actions.cancel()}>
+                Cancel Run
+              </button>
+            )}
+          </>
+        )}
         {actionError && <span role="alert">{actionError}</span>}
       </ActionBar>
     </section>
