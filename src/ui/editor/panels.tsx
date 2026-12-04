@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { Inventory } from "../../engine/index.js";
 import { PROVIDERS, type Workflow } from "../../engine/workflow-schema.js";
 import * as form from "./form-state.js";
@@ -107,6 +107,9 @@ export function StepPanel({
   const unknownSkills = (kind: "required" | "available") =>
     step.skills[kind].filter((n) => !skills.some((s) => s.name === n));
   const unknownTools = step.mcpTools.filter((t) => !tools.some((o) => o.server === t.server && o.tool === t.tool));
+  const grantsScripts = skills.some(
+    (s) => s.scripts.length > 0 && [...step.skills.required, ...step.skills.available].includes(s.name),
+  );
   const jsonText =
     schemaText ??
     (step.output.type === "json" ? JSON.stringify(step.output.schema, null, 2) : '{\n  "type": "object"\n}');
@@ -116,15 +119,26 @@ export function StepPanel({
       <legend>{title} Skills</legend>
       {inventory && skills.length === 0 && <p>No Skills in the Inventory.</p>}
       {skills.map((s) => (
-        <label key={s.name} className="block" title={s.description}>
-          <input
-            type="checkbox"
-            checked={step.skills[kind].includes(s.name)}
-            onChange={(e) => onChange(form.toggleSkill(workflow, step.id, kind, s.name, e.target.checked))}
-          />{" "}
-          {s.name}
-          {s.conflict && <strong> (conflict: defined differently in more than one place)</strong>}
-        </label>
+        <Fragment key={s.name}>
+          <label className="block" title={s.description}>
+            <input
+              type="checkbox"
+              checked={step.skills[kind].includes(s.name)}
+              onChange={(e) => onChange(form.toggleSkill(workflow, step.id, kind, s.name, e.target.checked))}
+            />{" "}
+            {s.name}
+            {s.conflict && <strong> (conflict: defined differently in more than one place)</strong>}
+          </label>
+          {step.skills[kind].includes(s.name) && s.scripts.length > 0 && (
+            <ul className="granted-scripts" aria-label={`Skill Scripts of ${s.name}`}>
+              {s.scripts.map((script) => (
+                <li key={script}>
+                  Skill Script <code>{script}</code>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Fragment>
       ))}
       {unknownSkills(kind).map((n) => (
         <label key={n} className="block">
@@ -178,6 +192,12 @@ export function StepPanel({
 
       {skillList("required", "Required")}
       {skillList("available", "Available")}
+      {grantsScripts && (
+        <p role="note">
+          <strong>Granting a skill means trusting its scripts.</strong> Skill Scripts are trusted code: they run without
+          the Shell tool, and file path limits don't apply to them.
+        </p>
+      )}
 
       <fieldset aria-label="MCP tools">
         <legend>MCP tools</legend>

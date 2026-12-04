@@ -4,6 +4,8 @@ export interface SkillOption {
   name: string;
   description: string;
   conflict: boolean;
+  /** Names of the Skill Scripts that declaring the skill grants. */
+  scripts: string[];
 }
 
 /** Skills a Step may name: exactly those in the Inventory, conflicts flagged. */
@@ -12,7 +14,12 @@ export function skillOptions(inv: Inventory): SkillOption[] {
   const seen = new Map<string, SkillOption>();
   for (const s of inv.skills)
     if (!seen.has(s.name))
-      seen.set(s.name, { name: s.name, description: s.description, conflict: conflicted.has(s.name) });
+      seen.set(s.name, {
+        name: s.name,
+        description: s.description,
+        conflict: conflicted.has(s.name),
+        scripts: s.scripts.map((script) => script.name),
+      });
   return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 

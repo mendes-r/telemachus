@@ -34,9 +34,19 @@ const inv: Inventory = {
 describe("picker options", () => {
   it("lists only Inventory skills, flagging conflicts", () => {
     expect(skillOptions(inv)).toEqual([
-      { name: "deploy", description: "deploy desc", conflict: true },
-      { name: "lint", description: "lint desc", conflict: false },
+      { name: "deploy", description: "deploy desc", conflict: true, scripts: [] },
+      { name: "lint", description: "lint desc", conflict: false, scripts: [] },
     ]);
+  });
+
+  it("names the Skill Scripts each skill brings, taken from the first copy, the one a Step is given", () => {
+    const copy = (location: string, ...names: string[]) => ({
+      ...skill("release"),
+      location,
+      scripts: names.map((name) => ({ name, path: `${location}/release/scripts/${name}` })),
+    });
+    const skills = [copy(".github/skills", "tag", "notes"), copy(".claude/skills", "other")];
+    expect(skillOptions({ ...inv, skills }).map((o) => o.scripts)).toEqual([["tag", "notes"]]);
   });
 
   it("lists MCP tools of every server, with status visible and only available tools selectable", () => {
