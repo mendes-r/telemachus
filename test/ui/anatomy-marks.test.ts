@@ -19,6 +19,16 @@ describe("skillRows", () => {
     ]);
   });
 
+  it("counts refused Skill Script calls on their skill, adding a row for one the Step doesn't declare", () => {
+    const visit = { loaded: ["release"], refused: [], refusedScripts: ["release", "release", "deploy"] };
+    expect(skillRows(declared, visit)).toEqual([
+      { name: "docs", loading: "available", mark: "Not loaded" },
+      { name: "lint", loading: "available", mark: "Not loaded" },
+      { name: "release", loading: "required", mark: "Loaded", refusedScripts: 2 },
+      { name: "deploy", mark: "Not loaded", refusedScripts: 1 },
+    ]);
+  });
+
   it("has no marks where there is no Visit to read them from", () => {
     expect(skillRows(declared, undefined).map((r) => r.mark)).toEqual([undefined, undefined, undefined]);
   });

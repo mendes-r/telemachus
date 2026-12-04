@@ -1,4 +1,12 @@
-import { offeredToolName, RUN_SCRIPT_TOOL } from "../../engine/tool-names.js";
+import {
+  EDIT_FILE_TOOL,
+  offeredToolName,
+  READ_FILE_TOOL,
+  RUN_SCRIPT_TOOL,
+  SEARCH_TOOL,
+  SHELL_TOOL,
+  WRITE_FILE_TOOL,
+} from "../../engine/tool-names.js";
 import type { Step } from "../../engine/workflow-schema.js";
 import { attachedSkills, FILE_LABELS, mcpLabel, SHELL_LABEL } from "../editor/step-box.js";
 import type { ToolCall } from "../run-model.js";
@@ -12,6 +20,8 @@ export interface SkillRow {
   /** Absent for a skill the Step doesn't declare. */
   loading?: "required" | "available";
   mark?: SkillMark;
+  /** How many calls of its Skill Scripts were refused. Absent when none were. */
+  refusedScripts?: number;
 }
 
 /**
@@ -20,14 +30,20 @@ export interface SkillRow {
  */
 export function skillRows(
   step: Step | undefined,
-  visit: { loaded: string[]; refused: string[] } | undefined,
+  /** `refusedScripts` names the skill of each refused Skill Script call. */
+  visit: { loaded: string[]; refused: string[]; refusedScripts?: string[] } | undefined,
 ): SkillRow[] {
   const declared: SkillRow[] = step ? attachedSkills(step) : [];
   if (!visit) return declared;
   const mark = (name: string): SkillMark =>
     visit.loaded.includes(name) ? "Loaded" : visit.refused.includes(name) ? "Refused" : "Not loaded";
-  const others = new Set([...visit.loaded, ...visit.refused].filter((n) => !declared.some((s) => s.name === n)));
-  return [...declared, ...[...others].map((name) => ({ name }))].map((row) => ({ ...row, mark: mark(row.name) }));
+  const scripts = visit.refusedScripts ?? [];
+  const asked = [...visit.loaded, ...visit.refused, ...scripts];
+  const others = new Set(asked.filter((n) => !declared.some((s) => s.name === n)));
+  return [...declared, ...[...others].map((name) => ({ name }))].map((row) => {
+    const refusedScripts = scripts.filter((n) => n === row.name).length;
+    return { ...row, mark: mark(row.name), ...(refusedScripts ? { refusedScripts } : {}) };
+  });
 }
 
 export interface ToolRow {
@@ -37,8 +53,8 @@ export interface ToolRow {
   refused?: number;
 }
 
-const READ_TOOLS = ["read_file", "search"];
-const WRITE_TOOLS = [...READ_TOOLS, "write_file", "edit_file"];
+const READ_TOOLS = [READ_FILE_TOOL, SEARCH_TOOL];
+const WRITE_TOOLS = [...READ_TOOLS, WRITE_FILE_TOOL, EDIT_FILE_TOOL];
 
 /** The Step's Tools as the anatomy lists them, each with the names the model calls it by. */
 function declaredTools(step: Step): { label: string; names: string[] }[] {
@@ -52,7 +68,7 @@ function declaredTools(step: Step): { label: string; names: string[] }[] {
         ? { label: FILE_LABELS.write, names: WRITE_TOOLS }
         : { label: FILE_LABELS.read, names: READ_TOOLS },
     );
-  if (step.shell) tools.push({ label: SHELL_LABEL, names: ["run_command"] });
+  if (step.shell) tools.push({ label: SHELL_LABEL, names: [SHELL_TOOL] });
   return tools;
 }
 

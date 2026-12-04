@@ -13,6 +13,7 @@ import {
   type BaseCheckpointSaver,
 } from "@langchain/langgraph";
 import { isSpanContextValid, type Span } from "@opentelemetry/api";
+import { NEXT_ERROR } from "./attempts.js";
 import { costUsd, type Pricing } from "./measurements.js";
 import { createFileTools } from "./file-tools.js";
 import { createShellTool } from "./shell-tool.js";
@@ -60,6 +61,8 @@ export interface StepContext {
   scripts?: ScriptRuntime;
   /** Targets of the Step's outgoing Transitions when there is more than one; `next` must be one of them. */
   branches?: string[];
+  /** Where each Turn's tokens are added, so they are known even when the Attempt throws. */
+  usage?: { inputTokens: number; outputTokens: number };
 }
 
 export interface InterpreterDeps {
@@ -79,6 +82,8 @@ export interface InterpreterDeps {
   /** Path of the POSIX shell used by Steps that grant the shell Tool or have Skill Scripts. */
   shellPath?: string;
   emit(event: RunEvent): void;
+  /** Holds, while an Attempt is running, what announces its figures: for whoever cuts it short. */
+  unmeasured: Set<() => void>;
   /** Where graph state (including retry and pause state) is checkpointed. In memory for now. */
   checkpointer?: BaseCheckpointSaver;
 }
@@ -209,7 +214,7 @@ export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel
     );
   let output = "";
   let answered = false;
-  const usage = { inputTokens: 0, outputTokens: 0 };
+  const usage = ctx.usage ?? { inputTokens: 0, outputTokens: 0 };
   // A Turn is one model call and the tool calls it asked for. The Step has `maxTurns` of them to produce its Output.
   for (let turn = 0; turn < step.maxTurns; turn++) {
     let reply: any;
@@ -373,6 +378,30 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       );
       const started = performance.now();
       const span = deps.telemetry.stepSpan(deps.runSpan, { runId: deps.runId, id: step.id, attempt });
+      // Tokens and time add up across the Attempts of a Visit. The figures so far are announced as each Attempt ends,
+      // however it ends.
+      const before = state.spent[step.id] ?? { inputTokens: 0, outputTokens: 0, latencyMs: 0 };
+      const used = { inputTokens: 0, outputTokens: 0 };
+      let spent = before;
+      const measure = () => {
+        if (!deps.unmeasured.delete(measure)) return; // already announced
+        spent = {
+          inputTokens: before.inputTokens + used.inputTokens,
+          outputTokens: before.outputTokens + used.outputTokens,
+          latencyMs: before.latencyMs + Math.round(performance.now() - started),
+        };
+        deps.emit({
+          type: "step-measured",
+          step: step.id,
+          ...(isSpanContextValid(span.spanContext()) ? { spanId: span.spanContext().spanId } : {}),
+          measure: {
+            ...spent,
+            costUsd: costUsd(deps.pricing[step.model.name], spent.inputTokens, spent.outputTokens),
+            attempts: attempt,
+          },
+        });
+      };
+      deps.unmeasured.add(measure);
       let result: Awaited<ReturnType<typeof runStep>>;
       try {
         result = await runStep(
@@ -399,6 +428,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             ...(state.feedback[step.id] ? { feedback: state.feedback[step.id]! } : {}),
             trace: { telemetry: deps.telemetry, span },
             ...(branches ? { branches } : {}),
+            usage: used,
           },
           model,
           deps.emit,
@@ -409,26 +439,9 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         throw e;
       } finally {
         span.end();
+        measure();
       }
-      const { output, usage } = result;
-      // Tokens and time add up across attempts; the Step's Measure is announced when its last attempt ends.
-      const before = state.spent[step.id] ?? { inputTokens: 0, outputTokens: 0, latencyMs: 0 };
-      const spent = {
-        inputTokens: before.inputTokens + usage.inputTokens,
-        outputTokens: before.outputTokens + usage.outputTokens,
-        latencyMs: before.latencyMs + Math.round(performance.now() - started),
-      };
-      const measure = () =>
-        deps.emit({
-          type: "step-measured",
-          step: step.id,
-          ...(isSpanContextValid(span.spanContext()) ? { spanId: span.spanContext().spanId } : {}),
-          measure: {
-            ...spent,
-            costUsd: costUsd(deps.pricing[step.model.name], spent.inputTokens, spent.outputTokens),
-            attempts: attempt,
-          },
-        });
+      const { output } = result;
       const errors = guarded.has(step.id) ? validateOutput(step, output) : [];
       // A Step with several outgoing Transitions must name one of them; a bad `next` is retried like a failed Guard.
       if (branches) {
@@ -437,12 +450,9 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           chosen = (JSON.parse(output) as { next?: unknown }).next;
         } catch {}
         if (typeof chosen !== "string" || !branches.includes(chosen))
-          errors.push(
-            `"next" must be one of ${branches.map((b) => `"${b}"`).join(", ")}, but was ${JSON.stringify(chosen)}`,
-          );
+          errors.push(`${NEXT_ERROR}${branches.map((b) => `"${b}"`).join(", ")}, but was ${JSON.stringify(chosen)}`);
       }
       if (errors.length === 0) {
-        measure();
         deps.emit({ type: "step-output", step: step.id, output });
         // Evals score the finished Step; their results are recorded but never read back by routing.
         const scored = await runEvals(step.evals, { instruction: step.instruction, output }, deps.chatModelFactory);
@@ -467,7 +477,6 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       }
       deps.emit({ type: "attempt-failed", step: step.id, attempt, maxAttempts: step.maxAttempts, errors, output });
       if (attempt >= step.maxAttempts) {
-        measure();
         const reason = `Step "${step.id}" ran out of attempts (${attempt} of ${step.maxAttempts}): ${errors.join("; ")}`;
         if (step.onExhausted === "fail") throw new Error(reason);
         // Pause for the Operator; the checkpointer holds the state until a resume.

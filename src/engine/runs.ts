@@ -155,6 +155,8 @@ interface LiveRun {
   record: RunRecord;
   listeners: Set<Listener>;
   abort: AbortController;
+  /** Announces the figures of the Attempt now running. */
+  unmeasured: Set<() => void>;
   done?: Promise<RunRecord>;
 }
 
@@ -281,7 +283,8 @@ export class Runs {
   ): RunHandle {
     const listeners = new Set<Listener>();
     const abort = new AbortController();
-    const entry: LiveRun = { record, listeners, abort };
+    const unmeasured = new Set<() => void>();
+    const entry: LiveRun = { record, listeners, abort, unmeasured };
     this.live.set(record.id, entry);
     this.deps.changed?.();
     const emit: Listener = (event) => {
@@ -345,6 +348,7 @@ export class Runs {
           shellPath,
           checkpointer: this.checkpointer(),
           emit,
+          unmeasured,
         });
         const cancelled = new Promise<never>((_, reject) =>
           abort.signal.addEventListener("abort", () => reject(new Error("Run cancelled by the Operator")), {
@@ -437,6 +441,7 @@ export class Runs {
     if (this.deciding.has(id)) throw notWaiting();
     this.deciding.add(id);
     try {
+      await this.settled(id);
       const record = await this.get(id);
       if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
       if (record.status !== "paused" || !record.pendingApproval) throw notWaiting();
@@ -469,12 +474,25 @@ export class Runs {
     return read.workflow;
   }
 
+  /**
+   * A Run reads as paused before its record is saved. Waits that out, so a decision can't be overtaken by the end of
+   * the drive that paused the Run.
+   */
+  private async settled(id: string): Promise<void> {
+    const live = this.live.get(id);
+    if (live?.record.status === "paused") await live.done;
+  }
+
   /** Cancels a running or paused Run. A running Run's MCP servers are stopped; a paused Run's checkpoint is dropped. */
   async cancel(id: string): Promise<RunRecord> {
     const live = this.live.get(id);
     if (live?.done) {
+      // Before the abort, after which the Run records nothing more.
+      for (const measure of [...live.unmeasured]) measure();
       live.abort.abort();
-      return live.done;
+      const stopped = await live.done;
+      // It may have been pausing already, too late to be interrupted: then it is cancelled as a paused Run is.
+      if (stopped.status !== "paused") return stopped;
     }
     const record = await this.deps.store.get(id);
     if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
@@ -529,8 +547,11 @@ export class Runs {
   }
 
   async list(): Promise<RunRecord[]> {
+    // Taken on both sides of the read: a Run that stops during it leaves `live` while its file may have been read as it
+    // was before, and one that starts during it isn't in the first.
+    const before = [...this.live.values()];
     const stored = await this.deps.store.list();
-    const liveRecords = [...this.live.values()].map((l) => l.record);
+    const liveRecords = [...new Map([...before, ...this.live.values()].map((l) => [l.record.id, l.record])).values()];
     const ids = new Set(liveRecords.map((r) => r.id));
     return [...liveRecords, ...stored.filter((r) => !ids.has(r.id))].sort((a, b) =>
       b.startedAt.localeCompare(a.startedAt),

@@ -1,6 +1,6 @@
 import type { Measure, RunEvent } from "../engine/index.js";
-import { rejectedOutputs, stepVisits, type RejectedOutput, type StepVisit } from "../engine/attempts.js";
-import { measurementsOf } from "../engine/measurements.js";
+import { isRejection, rejectedOutputs, stepVisits, type RejectedOutput, type StepVisit } from "../engine/attempts.js";
+import { measurementsOf, subtract } from "../engine/measurements.js";
 import { RUN_SCRIPT_TOOL } from "../engine/tool-names.js";
 import type { StepStatus } from "./editor/canvas.js";
 
@@ -34,22 +34,23 @@ export interface RunModel {
 }
 
 /**
- * The status each visited Step shows on the graph. A Step that never produced Output is running, waiting at its approval,
- * or, once the Run has finished, failed only if the Run itself failed. A cancelled Run stopped it, so it counts as not started.
+ * The status each visited Step shows. A Step that never produced Output is running, or, once the Run has finished, failed
+ * or cancelled as the Run was. The Step a Run paused at waits for approval only if there is something to approve.
  */
 function deriveStepStatus(
   visits: Visit[],
   finishedStatus: string | undefined,
   pausedStep: string | undefined,
+  awaitingApproval: boolean,
 ): Record<string, StepStatus> {
   const status: Record<string, StepStatus> = {};
   for (const v of visits) {
     if (v.state === "done") status[v.id] = "succeeded";
     else if (finishedStatus === "failed") status[v.id] = "failed";
-    else if (finishedStatus) status[v.id] = "not-started";
+    else if (finishedStatus) status[v.id] = "cancelled";
     else status[v.id] = "running";
   }
-  if (pausedStep) status[pausedStep] = "waiting";
+  if (pausedStep) status[pausedStep] = awaitingApproval ? "waiting" : "paused";
   return status;
 }
 
@@ -75,7 +76,7 @@ export function reduceRun(events: RunEvent[]): RunModel {
     for (const e of v.events) {
       if (e.type === "step-output") output = e.output;
       // A rejected Output is no longer the Step's: it is being redone.
-      else if (e.type === "approval-decided" && e.decision === "rejected") output = undefined;
+      else if (isRejection(e)) output = undefined;
     }
     const base = { id: v.step, visit: v.visit };
     if (output !== undefined) return { ...base, state: "done", output };
@@ -90,8 +91,14 @@ export function reduceRun(events: RunEvent[]): RunModel {
     paused,
     pending,
     visits,
-    stepStatus: deriveStepStatus(visits, finished?.status, paused?.step),
+    stepStatus: deriveStepStatus(visits, finished?.status, paused?.step, pending !== undefined),
   };
+}
+
+/** The Visit whose Output a finished Run ends with: the last one, if it produced any. Never an earlier Step's. */
+export function finalVisit(model: RunModel): Visit | undefined {
+  const last = model.visits.at(-1);
+  return model.finished && last?.output !== undefined ? last : undefined;
 }
 
 /** How many Visits each visited Step has had. */
@@ -164,13 +171,7 @@ function visitMeasure(visits: StepVisit[], at: StepVisit): Measure {
   // An unannounced Visit carried on counting from the one before it.
   if (at.announced || !earlier || ofType(at.events, "step-measured").length === 0) return measure;
   const before = measurementsOf(earlier.events).total;
-  return {
-    inputTokens: measure.inputTokens - before.inputTokens,
-    outputTokens: measure.outputTokens - before.outputTokens,
-    costUsd: measure.costUsd - before.costUsd,
-    latencyMs: measure.latencyMs - before.latencyMs,
-    attempts: measure.attempts - before.attempts,
-  };
+  return subtract(measure, before);
 }
 
 /** For the whole Run, for one Step, or for one Visit of a Step. */
@@ -181,9 +182,7 @@ export function runDetails(model: RunModel, step: string | null, visit?: number)
   const summed = measurementsOf(shown);
   const total = at ? visitMeasure(all, at) : summed.total;
   const steps = at && summed.steps[at.step] ? { [at.step]: total } : summed.steps;
-  const lastRejection = shown.findLastIndex(
-    (e) => e.type === "attempt-failed" || (e.type === "approval-decided" && e.decision === "rejected"),
-  );
+  const lastRejection = shown.findLastIndex((e) => e.type === "attempt-failed" || isRejection(e));
   return {
     visits: step ? model.visits.filter((v) => v.id === step) : model.visits,
     activity: textOf(shown),

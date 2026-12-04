@@ -23,7 +23,7 @@ import { useInventory } from "../use-live-data.js";
 import { skillOptions } from "./pickers.js";
 import { autoLayout, MAX_CHIPS, skillChips, toolChips, transitionLabel, type Chip } from "./step-box.js";
 
-export type StepStatus = "not-started" | "running" | "waiting" | "succeeded" | "failed";
+export type StepStatus = "not-started" | "running" | "waiting" | "paused" | "succeeded" | "failed" | "cancelled";
 
 export const STATUS: Record<StepStatus, { label: string; icon: string }> = {
   "not-started": {
@@ -32,11 +32,13 @@ export const STATUS: Record<StepStatus, { label: string; icon: string }> = {
   },
   running: { label: "Running", icon: "M12 2a10 10 0 1 0 10 10h-3a7 7 0 1 1-7-7V2z" },
   waiting: { label: "Waiting for approval", icon: "M6 4h4v16H6zm8 0h4v16h-4z" },
+  paused: { label: "Paused", icon: "M6 4h4v16H6zm8 0h4v16h-4z" },
   succeeded: { label: "Succeeded", icon: "M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z" },
   failed: {
     label: "Failed",
     icon: "M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z",
   },
+  cancelled: { label: "Cancelled", icon: "M7 7h10v10H7z" },
 };
 
 type StepNodeData = {

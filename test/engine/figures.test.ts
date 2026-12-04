@@ -181,6 +181,69 @@ it("each rejected Output is recoverable with its Visit, Attempt and reason", asy
   ]);
 });
 
+const SOLO = `
+name: Solo
+steps:
+  - id: implement
+    instruction: Draft.
+    model: { name: m-i }
+    maxTurns: 1
+    maxAttempts: 3
+    output:
+      type: json
+      schema: { type: object, properties: { title: { type: string } }, required: [title] }
+  - { id: done, instruction: Wrap up., model: { name: m-d } }
+transitions:
+  - { from: implement, to: done, guard: { type: output-schema } }
+`;
+const extract = (args: Record<string, unknown>, i: number, o: number) =>
+  new AIMessage({ content: "", tool_calls: [{ name: "extract", args, id: "t" }], usage_metadata: usage(i, o) });
+
+it("an Attempt that reaches the Turn limit is counted, with the failed Attempts before it", async () => {
+  const engine = await setup(SOLO, { "m-i": [extract({}, 100, 10), reply("no", 200, 20)] });
+  const record = await (await engine.startRun("p", {})).done;
+
+  expect(record.status).toBe("failed");
+  expect(record.measurements.steps.implement).toMatchObject({ inputTokens: 300, outputTokens: 30, attempts: 2 });
+  const [run] = (await engine.performance()).runs;
+  expect(run.total).toEqual(record.measurements.total);
+});
+
+it("an Attempt whose model call throws is counted", async () => {
+  // The script runs out on the second Attempt, so that model call throws.
+  const engine = await setup(SOLO, { "m-i": [extract({}, 100, 10)] });
+  const record = await (await engine.startRun("p", {})).done;
+
+  expect(record.status).toBe("failed");
+  expect(record.measurements.total).toMatchObject({ inputTokens: 100, outputTokens: 10, attempts: 2 });
+});
+
+it("an Attempt cut short by cancelling is counted, once", async () => {
+  ws = createFixtureWorkspace({ ".telemachus/workflows/p.yaml": SOLO });
+  let called!: () => void;
+  const second = new Promise<void>((resolve) => (called = resolve));
+  const model = new ScriptedChatModel([extract({}, 100, 10)]);
+  const generate = model._generate.bind(model);
+  // The second model call never returns.
+  model._generate = (messages) => {
+    if (model.script.length > 0) return generate(messages);
+    called();
+    return new Promise(() => {});
+  };
+  const engine = await openEngine({
+    workspaceDir: ws.dir,
+    env: { ANTHROPIC_API_KEY: "k" },
+    chatModelFactory: () => model,
+  });
+  const handle = await engine.startRun("p", {});
+  await second;
+  const record = await engine.cancelRun(handle.id);
+
+  expect(record.status).toBe("cancelled");
+  expect(record.measurements.total).toMatchObject({ inputTokens: 100, outputTokens: 10, attempts: 2 });
+  expect((await engine.getRun(handle.id))?.measurements).toEqual(record.measurements);
+});
+
 it("tells the Visits of an older record apart where it did not mark a new one", () => {
   const output = (text: string): RunEvent => ({ type: "step-output", step: "implement", output: text });
   // Older Runs could loop back to a Step without a `step-started`, carrying the Attempt count on.

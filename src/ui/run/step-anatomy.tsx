@@ -1,6 +1,6 @@
 import type { Step } from "../../engine/workflow-schema.js";
 import { ScriptsMarker } from "../editor/canvas.js";
-import { count } from "../editor/panels.js";
+import { count } from "../format.js";
 import { LOADING_LABELS } from "../editor/step-box.js";
 import type { RunDetails } from "../run-model.js";
 import { skillRows, toolRows } from "./anatomy-marks.js";
@@ -28,6 +28,7 @@ export function StepAnatomy({
     visit && {
       loaded: visit.skillsLoaded.map((e) => e.skill),
       refused: visit.skillsRefused.map((e) => e.skill),
+      refusedScripts: visit.toolCalls.flatMap((c) => (c.refused && c.script ? [c.script.skill] : [])),
     },
   );
   const tools = toolRows(step, visit?.toolCalls);
@@ -54,13 +55,16 @@ export function StepAnatomy({
           </p>
         )}
         <ul className="rows">
-          {skillList.map(({ name, loading, mark }) => {
+          {skillList.map(({ name, loading, mark, refusedScripts }) => {
             const known = skills?.[name];
             return (
               <li key={name}>
                 {name} {known && known.scripts.length > 0 && <ScriptsMarker />}{" "}
                 {loading && <small>{LOADING_LABELS[loading]}</small>}{" "}
-                {mark && <strong className={mark === "Refused" ? "status-failed" : undefined}>{mark}</strong>}
+                {mark && <strong className={mark === "Refused" ? "status-failed" : undefined}>{mark}</strong>}{" "}
+                {refusedScripts && (
+                  <strong className="status-failed">{count(refusedScripts, "script call")} refused</strong>
+                )}
                 {known?.description && (
                   <div>
                     <small>{known.description}</small>

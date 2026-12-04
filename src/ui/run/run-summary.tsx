@@ -1,15 +1,13 @@
 import type { RunRecord } from "../../engine/index.js";
 import { Section } from "../editor/panels.js";
-import { secs, usd } from "../format.js";
-import { runDetails, type RunModel } from "../run-model.js";
+import { count, secs, usd } from "../format.js";
+import { finalVisit, runDetails, type RunModel } from "../run-model.js";
 import { VersionBadge } from "../version-badge.js";
 import { inputsLine } from "./format-inputs.js";
 import type { RunSelection } from "./run-mode-state.js";
 import { EvalScores, Measurements } from "./tables.js";
 import type { RunBranch } from "./use-run-branch.js";
 import { visitLabel } from "./visit-label.js";
-
-const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 function changesSummary(finished: boolean, branch: RunBranch) {
   if (!finished) return "Not finished";
@@ -36,7 +34,7 @@ export function RunSummary({
   const { finished, paused, visits } = model;
   const details = runDetails(model, null);
   const now = finished ? undefined : (paused?.step ?? visits.at(-1)?.id);
-  const last = finished ? visits.findLast((v) => v.output !== undefined) : undefined;
+  const last = finalVisit(model);
   const measuredSteps = [...new Set(details.measured.map((e) => e.step))];
   const inputs = Object.entries(run?.inputs ?? {});
   return (

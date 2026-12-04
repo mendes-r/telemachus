@@ -206,6 +206,8 @@ test("a Run paused because a Step ran out of attempts has nothing to approve and
 
   await expect(page.getByText(/Paused at a:/)).toBeVisible();
   await expect(page.getByRole("region", { name: "Pending approval" })).toHaveCount(0);
+  // Paused with nothing to approve, so the Step doesn't say it waits for approval.
+  await expect(page.getByTestId("step-a")).toContainText("Paused");
   const actions = page.getByRole("toolbar", { name: "Run actions" });
   await expect(actions.getByRole("button", { name: "Approve" })).toHaveCount(0);
 
@@ -228,6 +230,24 @@ test("a Run paused because a Step ran out of attempts has nothing to approve and
   await actions.getByRole("button", { name: "Cancel Run" }).click();
   await expect(runStatus(page)).toHaveText("cancelled");
   await expect(page.getByText(/Paused at a:/)).toHaveCount(0);
+  await expect(page.getByTestId("step-a")).toContainText("Cancelled");
+});
+
+test("a waiting approval of the open Run stays in sight on the Performance page", async ({ page }) => {
+  await page.goto("/");
+  await runMode(page).click();
+  await startRun(page, "Approved");
+  const pending = page.getByRole("region", { name: "Pending approval" });
+  await pending.getByRole("textbox", { name: "Comment (required to reject)" }).fill("Hm.");
+
+  await page.getByRole("button", { name: "Performance", exact: true }).click();
+  const performance = page.getByRole("region", { name: "Performance" });
+  await expect(pending).toBeVisible();
+  await expect(performance.getByLabel("Output awaiting approval from draft")).toHaveText("Draft v1");
+  await expect(pending.getByRole("textbox", { name: "Comment (required to reject)" })).toHaveValue("Hm.");
+  expect((await performance.boundingBox())!.width).toBe(page.viewportSize()!.width);
+  await pending.getByRole("button", { name: "Approve" }).click();
+  await expect(pending).toHaveCount(0);
 });
 
 test("a Run pauses at an approval Guard and completes after approval", async ({ page }) => {
@@ -348,6 +368,8 @@ test("a Run whose Workflow can't be read back has no graph, says why, and refuse
 
   // The recorded Workflow is lost, as when its git history is gone.
   const file = join(workspaceDir(), ".telemachus/runs", `${id}.json`);
+  // The block shows before the engine has saved the paused Run, and that save would undo the edit below.
+  await expect.poll(() => JSON.parse(readFileSync(file, "utf8")).status).toBe("paused");
   const record = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
   const lost = { draft: false, draftWorkflow: undefined, workflowVersion: "0".repeat(40) };
   writeFileSync(file, JSON.stringify({ ...record, ...lost }));
@@ -509,7 +531,7 @@ test("an added Step is still there after a mode switch", async ({ page }) => {
   await expect(page.getByTestId("step-step-2")).toBeVisible();
 
   // Run mode shows the same Workflow as its file holds it, without the unsaved Step.
-  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await runMode(page).click();
   await expect(page.getByTestId("step-step-1")).toBeVisible();
   await expect(page.getByTestId("step-step-2")).toHaveCount(0);
   await page.getByRole("button", { name: "Builder" }).click();
@@ -529,7 +551,7 @@ test("Run mode fills the screen with the open Workflow, with Steps where Builder
   const moved = await node.getAttribute("style");
   const position = /translate\([^)]*\)/.exec(moved!)![0];
 
-  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await runMode(page).click();
   await expect(node).toHaveAttribute("style", new RegExp(position.replace(/[()]/g, "\\$&")));
   const canvas = (await page.getByLabel("Workflow canvas").boundingBox())!;
   expect(canvas.height).toBeGreaterThanOrEqual(page.viewportSize()!.height);
@@ -539,7 +561,7 @@ test("a closing Dock band shows its collapsed icon and label at once, with the p
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await runMode(page).click();
   const button = edge(page);
   await button.click();
   await expect(page.locator(".dock-band.open")).toHaveCSS("width", "360px");
@@ -568,7 +590,7 @@ test("the mode switch stays exactly in place across modes and open Dock bands", 
   expect(await toggle.boundingBox()).toEqual(start);
   await edge(page).click();
   expect(await toggle.boundingBox()).toEqual(start);
-  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await runMode(page).click();
   expect(await toggle.boundingBox()).toEqual(start);
 });
 
@@ -586,7 +608,7 @@ test("the canvas controls stay put across modes, and the Workflow's buttons sit 
   expect(save.x).toBeGreaterThan(title.x + title.width);
   expect(Math.abs(save.y + save.height / 2 - (title.y + title.height / 2))).toBeLessThan(2);
 
-  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await runMode(page).click();
   await expect(runsControl(page)).toBeVisible();
   expect(await zoom.boundingBox()).toEqual(start);
   // Both modes have a one-band panel, so the graph doesn't move sideways either.
@@ -896,7 +918,7 @@ test("Add Step on the canvas and in the panel works by keyboard and selects the 
   await expect(page.getByTestId("step-step-3")).toBeInViewport({ ratio: 1 });
 
   // Run mode's graph has no way to add one.
-  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await runMode(page).click();
   await expect(page.getByRole("button", { name: "Add Step" })).toHaveCount(0);
 });
 
@@ -1117,7 +1139,7 @@ test("a Step box shows name and model, then skill and Tool chips, in both modes"
   await expect(toolsPart(page)).toBeFocused();
   await expect(edge(page)).toHaveAttribute("aria-expanded", "true");
 
-  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await runMode(page).click();
   // Run mode already shows the open Workflow.
   await expect(page.getByRole("region", { name: "Workflow editor" })).toHaveCount(0);
   await expect(full.getByRole("group", { name: "Skills" })).toBeVisible();

@@ -25,6 +25,12 @@ const WORK = new Set<RunEvent["type"]>([
   "step-output",
 ]);
 
+/** How the engine words a bad `next`. It is recorded with the schema errors, but no Guard made it. */
+export const NEXT_ERROR = '"next" must be one of ';
+
+export const isRejection = (e: RunEvent): e is Extract<RunEvent, { type: "approval-decided" }> =>
+  e.type === "approval-decided" && e.decision === "rejected";
+
 /** The Visits of a Run, in the order they began, read from its events. */
 export function stepVisits(events: RunEvent[]): StepVisit[] {
   const visits: StepVisit[] = [];
@@ -47,7 +53,7 @@ export function stepVisits(events: RunEvent[]): StepVisit[] {
     }
     at.visit.events.push(e);
     if (e.type === "step-output") at.hasOutput = true;
-    else if (e.type === "approval-decided" && e.decision === "rejected") at.hasOutput = false;
+    else if (isRejection(e)) at.hasOutput = false;
   }
   return visits;
 }
@@ -62,7 +68,7 @@ export function rejectedOutputs(events: RunEvent[]): RejectedOutput[] {
       const attempt = rejected.length + 1;
       if (e.type === "step-output") output = e.output;
       else if (e.type === "attempt-failed") rejected.push({ step, visit, attempt, output: e.output, errors: e.errors });
-      else if (e.type === "approval-decided" && e.decision === "rejected" && output !== undefined) {
+      else if (isRejection(e) && output !== undefined) {
         rejected.push({ step, visit, attempt, output, comment: e.comment ?? "" });
         output = undefined;
       }

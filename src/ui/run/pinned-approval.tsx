@@ -3,7 +3,7 @@ import type { RunModel } from "../run-model.js";
 import { ApprovalControls } from "./approval-controls.js";
 
 /** The Step Output a paused Run waits on and the decision about it, pinned above whatever is selected. */
-export function PendingApproval({
+export function PinnedApproval({
   pending,
   error,
   ...controls

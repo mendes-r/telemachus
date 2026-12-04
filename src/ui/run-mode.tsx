@@ -4,9 +4,9 @@ import { Dock } from "./dock.js";
 import { edgeId, withLayout, WorkflowCanvas } from "./editor/canvas.js";
 import { EmptyState, RunIllustration } from "./empty-state.js";
 import { PerformanceScreen } from "./performance.js";
-import type { PendingApproval as Waiting } from "../engine/index.js";
+import type { PendingApproval } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
-import { PendingApproval } from "./run/pending-approval.js";
+import { PinnedApproval } from "./run/pinned-approval.js";
 import { RunsMenu, RunWorkflowSwitcher } from "./run/run-menus.js";
 import type { RunModeAction, RunModeState } from "./run/run-mode-state.js";
 import { RunStep } from "./run/run-step.js";
@@ -37,7 +37,7 @@ export function RunMode({
   /** Held by the app, so it survives switching modes. */
   state: RunModeState;
   dispatch: Dispatch<RunModeAction>;
-  approvals: Waiting[];
+  approvals: PendingApproval[];
   /** The Workflow open in Builder mode. */
   openWorkflowId?: string | null;
   /** Where Builder mode has its Steps, saved or not. Positions have no effect on Runs. */
@@ -69,19 +69,22 @@ export function RunMode({
     <RunTransition workflow={used} {...transition} events={runId ? model.events : undefined} />
   );
 
+  // At the top of the panel, or of the Performance page, which hides the panel: a waiting approval is never out of sight.
+  const pinned = model.pending && (
+    <PinnedApproval
+      pending={model.pending}
+      actions={actions}
+      comment={typed.runId === runId ? typed.comment : ""}
+      onComment={(comment) => setTyped({ runId: runId!, comment })}
+      error={actionError}
+    />
+  );
+
   // One component for each state of the panel.
   const panel = runId ? (
     // Keyed by the Run, so folds and fields don't carry over to another.
     <div key={runId}>
-      {model.pending && (
-        <PendingApproval
-          pending={model.pending}
-          actions={actions}
-          comment={typed.runId === runId ? typed.comment : ""}
-          onComment={(comment) => setTyped({ runId, comment })}
-          error={actionError}
-        />
-      )}
+      {!performance && pinned}
       {unreadable && (
         <>
           <p role="note">The Workflow this Run used can't be read back, so its graph is not shown: {unreadable}.</p>
@@ -132,13 +135,14 @@ export function RunMode({
   );
 
   return (
-    // The Performance page takes the full width. What it hides stays mounted, so a typed comment survives the visit.
+    // The Performance page takes the full width. A typed comment is held here, so it survives the visit.
     <div className={performance ? "dock-layout on-performance" : "dock-layout"}>
       <div className="dock-content">
         <section aria-label="Run view">
           {performance ? (
             <section className="performance-page" aria-label="Performance">
               <h2>Performance</h2>
+              {pinned}
               <PerformanceScreen />
             </section>
           ) : drawn ? (
