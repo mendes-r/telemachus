@@ -1,7 +1,7 @@
 import { AIMessage, AIMessageChunk } from "@langchain/core/messages";
 import { afterEach, describe, expect, it } from "vitest";
 import { openEngine, type Engine, type RunEvent, type RunRecord } from "../../src/engine/index.js";
-import { reduceRun, runDetails } from "../../src/ui/run-model.js";
+import { noStream, reduceRun, replayStream, runDetails } from "../../src/ui/run-model.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
@@ -166,6 +166,23 @@ describe("reduceRun", () => {
     const events: RunEvent[] = [started("a"), output("a", "A"), requested("a", "A"), paused("a")];
     const incremental = events.map((_, i) => reduceRun(events.slice(0, i + 1))).at(-1);
     expect(incremental).toEqual(reduceRun(events));
+  });
+});
+
+describe("replayStream", () => {
+  const events = [started("a"), output("a", "A"), paused("a")];
+
+  it("keeps showing what was known while a reopened stream replays it, then follows the new events", () => {
+    let stream = events.reduce((s, e) => replayStream(s, "r:0", "r", e), noStream);
+    stream = replayStream(stream, "r:1", "r", events[0]!);
+    expect(stream.events).toEqual(events);
+    for (const e of [...events.slice(1), finished("succeeded")]) stream = replayStream(stream, "r:1", "r", e);
+    expect(stream.events).toEqual([...events, finished("succeeded")]);
+  });
+
+  it("carries nothing over to another Run", () => {
+    const stream = events.reduce((s, e) => replayStream(s, "r:0", "r", e), noStream);
+    expect(replayStream(stream, "q:0", "q", started("z")).events).toEqual([started("z")]);
   });
 });
 

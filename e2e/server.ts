@@ -47,7 +47,8 @@ transitions:
   },
   { executable: [".claude/skills/release/scripts/tag.sh"] },
 );
-writeFileSync(join(tmpdir(), "telemachus-e2e-workspace.txt"), ws.dir);
+// Named by port, so runs side by side don't read each other's Workspace.
+writeFileSync(join(tmpdir(), `telemachus-e2e-workspace-${process.env.PORT ?? 4173}.txt`), ws.dir);
 
 const model = new ScriptedChatModel([new AIMessage("Draft v1"), new AIMessage("published")]);
 const stuck = new ScriptedChatModel([

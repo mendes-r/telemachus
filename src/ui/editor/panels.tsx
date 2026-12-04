@@ -47,15 +47,15 @@ function WholeNumberField({
 }
 
 /** A closed section of the Step panel, summarising its value. It opens itself when it gets a problem. */
-function Section({
+export function Section({
   title,
   summary,
-  problem,
+  problem = false,
   children,
 }: {
   title: string;
   summary: string;
-  problem: boolean;
+  problem?: boolean;
   children: ReactNode;
 }) {
   const [state, setState] = useState({ open: problem, problem });

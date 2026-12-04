@@ -163,3 +163,25 @@ export function runDetails(model: RunModel, step: string | null): RunDetails {
     toolCalls: ofType(shown, "tool-call").map(readToolCall),
   };
 }
+
+/** The events of a followed Run, across the reopening of its stream. */
+export interface RunStream {
+  runId: string;
+  /** Which opening of the stream `arrived` belongs to. */
+  key: string;
+  arrived: RunEvent[];
+  /** What to show. */
+  events: RunEvent[];
+}
+
+export const noStream: RunStream = { runId: "", key: "", arrived: [], events: [] };
+
+/**
+ * Takes one event. A reopened stream replays the Run from the start, so what was already known is kept until the replay
+ * has caught up with it: nothing on screen empties and refills after an Operator's action.
+ */
+export function replayStream(stream: RunStream, key: string, runId: string, event: RunEvent): RunStream {
+  const arrived = stream.key === key ? [...stream.arrived, event] : [event];
+  const known = stream.runId === runId ? stream.events : [];
+  return { runId, key, arrived, events: arrived.length >= known.length ? arrived : known };
+}

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { RunEvent, RunRecord, RunWorkflow } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { api, errorMessage } from "./api.js";
-import { reduceRun } from "./run-model.js";
+import { noStream, reduceRun, replayStream } from "./run-model.js";
 import { useLoadedWorkflows } from "./use-live-data.js";
 
 /** What the Operator can do to a Run. Each resolves true when it worked; on failure the reason is `actionError`. */
@@ -19,24 +19,26 @@ const NO_EVENTS: RunEvent[] = [];
  * actions. After an action the stream is reopened by itself, because a Run's stream ends when it pauses or finishes and
  * the action is what sets it going again.
  */
-export function useRun(runId: string) {
+export function useRun(runId: string | null) {
   const [generation, setGeneration] = useState(0);
   const streamKey = `${runId}:${generation}`;
 
-  // State belongs to the stream or Run it was loaded for; a change of key reads as empty until the replay arrives.
-  const [stream, setStream] = useState<{ key: string; events: RunEvent[] }>({ key: streamKey, events: NO_EVENTS });
+  // Events belong to the Run they were loaded for; another Run reads as empty until its replay arrives.
+  const [stream, setStream] = useState(noStream);
   useEffect(() => {
+    if (!runId) return;
     const stop = api.runs.events(runId, (event) => {
-      setStream((s) => ({ key: streamKey, events: s.key === streamKey ? [...s.events, event] : [event] }));
+      setStream((s) => replayStream(s, streamKey, runId, event));
       // Not on run-paused: a replayed pause may be followed by a decision. The server ends the stream itself.
       if (event.type === "run-finished") stop();
     });
     return stop;
   }, [runId, streamKey]);
-  const events = stream.key === streamKey ? stream.events : NO_EVENTS;
+  const events = stream.runId === runId ? stream.events : NO_EVENTS;
 
   const [header, setHeader] = useState<{ runId: string; run: RunRecord }>();
   useEffect(() => {
+    if (!runId) return;
     let current = true;
     api.runs
       .get(runId)
@@ -47,12 +49,13 @@ export function useRun(runId: string) {
       current = false;
     };
   }, [runId]);
-  const loaded = header?.runId === runId ? header : undefined;
+  const loaded = header && header.runId === runId ? header : undefined;
   // The Workflow the Run used, read back by the engine. It is fetched again whenever the Workflow list changes, so an
   // edit to the file while the Run is open shows as a changed-since notice.
   const workflows = useLoadedWorkflows();
   const [drawn, setDrawn] = useState<{ runId: string; value: RunWorkflow }>();
   useEffect(() => {
+    if (!runId) return;
     let current = true;
     api.runs
       .workflow(runId)
@@ -63,15 +66,16 @@ export function useRun(runId: string) {
       current = false;
     };
   }, [runId, workflows]);
-  const shown = drawn?.runId === runId ? drawn.value : undefined;
+  const shown = drawn && drawn.runId === runId ? drawn.value : undefined;
   // Undefined until the engine answers; null when the Workflow can't be read back.
   const workflow: Workflow | null | undefined = shown?.workflow;
   const changedSince = shown?.changedSince ?? false;
 
   const [failure, setFailure] = useState<{ runId: string; message: string } | null>(null);
-  async function act(action: () => Promise<unknown>) {
+  async function act(action: (id: string) => Promise<unknown>) {
+    if (!runId) return false;
     try {
-      await action();
+      await action(runId);
       setFailure(null);
       setGeneration((n) => n + 1);
       return true;
@@ -81,9 +85,9 @@ export function useRun(runId: string) {
     }
   }
   const actions: RunActions = {
-    approve: () => act(() => api.runs.approve(runId)),
-    reject: (comment) => act(() => api.runs.reject(runId, comment)),
-    cancel: () => act(() => api.runs.cancel(runId)),
+    approve: () => act(api.runs.approve),
+    reject: (comment) => act((id) => api.runs.reject(id, comment)),
+    cancel: () => act(api.runs.cancel),
   };
 
   return {
@@ -92,6 +96,6 @@ export function useRun(runId: string) {
     workflow,
     changedSince,
     actions,
-    actionError: failure?.runId === runId ? failure.message : null,
+    actionError: failure && failure.runId === runId ? failure.message : null,
   };
 }
