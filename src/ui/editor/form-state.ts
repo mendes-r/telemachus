@@ -1,9 +1,11 @@
+import type { WorkflowProblem } from "../../engine/validation.js";
 import {
   DEFAULT_MAX_TURNS,
   type Eval,
   type RunInputDecl,
   type Step,
   type Workflow,
+  WorkflowSchema,
 } from "../../engine/workflow-schema.js";
 
 /** Pure edits behind the Step, Transition and Workflow panels. Each returns a new Workflow. */
@@ -156,6 +158,52 @@ export function setGuard(wf: Workflow, from: string, to: string, guard: Guard): 
   };
 }
 
+export type StepSection = "output" | "reads" | "limits" | "evals";
+
+/** A problem to report, and for a value that breaks the file's schema, the Step field that holds it. */
+export type DraftProblem = WorkflowProblem & { field?: string };
+
+/** What in the draft breaks the Workflow file's schema, for example an empty instruction. */
+export function schemaProblems(wf: Workflow): DraftProblem[] {
+  const parsed = WorkflowSchema.safeParse(wf);
+  if (parsed.success) return [];
+  return parsed.error.issues.map((issue) => {
+    const [top, index, ...rest] = issue.path;
+    const step = top === "steps" && typeof index === "number" ? wf.steps[index]?.id : undefined;
+    if (step === undefined)
+      return { rule: "invalid-file", message: `${issue.path.join(".") || "(root)"}: ${issue.message}` };
+    const field = String(rest[0]);
+    const message =
+      field === "instruction"
+        ? `Step "${step}" has no instruction.`
+        : `Step "${step}": ${rest.join(".")}: ${issue.message}`;
+    return { rule: "invalid-file", step, field, message };
+  });
+}
+
+/**
+ * The problems of the draft: what the server found in the saved file, with what breaks the schema worked out from the
+ * draft itself, so it is reported as soon as it is typed and goes as soon as it is fixed.
+ */
+export function draftProblems(wf: Workflow, saved: WorkflowProblem[]): DraftProblem[] {
+  return [...schemaProblems(wf), ...saved.filter((p) => p.rule !== "invalid-file")];
+}
+
+/** The folded sections of a Step's panel that have something wrong in them. */
+export function sectionsWithProblems(problems: DraftProblem[], stepId: string): Set<StepSection> {
+  const out = new Set<StepSection>();
+  for (const p of problems) {
+    // A Guard that needs a schema is put right in the source Step's Output.
+    if (p.rule === "guard-without-schema" && p.transition?.from === stepId) out.add("output");
+    if (p.step !== stepId) continue;
+    if (p.rule === "branch-without-next" || p.field === "output") out.add("output");
+    if (p.rule === "invalid-read" || p.field === "reads") out.add("reads");
+    if (p.field === "maxAttempts" || p.field === "maxTurns" || p.field === "onExhausted") out.add("limits");
+    if (p.field === "evals") out.add("evals");
+  }
+  return out;
+}
+
 /** Appends a Step with an unused id. It uses the model of the last Step, or a default one for the first. */
 export function addStep(wf: Workflow): Workflow {
   let n = wf.steps.length + 1;
@@ -163,7 +211,7 @@ export function addStep(wf: Workflow): Workflow {
   const model = wf.steps[wf.steps.length - 1]?.model ?? { provider: "anthropic" as const, name: "claude-sonnet-4-5" };
   const step: Step = {
     id: `step-${n}`,
-    instruction: "Describe what this Step should do.",
+    instruction: "",
     model,
     mcpTools: [],
     reads: [],

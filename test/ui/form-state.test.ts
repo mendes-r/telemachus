@@ -4,6 +4,8 @@ import {
   addEval,
   addInput,
   addStep,
+  draftProblems,
+  sectionsWithProblems,
   evalIdProblem,
   parseJsonSchemaText,
   parsePaths,
@@ -122,11 +124,14 @@ describe("Transition and Workflow panel state", () => {
 });
 
 describe("addStep", () => {
-  it("appends a Step that passes the schema, with the previous Step's model", () => {
+  it("appends a Step with the previous Step's model and an empty instruction", () => {
     const next = addStep(wf());
     expect(next.steps.map((s) => s.id)).toEqual(["a", "b", "step-3"]);
     expect(next.steps[2]).toMatchObject({ model: { name: "m" }, output: { type: "text" }, maxAttempts: 3 });
-    expect(WorkflowSchema.safeParse(next).success).toBe(true);
+    expect(next.steps[2]!.instruction).toBe("");
+    // Only the instruction is left to write.
+    const filled = { ...next, steps: next.steps.map((s) => ({ ...s, instruction: s.instruction || "Do it." })) };
+    expect(WorkflowSchema.safeParse(filled).success).toBe(true);
   });
 
   it("skips ids that are already taken", () => {
@@ -158,5 +163,26 @@ describe("stepIdProblem", () => {
 
   it("refuses an id that another Step has, and says which", () => {
     expect(stepIdProblem(wf(), "a", "b")).toBe('Another Step is already called "b".');
+  });
+});
+
+describe("draftProblems", () => {
+  it("reports an empty instruction on its Step, in place of what the server said about the file", () => {
+    const next = addStep(wf());
+    const saved = [{ rule: "invalid-file" as const, message: "steps.2.instruction: Too small" }];
+    expect(draftProblems(next, saved)).toMatchObject([
+      { step: "step-3", message: 'Step "step-3" has no instruction.' },
+    ]);
+  });
+
+  it("names the folded section that holds each problem", () => {
+    const w = addEval(wf(), "a");
+    const broken = patchEval(w, "a", "eval-1", { rubric: "" });
+    const saved = [
+      { rule: "invalid-read" as const, step: "a", message: "r" },
+      { rule: "guard-without-schema" as const, transition: { from: "a", to: "b" }, message: "g" },
+    ];
+    expect(sectionsWithProblems(draftProblems(broken, saved), "a")).toEqual(new Set(["evals", "reads", "output"]));
+    expect(sectionsWithProblems(draftProblems(broken, saved), "b")).toEqual(new Set());
   });
 });
