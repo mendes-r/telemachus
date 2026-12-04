@@ -1147,3 +1147,10 @@ input[type="radio"] {
   color: var(--accent);
   text-decoration: underline;
 }
+.performance-page table {
+  width: 100%;
+}
+.on-performance > .dock,
+.on-performance [aria-label="Run actions"] {
+  display: none;
+}

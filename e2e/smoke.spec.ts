@@ -491,6 +491,27 @@ test("one panel follows the selection and collapses to a thin edge", async ({ pa
   await expect(stepName(page)).toHaveValue("a");
 });
 
+test("Run Inputs are folded under their names, and open when one has a problem", async ({ page }) => {
+  const file = (id: string) => join(workspaceDir(), `.telemachus/workflows/${id}.yaml`);
+  const input = "  - { name: topic, type: string }\n";
+  writeFileSync(file("folded"), `${chain("Folded")}inputs:\n${input}`);
+  writeFileSync(file("doubled"), `${chain("Doubled")}inputs:\n${input}${input}`);
+  await page.goto("/");
+  await openWorkflow(page, "Folded");
+  await edge(page).click();
+  const section = panel(page).getByRole("group", { name: "Run Inputs" });
+  const name = section.getByLabel("Input name");
+  await expect(section.locator("summary")).toHaveText("Run Inputs topic");
+  await expect(name).toBeHidden();
+
+  await section.locator("summary").press("Enter");
+  await name.fill("subject");
+  await expect(section.locator("summary")).toHaveText("Run Inputs subject");
+
+  await openWorkflow(page, "Doubled");
+  await expect(section.getByLabel("Input name").first()).toBeVisible();
+});
+
 test("a Transition's Guard is one choice of three", async ({ page }) => {
   writeFileSync(join(workspaceDir(), ".telemachus/workflows/guarded.yaml"), chain("Guarded"));
   const file = () => readFileSync(join(workspaceDir(), ".telemachus/workflows/guarded.yaml"), "utf8");
@@ -1100,4 +1121,33 @@ test("chips say how a skill is loaded, and what +N hides, without a pointer", as
   await expect(full.getByRole("button", { name: /^Skills/ })).toHaveAccessibleName(
     /lint \(On demand\).*\+1: release \(Always loaded, has scripts\)/,
   );
+});
+
+test("Performance is a full-width page in place of the canvas and panel, opened and left by keyboard", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await runMode(page).click();
+  await openWorkflow(page, "Approved");
+  await edge(page).click();
+  const canvas = page.getByLabel("Workflow canvas");
+  await expect(canvas).toBeVisible();
+
+  const toggle = page.getByRole("button", { name: "Performance", exact: true });
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  const performance = page.getByRole("region", { name: "Performance" });
+  await expect(performance.getByRole("heading", { name: "Workflow Versions" })).toBeVisible();
+  await expect(performance.getByRole("heading", { name: "Approval Guards" })).toBeVisible();
+  await expect(canvas).toHaveCount(0);
+  await expect(page.getByRole("complementary", { name: "Dock" })).toBeHidden();
+  expect((await performance.boundingBox())!.width).toBe(page.viewportSize()!.width);
+
+  // Esc must not close the panel nobody can see: it is as it was on the way back.
+  await page.keyboard.press("Escape");
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(canvas).toBeVisible();
+  await expect(performance).toHaveCount(0);
+  await expect(panel(page).getByRole("form", { name: "Run Inputs" })).toBeVisible();
 });

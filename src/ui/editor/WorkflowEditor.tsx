@@ -150,7 +150,8 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
               Name <input value={draft.name} onChange={(e) => doc.edit({ ...draft, name: e.target.value })} />
             </label>
           </p>
-          <WorkflowPanel workflow={draft} inventory={inventory} onChange={doc.edit} />
+          {/* Keyed by Workflow, so opening another one starts it closed. */}
+          <WorkflowPanel key={openId} workflow={draft} problems={problems} onChange={doc.edit} />
           <p>
             <button type="button" onClick={() => add()}>
               Add Step

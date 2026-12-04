@@ -5,6 +5,7 @@ import {
   addInput,
   addStep,
   draftProblems,
+  runInputsSection,
   sectionsWithProblems,
   evalIdProblem,
   parseJsonSchemaText,
@@ -187,6 +188,24 @@ describe("draftProblems", () => {
     ];
     expect(sectionsWithProblems(draftProblems(broken, saved), "a")).toEqual(new Set(["evals", "reads", "output"]));
     expect(sectionsWithProblems(draftProblems(broken, saved), "b")).toEqual(new Set());
+  });
+});
+
+describe("runInputsSection", () => {
+  it("summarises the Run Inputs by their names", () => {
+    expect(runInputsSection(wf(), [])).toEqual({ summary: "None", problem: false });
+    const two = patchInput(addInput(addInput(wf())), 0, { name: "topic" });
+    expect(runInputsSection(two, [])).toEqual({ summary: "topic, input-2", problem: false });
+    expect(runInputsSection(patchInput(two, 1, { name: "" }), []).summary).toBe("topic, (unnamed)");
+  });
+
+  it("has a problem when a Run Input does, whether typed or found in the saved file", () => {
+    const typed = patchInput(addInput(wf()), 0, { name: "" });
+    expect(runInputsSection(typed, draftProblems(typed, [])).problem).toBe(true);
+    const saved = [{ rule: "invalid-input" as const, input: "x", message: 'Duplicate input "x"' }];
+    expect(runInputsSection(wf(), draftProblems(wf(), saved)).problem).toBe(true);
+    const elsewhere = addStep(wf());
+    expect(runInputsSection(elsewhere, draftProblems(elsewhere, [])).problem).toBe(false);
   });
 });
 

@@ -388,10 +388,13 @@ export function TransitionPanel({
 }
 
 /** Workflow panel: Run Inputs. */
-export function WorkflowPanel({ workflow, onChange }: Props) {
+export function WorkflowPanel({
+  workflow,
+  problems,
+  onChange,
+}: Omit<Props, "inventory"> & { problems: form.DraftProblem[] }) {
   return (
-    <fieldset aria-label="Run Inputs">
-      <legend>Run Inputs</legend>
+    <Section title="Run Inputs" {...form.runInputsSection(workflow, problems)}>
       {workflow.inputs.length === 0 && <p>No Run Inputs declared.</p>}
       {workflow.inputs.map((i, k) => (
         <div key={k} role="group" aria-label={`Run Input ${k + 1}`}>
@@ -429,6 +432,6 @@ export function WorkflowPanel({ workflow, onChange }: Props) {
         </div>
       ))}
       <button onClick={() => onChange(form.addInput(workflow))}>Add Run Input</button>
-    </fieldset>
+    </Section>
   );
 }

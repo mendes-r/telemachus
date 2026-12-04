@@ -101,14 +101,15 @@ export function RunMode({
   );
 
   return (
-    <div className="dock-layout">
+    // The Performance page takes the full width. What it hides stays mounted, so a typed comment survives the visit.
+    <div className={performance ? "dock-layout on-performance" : "dock-layout"}>
       <div className="dock-content">
         <section aria-label="Run view">
           {performance ? (
-            <div className="performance-page">
+            <section className="performance-page" aria-label="Performance">
               <h2>Performance</h2>
               <PerformanceScreen />
-            </div>
+            </section>
           ) : drawn ? (
             <WorkflowCanvas
               key={runId ?? workflowId}
@@ -215,7 +216,8 @@ export function RunMode({
           },
         ]}
         openId={panelOpen ? "details" : null}
-        onChange={(id) => dispatch({ type: "panel", open: id !== null })}
+        // Esc must not close a panel that is hidden.
+        onChange={(id) => !performance && dispatch({ type: "panel", open: id !== null })}
       />
     </div>
   );
