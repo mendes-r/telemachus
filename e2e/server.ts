@@ -7,11 +7,22 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { openEngine } from "../src/engine/index.js";
 import { createApp } from "../src/server/app.js";
-import { createFixtureWorkspace } from "../test/support/fixture-workspace.js";
+import { createFixtureWorkspace, fixtureServer } from "../test/support/fixture-workspace.js";
 import { ScriptedChatModel } from "../test/support/scripted-chat-model.js";
 
-const ws = createFixtureWorkspace({
-  ".telemachus/workflows/approved.yaml": `
+const ws = createFixtureWorkspace(
+  {
+    ".claude/skills/lint/SKILL.md":
+      "---\nname: lint\ndescription: Checks the code style.\n---\nRun the linter first.\n",
+    ".claude/skills/release/SKILL.md": "---\nname: release\ndescription: Cuts a release.\n---\nTag, then publish.\n",
+    ".claude/skills/release/scripts/tag.sh": "#!/bin/sh\n",
+    ".mcp.json": JSON.stringify({
+      mcpServers: {
+        demo: fixtureServer("echo", "search"),
+        locked: { command: "node", env: { TOKEN: "${E2E_MISSING_TOKEN}" } },
+      },
+    }),
+    ".telemachus/workflows/approved.yaml": `
 name: Approved
 steps:
   - { id: draft, instruction: Draft., model: { name: m } }
@@ -19,8 +30,8 @@ steps:
 transitions:
   - { from: draft, to: publish, guard: { type: operator-approval } }
 `,
-  // Its model answers with an Output that breaks the schema, and the Step pauses the Run when it runs out of attempts.
-  ".telemachus/workflows/stuck.yaml": `
+    // Its model answers with an Output that breaks the schema, and the Step pauses the Run when it runs out of attempts.
+    ".telemachus/workflows/stuck.yaml": `
 name: Stuck
 steps:
   - id: a
@@ -33,7 +44,9 @@ steps:
 transitions:
   - { from: a, to: b, guard: { type: output-schema } }
 `,
-});
+  },
+  { executable: [".claude/skills/release/scripts/tag.sh"] },
+);
 writeFileSync(join(tmpdir(), "telemachus-e2e-workspace.txt"), ws.dir);
 
 const model = new ScriptedChatModel([new AIMessage("Draft v1"), new AIMessage("published")]);

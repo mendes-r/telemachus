@@ -80,7 +80,7 @@ test("saving a Workflow whose file fails the schema keeps the draft open, with t
   await page.goto("/");
   await createWorkflow(page, "Broken");
   await page.getByTestId("step-step-1").click();
-  await page.getByLabel("Instruction").fill("");
+  await page.getByLabel("Model name").fill("");
   await page.getByRole("button", { name: "Save", exact: true }).click();
 
   await expect(page.getByText("Saved, with problems.")).toBeVisible();
@@ -96,10 +96,10 @@ test("saving a Workflow whose file fails the schema keeps the draft open, with t
 
   await expect(page.getByText("Saved, with problems.")).toBeVisible();
   await expect(page.getByTestId("step-step-1")).toBeVisible();
-  await expect(page.getByLabel("Instruction")).toHaveValue("");
+  await expect(page.getByLabel("Model name")).toHaveValue("");
   await expect(page.getByRole("list", { name: "Validation problems" })).toBeVisible();
 
-  await page.getByLabel("Instruction").fill("Say hello.");
+  await page.getByLabel("Model name").fill("m");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   await expect(page.getByRole("list", { name: "Validation problems" })).toHaveCount(0);
@@ -586,6 +586,7 @@ test("dragging from a Step's output dot into empty space adds a Step and its Tra
     })
     .toBeLessThan(20);
 
+  await page.getByLabel("Instruction").fill("Check it.");
   await page.locator(".react-flow__edge").press("Enter");
   await panel(page).getByRole("group", { name: "Guard" }).getByRole("radio", { name: "Operator approval" }).check();
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -633,4 +634,178 @@ test("Add Step on the canvas and in the panel works by keyboard and selects the 
   // Run mode's graph has no way to add one.
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await expect(page.getByRole("button", { name: "Add Step" })).toHaveCount(0);
+});
+
+test("a Workflow can't be saved while a Step has no instruction, and says why", async ({ page }) => {
+  await page.goto("/");
+  await createWorkflow(page, "Unfilled");
+  const file = () => readFileSync(join(workspaceDir(), ".telemachus/workflows/unfilled.yaml"), "utf8");
+  const before = file();
+  await addStep(page);
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  const why = page.getByText("Can't save: step-2 has no instruction.");
+  await expect(save).toBeDisabled();
+  await expect(why).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect(page.getByText("Unsaved changes")).toBeVisible();
+  expect(file()).toBe(before);
+
+  await page.getByLabel("Instruction").fill("Do it.");
+  await expect(why).toHaveCount(0);
+  await save.click();
+  // The new Step has no Transition yet, so it saves with problems.
+  await expect(page.getByText(/^Saved/)).toBeVisible();
+  expect(file()).toContain("Do it.");
+});
+
+const skillsPart = (page: Page) => panel(page).getByRole("region", { name: "Skills", exact: true });
+const toolsPart = (page: Page) => panel(page).getByRole("region", { name: "Tools", exact: true });
+const row = (part: ReturnType<typeof skillsPart>, name: string) => part.getByRole("listitem", { name, exact: true });
+
+/** A new Workflow with its one Step open in the panel. */
+async function openStep(page: Page, name: string) {
+  await page.goto("/");
+  await createWorkflow(page, name);
+  await page.getByTestId("step-step-1").click();
+}
+
+test("a Step is built by adding a skill and Tools through the pickers", async ({ page }) => {
+  await openStep(page, "Picked");
+  const skills = skillsPart(page);
+  const tools = toolsPart(page);
+  // Empty slots hint at what goes in them, and nothing unattached is listed.
+  await expect(skills).toContainText("A Skill tells the model how to do a kind of task.");
+  await expect(tools).toContainText("A Tool lets the model act, such as reading files.");
+  await expect(skills.getByRole("listitem")).toHaveCount(0);
+
+  await skills.getByRole("button", { name: "Add skill" }).click();
+  await skills.getByRole("searchbox", { name: "Search skills" }).fill("style");
+  await expect(row(skills, "release")).toHaveCount(0);
+  const found = row(skills, "lint");
+  await expect(found).toContainText("Checks the code style.");
+  await expect(found.getByText("Run the linter first.")).toBeHidden();
+  await found.locator("summary").click();
+  await expect(found.getByText("Run the linter first.")).toBeVisible();
+  await expect(found).toContainText(".claude/skills/lint/SKILL.md");
+  await found.getByRole("button", { name: "Add lint" }).click();
+
+  // The picker closes, and a new skill is Always loaded.
+  await expect(skills.getByRole("searchbox")).toHaveCount(0);
+  await expect(skills.getByRole("button", { name: "Add skill" })).toBeFocused();
+  await expect(skills.getByRole("listitem")).toHaveCount(1);
+  await expect(row(skills, "lint").getByRole("radio", { name: "Always loaded" })).toBeChecked();
+  await row(skills, "lint").getByRole("radio", { name: "On demand" }).check();
+  await expect(skills.getByRole("listitem")).toHaveCount(1);
+
+  await tools.getByRole("button", { name: "Add Tool" }).click();
+  await row(tools, "demo / echo").getByRole("button", { name: "Add demo / echo" }).click();
+  await tools.getByRole("button", { name: "Add Tool" }).click();
+  await expect(row(tools, "demo / echo")).toHaveCount(1);
+  await expect(tools.getByRole("button", { name: "Add demo / echo" })).toHaveCount(0);
+  await expect(row(tools, "locked")).toContainText("needs setup");
+  await expect(row(tools, "locked")).toContainText("E2E_MISSING_TOKEN");
+  await tools.getByRole("button", { name: "Add Read and write" }).click();
+  await tools.getByRole("button", { name: "Add Tool" }).click();
+  await tools.getByRole("button", { name: "Add Shell" }).click();
+
+  const files = row(tools, "File access");
+  await expect(files.getByRole("combobox", { name: "Access" })).toHaveValue("write");
+  await files.getByRole("combobox", { name: "Access" }).selectOption("read");
+  await files.getByRole("textbox", { name: "Path patterns (one per line)" }).fill("docs/**");
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  const file = readFileSync(join(workspaceDir(), ".telemachus/workflows/picked.yaml"), "utf8");
+  expect(file).toMatch(/available:\s+- lint/);
+  expect(file).not.toMatch(/required:\s+- lint/);
+  expect(file).toMatch(/server: demo\s+tool: echo/);
+  expect(file).toMatch(/write: false\s+paths:\s+- docs\/\*\*/);
+  expect(file).toContain("shell: true");
+
+  for (const name of ["Shell", "File access", "demo / echo"])
+    await tools.getByRole("button", { name: `Remove ${name}` }).click();
+  await expect(tools.getByRole("listitem")).toHaveCount(0);
+});
+
+test("a skill with Skill Scripts says they are trusted code, and they are not Tools", async ({ page }) => {
+  await openStep(page, "Scripted");
+  const skills = skillsPart(page);
+  const marker = "has scripts · trusted code";
+  await skills.getByRole("button", { name: "Add skill" }).click();
+  await expect(row(skills, "release")).toContainText(marker);
+  await expect(row(skills, "lint")).not.toContainText(marker);
+  await skills.getByRole("button", { name: "Add release" }).click();
+
+  const attached = row(skills, "release");
+  await expect(attached).toContainText(marker);
+  await expect(attached.getByText("tag.sh")).toBeHidden();
+  await attached.locator("summary").click();
+  await expect(attached.getByRole("list", { name: "Skill Scripts of release" })).toContainText("tag.sh");
+  await expect(attached).toContainText("run without the shell Tool, and file path limits don't apply to them");
+
+  await toolsPart(page).getByRole("button", { name: "Add Tool" }).click();
+  await expect(toolsPart(page)).not.toContainText("tag.sh");
+});
+
+test("a picker is worked by keyboard and follows the Inventory live", async ({ page }) => {
+  await openStep(page, "Live");
+  const skills = skillsPart(page);
+  const plus = skills.getByRole("button", { name: "Add skill" });
+  await plus.press("Enter");
+  await expect(skills.getByRole("searchbox")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(skills.getByRole("searchbox")).toHaveCount(0);
+  await expect(plus).toBeFocused();
+  // The panel stays open.
+  await expect(panel(page)).toBeVisible();
+
+  await plus.press("Enter");
+  const dir = join(workspaceDir(), ".claude/skills/arrived");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "SKILL.md"), "---\nname: arrived\ndescription: New here.\n---\nBody\n");
+  await expect(row(skills, "arrived")).toBeVisible({ timeout: 15_000 });
+  rmSync(dir, { recursive: true });
+  await expect(row(skills, "arrived")).toHaveCount(0, { timeout: 15_000 });
+});
+
+test("missing or conflicting skills and missing tools are marked and removable", async ({ page }) => {
+  const copies = [".claude/skills/twice", ".agents/skills/twice"].map((d) => join(workspaceDir(), d));
+  copies.forEach((dir, i) => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "SKILL.md"), `---\nname: twice\ndescription: d\n---\nCopy ${i}\n`);
+  });
+  writeFileSync(
+    join(workspaceDir(), ".telemachus/workflows/missing.yaml"),
+    `name: Missing
+steps:
+  - id: a
+    instruction: A.
+    model: { name: m }
+    skills: { required: [ghost, twice], available: [ghost] }
+    mcpTools: [{ server: demo, tool: gone }, { server: locked, tool: peek }]
+`,
+  );
+  await page.goto("/");
+  await openWorkflow(page, "Missing");
+  await page.getByTestId("step-a").click();
+  const skills = skillsPart(page);
+  const tools = toolsPart(page);
+
+  // Listed once though the file names it both ways.
+  await expect(row(skills, "ghost")).toHaveCount(1);
+  await expect(row(skills, "ghost")).toContainText("not in the Inventory");
+  await expect(row(skills, "twice")).toContainText("conflict: defined differently in", { timeout: 15_000 });
+  await expect(row(tools, "demo / gone")).toContainText("not available in the Inventory");
+  await expect(row(tools, "locked / peek")).toContainText("needs setup");
+
+  for (const name of ["ghost", "twice"]) await skills.getByRole("button", { name: `Remove ${name}` }).click();
+  for (const name of ["demo / gone", "locked / peek"])
+    await tools.getByRole("button", { name: `Remove ${name}` }).click();
+  await expect(skills.getByRole("listitem")).toHaveCount(0);
+  await expect(tools.getByRole("listitem")).toHaveCount(0);
+
+  // A conflict shows on the picker's row too.
+  await skills.getByRole("button", { name: "Add skill" }).click();
+  await expect(row(skills, "twice")).toContainText("conflict: defined differently in");
+  copies.forEach((dir) => rmSync(dir, { recursive: true }));
 });
