@@ -84,7 +84,13 @@ export function RunMode({
       {transitionPanel ? (
         transitionPanel
       ) : selection?.step !== undefined ? (
-        <RunStep key={selection.step} model={model} selection={selection} />
+        <RunStep
+          key={selection.step}
+          model={model}
+          step={selectedStep}
+          selection={selection}
+          onSelect={(next) => dispatch({ type: "select", selection: next })}
+        />
       ) : (
         <RunSummary
           name={name}
@@ -123,7 +129,7 @@ export function RunMode({
             </section>
           ) : drawn ? (
             <WorkflowCanvas
-              key={runId ?? workflowId}
+              key={`graph:${runId ?? workflowId}`}
               workflow={drawn}
               readOnly
               stepStatus={

@@ -326,12 +326,43 @@ test("a waiting Run is opened on its waiting Step and rejected from the pinned b
   await reject.click();
 
   // The Step is redone and waits again, with an empty comment.
-  await expect(panel(page).getByRole("list", { name: "Approvals" })).toContainText('rejected ("Too short.")');
+  const step = panel(page).getByRole("region", { name: "Step draft" });
+  await step.getByRole("group", { name: "Attempts" }).locator("summary").click();
+  await expect(step.getByRole("group", { name: "Attempts" })).toContainText('Rejected by the Operator: "Too short."');
+  await expect(step.getByLabel("Rejected Output of Attempt 1")).toHaveText("Draft v1");
   await expect(comment).toHaveValue("");
   await expect(panel(page).getByRole("region", { name: "Step draft" })).toBeVisible();
 
   await page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Cancel Run" }).click();
   await expect(pending).toHaveCount(0);
+});
+
+test("a Step in a Run is read one Visit at a time, the latest first", async ({ page }) => {
+  await page.goto("/");
+  await runMode(page).click();
+  await startRun(page, "Looped");
+  await expect(runStatus(page)).toHaveText("succeeded");
+
+  await page.locator('.react-flow__node[data-id="write"]').click();
+  const step = panel(page).getByRole("region", { name: "Step write" });
+  const chooser = step.getByRole("group", { name: "Visit" });
+  await expect(chooser.getByRole("button", { name: "Visit 2" })).toHaveAttribute("aria-pressed", "true");
+  await expect(step.getByLabel("Output", { exact: true })).toHaveText("Second draft");
+  await expect(step.getByLabel("Instruction")).toHaveText("Write the piece.");
+
+  await chooser.getByRole("button", { name: "Visit 1" }).click();
+  await expect(step.getByLabel("Output", { exact: true })).toHaveText("First draft");
+  const text = step.getByRole("group", { name: "Model text" });
+  await text.locator("summary").click();
+  await expect(text.getByLabel("Model text", { exact: true })).toHaveText("First draft");
+
+  // With no Run, a selected Step shows what it is made of.
+  await page.getByRole("button", { name: "New Run" }).click();
+  await expect(panel(page).getByRole("form", { name: "Run Inputs" })).toBeVisible();
+  await expect(page.locator('.react-flow__node[data-id="write"]')).toHaveCount(1);
+  await page.locator('.react-flow__node[data-id="write"]').click();
+  await expect(step.getByLabel("Instruction")).toHaveText("Write the piece.");
+  await expect(chooser).toHaveCount(0);
 });
 
 test("Run mode lists a Workflow that appears on disk, without switching modes", async ({ page }) => {

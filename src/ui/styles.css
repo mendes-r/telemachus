@@ -1164,3 +1164,13 @@ input[type="radio"] {
 .on-performance [aria-label="Run actions"] {
   display: none;
 }
+.visit-chooser {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+.visit-chooser button[aria-pressed="true"] {
+  border-color: var(--accent);
+  font-weight: 600;
+}

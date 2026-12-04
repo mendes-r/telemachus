@@ -1,4 +1,5 @@
 import type { Measure, RunEvent } from "../engine/index.js";
+import { rejectedOutputs, stepVisits, type RejectedOutput, type StepVisit } from "../engine/attempts.js";
 import { measurementsOf } from "../engine/measurements.js";
 import { RUN_SCRIPT_TOOL } from "../engine/tool-names.js";
 import type { StepStatus } from "./editor/canvas.js";
@@ -69,17 +70,17 @@ export function reduceRun(events: RunEvent[]): RunModel {
   const pending = paused && beforePause?.type === "approval-requested" ? beforePause : undefined;
 
   // The path taken: one entry per visit, so a Step reached again by a loop appears again.
-  const visits: Visit[] = [];
-  const seen: Record<string, number> = {};
-  for (const e of events) {
-    if (e.type === "step-started") {
-      seen[e.step] = (seen[e.step] ?? 0) + 1;
-      visits.push({ id: e.step, visit: seen[e.step], state: finished || paused ? "stopped" : "active" });
-    } else if (e.type === "step-output") {
-      const v = visits[visits.length - 1];
-      if (v && v.id === e.step) Object.assign(v, { state: "done", output: e.output });
+  const visits = stepVisits(events).map((v): Visit => {
+    let output: string | undefined;
+    for (const e of v.events) {
+      if (e.type === "step-output") output = e.output;
+      // A rejected Output is no longer the Step's: it is being redone.
+      else if (e.type === "approval-decided" && e.decision === "rejected") output = undefined;
     }
-  }
+    const base = { id: v.step, visit: v.visit };
+    if (output !== undefined) return { ...base, state: "done", output };
+    return { ...base, state: finished || paused ? "stopped" : "active" };
+  });
 
   return {
     events,
@@ -141,19 +142,50 @@ export interface RunDetails {
   scores: Of<"step-scored">[];
   skillsLoaded: Of<"skill-loaded">[];
   toolCalls: ToolCall[];
+  /** The earlier Attempts: each rejected Output and why. */
+  rejected: RejectedOutput[];
+  /** The model's text since the last rejection. */
+  attemptActivity: string;
 }
 
 const ofType = <T extends RunEvent["type"]>(events: RunEvent[], type: T) =>
   events.filter((e): e is Of<T> => e.type === type);
 
-export function runDetails(model: RunModel, step: string | null): RunDetails {
-  const shown = step ? model.events.filter((e) => "step" in e && e.step === step) : model.events;
-  const { steps, total } = measurementsOf(shown);
+const textOf = (events: RunEvent[]) =>
+  ofType(events, "activity")
+    .map((e) => e.text)
+    .join("");
+
+/** A Visit's own figures. */
+function visitMeasure(visits: StepVisit[], at: StepVisit): Measure {
+  const measure = measurementsOf(at.events).total;
+  const earlier = visits.find((v) => v.step === at.step && v.visit === at.visit - 1);
+  // An unannounced Visit carried on counting from the one before it.
+  if (at.announced || !earlier || ofType(at.events, "step-measured").length === 0) return measure;
+  const before = measurementsOf(earlier.events).total;
+  return {
+    inputTokens: measure.inputTokens - before.inputTokens,
+    outputTokens: measure.outputTokens - before.outputTokens,
+    costUsd: measure.costUsd - before.costUsd,
+    latencyMs: measure.latencyMs - before.latencyMs,
+    attempts: measure.attempts - before.attempts,
+  };
+}
+
+/** For the whole Run, for one Step, or for one Visit of a Step. */
+export function runDetails(model: RunModel, step: string | null, visit?: number): RunDetails {
+  const all = stepVisits(model.events);
+  const at = all.find((v) => v.step === step && v.visit === visit);
+  const shown = at ? at.events : step ? model.events.filter((e) => "step" in e && e.step === step) : model.events;
+  const summed = measurementsOf(shown);
+  const total = at ? visitMeasure(all, at) : summed.total;
+  const steps = at && summed.steps[at.step] ? { [at.step]: total } : summed.steps;
+  const lastRejection = shown.findLastIndex(
+    (e) => e.type === "attempt-failed" || (e.type === "approval-decided" && e.decision === "rejected"),
+  );
   return {
     visits: step ? model.visits.filter((v) => v.id === step) : model.visits,
-    activity: ofType(shown, "activity")
-      .map((e) => e.text)
-      .join(""),
+    activity: textOf(shown),
     approvals: ofType(shown, "approval-decided"),
     failedAttempts: ofType(shown, "attempt-failed"),
     measured: Object.entries(steps).map(([step, measure]) => ({ step, measure })),
@@ -161,6 +193,10 @@ export function runDetails(model: RunModel, step: string | null): RunDetails {
     scores: ofType(shown, "step-scored"),
     skillsLoaded: ofType(shown, "skill-loaded"),
     toolCalls: ofType(shown, "tool-call").map(readToolCall),
+    rejected: rejectedOutputs(model.events).filter(
+      (r) => (!step || r.step === step) && (visit === undefined || r.visit === visit),
+    ),
+    attemptActivity: textOf(shown.slice(lastRejection + 1)),
   };
 }
 
