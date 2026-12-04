@@ -21,6 +21,11 @@ describe("runModeReducer", () => {
     expect(state).toMatchObject({ workflowId: "b", runId: "r1", selection: null, panelOpen: true });
   });
 
+  it("opens a Run waiting for approval with the waiting Step selected", () => {
+    const state = after({ type: "open-run", runId: "r1", workflowId: "b", waitingAt: "draft" });
+    expect(state).toMatchObject({ runId: "r1", selection: { step: "draft" }, panelOpen: true });
+  });
+
   it("opens the panel when a Step is selected, and leaves it as it is when the selection is cleared", () => {
     const selected = after({ type: "select", selection: { step: "s" } });
     expect(selected.panelOpen).toBe(true);

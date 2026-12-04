@@ -1,3 +1,5 @@
+import type { RunEvent } from "./runs.js";
+
 /** What one Step (or a whole Run, summed) cost: tokens, money, time, tries. */
 export interface Measure {
   inputTokens: number;
@@ -27,16 +29,34 @@ export function costUsd(price: ModelPrice | undefined, inputTokens: number, outp
   return (inputTokens * price.inputPerMTok + outputTokens * price.outputPerMTok) / 1e6;
 }
 
-/** Records one Step's Measure and re-sums the Run total. */
-export function recordStep(m: Measurements, step: string, measure: Measure): void {
-  m.steps[step] = measure;
-  const total = emptyMeasure();
-  for (const s of Object.values(m.steps)) {
-    total.inputTokens += s.inputTokens;
-    total.outputTokens += s.outputTokens;
-    total.costUsd += s.costUsd;
-    total.latencyMs += s.latencyMs;
-    total.attempts += s.attempts;
+/**
+ * The figures of a Run, worked out from its events: each Step summed over its Visits, the Run summed over its Steps.
+ * `step-measured` is cumulative within a Visit (it is announced again after a rejection), so only the last one between
+ * two `step-started` of a Step counts. Working from events also reads Runs recorded before figures were summed.
+ */
+export function measurementsOf(events: RunEvent[]): Measurements {
+  const visits = new Map<string, Measure[]>();
+  const unmeasured = new Set<string>();
+  for (const e of events) {
+    if (e.type === "step-started") unmeasured.add(e.step);
+    if (e.type !== "step-measured") continue;
+    const measures = visits.get(e.step) ?? [];
+    // No new Visit since the last measure: this one includes it.
+    if (!unmeasured.delete(e.step)) measures.pop();
+    visits.set(e.step, [...measures, e.measure]);
   }
-  m.total = total;
+  const steps = Object.fromEntries([...visits].map(([step, measures]) => [step, sum(measures)]));
+  return { steps, total: sum(Object.values(steps)) };
+}
+
+function sum(measures: Measure[]): Measure {
+  const total = emptyMeasure();
+  for (const m of measures) {
+    total.inputTokens += m.inputTokens;
+    total.outputTokens += m.outputTokens;
+    total.costUsd += m.costUsd;
+    total.latencyMs += m.latencyMs;
+    total.attempts += m.attempts;
+  }
+  return total;
 }

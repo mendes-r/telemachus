@@ -431,6 +431,14 @@ code {
   background: var(--work-area);
   border-bottom: 2px solid var(--border);
 }
+.approval-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.approval-controls input {
+  flex: 1 0 100%;
+}
 
 /* Action bar */
 .dock-content {
@@ -505,11 +513,6 @@ code {
   border-color: var(--primary-fill);
   border-radius: var(--radius-pill);
 }
-.action-bar input[type="text"] {
-  min-width: 16rem;
-  border-radius: var(--radius-pill);
-}
-
 .step-node-status {
   font-weight: 600;
   margin-top: 4px;
@@ -1153,4 +1156,11 @@ input[type="radio"] {
   background: none;
   color: var(--accent);
   text-decoration: underline;
+}
+.performance-page table {
+  width: 100%;
+}
+.on-performance > .dock,
+.on-performance [aria-label="Run actions"] {
+  display: none;
 }

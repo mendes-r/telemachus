@@ -27,7 +27,8 @@ export interface RunModeState {
 export type RunModeAction =
   | { type: "enter"; builderId: string | null }
   | { type: "choose"; workflowId: string }
-  | { type: "open-run"; runId: string; workflowId: string }
+  /** `waitingAt` is the Step whose approval the Run is waiting for as it is opened. */
+  | { type: "open-run"; runId: string; workflowId: string; waitingAt?: string }
   | { type: "new-run"; workflowId: string; inputs: RunRecord["inputs"] }
   | { type: "select"; selection: RunSelection | null }
   | { type: "panel"; open: boolean }
@@ -55,7 +56,14 @@ export function runModeReducer(state: RunModeState, action: RunModeAction): RunM
     case "choose":
       return { ...state, workflowId: action.workflowId, runId: null, selection: null };
     case "open-run":
-      return { ...state, workflowId: action.workflowId, runId: action.runId, selection: null, panelOpen: true };
+      // The one automatic selection: a Run opened while waiting for approval selects the waiting Step.
+      return {
+        ...state,
+        workflowId: action.workflowId,
+        runId: action.runId,
+        selection: action.waitingAt ? { step: action.waitingAt } : null,
+        panelOpen: true,
+      };
     case "new-run":
       return {
         ...state,

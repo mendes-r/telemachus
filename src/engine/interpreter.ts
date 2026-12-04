@@ -359,7 +359,9 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
   const targets = (id: string) => workflow.transitions.filter((t) => t.from === id).map((t) => t.to);
   const guarded = new Set(workflow.transitions.filter((t) => t.guard?.type === "output-schema").map((t) => t.from));
   const approvals = workflow.transitions.filter((t) => t.guard?.type === "operator-approval");
-  const needsApproval = (from: string) => approvals.some((t) => t.from === from);
+  const gated = (from: string, to: string | undefined) => approvals.some((t) => t.from === from && t.to === to);
+  /** Where a Step that produced Output goes: its only target, or the one its Output chose. */
+  const targetOf = (from: string, next: string | undefined) => (targets(from).length > 1 ? next : targets(from)[0]);
   workflow.steps.forEach((step, i) => {
     const branches = targets(step.id).length > 1 ? targets(step.id) : undefined;
     graph.addNode(step.id, async (state: typeof State.State) => {
@@ -448,15 +450,17 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           deps.telemetry.evaluation(span, { runId: deps.runId, id: step.id }, result);
           deps.emit({ type: "step-scored", step: step.id, result });
         }
-        // An approval Guard can still send the Run back here, so attempts and totals are kept until it is approved.
-        const keep = needsApproval(step.id);
+        const next = branches ? (JSON.parse(output) as { next: string }).next : undefined;
+        // An approval Guard on the chosen Transition can still send the Run back here, so attempts and totals are kept
+        // until it is approved.
+        const keep = gated(step.id, targetOf(step.id, next));
         return {
           outputs: { [step.id]: output },
           // A loop can bring the Run back here, so the next visit starts with fresh attempts and totals.
           attempts: { [step.id]: keep ? attempt : 0 },
           spent: { [step.id]: keep ? spent : { inputTokens: 0, outputTokens: 0, latencyMs: 0 } },
           previous: step.id,
-          next: branches ? (JSON.parse(output) as { next: string }).next : undefined,
+          next,
           feedback: { [step.id]: null },
           retry: null,
         };
@@ -518,8 +522,8 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
     const to = targets(step.id);
     const route = (state: typeof State.State) => {
       if (state.retry === step.id) return step.id;
-      const target = to.length === 0 ? END : to.length === 1 ? to[0] : (state.next as string);
-      return approvals.some((t) => t.from === step.id && t.to === target) ? gateId(step.id, target) : target;
+      const target = targetOf(step.id, state.next) ?? END;
+      return gated(step.id, target) ? gateId(step.id, target) : target;
     };
     const gates = approvals.filter((t) => t.from === step.id).map((t) => gateId(t.from, t.to));
     graph.addConditionalEdges(id(step.id), route, [step.id, ...(to.length ? to : [END]), ...gates] as never);
