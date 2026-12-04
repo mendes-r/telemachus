@@ -225,6 +225,25 @@ export function addStep(wf: Workflow): Workflow {
   return { ...wf, steps: [...wf.steps, step] };
 }
 
+/**
+ * Adds a Step with a Transition to it from `from`, drawn at `position`. `drawn` is where the other Steps are on the
+ * canvas now: it is saved too, so that the new Transition doesn't move a Step the file records no position for.
+ */
+export function addStepAfter(
+  wf: Workflow,
+  from: string,
+  position: { x: number; y: number },
+  drawn: NonNullable<Workflow["layout"]>,
+): Workflow {
+  const next = addStep(wf);
+  const to = next.steps[next.steps.length - 1]!.id;
+  return {
+    ...next,
+    transitions: [...next.transitions, { from, to }],
+    layout: { ...drawn, ...wf.layout, [to]: position },
+  };
+}
+
 export function addInput(wf: Workflow): Workflow {
   let n = wf.inputs.length + 1;
   while (wf.inputs.some((i) => i.name === `input-${n}`)) n++;
