@@ -318,6 +318,47 @@ test("a waiting Run is opened on its waiting Step and rejected from the pinned b
   await expect(pending).toHaveCount(0);
 });
 
+test("a Run whose Workflow can't be read back has no graph, says why, and refuses approval", async ({ page }) => {
+  await page.goto("/");
+  await runMode(page).click();
+  const started = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/runs"));
+  await startRun(page, "Approved");
+  const { id } = (await (await started).json()) as { id: string };
+  const pending = page.getByRole("region", { name: "Pending approval" });
+  await expect(pending).toBeVisible();
+
+  // The recorded Workflow is lost, as when its git history is gone.
+  const file = join(workspaceDir(), ".telemachus/runs", `${id}.json`);
+  const record = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+  const lost = { draft: false, draftWorkflow: undefined, workflowVersion: "0".repeat(40) };
+  writeFileSync(file, JSON.stringify({ ...record, ...lost }));
+  await page.reload();
+  await runMode(page).click();
+  await runsControl(page).click();
+  await page
+    .getByRole("region", { name: "Pending approvals" })
+    .getByRole("button", { name: /^Approved/ })
+    .click();
+
+  const why = panel(page).getByRole("note");
+  await expect(why).toContainText("its graph is not shown");
+  await expect(why).toContainText("Workflow Version 0000000 is not in the Workspace's git history");
+  await expect(page.getByLabel("Workflow canvas")).toHaveCount(0);
+  await pending.getByRole("button", { name: "Approve" }).click();
+  await expect(pending.getByRole("alert")).toContainText("This Run can't be resumed");
+
+  // With no graph to click, the panel itself leads between the Step and the Run.
+  await expect(panel(page).getByRole("region", { name: "Step draft" })).toBeVisible();
+  await panel(page).getByRole("button", { name: "Back to the Run" }).click();
+  await expect(runStatus(page)).toHaveText("paused");
+  await summary(page).getByRole("group", { name: "Steps taken" }).locator("summary").click();
+  await summary(page).getByRole("list", { name: "Steps" }).getByRole("button", { name: "draft" }).click();
+  await expect(panel(page).getByRole("region", { name: "Step draft" })).toBeVisible();
+
+  await page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Cancel Run" }).click();
+  await expect(pending).toHaveCount(0);
+});
+
 test("Run mode lists a Workflow that appears on disk, without switching modes", async ({ page }) => {
   await page.goto("/");
   await runMode(page).click();
