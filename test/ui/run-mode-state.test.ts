@@ -28,6 +28,13 @@ describe("runModeReducer", () => {
     expect(after({ type: "select", selection: null }).panelOpen).toBe(false);
   });
 
+  it("opens the panel on a selected Transition, and drops it with the Run", () => {
+    const transition = { transition: { from: "a", to: "b" } };
+    const selected = after(open, { type: "panel", open: false }, { type: "select", selection: transition });
+    expect(selected).toMatchObject({ selection: transition, panelOpen: true });
+    expect(runModeReducer(selected, { type: "choose", workflowId: "c" }).selection).toBeNull();
+  });
+
   it("closes the Run when another Workflow is chosen", () => {
     expect(after(open, { type: "choose", workflowId: "c" })).toMatchObject({ workflowId: "c", runId: null });
   });

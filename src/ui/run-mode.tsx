@@ -1,7 +1,7 @@
 import { useState, type Dispatch } from "react";
 import { ActionBar } from "./action-bar.js";
 import { Dock } from "./dock.js";
-import { withLayout, WorkflowCanvas } from "./editor/canvas.js";
+import { edgeId, withLayout, WorkflowCanvas } from "./editor/canvas.js";
 import { EmptyState, RunIllustration } from "./empty-state.js";
 import { PerformanceScreen } from "./performance.js";
 import type { PendingApproval as Waiting } from "../engine/index.js";
@@ -12,9 +12,11 @@ import { RunsMenu, RunWorkflowSwitcher } from "./run/run-menus.js";
 import type { RunModeAction, RunModeState } from "./run/run-mode-state.js";
 import { RunStep } from "./run/run-step.js";
 import { RunSummary } from "./run/run-summary.js";
+import { RunTransition } from "./run/run-transition.js";
 import { StartRun } from "./run/start-run.js";
 import { StepPreview } from "./run/step-preview.js";
 import { useRunBranch } from "./run/use-run-branch.js";
+import { visitCounts } from "./run-model.js";
 import { useRun } from "./use-run.js";
 import { useRuns, useWorkflows } from "./use-live-data.js";
 
@@ -60,12 +62,19 @@ export function RunMode({
     dispatch({ type: "open-run", runId: id, workflowId: of });
   };
 
+  const transition = selection?.transition;
+  const transitionPanel = used && transition && (
+    <RunTransition workflow={used} {...transition} events={runId ? model.events : undefined} />
+  );
+
   // One component for each state of the panel.
   const panel = runId ? (
     // Keyed by the Run, so folds and fields don't carry over to another.
     <div key={runId}>
       {model.pending && <PendingApproval pending={model.pending} />}
-      {selection ? (
+      {transitionPanel ? (
+        transitionPanel
+      ) : selection?.step !== undefined ? (
         <RunStep key={selection.step} model={model} selection={selection} />
       ) : (
         <RunSummary
@@ -77,6 +86,8 @@ export function RunMode({
         />
       )}
     </div>
+  ) : transitionPanel ? (
+    transitionPanel
   ) : selectedStep ? (
     <StepPreview step={selectedStep} />
   ) : entry?.valid ? (
@@ -112,8 +123,16 @@ export function RunMode({
                     )
                   : undefined
               }
+              visitCounts={runId ? visitCounts(model) : undefined}
               selectedStep={selection?.step}
-              onSelect={(next) => dispatch({ type: "select", selection: next?.step ? { step: next.step } : null })}
+              selectedTransition={transition && edgeId(transition.from, transition.to)}
+              onSelect={(next) => {
+                const t = drawn.transitions.find((t) => edgeId(t.from, t.to) === next?.transition);
+                dispatch({
+                  type: "select",
+                  selection: next?.step ? { step: next.step } : t ? { transition: { from: t.from, to: t.to } } : null,
+                });
+              }}
             />
           ) : (
             !runId && (

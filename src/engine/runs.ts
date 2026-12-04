@@ -30,8 +30,9 @@ export type RunEvent =
   | { type: "step-output"; step: string; output: string }
   | { type: "attempt-failed"; step: string; attempt: number; maxAttempts: number; errors: string[]; output: string }
   | { type: "run-paused"; step: string; reason: string }
-  | { type: "approval-requested"; step: string; output: string }
-  | { type: "approval-decided"; step: string; decision: "approved" | "rejected"; comment?: string }
+  /** `to` is the target of the Guard's Transition; absent on Runs recorded before it was kept. */
+  | { type: "approval-requested"; step: string; output: string; to?: string }
+  | { type: "approval-decided"; step: string; decision: "approved" | "rejected"; comment?: string; to?: string }
   | {
       type: "step-measured";
       step: string;
@@ -247,7 +248,7 @@ export class Runs {
     workflow: Workflow,
     host: McpHost,
     shellPath: string | undefined,
-    decision?: ApprovalDecision & { step: string },
+    decision?: ApprovalDecision & { step: string; to?: string },
   ): RunHandle {
     const listeners = new Set<Listener>();
     const abort = new AbortController();
@@ -290,6 +291,7 @@ export class Runs {
           emit({
             type: "approval-decided",
             step: decision.step,
+            ...(decision.to ? { to: decision.to } : {}),
             decision: decision.approved ? "approved" : "rejected",
             ...(decision.comment !== undefined ? { comment: decision.comment } : {}),
           });
@@ -327,13 +329,15 @@ export class Runs {
         );
         invoking.catch(() => {});
         const result = (await Promise.race([invoking, cancelled])) as {
-          __interrupt__?: { value: { kind?: "approval"; step: string; reason?: string; output?: string } }[];
+          __interrupt__?: {
+            value: { kind?: "approval"; step: string; to?: string; reason?: string; output?: string };
+          }[];
         };
         const paused = result.__interrupt__?.[0]?.value;
         if (paused?.kind === "approval") {
           record.status = "paused";
           record.pendingApproval = { step: paused.step, output: paused.output ?? "" };
-          emit({ type: "approval-requested", step: paused.step, output: paused.output ?? "" });
+          emit({ type: "approval-requested", step: paused.step, to: paused.to, output: paused.output ?? "" });
           emit({
             type: "run-paused",
             step: paused.step,
@@ -417,10 +421,11 @@ export class Runs {
       const shellPath = await this.preflight(record.workflowId, entry.workflow);
       const host = await this.startHost(entry.workflow);
       const { step } = record.pendingApproval;
+      const asked = record.events.findLast((e) => e.type === "approval-requested");
       record.status = "running";
       delete record.pendingApproval;
       delete record.error;
-      return this.drive(record, entry.workflow, host, shellPath, { ...decision, step });
+      return this.drive(record, entry.workflow, host, shellPath, { ...decision, step, to: asked?.to });
     } finally {
       this.deciding.delete(id);
     }

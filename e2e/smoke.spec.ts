@@ -209,6 +209,22 @@ test("a Run paused because a Step ran out of attempts has nothing to approve and
   const actions = page.getByRole("toolbar", { name: "Run actions" });
   await expect(actions.getByRole("button", { name: "Approve" })).toHaveCount(0);
 
+  // A Transition is selected by keyboard: its label is one word, its full wording on hover and for screen readers.
+  const transition = page.getByLabel("Transition from a to b, Guard: Output matches its schema");
+  await expect(transition.locator("text")).toContainText("schema");
+  await expect(transition.locator("title")).toHaveText("Guard: Output matches its schema");
+  await transition.focus();
+  await page.keyboard.press("Enter");
+  const selected = panel(page).getByRole("region", { name: "Transition a to b" });
+  await expect(selected).toContainText("Guard: Output matches its schema");
+  await expect(selected.getByRole("list", { name: "Schema failures" })).toContainText("Attempt 1 of 1: title:");
+  await page.keyboard.press("Escape");
+  await expect(summary(page)).toBeVisible();
+  // And by mouse.
+  await transition.locator("text").click();
+  await expect(selected).toBeVisible();
+  await clickEmptyCanvas(page);
+
   await actions.getByRole("button", { name: "Cancel Run" }).click();
   await expect(runStatus(page)).toHaveText("cancelled");
   await expect(page.getByText(/Paused at a:/)).toHaveCount(0);
