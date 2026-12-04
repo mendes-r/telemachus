@@ -1,10 +1,34 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 /** The e2e server writes its fixture Workspace's path here on start. */
 const workspaceDir = () => readFileSync(join(tmpdir(), "telemachus-e2e-workspace.txt"), "utf8");
+
+/** The switcher beside the Workflow name, top left. */
+const switcher = (page: Page) => page.getByRole("button", { name: "Workflows", exact: true });
+const panel = (page: Page) => page.getByRole("region", { name: "Details panel" });
+/** The panel's thin edge, which also heads it when open. */
+const edge = (page: Page) => page.getByRole("button", { name: "Details", exact: true });
+
+async function createWorkflow(page: Page, name: string) {
+  await switcher(page).click();
+  await page.getByLabel("New Workflow name").fill(name);
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.getByTestId("step-step-1")).toBeVisible();
+}
+
+async function openWorkflow(page: Page, name: string) {
+  await switcher(page).click();
+  await page.getByRole("group", { name: "Workflows" }).getByRole("button", { name }).click();
+}
+
+/** Adds a Step from the panel, with nothing selected. */
+async function addStep(page: Page) {
+  if ((await edge(page).getAttribute("aria-expanded")) !== "true") await edge(page).click();
+  await page.getByRole("button", { name: "Add Step" }).click();
+}
 
 test("the toggle switches between Builder and Run mode", async ({ page }) => {
   await page.goto("/");
@@ -25,9 +49,7 @@ test("the toggle switches between Builder and Run mode", async ({ page }) => {
 
 test("a Workflow created and edited in the UI is saved to its file and reloads unchanged", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Workflows" }).click();
-  await page.getByLabel("New Workflow name").fill("Greeter");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await createWorkflow(page, "Greeter");
   await page.getByTestId("step-step-1").click();
   await page.getByLabel("Instruction").fill("Say hello to the Operator.");
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -37,7 +59,7 @@ test("a Workflow created and edited in the UI is saved to its file and reloads u
   expect(file).toContain("Say hello to the Operator.");
 
   await page.reload();
-  await page.getByRole("button", { name: "Workflows" }).click();
+  await switcher(page).click();
   await page.getByRole("group", { name: "Workflows" }).getByRole("button", { name: "Greeter" }).click();
   await page.getByTestId("step-step-1").click();
   await expect(page.getByLabel("Instruction")).toHaveValue("Say hello to the Operator.");
@@ -45,9 +67,7 @@ test("a Workflow created and edited in the UI is saved to its file and reloads u
 
 test("saving a Workflow whose file fails the schema keeps the draft open, with the problems", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Workflows" }).click();
-  await page.getByLabel("New Workflow name").fill("Broken");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await createWorkflow(page, "Broken");
   await page.getByTestId("step-step-1").click();
   await page.getByLabel("Instruction").fill("");
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -56,12 +76,12 @@ test("saving a Workflow whose file fails the schema keeps the draft open, with t
 
   // The file watcher then reports the file the editor just wrote. It has landed once the list shows the file by its
   // id, because without a Workflow it has no name. The editor must not take that report for a hand edit.
-  await page.getByRole("button", { name: "Workflows" }).click();
+  await switcher(page).click();
   // The wait is generous: a recursive file watcher can deliver late when the machine is busy.
   await expect(
     page.getByRole("group", { name: "Workflows" }).getByRole("button", { name: "broken", exact: true }),
   ).toBeVisible({ timeout: 15_000 });
-  await page.getByRole("button", { name: "Details" }).click();
+  await page.keyboard.press("Escape");
 
   await expect(page.getByText("Saved, with problems.")).toBeVisible();
   await expect(page.getByTestId("step-step-1")).toBeVisible();
@@ -76,11 +96,8 @@ test("saving a Workflow whose file fails the schema keeps the draft open, with t
 
 test("a Step id can be cleared and retyped, and a taken id says why it isn't applied", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Workflows" }).click();
-  await page.getByLabel("New Workflow name").fill("Renamer");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  await page.getByRole("button", { name: "Inventory" }).click();
-  await page.getByRole("button", { name: "New Step" }).click();
+  await createWorkflow(page, "Renamer");
+  await addStep(page);
   await page.getByTestId("step-step-1").click();
 
   const id = page.getByLabel("Step id");
@@ -104,9 +121,7 @@ test("a Step id can be cleared and retyped, and a taken id says why it isn't app
 
 test("a Step's Turn limit and attempts can be cleared, retyped and saved to the file", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Workflows" }).click();
-  await page.getByLabel("New Workflow name").fill("Limits");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await createWorkflow(page, "Limits");
   await page.getByTestId("step-step-1").click();
 
   const turns = page.getByLabel("Maximum Turns");
@@ -136,11 +151,8 @@ test("a Step's Turn limit and attempts can be cleared, retyped and saved to the 
 
 test("each Step shows its own JSON schema, not the one last typed for another", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Workflows" }).click();
-  await page.getByLabel("New Workflow name").fill("Schemas");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  await page.getByRole("button", { name: "Inventory" }).click();
-  await page.getByRole("button", { name: "New Step" }).click();
+  await createWorkflow(page, "Schemas");
+  await addStep(page);
 
   await page.getByTestId("step-step-1").click();
   await page.getByLabel("Output type").selectOption("json");
@@ -210,11 +222,8 @@ test("Run mode lists a Workflow that appears on disk, without switching modes", 
 
 test("an Eval id can be cleared and retyped, and a taken id says why it isn't applied", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Workflows" }).click();
-  await page.getByLabel("New Workflow name").fill("Evaluator");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  await page.getByRole("button", { name: "Inventory" }).click();
-  await page.getByRole("button", { name: "New Step" }).click();
+  await createWorkflow(page, "Evaluator");
+  await addStep(page);
   await page.getByTestId("step-step-1").click();
   await page.getByRole("button", { name: "Add Eval" }).click();
   await page.getByRole("button", { name: "Add Eval" }).click();
@@ -234,15 +243,10 @@ test("an Eval id can be cleared and retyped, and a taken id says why it isn't ap
   await expect(second!).toHaveValue("eval-2");
 });
 
-test("dragging from the Inventory adds a Step, which is still there after a mode switch", async ({ page }) => {
+test("an added Step is still there after a mode switch", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Workflows" }).click();
-  await page.getByLabel("New Workflow name").fill("Dragged");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  await page.getByRole("button", { name: "Inventory" }).click();
-  await page
-    .getByRole("button", { name: "New Step" })
-    .dragTo(page.getByLabel("Workflow canvas"), { targetPosition: { x: 80, y: 80 } });
+  await createWorkflow(page, "Added");
+  await addStep(page);
   await expect(page.getByTestId("step-step-2")).toBeVisible();
 
   // Run mode shows the same Workflow as its file holds it, without the unsaved Step.
@@ -255,9 +259,7 @@ test("dragging from the Inventory adds a Step, which is still there after a mode
 
 test("Run mode fills the screen with the open Workflow, with Steps where Builder mode left them", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Workflows" }).click();
-  await page.getByLabel("New Workflow name").fill("Moved");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await createWorkflow(page, "Moved");
   const step = page.getByTestId("step-step-1");
   const node = page.locator('.react-flow__node[data-id="step-1"]');
   const box = (await step.boundingBox())!;
@@ -278,7 +280,8 @@ test("a closing Dock band shows its collapsed icon and label at once, with the p
   page,
 }) => {
   await page.goto("/");
-  const button = page.getByRole("button", { name: "Inventory" });
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const button = page.getByRole("button", { name: "Runs", exact: true });
   await button.click();
   await expect(page.locator(".dock-band.open")).toHaveCSS("width", "320px");
 
@@ -295,18 +298,16 @@ test("a closing Dock band shows its collapsed icon and label at once, with the p
   });
   expect(frame).toMatchObject({ writing: "vertical-rl", opacity: "1", panel: "1" });
   expect(frame.width).toBeGreaterThan(200);
-  await expect(page.getByRole("region", { name: "Inventory panel" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Runs panel" })).toHaveCount(0);
 });
 
 test("the mode switch stays exactly in place across modes and open Dock bands", async ({ page }) => {
   await page.goto("/");
   const toggle = page.getByRole("group", { name: "Mode", exact: true });
   const start = await toggle.boundingBox();
-  await page.getByRole("button", { name: "Workflows" }).click();
-  await page.getByLabel("New Workflow name").fill("Switch");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await createWorkflow(page, "Switch");
   expect(await toggle.boundingBox()).toEqual(start);
-  await page.getByRole("button", { name: "Inventory" }).click();
+  await edge(page).click();
   expect(await toggle.boundingBox()).toEqual(start);
   await page.getByRole("button", { name: "Run", exact: true }).click();
   expect(await toggle.boundingBox()).toEqual(start);
@@ -314,12 +315,10 @@ test("the mode switch stays exactly in place across modes and open Dock bands", 
 
 test("the canvas controls stay put across modes, and the Workflow's buttons sit beside its name", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Workflows" }).click();
-  await page.getByLabel("New Workflow name").fill("Steady");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await createWorkflow(page, "Steady");
   const zoom = page.getByRole("button", { name: "Zoom In" });
   const start = await zoom.boundingBox();
-  // Past the Dock's slide, which the graph is refitted through.
+  // Past the window in which the graph is refitted as the canvas settles.
   await page.waitForTimeout(800);
   const node = page.getByTestId("step-step-1");
   const drawn = await node.boundingBox();
@@ -331,5 +330,111 @@ test("the canvas controls stay put across modes, and the Workflow's buttons sit 
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await expect(page.getByRole("button", { name: "Run inputs" })).toBeVisible();
   expect(await zoom.boundingBox()).toEqual(start);
-  await expect.poll(() => node.boundingBox()).toEqual(drawn);
+  // Run mode's three bands are 72px wider than Builder mode's one edge, so the centred graph sits 36px further left.
+  await expect.poll(() => node.boundingBox()).toEqual({ ...drawn!, x: drawn!.x - 36 });
+});
+
+const chain = (name: string) => `name: ${name}
+steps:
+  - { id: a, instruction: A., model: { name: m } }
+  - { id: b, instruction: B., model: { name: m } }
+transitions:
+  - { from: a, to: b }
+`;
+
+test("one panel follows the selection and collapses to a thin edge", async ({ page }) => {
+  writeFileSync(join(workspaceDir(), ".telemachus/workflows/follow.yaml"), chain("Follow"));
+  await page.goto("/");
+  await openWorkflow(page, "Follow");
+  await expect(panel(page)).toHaveCount(0);
+  const dock = page.getByRole("complementary", { name: "Dock" });
+  const width = async () => (await dock.boundingBox())!.width;
+
+  await page.getByTestId("step-a").click();
+  await expect(panel(page).getByLabel("Step id")).toHaveValue("a");
+  await expect.poll(width).toBe(360);
+  await page.getByTestId("step-b").click();
+  await expect(panel(page).getByLabel("Step id")).toHaveValue("b");
+  await page.locator(".react-flow__edge").click();
+  await expect(panel(page).getByRole("group", { name: "Guard" })).toBeVisible();
+
+  await page.locator(".react-flow__pane").click({ position: { x: 20, y: 300 } });
+  await expect(panel(page).getByLabel("Name", { exact: true })).toHaveValue("Follow");
+  await expect(panel(page).getByRole("group", { name: "Run Inputs" })).toBeVisible();
+  await expect(panel(page).getByRole("button", { name: "Add Step" })).toBeVisible();
+  await expect(panel(page).getByRole("region", { name: "Workspace" })).toContainText("AGENTS.md");
+
+  await edge(page).click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect.poll(width).toBeLessThan(40);
+  // Selecting opens it again, also by clicking the Step that was selected when it was collapsed.
+  await page.getByTestId("step-a").click();
+  await expect(panel(page)).toBeVisible();
+  await edge(page).click();
+  await page.getByTestId("step-a").click();
+  await expect(panel(page).getByLabel("Step id")).toHaveValue("a");
+});
+
+test("a Transition's Guard is one choice of three", async ({ page }) => {
+  writeFileSync(join(workspaceDir(), ".telemachus/workflows/guarded.yaml"), chain("Guarded"));
+  const file = () => readFileSync(join(workspaceDir(), ".telemachus/workflows/guarded.yaml"), "utf8");
+  await page.goto("/");
+  await openWorkflow(page, "Guarded");
+  // By keyboard: a level edge has no height, so Playwright won't click it.
+  await page.locator(".react-flow__edge").press("Enter");
+
+  const guard = panel(page).getByRole("group", { name: "Guard" });
+  await expect(guard.getByRole("radio")).toHaveCount(3);
+  await expect(guard.getByRole("radio", { name: "None" })).toBeChecked();
+  await guard.getByRole("radio", { name: "Output matches its schema" }).check();
+  await guard.getByRole("radio", { name: "Operator approval" }).check();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(file).toContain("operator-approval");
+
+  await guard.getByRole("radio", { name: "None" }).check();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(file).not.toContain("guard:");
+});
+
+test("the Workspace counts Inventory conflicts and problems, and updates live", async ({ page }) => {
+  await page.goto("/");
+  await createWorkflow(page, "Inventoried");
+  await edge(page).click();
+  const workspace = panel(page).getByRole("region", { name: "Workspace" });
+  await expect(workspace).toContainText("No AGENTS.md");
+  const agents = join(workspaceDir(), "AGENTS.md");
+  writeFileSync(agents, "Be brief.\n");
+  await expect(workspace.getByRole("listitem").filter({ hasText: /^AGENTS\.md$/ })).toBeVisible({ timeout: 15_000 });
+  rmSync(agents);
+
+  // A file in a skill's scripts folder that isn't executable is an Inventory problem.
+  const skill = join(workspaceDir(), ".claude/skills/broken-scripts");
+  mkdirSync(join(skill, "scripts"), { recursive: true });
+  writeFileSync(join(skill, "SKILL.md"), "---\nname: broken-scripts\ndescription: d\n---\nBody\n");
+  writeFileSync(join(skill, "scripts/run.sh"), "#!/bin/sh\n", { mode: 0o644 });
+
+  const count = workspace.getByText(/^\d+ Inventory (conflict or problem|conflicts and problems)$/);
+  await expect(count).toBeVisible({ timeout: 15_000 });
+  await expect(workspace.getByText(/run\.sh/).first()).toBeHidden();
+  await count.click();
+  await expect(workspace.getByText(/run\.sh/).first()).toBeVisible();
+  rmSync(skill, { recursive: true });
+});
+
+test("a file that isn't a valid Workflow is reported in the panel", async ({ page }) => {
+  writeFileSync(join(workspaceDir(), ".telemachus/workflows/invalid.yaml"), "name: Invalid\n");
+  await page.goto("/");
+  await openWorkflow(page, "invalid");
+  await expect(panel(page).getByRole("list", { name: "File problems" })).toBeVisible();
+});
+
+test("the Workflow switcher is worked by keyboard", async ({ page }) => {
+  await page.goto("/");
+  await createWorkflow(page, "Keyboard");
+  await switcher(page).press("Enter");
+  const list = page.getByRole("group", { name: "Workflows" });
+  await expect(list).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(list).toHaveCount(0);
+  await expect(switcher(page)).toBeFocused();
 });

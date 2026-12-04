@@ -418,7 +418,13 @@ export function StepPanel({
   );
 }
 
-/** Transition panel: Guards. */
+const GUARDS = [
+  { type: undefined, label: "None" },
+  { type: "output-schema", label: "Output matches its schema" },
+  { type: "operator-approval", label: "Operator approval" },
+] as const;
+
+/** Transition panel: its one Guard, or none. */
 export function TransitionPanel({
   workflow,
   from,
@@ -432,28 +438,20 @@ export function TransitionPanel({
       <legend>
         Transition {from} to {to}
       </legend>
-      <label>
-        <input
-          type="checkbox"
-          checked={t.guard?.type === "output-schema"}
-          onChange={(e) =>
-            onChange(form.setGuard(workflow, from, to, e.target.checked ? { type: "output-schema" } : undefined))
-          }
-        />{" "}
-        Guard: Output must match its schema
-      </label>
-      <br />
-      <label>
-        <input
-          type="checkbox"
-          checked={t.guard?.type === "operator-approval"}
-          onChange={(e) =>
-            onChange(form.setGuard(workflow, from, to, e.target.checked ? { type: "operator-approval" } : undefined))
-          }
-        />{" "}
-        Guard: Operator approval
-      </label>
-      <p>{t.guard ? "A Transition carries one Guard." : "No Guard: the Run moves on as soon as the Step completes."}</p>
+      <fieldset aria-label="Guard">
+        <legend>Guard</legend>
+        {GUARDS.map((g) => (
+          <label key={g.label}>
+            <input
+              type="radio"
+              name="guard"
+              checked={t.guard?.type === g.type}
+              onChange={() => onChange(form.setGuard(workflow, from, to, g.type && { type: g.type }))}
+            />{" "}
+            {g.label}
+          </label>
+        ))}
+      </fieldset>
     </fieldset>
   );
 }
