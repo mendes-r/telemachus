@@ -57,8 +57,8 @@ describe("panel edits round-trip through the Workflow file", () => {
       onExhausted: "pause",
       shell: true,
     });
-    w = form.toggleSkill(w, "b", "required", "lint", true);
-    w = form.toggleSkill(w, "b", "available", "deploy", true);
+    w = form.setSkill(w, "b", "lint", "required");
+    w = form.setSkill(w, "b", "deploy", "available");
     w = form.toggleMcpTool(w, "b", { server: "git", tool: "log" }, true);
     w = form.setFiles(w, "b", { write: true, paths: ["src/**", "docs/*.md"] });
     w = form.toggleRead(w, "b", "a", true);

@@ -4,6 +4,7 @@ import type { Workflow } from "../../engine/workflow-schema.js";
 import type { WorkflowEntry } from "../../engine/workflows.js";
 import { api, errorMessage } from "../api.js";
 import { live, useWorkflows } from "../use-live-data.js";
+import { saveBlocker } from "./form-state.js";
 import { closedDocument, documentStatus, reduceDocument } from "./workflow-document.js";
 
 const byId = (a: WorkflowEntry, b: WorkflowEntry) => a.id.localeCompare(b.id);
@@ -55,7 +56,7 @@ export function useWorkflowDocument() {
 
   async function save() {
     const { id, draft } = state;
-    if (!id || !draft) return;
+    if (!id || !draft || saveBlocker(draft)) return;
     try {
       dispatch({ type: "saved", entry: await api.workflows.save(id, draft), draft });
     } catch (e) {

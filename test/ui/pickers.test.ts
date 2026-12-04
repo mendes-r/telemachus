@@ -34,8 +34,22 @@ const inv: Inventory = {
 describe("picker options", () => {
   it("lists only Inventory skills, flagging conflicts", () => {
     expect(skillOptions(inv)).toEqual([
-      { name: "deploy", description: "deploy desc", conflict: true, scripts: [] },
-      { name: "lint", description: "lint desc", conflict: false, scripts: [] },
+      {
+        name: "deploy",
+        description: "deploy desc",
+        content: "x",
+        path: ".claude/skills/deploy/SKILL.md",
+        conflictPaths: ["a", "b"],
+        scripts: [],
+      },
+      {
+        name: "lint",
+        description: "lint desc",
+        content: "x",
+        path: ".claude/skills/lint/SKILL.md",
+        conflictPaths: [],
+        scripts: [],
+      },
     ]);
   });
 

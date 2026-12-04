@@ -19,16 +19,19 @@ export function patchStep(wf: Workflow, stepId: string, patch: Partial<Step>): W
 const withList = (list: string[], value: string, on: boolean) =>
   on ? (list.includes(value) ? list : [...list, value]) : list.filter((x) => x !== value);
 
-export function toggleSkill(
-  wf: Workflow,
-  stepId: string,
-  kind: "required" | "available",
-  name: string,
-  on: boolean,
-): Workflow {
+/** How a Step loads a skill: before it begins (Required Skill) or on demand (Available Skill). */
+export type SkillLoading = "required" | "available";
+
+/** Attaches the skill with that loading, once, or removes it when there is none. */
+export function setSkill(wf: Workflow, stepId: string, name: string, loading: SkillLoading | undefined): Workflow {
   const step = wf.steps.find((s) => s.id === stepId);
   if (!step) return wf;
-  return patchStep(wf, stepId, { skills: { ...step.skills, [kind]: withList(step.skills[kind], name, on) } });
+  return patchStep(wf, stepId, {
+    skills: {
+      required: withList(step.skills.required, name, loading === "required"),
+      available: withList(step.skills.available, name, loading === "available"),
+    },
+  });
 }
 
 export function toggleMcpTool(
@@ -179,6 +182,17 @@ export function schemaProblems(wf: Workflow): DraftProblem[] {
         : `Step "${step}": ${rest.join(".")}: ${issue.message}`;
     return { rule: "invalid-file", step, field, message };
   });
+}
+
+/**
+ * Why the draft can't be saved, or null if it can. A file with an empty instruction fails the schema and would reopen
+ * as "not a valid Workflow", so it is not written.
+ */
+export function saveBlocker(wf: Workflow): string | null {
+  const ids = wf.steps.filter((s) => s.instruction === "").map((s) => s.id);
+  if (ids.length === 0) return null;
+  const who = ids.length === 1 ? `${ids[0]} has` : `Steps ${ids.join(", ")} have`;
+  return `Can't save: ${who} no instruction.`;
 }
 
 /**

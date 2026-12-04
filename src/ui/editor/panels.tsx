@@ -1,9 +1,8 @@
 import { Fragment, useState, type ReactNode } from "react";
 import type { Inventory } from "../../engine/index.js";
 import { PROVIDERS, type Workflow } from "../../engine/workflow-schema.js";
-import { SkillScriptList } from "../skill-script-list.js";
 import * as form from "./form-state.js";
-import { mcpToolOptions, skillOptions } from "./pickers.js";
+import { SkillsPart, ToolsPart } from "./step-resources.js";
 
 type Props = { workflow: Workflow; inventory: Inventory | null; onChange: (next: Workflow) => void };
 const providers = [...PROVIDERS];
@@ -138,52 +137,11 @@ export function StepPanel({
   const idProblem = form.stepIdProblem(workflow, step.id, idText);
   const schemaText = schemaEdit?.for === step.id ? schemaEdit.text : null;
   const schemaError = schemaEdit?.for === step.id ? schemaEdit.error : "";
-  const skills = inventory ? skillOptions(inventory) : [];
-  const tools = inventory ? mcpToolOptions(inventory) : [];
   const patch = (p: Partial<typeof step>) => onChange(form.patchStep(workflow, step.id, p));
   const others = workflow.steps.filter((s) => s.id !== step.id);
-  const unknownSkills = (kind: "required" | "available") =>
-    step.skills[kind].filter((n) => !skills.some((s) => s.name === n));
-  const unknownTools = step.mcpTools.filter((t) => !tools.some((o) => o.server === t.server && o.tool === t.tool));
-  const grantsScripts = skills.some(
-    (s) => s.scripts.length > 0 && [...step.skills.required, ...step.skills.available].includes(s.name),
-  );
   const jsonText =
     schemaText ??
     (step.output.type === "json" ? JSON.stringify(step.output.schema, null, 2) : '{\n  "type": "object"\n}');
-
-  const skillList = (kind: "required" | "available", title: string) => (
-    <fieldset aria-label={`${title} Skills`}>
-      <legend>{title} Skills</legend>
-      {inventory && skills.length === 0 && <p>No Skills in the Inventory.</p>}
-      {skills.map((s) => (
-        <Fragment key={s.name}>
-          <label className="block" title={s.description}>
-            <input
-              type="checkbox"
-              checked={step.skills[kind].includes(s.name)}
-              onChange={(e) => onChange(form.toggleSkill(workflow, step.id, kind, s.name, e.target.checked))}
-            />{" "}
-            {s.name}
-            {s.conflict && <strong> (conflict: defined differently in more than one place)</strong>}
-          </label>
-          {step.skills[kind].includes(s.name) && s.scripts.length > 0 && (
-            <SkillScriptList skill={s.name} scripts={s.scripts} className="granted-scripts" />
-          )}
-        </Fragment>
-      ))}
-      {unknownSkills(kind).map((n) => (
-        <label key={n} className="block">
-          <input
-            type="checkbox"
-            checked
-            onChange={() => onChange(form.toggleSkill(workflow, step.id, kind, n, false))}
-          />{" "}
-          {n} <strong>(not in the Inventory)</strong>
-        </label>
-      ))}
-    </fieldset>
-  );
 
   return (
     <fieldset aria-label="Step settings">
@@ -212,6 +170,7 @@ export function StepPanel({
           Instruction
           <br />
           <textarea
+            placeholder="What this Step should do."
             rows={6}
             cols={60}
             value={step.instruction}
@@ -220,113 +179,11 @@ export function StepPanel({
         </label>
       </p>
 
-      <section aria-label="Skills" className="step-part">
-        <h3>Skills</h3>
-        {skillList("required", "Required")}
-        {skillList("available", "Available")}
-        {grantsScripts && (
-          <p role="note">
-            <strong>Granting a skill means trusting its scripts.</strong> Skill Scripts are trusted code: they run
-            without the shell Tool, and file path limits don't apply to them.
-          </p>
-        )}
-      </section>
-
-      <section aria-label="Tools" className="step-part">
-        <h3>Tools</h3>
-        <fieldset aria-label="MCP tools">
-          <legend>MCP tools</legend>
-          {inventory && tools.length === 0 && <p>No MCP servers in the Inventory.</p>}
-          {tools.map((o) =>
-            o.tool === null ? (
-              <p key={o.server}>
-                {o.server}: <strong>{o.status === "needs-setup" ? "needs setup" : o.status}</strong>
-                {o.note ? ` (${o.note})` : ""}
-              </p>
-            ) : (
-              <label key={`${o.server}/${o.tool}`} className="block">
-                <input
-                  type="checkbox"
-                  checked={step.mcpTools.some((t) => t.server === o.server && t.tool === o.tool)}
-                  onChange={(e) =>
-                    onChange(
-                      form.toggleMcpTool(workflow, step.id, { server: o.server, tool: o.tool! }, e.target.checked),
-                    )
-                  }
-                />{" "}
-                {o.server} / {o.tool}
-              </label>
-            ),
-          )}
-          {unknownTools.map((t) => (
-            <label key={`${t.server}/${t.tool}`} className="block">
-              <input
-                type="checkbox"
-                checked
-                onChange={() => onChange(form.toggleMcpTool(workflow, step.id, t, false))}
-              />{" "}
-              {t.server} / {t.tool} <strong>(not available in the Inventory)</strong>
-            </label>
-          ))}
-        </fieldset>
-
-        <fieldset aria-label="File tools">
-          <legend>Files and shell</legend>
-          <label>
-            <input
-              type="checkbox"
-              checked={!!step.files}
-              onChange={(e) =>
-                onChange(form.setFiles(workflow, step.id, e.target.checked ? { write: false, paths: [] } : undefined))
-              }
-            />{" "}
-            File tools (read and search)
-          </label>
-          {step.files && (
-            <>
-              <br />
-              <label>
-                <input
-                  type="checkbox"
-                  checked={step.files.write}
-                  onChange={(e) =>
-                    onChange(form.setFiles(workflow, step.id, { write: e.target.checked, paths: step.files!.paths }))
-                  }
-                />{" "}
-                Allow writing and editing files
-              </label>
-              <br />
-              <label>
-                Path patterns (one per line)
-                <br />
-                <textarea
-                  rows={3}
-                  cols={40}
-                  defaultValue={step.files.paths.join("\n")}
-                  key={step.id}
-                  onChange={(e) =>
-                    onChange(
-                      form.setFiles(workflow, step.id, {
-                        write: step.files!.write,
-                        paths: form.parsePaths(e.target.value),
-                      }),
-                    )
-                  }
-                />
-              </label>
-            </>
-          )}
-          <br />
-          <label>
-            <input
-              type="checkbox"
-              checked={!!step.shell}
-              onChange={(e) => patch({ shell: e.target.checked || undefined })}
-            />{" "}
-            Shell Tool (commands run in the Run's worktree)
-          </label>
-        </fieldset>
-      </section>
+      {/* Keyed by position like the sections below, so an open picker doesn't follow the selection. */}
+      <Fragment key={`parts-${stepIndex}`}>
+        <SkillsPart workflow={workflow} inventory={inventory} step={step} onChange={onChange} />
+        <ToolsPart workflow={workflow} inventory={inventory} step={step} onChange={onChange} />
+      </Fragment>
 
       {/* Keyed by position, so a rename doesn't close them and selecting another Step does. */}
       <Fragment key={stepIndex}>

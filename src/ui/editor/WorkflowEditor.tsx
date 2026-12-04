@@ -4,7 +4,7 @@ import { BuilderIllustration, EmptyState } from "../empty-state.js";
 import { Dock } from "../dock.js";
 import { useInventory } from "../use-live-data.js";
 import { edgeId, WorkflowCanvas, type StepDrag } from "./canvas.js";
-import { addStep, addStepAfter, draftProblems, sectionsWithProblems } from "./form-state.js";
+import { addStep, addStepAfter, draftProblems, saveBlocker, sectionsWithProblems } from "./form-state.js";
 import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
 import type { useWorkflowDocument } from "./use-workflow-document.js";
 import { WorkflowSwitcher, type SwitcherState } from "./workflow-switcher.js";
@@ -86,6 +86,8 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
   const openName = draft?.name ?? doc.entry?.workflow?.name ?? openId ?? "";
   const fileProblems = doc.entry?.problems ?? [];
   const problems = draft ? draftProblems(draft, doc.problems) : [];
+
+  const blocker = draft ? saveBlocker(draft) : null;
 
   const details = !draft ? (
     openId ? (
@@ -188,7 +190,9 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
             />
           }
         >
-          {draft && <ActionCircle label="Save" icon={SaveIcon} onClick={() => void doc.save()} />}
+          {draft && (
+            <ActionCircle label="Save" icon={SaveIcon} disabled={blocker !== null} onClick={() => void doc.save()} />
+          )}
           {openId &&
             (confirmingDelete ? (
               <div
@@ -215,6 +219,11 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
           {doc.status && (
             <span className="status-pill" role="status">
               {doc.status}
+            </span>
+          )}
+          {blocker && (
+            <span className="status-pill" role="status">
+              {blocker}
             </span>
           )}
           {doc.fileChanged && (

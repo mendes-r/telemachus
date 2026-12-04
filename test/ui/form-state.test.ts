@@ -18,9 +18,10 @@ import {
   setFiles,
   setGuard,
   stepIdProblem,
+  saveBlocker,
   toggleMcpTool,
   toggleRead,
-  toggleSkill,
+  setSkill,
 } from "../../src/ui/editor/form-state.js";
 
 const wf = (): Workflow =>
@@ -36,12 +37,14 @@ const wf = (): Workflow =>
 const stepA = (w: Workflow) => w.steps[0]!;
 
 describe("Step panel state", () => {
-  it("toggles required and available skills independently", () => {
-    let w = toggleSkill(wf(), "a", "required", "lint", true);
-    w = toggleSkill(w, "a", "available", "deploy", true);
+  it("sets how a skill is loaded, keeping each skill once, or removes it", () => {
+    let w = setSkill(wf(), "a", "lint", "required");
+    w = setSkill(w, "a", "deploy", "available");
     expect(stepA(w).skills).toEqual({ required: ["lint"], available: ["deploy"] });
-    w = toggleSkill(w, "a", "required", "lint", false);
-    expect(stepA(w).skills.required).toEqual([]);
+    w = setSkill(w, "a", "lint", "available");
+    expect(stepA(w).skills).toEqual({ required: [], available: ["deploy", "lint"] });
+    w = setSkill(w, "a", "lint", undefined);
+    expect(stepA(w).skills).toEqual({ required: [], available: ["deploy"] });
   });
 
   it("adds and removes MCP tools without duplicates", () => {
@@ -184,5 +187,15 @@ describe("draftProblems", () => {
     ];
     expect(sectionsWithProblems(draftProblems(broken, saved), "a")).toEqual(new Set(["evals", "reads", "output"]));
     expect(sectionsWithProblems(draftProblems(broken, saved), "b")).toEqual(new Set());
+  });
+});
+
+describe("saveBlocker", () => {
+  it("names the Steps with no instruction, and is silent otherwise", () => {
+    const w = wf();
+    expect(saveBlocker(w)).toBeNull();
+    const one = addStep(w);
+    expect(saveBlocker(one)).toBe(`Can't save: ${one.steps.at(-1)!.id} has no instruction.`);
+    expect(saveBlocker(addStep(one))).toMatch(/^Can't save: Steps .+, .+ have no instruction\.$/);
   });
 });
