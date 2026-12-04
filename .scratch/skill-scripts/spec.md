@@ -1,6 +1,6 @@
 # Skill Scripts: running a skill's scripts as Tools
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 
