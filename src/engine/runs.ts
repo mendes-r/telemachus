@@ -5,11 +5,12 @@ import { emptyMeasurements, recordStep, type Measure, type Measurements, type Pr
 import { isSpanContextValid } from "@opentelemetry/api";
 import { Command } from "@langchain/langgraph";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
-import { buildGraph, findSkills, type ApprovalDecision } from "./interpreter.js";
+import { buildGraph, declaresScripts, type ApprovalDecision } from "./interpreter.js";
 import { McpUsageError, startMcpHost, type McpHost, type McpUsageErrorCode } from "./mcp-host.js";
 import { missingEnv, type Env } from "./providers.js";
 import { fail, type Telemetry } from "./telemetry.js";
 import type { EvalResult } from "./scoring.js";
+import type { ToolOutcome } from "./tool-outcome.js";
 import type { SkillDef } from "./interpreter.js";
 import type { RunStore } from "./run-store.js";
 import type { RunWorktree, WorkspaceGit } from "./workspace-git.js";
@@ -25,7 +26,7 @@ export type RunEvent =
   | { type: "skill-loaded"; step: string; skill: string; how: "required" | "on-demand" }
   | { type: "skill-refused"; step: string; skill: string }
   | { type: "activity"; step: string; text: string }
-  | { type: "tool-call"; step: string; tool: string; args: unknown; result: string; refused?: boolean }
+  | ({ type: "tool-call"; step: string; tool: string; args: unknown } & ToolOutcome)
   | { type: "step-output"; step: string; output: string }
   | { type: "attempt-failed"; step: string; attempt: number; maxAttempts: number; errors: string[]; output: string }
   | { type: "run-paused"; step: string; reason: string }
@@ -218,10 +219,7 @@ export class Runs {
     }
 
     const skills = await this.deps.skills();
-    const needsShell = workflow.steps.some(
-      (s) =>
-        s.shell || findSkills(skills, [...s.skills.required, ...s.skills.available]).some((k) => k.scripts.length > 0),
-    );
+    const needsShell = workflow.steps.some((s) => s.shell || declaresScripts(skills, s));
     const shellPath = needsShell ? this.deps.findShell() : undefined;
     if (needsShell && !shellPath) throw new EngineError("missing-shell", MISSING_SHELL_MESSAGE);
     return shellPath;

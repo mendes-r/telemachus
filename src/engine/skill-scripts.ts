@@ -1,9 +1,11 @@
-import { open, readdir, realpath, stat } from "node:fs/promises";
-import { join, resolve, sep } from "node:path";
+import { lstat, open, readdir, realpath, stat } from "node:fs/promises";
+import { dirname, join, resolve, sep } from "node:path";
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import { runProcess } from "./process.js";
 import type { InventoryProblem } from "./resources.js";
+import { RUN_SCRIPT_TOOL } from "./tool-names.js";
+import type { ToolOutcome } from "./tool-outcome.js";
 
 /** An executable file directly in a skill's `scripts` folder. */
 export interface SkillScript {
@@ -24,6 +26,10 @@ export async function isExecutableFile(file: string, platform: NodeJS.Platform =
   }
 }
 
+/** Whether `file`, links resolved, is still inside the skill's folder. Rejects when it resolves to nothing. */
+const resolvesInside = async (file: string, skillDir: string): Promise<boolean> =>
+  (await realpath(file)).startsWith((await realpath(skillDir)) + sep);
+
 /**
  * The Skill Scripts of the skill in `skillDir` (relative to the Workspace root), sorted by name, and a problem for each
  * file directly in `scripts` that can't be one.
@@ -35,10 +41,8 @@ export async function readSkillScripts(
   const scripts: SkillScript[] = [];
   const problems: InventoryProblem[] = [];
   let names: string[];
-  let root: string;
   try {
     names = (await readdir(join(workspaceDir, skillDir, "scripts"))).sort();
-    root = await realpath(join(workspaceDir, skillDir));
   } catch {
     return { scripts, problems };
   }
@@ -46,7 +50,7 @@ export async function readSkillScripts(
     const path = `${skillDir}/scripts/${name}`;
     const file = join(workspaceDir, path);
     try {
-      if (!(await realpath(file)).startsWith(root + sep))
+      if (!(await resolvesInside(file, join(workspaceDir, skillDir))))
         problems.push({ path, message: "not a Skill Script: it resolves outside the skill's folder" });
       else if (!(await stat(file)).isFile())
         continue; // helper modules live in subfolders
@@ -54,7 +58,11 @@ export async function readSkillScripts(
         problems.push({ path, message: "not a Skill Script: the file is not executable" });
       else scripts.push({ name, path });
     } catch {
-      continue; // a broken link, or a file that vanished mid-scan
+      const link = await lstat(file).then(
+        (entry) => entry.isSymbolicLink(),
+        () => false, // the file vanished mid-scan
+      );
+      if (link) problems.push({ path, message: "not a Skill Script: it is a broken link" });
     }
   }
   return { scripts, problems };
@@ -79,13 +87,21 @@ export function scriptCommand(
   };
 }
 
+/** Where Skill Scripts are run from and in. */
+export interface ScriptRuntime {
+  /** Path of the Workspace; the scripts come from its skill folders. */
+  workspaceDir: string;
+  /** The Run's worktree, the scripts' working directory. */
+  worktreeRoot: string;
+  /** Path of the POSIX shell, used to launch scripts on Windows. */
+  shell: string;
+}
+
 /** A skill that is in the Step's context, with the scripts it brings. */
 export interface ScriptedSkill {
   name: string;
   scripts: SkillScript[];
 }
-
-export const RUN_SCRIPT_TOOL = "run_script";
 
 /** The line telling the model which Skill Scripts come with a skill's content; empty when it has none. */
 export const scriptNames = (skill: ScriptedSkill): string =>
@@ -98,23 +114,26 @@ export const scriptNames = (skill: ScriptedSkill): string =>
  * are matched exactly, and no path is built from what the model says. The script comes from the Workspace's own
  * skill folder; the Run's worktree is only its working directory.
  */
-export function createRunScriptTool(options: {
-  workspaceDir: string;
-  worktreeRoot: string;
-  shell: string;
-  inContext(): ScriptedSkill[];
-  /** The Step's Available Skills that aren't loaded yet. */
-  loadable(): ScriptedSkill[];
-}) {
+export function createRunScriptTool(
+  options: ScriptRuntime & {
+    inContext(): ScriptedSkill[];
+    /** The Step's Available Skills that aren't loaded yet. */
+    loadable(): ScriptedSkill[];
+    /** Available Skills loaded by the reply being handled: the model hasn't read them yet. */
+    loading(): ScriptedSkill[];
+  },
+) {
   const find = (skill: unknown, script: unknown) =>
     options
       .inContext()
       .find((k) => k.name === skill)
       ?.scripts.find((s) => s.name === script);
-  const refusal = (args: { skill?: unknown; script?: unknown }): string | undefined => {
-    if (find(args.skill, args.script)) return undefined;
+  /** Why a call for something that isn't a Skill Script in context is refused, and what to do instead. */
+  const refusal = (args: { skill: string; script: string }): string => {
     const allowed = options.inContext().flatMap((k) => k.scripts.map((s) => `${k.name}: ${s.name}`));
     const refused = `Refused: "${String(args.script)}" of skill "${String(args.skill)}" is not a Skill Script this Step may call.`;
+    if (options.loading().some((k) => k.name === args.skill))
+      return `${refused} "${String(args.skill)}" was loaded in this same reply, so it is not in context yet: read it, then call ${RUN_SCRIPT_TOOL} again in your next reply.`;
     const unloaded = options.loadable().filter((k) => k.scripts.length > 0);
     // Script names stay hidden until their skill is loaded; the way to recover is to load it.
     const toLoad = unloaded.some((k) => k.name === args.skill)
@@ -130,8 +149,15 @@ export function createRunScriptTool(options: {
   const runScript = tool(
     async ({ skill, script, args = [] }: { skill: string; script: string; args?: string[] }) => {
       const found = find(skill, script);
-      if (!found) return refusal({ skill, script })!;
-      const command = scriptCommand(resolve(options.workspaceDir, found.path), args, options.shell);
+      if (!found) return { result: refusal({ skill, script }), refused: true } satisfies ToolOutcome;
+      const file = resolve(options.workspaceDir, found.path);
+      // A link may have been retargeted since discovery. A file that is gone is left to fail when started.
+      if (!(await resolvesInside(file, dirname(dirname(file))).catch(() => true)))
+        return {
+          result: `Refused: "${script}" of skill "${skill}" now resolves outside the skill's folder, so it can't be run.`,
+          refused: true,
+        } satisfies ToolOutcome;
+      const command = scriptCommand(file, args, options.shell);
       return runProcess(command.file, command.args, {
         cwd: options.worktreeRoot,
         ...(command.env ? { env: command.env } : {}),
@@ -144,5 +170,5 @@ export function createRunScriptTool(options: {
       schema: z.object({ skill: z.string(), script: z.string(), args: z.array(z.string()).optional() }),
     },
   );
-  return { tool: runScript, refusal };
+  return runScript;
 }

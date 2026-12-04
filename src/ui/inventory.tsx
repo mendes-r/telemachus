@@ -1,4 +1,5 @@
 import { draggableResource } from "./editor/drag.js";
+import { SkillScriptList } from "./skill-script-list.js";
 import { useInventory } from "./use-live-data.js";
 
 export function InventoryScreen({ onAddStep }: { onAddStep?: () => void }) {
@@ -46,13 +47,7 @@ export function InventoryScreen({ onAddStep }: { onAddStep?: () => void }) {
                 <pre>{s.content}</pre>
               </details>
               {s.scripts.length > 0 && (
-                <ul aria-label={`Skill Scripts of ${s.name}`}>
-                  {s.scripts.map((script) => (
-                    <li key={script.path}>
-                      Skill Script <code>{script.name}</code>
-                    </li>
-                  ))}
-                </ul>
+                <SkillScriptList skill={s.name} scripts={s.scripts.map((script) => script.name)} />
               )}
             </li>
           ))}

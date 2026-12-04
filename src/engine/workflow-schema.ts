@@ -62,7 +62,7 @@ export const DEFAULT_MAX_TURNS = 25;
 
 export const StepSchema = z.object({
   files: FileAccessSchema.optional(),
-  /** Grants the shell tool: commands run in the Run's worktree. Absent means no shell. */
+  /** Grants the shell Tool: commands run in the Run's worktree. Absent means no shell. */
   shell: z.boolean().optional(),
   id: z.string().min(1),
   instruction: z.string().min(1),

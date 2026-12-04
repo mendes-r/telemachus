@@ -2,6 +2,7 @@ import { mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises"
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
+import type { ToolOutcome } from "./tool-outcome.js";
 
 export interface FileAccess {
   write: boolean;
@@ -35,7 +36,7 @@ const MAX_SEARCH_RESULTS = 200;
 /**
  * Built-in file tools limited to one worktree and a set of path patterns. Limits are enforced here,
  * in Telemachus's own code, never by asking the model to behave. A refusal is returned to the model
- * as the tool's result, starting with "Refused:".
+ * as the tool's result, starting with "Refused:", and flagged as refused on its ToolOutcome.
  */
 export function createFileTools(worktreeRoot: string, access: FileAccess) {
   const matchers = access.paths.map(globToRegExp);
@@ -70,11 +71,11 @@ export function createFileTools(worktreeRoot: string, access: FileAccess) {
 
   const guarded =
     <A>(fn: (args: A) => Promise<string>) =>
-    async (args: A): Promise<string> => {
+    async (args: A): Promise<string | ToolOutcome> => {
       try {
         return await fn(args);
       } catch (e) {
-        if (e instanceof Refusal) return `Refused: ${e.message}`;
+        if (e instanceof Refusal) return { result: `Refused: ${e.message}`, refused: true };
         return `Error: ${e instanceof Error ? e.message : String(e)}`;
       }
     };

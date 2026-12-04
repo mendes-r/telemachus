@@ -19,4 +19,4 @@ Implemented and merged on `integration/skill-scripts`.
 
 - A refusal says which unloaded skill to load with `load_skill`, without naming its scripts.
 - A Run needs a POSIX shell if any Step's Required or Available Skill has a Skill Script, even if that Available Skill is never loaded.
-- The added engine test covers refusal before loading and the call after; the resumed Run and the missing-shell check have no dedicated test for Available Skills.
+- Engine tests cover refusal before loading (including in the reply that loads the skill), the call after, a resumed Run and the missing-shell check.

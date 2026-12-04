@@ -1,6 +1,7 @@
 import { Fragment, useState } from "react";
 import type { Inventory } from "../../engine/index.js";
 import { PROVIDERS, type Workflow } from "../../engine/workflow-schema.js";
+import { SkillScriptList } from "../skill-script-list.js";
 import * as form from "./form-state.js";
 import { mcpToolOptions, skillOptions } from "./pickers.js";
 
@@ -130,13 +131,7 @@ export function StepPanel({
             {s.conflict && <strong> (conflict: defined differently in more than one place)</strong>}
           </label>
           {step.skills[kind].includes(s.name) && s.scripts.length > 0 && (
-            <ul className="granted-scripts" aria-label={`Skill Scripts of ${s.name}`}>
-              {s.scripts.map((script) => (
-                <li key={script}>
-                  Skill Script <code>{script}</code>
-                </li>
-              ))}
-            </ul>
+            <SkillScriptList skill={s.name} scripts={s.scripts} className="granted-scripts" />
           )}
         </Fragment>
       ))}
@@ -195,7 +190,7 @@ export function StepPanel({
       {grantsScripts && (
         <p role="note">
           <strong>Granting a skill means trusting its scripts.</strong> Skill Scripts are trusted code: they run without
-          the Shell tool, and file path limits don't apply to them.
+          the shell Tool, and file path limits don't apply to them.
         </p>
       )}
 
@@ -282,7 +277,7 @@ export function StepPanel({
             checked={!!step.shell}
             onChange={(e) => patch({ shell: e.target.checked || undefined })}
           />{" "}
-          Shell tool (commands run in the Run's worktree)
+          Shell Tool (commands run in the Run's worktree)
         </label>
       </fieldset>
 

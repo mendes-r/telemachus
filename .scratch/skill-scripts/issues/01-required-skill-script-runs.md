@@ -16,14 +16,14 @@ Prefactor first: separate the shell Tool's process handling (time limit, output 
 - [x] The worktree is the working directory, and the script's changes appear in the Run's diff
 - [x] A non-zero exit returns output and exit code to the model; time limit, output cap and environment match the shell Tool's
 - [x] A missing POSIX shell is reported before a Run starts or resumes; on Windows the script is launched through that shell and a shebang counts as executable
-- [ ] Calls appear as ordinary Tool calls in Run events and the Run view
+- [x] Calls appear as ordinary Tool calls in Run events and the Run view
 - [x] Engine tests use real executable scripts in a fixture Workspace and the scripted fake model
 
 ## Comments
 
 Implemented and merged on `integration/skill-scripts`.
 
-- "Calls appear ... in Run events and the Run view" is unticked: calls are ordinary `tool-call` events (refused ones marked), but the Run view shows no Tool calls of any kind.
+- Calls are ordinary `tool-call` events, refused ones marked. The Run view shows them since ticket 05.
 - Windows launch and shebang detection are covered only by unit tests that pass the platform in; untested on real Windows. In particular, if the shell found is WSL's `bash.exe`, the `C:/...` script path will probably not resolve.
 - On Windows, `run_script` adds MSYS variables to the environment to keep arguments unchanged, which the shell Tool does not.
 - Only Required Skills bring Skill Scripts here; Available Skills are ticket 02.

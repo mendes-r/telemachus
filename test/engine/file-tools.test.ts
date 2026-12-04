@@ -97,6 +97,20 @@ it("refuses paths outside the Step's patterns or the worktree, and tells the mod
   expect(record.status).toBe("succeeded");
 });
 
+it("flags a refused file Tool call on its Run event, but not a read of a file that says the same", async () => {
+  const { record } = await runWith(
+    "    files: { paths: ['src/**'] }",
+    [
+      call("read_file", { path: "docs/notes.md" }, "c1"),
+      call("read_file", { path: "src/refusals.txt" }, "c2"),
+      new AIMessage("done"),
+    ],
+    { "src/refusals.txt": "Refused: so it says\n" },
+  );
+  const calls = record.events.filter((e) => e.type === "tool-call");
+  expect(calls.map((e) => e.refused ?? false)).toEqual([true, false]);
+});
+
 it("search only reports files the Step may read", async () => {
   const { toolResults } = await runWith("    files: { paths: ['src/**'] }", [
     call("search", { pattern: "e" }),
