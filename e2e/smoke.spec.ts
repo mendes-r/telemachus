@@ -237,7 +237,11 @@ test("a Run pauses at an approval Guard and completes after approval", async ({ 
   await summary(page).getByRole("list", { name: "Steps" }).getByRole("button", { name: "draft" }).click();
   await expect(panel(page).getByRole("region", { name: "Step draft" })).toBeVisible();
 
-  await page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Approve" }).click();
+  // The decision is made in the pinned block; the bottom bar keeps only Cancel Run.
+  const actions = page.getByRole("toolbar", { name: "Run actions" });
+  await expect(actions.getByRole("button", { name: "Cancel Run" })).toBeVisible();
+  await expect(actions.getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await pending.getByRole("button", { name: "Approve" }).click();
   // The selection stays where it was while the Run goes on.
   await expect(pending).toHaveCount(0);
   await expect(panel(page).getByRole("region", { name: "Step draft" })).toBeVisible();
@@ -264,6 +268,50 @@ test("a Run pauses at an approval Guard and completes after approval", async ({ 
 
   await page.getByRole("button", { name: "Performance", exact: true }).click();
   await expect(page.getByRole("table", { name: "Run performance" })).toBeVisible();
+});
+
+test("a waiting Run is opened on its waiting Step and rejected from the pinned block", async ({ page }) => {
+  await page.goto("/");
+  await runMode(page).click();
+  await startRun(page, "Approved");
+  const pending = page.getByRole("region", { name: "Pending approval" });
+  await expect(pending).toBeVisible();
+  // A Run that starts waiting while it is open leaves the selection where it was: on the Run.
+  await expect(summary(page)).toBeVisible();
+
+  // Collapsed, the panel's edge shows that an approval is waiting.
+  await edge(page).click();
+  const collapsed = page.getByRole("button", { name: /^Details/ });
+  await expect(collapsed.getByRole("img", { name: "Approval waiting" })).toBeVisible();
+
+  // Opening the waiting Run opens the panel on the Step it waits at.
+  await runsControl(page).click();
+  await page
+    .getByRole("region", { name: "Pending approvals" })
+    .getByRole("button", { name: /^Approved/ })
+    .click();
+  await expect(panel(page).getByRole("region", { name: "Step draft" })).toBeVisible();
+  await expect(collapsed.getByRole("img")).toHaveCount(0);
+
+  // The block can't be folded, and a rejection needs a comment, which is kept while the panel is collapsed.
+  await expect(pending.locator("summary")).toHaveCount(0);
+  const reject = pending.getByRole("button", { name: "Reject" });
+  await expect(reject).toBeDisabled();
+  const comment = pending.getByRole("textbox", { name: "Comment (required to reject)" });
+  await comment.fill("Too short.");
+  await edge(page).click();
+  await expect(panel(page)).toHaveCount(0);
+  await collapsed.click();
+  await expect(comment).toHaveValue("Too short.");
+  await reject.click();
+
+  // The Step is redone and waits again, with an empty comment.
+  await expect(panel(page).getByRole("list", { name: "Approvals" })).toContainText('rejected ("Too short.")');
+  await expect(comment).toHaveValue("");
+  await expect(panel(page).getByRole("region", { name: "Step draft" })).toBeVisible();
+
+  await page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Cancel Run" }).click();
+  await expect(pending).toHaveCount(0);
 });
 
 test("Run mode lists a Workflow that appears on disk, without switching modes", async ({ page }) => {

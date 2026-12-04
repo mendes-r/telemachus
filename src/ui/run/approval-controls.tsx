@@ -1,33 +1,32 @@
-import { useState } from "react";
 import type { RunActions } from "../use-run.js";
 
-/** The action bar's comment field with Approve and Reject pills, for the Step Output a paused Run waits on. */
-export function ApprovalControls({ actions }: { actions: RunActions }) {
-  const [comment, setComment] = useState("");
+/** The comment field with Approve and Reject, for the Step Output a paused Run waits on. */
+export function ApprovalControls({
+  actions,
+  comment,
+  onComment,
+}: {
+  actions: RunActions;
+  /** Held above the panel, so collapsing it doesn't lose what was typed. */
+  comment: string;
+  onComment: (comment: string) => void;
+}) {
+  const decide = (decision: Promise<boolean>) => void decision.then((ok) => ok && onComment(""));
   return (
-    <>
+    <div className="approval-controls">
       <input
         type="text"
         aria-label="Comment (required to reject)"
         placeholder="Comment (required to reject)"
         value={comment}
-        onChange={(e) => setComment(e.target.value)}
+        onChange={(e) => onComment(e.target.value)}
       />
-      <button
-        type="button"
-        className="action-pill"
-        onClick={() => void actions.approve().then((ok) => ok && setComment(""))}
-      >
+      <button type="button" onClick={() => decide(actions.approve())}>
         Approve
       </button>
-      <button
-        type="button"
-        className="action-pill"
-        onClick={() => void actions.reject(comment).then((ok) => ok && setComment(""))}
-        disabled={comment.trim() === ""}
-      >
+      <button type="button" onClick={() => decide(actions.reject(comment))} disabled={comment.trim() === ""}>
         Reject
       </button>
-    </>
+    </div>
   );
 }

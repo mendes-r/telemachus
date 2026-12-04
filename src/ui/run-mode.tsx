@@ -6,7 +6,6 @@ import { EmptyState, RunIllustration } from "./empty-state.js";
 import { PerformanceScreen } from "./performance.js";
 import type { PendingApproval as Waiting } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
-import { ApprovalControls } from "./run/approval-controls.js";
 import { PendingApproval } from "./run/pending-approval.js";
 import { RunsMenu, RunWorkflowSwitcher } from "./run/run-menus.js";
 import type { RunModeAction, RunModeState } from "./run/run-mode-state.js";
@@ -48,6 +47,8 @@ export function RunMode({
   const { model, run, workflow, changedSince, actions, actionError } = useRun(runId);
   const branch = useRunBranch(runId, model.finished !== undefined);
   const entry = workflows.find((w) => w.id === workflowId);
+  // The rejection comment being typed, for the Run it is typed on. Held here because a collapsed panel is unmounted.
+  const [typed, setTyped] = useState({ runId, comment: "" });
 
   // With a Run open, the graph is the Workflow the Run used, never the file as it is now.
   const used = runId ? workflow : entry?.workflow;
@@ -55,16 +56,24 @@ export function RunMode({
   const name = (runId ? run?.workflowName : entry?.workflow?.name) ?? workflowId ?? "";
   const selectedStep = used?.steps.find((s) => s.id === selection?.step);
 
-  const openRun = (id: string, of: string) => {
+  const openRun = (id: string, of: string, waitingAt?: string) => {
     setPerformance(false);
-    dispatch({ type: "open-run", runId: id, workflowId: of });
+    dispatch({ type: "open-run", runId: id, workflowId: of, waitingAt });
   };
 
   // One component for each state of the panel.
   const panel = runId ? (
     // Keyed by the Run, so folds and fields don't carry over to another.
     <div key={runId}>
-      {model.pending && <PendingApproval pending={model.pending} />}
+      {model.pending && (
+        <PendingApproval
+          pending={model.pending}
+          actions={actions}
+          comment={typed.runId === runId ? typed.comment : ""}
+          onComment={(comment) => setTyped({ runId, comment })}
+          error={actionError}
+        />
+      )}
       {selection ? (
         <RunStep key={selection.step} model={model} selection={selection} />
       ) : (
@@ -154,7 +163,7 @@ export function RunMode({
                   approvals={approvals}
                   workflowId={workflowId}
                   openRunId={runId}
-                  onOpen={openRun}
+                  onOpen={(id, of) => openRun(id, of, approvals.find((a) => a.runId === id)?.step)}
                 />
               </>
             }
@@ -182,21 +191,30 @@ export function RunMode({
                     Discard branch
                   </button>
                 )
-              ) : model.pending ? (
-                <ApprovalControls actions={actions} />
               ) : model.phase === "live" || model.phase === "paused" ? (
-                // A pause with an Output pending is handled above. Any other has nothing to approve; it can be cancelled.
+                // A paused Run can be cancelled too; the decision about its Output is made in the panel.
                 <button type="button" className="action-pill" onClick={() => void actions.cancel()}>
                   Cancel Run
                 </button>
               ) : null}
-              {actionError && <span role="alert">{actionError}</span>}
+              {/* While an approval waits, the pinned block says why an action was refused. */}
+              {actionError && !model.pending && <span role="alert">{actionError}</span>}
             </ActionBar>
           )}
         </section>
       </div>
       <Dock
-        bands={[{ id: "details", label: "Details", icon: DetailsIcon, panel }]}
+        bands={[
+          {
+            id: "details",
+            label: "Details",
+            icon: DetailsIcon,
+            // The open panel has the pinned block; the collapsed edge has only this.
+            badge: !panelOpen && model.pending ? 1 : 0,
+            badgeLabel: "Approval waiting",
+            panel,
+          },
+        ]}
         openId={panelOpen ? "details" : null}
         // Esc must not close a panel that is hidden.
         onChange={(id) => !performance && dispatch({ type: "panel", open: id !== null })}
