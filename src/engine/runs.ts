@@ -5,7 +5,7 @@ import { emptyMeasurements, measurementsOf, type Measure, type Measurements, typ
 import { isSpanContextValid } from "@opentelemetry/api";
 import { Command } from "@langchain/langgraph";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
-import { buildGraph, declaresScripts, type ApprovalDecision } from "./interpreter.js";
+import { buildGraph, declaresScripts, findSkills, type ApprovalDecision } from "./interpreter.js";
 import { McpUsageError, startMcpHost, type McpHost, type McpUsageErrorCode } from "./mcp-host.js";
 import { missingEnv, type Env } from "./providers.js";
 import { fail, type Telemetry } from "./telemetry.js";
@@ -44,6 +44,13 @@ export type RunEvent =
   | { type: "step-scored"; step: string; result: EvalResult }
   | { type: "run-finished"; status: "succeeded" | "failed" | "cancelled"; error?: string };
 
+/** What a Run keeps of a skill, to describe it later. Its content is read in place, never recorded. */
+export interface RecordedSkill {
+  description: string;
+  /** Names of its Skill Scripts. */
+  scripts: string[];
+}
+
 export interface RunRecord {
   id: string;
   workflowId: string;
@@ -57,6 +64,8 @@ export interface RunRecord {
   /** A Draft Run's Workflow as it was at start, since a Draft has no Workflow Version to read it back from. */
   draftWorkflow?: Workflow;
   inputs: Record<string, RunInputValue>;
+  /** The skills its Steps declare, as they were at start. Absent on Runs recorded before they were kept. */
+  skills?: Record<string, RecordedSkill>;
   status: RunStatus;
   startedAt: string;
   finishedAt?: string;
@@ -129,6 +138,17 @@ export function validateInputs(decls: RunInputDecl[], inputs: Record<string, unk
   return problems;
 }
 
+/** Each skill the Workflow's Steps declare. Where a name has several copies, the first counts, as in the Run. */
+function recordedSkills(workflow: Workflow, skills: SkillDef[]): Record<string, RecordedSkill> {
+  const names = new Set(workflow.steps.flatMap((s) => [...s.skills.required, ...s.skills.available]));
+  return Object.fromEntries(
+    findSkills(skills, [...names]).map((s) => [
+      s.name,
+      { description: s.description, scripts: s.scripts.map((script) => script.name) },
+    ]),
+  );
+}
+
 type Listener = (event: RunEvent) => void;
 
 interface LiveRun {
@@ -179,7 +199,7 @@ export class Runs {
     const problems = validateInputs(workflow.inputs, inputs);
     if (problems.length > 0) throw new EngineError("invalid-inputs", problems.join("; "), problems);
 
-    const shellPath = await this.preflight(workflowId, workflow);
+    const { shellPath, skills } = await this.preflight(workflowId, workflow);
     const host = await this.startHost(workflow);
     return this.drive(
       {
@@ -189,6 +209,7 @@ export class Runs {
         ...(await this.versionFields(entry.file, workflow)),
         ...(entry.file ? { workflowFile: entry.file } : {}),
         inputs: inputs as Record<string, RunInputValue>,
+        skills: recordedSkills(workflow, skills),
         status: "running",
         startedAt: new Date().toISOString(),
         outputs: {},
@@ -211,8 +232,11 @@ export class Runs {
       : { draft: false, workflowVersion: version.version };
   }
 
-  /** Checks everything a Run needs from the Workspace before it starts or resumes. Returns the shell path, if any Step needs one. */
-  private async preflight(workflowId: string, workflow: Workflow): Promise<string | undefined> {
+  /**
+   * Checks everything a Run needs from the Workspace before it starts or resumes. Returns the skills it checked, and
+   * the shell path if any Step needs one.
+   */
+  private async preflight(workflowId: string, workflow: Workflow) {
     for (const step of workflow.steps) {
       const providers = new Set([step.model.provider, ...step.evals.map((e) => e.model.provider)]);
       const missing = [...providers].flatMap((p) => missingEnv(p, this.deps.env));
@@ -228,7 +252,7 @@ export class Runs {
     const needsShell = workflow.steps.some((s) => s.shell || declaresScripts(skills, s));
     const shellPath = needsShell ? this.deps.findShell() : undefined;
     if (needsShell && !shellPath) throw new EngineError("missing-shell", MISSING_SHELL_MESSAGE);
-    return shellPath;
+    return { shellPath, skills };
   }
 
   private async startHost(workflow: Workflow): Promise<McpHost> {
@@ -417,7 +441,7 @@ export class Runs {
       if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
       if (record.status !== "paused" || !record.pendingApproval) throw notWaiting();
       const workflow = await this.resumable(record);
-      const shellPath = await this.preflight(record.workflowId, workflow);
+      const { shellPath } = await this.preflight(record.workflowId, workflow);
       const host = await this.startHost(workflow);
       const { step } = record.pendingApproval;
       const asked = record.events.findLast((e) => e.type === "approval-requested");

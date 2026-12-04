@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -404,6 +404,57 @@ test("a Step in a Run is read one Visit at a time, the latest first", async ({ p
   await page.locator('.react-flow__node[data-id="write"]').click();
   await expect(step.getByLabel("Instruction")).toHaveText("Write the piece.");
   await expect(chooser).toHaveCount(0);
+});
+
+test("a Step's skills and Tools say what its Visit did with them, with 'has scripts' from the Run", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await runMode(page).click();
+  await startRun(page, "Skilled");
+  await expect(runStatus(page)).toHaveText("succeeded");
+
+  const box = page.getByRole("region", { name: "Run view" }).getByTestId("step-ship");
+  await expect(box.getByRole("img", { name: "has scripts" })).toHaveCount(1);
+  await box.click();
+  const step = panel(page).getByRole("region", { name: "Step ship" });
+  const skills = step.getByRole("region", { name: "Skills" }).getByRole("listitem");
+  await expect(skills.filter({ hasText: "lint" })).toContainText("Not loaded");
+  await expect(skills.filter({ hasText: "release" })).toContainText("Loaded");
+  await expect(skills.filter({ hasText: "release" })).toContainText("Cuts a release.");
+  await expect(skills.filter({ hasText: "release" }).getByRole("img", { name: "has scripts" })).toBeVisible();
+  await expect(skills.filter({ hasText: "deploy" })).toContainText("Refused");
+  const tools = step.getByRole("region", { name: "Tools" }).getByRole("listitem");
+  await expect(tools).toHaveText(["Read files 0 calls", "run_command 1 call 1 refused"]);
+  await expect(step).not.toContainText("skill details not recorded");
+
+  // The same Run as it was recorded before skill details were kept: no marker, though the Inventory has the scripts.
+  const runs = join(workspaceDir(), ".telemachus/runs");
+  const record = readdirSync(runs)
+    .filter((f) => f.endsWith(".json"))
+    .map((f) => JSON.parse(readFileSync(join(runs, f), "utf8")))
+    .find((r) => r.workflowId === "skilled");
+  delete record.skills;
+  writeFileSync(join(runs, `${record.id}.json`), JSON.stringify(record));
+  await page.reload();
+  await runMode(page).click();
+  await openWorkflow(page, "Skilled");
+  await runsControl(page).click();
+  await page
+    .getByRole("region", { name: "Run history" })
+    .getByRole("button", { name: /^succeeded/ })
+    .click();
+  await box.click();
+  await expect(step).toContainText("skill details not recorded");
+  await expect(skills.filter({ hasText: "release" })).toContainText("Loaded");
+  await expect(step.getByRole("img", { name: "has scripts" })).toHaveCount(0);
+  await expect(box.getByRole("img", { name: "has scripts" })).toHaveCount(0);
+
+  // With no Run, the marker comes from the Inventory.
+  await page.getByRole("button", { name: "New Run" }).click();
+  await expect(box.getByRole("img", { name: "has scripts" })).toHaveCount(1);
+  await box.click();
+  await expect(skills.filter({ hasText: "release" }).getByRole("img", { name: "has scripts" })).toBeVisible();
 });
 
 test("Run mode lists a Workflow that appears on disk, without switching modes", async ({ page }) => {

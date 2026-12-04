@@ -54,7 +54,7 @@ type StepNodeData = {
 
 export type StepPart = "Skills" | "Tools";
 
-const ScriptsMarker = () => (
+export const ScriptsMarker = () => (
   <svg className="chip-scripts" role="img" aria-label="has scripts" viewBox="0 0 24 24" width="11" height="11">
     <path d="M4 5l7 7-7 7M13 19h7" fill="none" stroke="currentColor" strokeWidth="2.5" />
   </svg>
@@ -179,6 +179,8 @@ export interface CanvasProps {
   stepStatus?: Record<string, StepStatus>;
   /** How many Visits each Step has had, shown beside its status when more than one. */
   visitCounts?: Record<string, number>;
+  /** The skills to mark "has scripts". Given for a Run, from its record; otherwise the Inventory says. */
+  scripted?: ReadonlySet<string>;
   onChange?: (workflow: Workflow) => void;
   onSelect?: (selection: { step?: string; transition?: string } | null) => void;
   /** The Designer asked for a new Step: with the button, or by dragging from a Step's output dot into empty space. */
@@ -200,10 +202,11 @@ export interface StepDrag {
 export function WorkflowCanvas(props: CanvasProps) {
   const { workflow, problems = [], readOnly = false, onChange, onSelect, onAddStep, onOpenPart, added } = props;
   const inventory = useInventory();
-  const scripted = useMemo(
+  const inInventory = useMemo(
     () => new Set((inventory ? skillOptions(inventory) : []).filter((s) => s.scripts.length).map((s) => s.name)),
     [inventory],
   );
+  const scripted = props.scripted ?? inInventory;
   const positions = useMemo(() => ({ ...autoLayout(workflow), ...workflow.layout }), [workflow]);
   // React Flow hides a node until it knows its size. The nodes are rebuilt from the Workflow on every edit, so the
   // sizes it measured are kept here and handed back, or the whole graph blinks while a Step is dragged.

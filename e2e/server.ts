@@ -44,6 +44,16 @@ steps:
 transitions:
   - { from: a, to: b, guard: { type: output-schema } }
 `,
+    // Its model loads one of its skills, and asks for a skill and a Tool the Step doesn't declare.
+    ".telemachus/workflows/skilled.yaml": `
+name: Skilled
+steps:
+  - id: ship
+    instruction: Release it.
+    model: { name: m-skill }
+    skills: { required: [release], available: [lint] }
+    files: { write: false }
+`,
     // Its review sends the first draft back, so a Run visits each of those Steps twice.
     ".telemachus/workflows/looped.yaml": `
 name: Looped
@@ -83,10 +93,22 @@ const loop = repeating((messages) => {
   if (asked.includes("Ship it.")) return new AIMessage("shipped");
   return new AIMessage(asked.includes('"next"') && asked.includes('"write"') ? "Second draft" : "First draft");
 });
+const skilled = repeating((messages) =>
+  messages.some((m) => m.getType() === "tool")
+    ? new AIMessage("released")
+    : new AIMessageChunk({
+        content: "",
+        tool_calls: [
+          { name: "load_skill", args: { name: "deploy" }, id: "s" },
+          { name: "run_command", args: { command: "true" }, id: "c" },
+        ],
+      }),
+);
 const engine = await openEngine({
   workspaceDir: ws.dir,
   env: { ANTHROPIC_API_KEY: "k" },
-  chatModelFactory: (spec) => (spec.model === "m-stuck" ? stuck : spec.model === "m-loop" ? loop : model),
+  chatModelFactory: (spec) =>
+    spec.model === "m-stuck" ? stuck : spec.model === "m-loop" ? loop : spec.model === "m-skill" ? skilled : model,
 });
 const app = createApp(engine);
 const root = join(process.cwd(), "dist", "ui");
