@@ -1,7 +1,7 @@
 import { AIMessage, AIMessageChunk } from "@langchain/core/messages";
 import { afterEach, describe, expect, it } from "vitest";
 import { openEngine, type Engine, type RunEvent, type RunRecord } from "../../src/engine/index.js";
-import { noStream, reduceRun, replayStream, runDetails } from "../../src/ui/run-model.js";
+import { finalVisit, noStream, reduceRun, replayStream, runDetails } from "../../src/ui/run-model.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
@@ -125,7 +125,8 @@ describe("reduceRun", () => {
     ]);
     expect(model).toMatchObject({ phase: "paused", status: "paused", pending: undefined });
     expect(model.paused).toMatchObject({ step: "a" });
-    expect(model.stepStatus).toEqual({ a: "waiting" });
+    // Nothing waits for approval, so the Step doesn't say it does.
+    expect(model.stepStatus).toEqual({ a: "paused" });
   });
 
   it("does not take an earlier approval request for the pause a later Step ends in", () => {
@@ -155,11 +156,19 @@ describe("reduceRun", () => {
     expect(model.stepStatus).toEqual({ draft: "succeeded" });
   });
 
-  it("shows a Step that never produced Output as failed when the Run failed, and as not started when cancelled", () => {
+  it("shows a Step that never produced Output as failed when the Run failed, and as cancelled when cancelled", () => {
     const failed = reduceRun([started("a"), finished("failed", "boom")]);
     expect(failed.stepStatus).toEqual({ a: "failed" });
     expect(failed.finished?.error).toBe("boom");
-    expect(reduceRun([started("a"), finished("cancelled")]).stepStatus).toEqual({ a: "not-started" });
+    expect(reduceRun([started("a"), finished("cancelled")]).stepStatus).toEqual({ a: "cancelled" });
+  });
+
+  it("has a final Output only when the last Step the Run was on produced one", () => {
+    const first = [started("a"), output("a", "A")];
+    expect(finalVisit(reduceRun([...first, finished("succeeded")]))).toMatchObject({ id: "a", output: "A" });
+    expect(finalVisit(reduceRun(first))).toBeUndefined();
+    for (const status of ["failed", "cancelled"] as const)
+      expect(finalVisit(reduceRun([...first, started("b"), finished(status)]))).toBeUndefined();
   });
 
   it("gives the same model for the same events, however they were delivered", () => {
@@ -184,8 +193,8 @@ describe("reduceRun: a Step redone after a rejection", () => {
     expect(model.visits).toEqual([{ id: "a", visit: 1, state: "active" }]);
   });
 
-  it("reads as waiting or failed when no Attempts are left", () => {
-    expect(reduceRun([...upToRejection, paused("a")]).stepStatus).toEqual({ a: "waiting" });
+  it("reads as paused or failed when no Attempts are left", () => {
+    expect(reduceRun([...upToRejection, paused("a")]).stepStatus).toEqual({ a: "paused" });
     expect(reduceRun([...upToRejection, finished("failed", "out")]).stepStatus).toEqual({ a: "failed" });
   });
 });

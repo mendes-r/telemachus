@@ -1,4 +1,5 @@
 import { Fragment, useState, type ReactNode, type RefObject } from "react";
+import { count } from "../format.js";
 import type { Inventory } from "../../engine/index.js";
 import { PROVIDERS, type Workflow } from "../../engine/workflow-schema.js";
 import * as form from "./form-state.js";
@@ -77,8 +78,6 @@ export function Section({
     </details>
   );
 }
-
-export const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 function ModelFields({
   value,

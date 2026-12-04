@@ -31,7 +31,7 @@ export function costUsd(price: ModelPrice | undefined, inputTokens: number, outp
 
 /**
  * The figures of a Run, worked out from its events: each Step summed over its Visits, the Run summed over its Steps.
- * `step-measured` is cumulative within a Visit (it is announced again after a rejection), so only the last one between
+ * `step-measured` is cumulative within a Visit (it is announced as each Attempt ends), so only the last one between
  * two `step-started` of a Step counts. Working from events also reads Runs recorded before figures were summed.
  */
 export function measurementsOf(events: RunEvent[]): Measurements {
@@ -47,6 +47,16 @@ export function measurementsOf(events: RunEvent[]): Measurements {
   }
   const steps = Object.fromEntries([...visits].map(([step, measures]) => [step, sum(measures)]));
   return { steps, total: sum(Object.values(steps)) };
+}
+
+export function subtract(from: Measure, taken: Measure): Measure {
+  return {
+    inputTokens: from.inputTokens - taken.inputTokens,
+    outputTokens: from.outputTokens - taken.outputTokens,
+    costUsd: from.costUsd - taken.costUsd,
+    latencyMs: from.latencyMs - taken.latencyMs,
+    attempts: from.attempts - taken.attempts,
+  };
 }
 
 function sum(measures: Measure[]): Measure {

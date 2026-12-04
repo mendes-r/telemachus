@@ -1,8 +1,8 @@
 import type { RunRecord } from "../../engine/index.js";
 import type { Step } from "../../engine/workflow-schema.js";
 import { STATUS } from "../editor/canvas.js";
-import { count, Section } from "../editor/panels.js";
-import { secs, usd } from "../format.js";
+import { Section } from "../editor/panels.js";
+import { count, secs, usd } from "../format.js";
 import { runDetails, type RunDetails, type RunModel, type ToolCall, type Visit } from "../run-model.js";
 import type { StepSelection } from "./run-mode-state.js";
 import { StepAnatomy } from "./step-anatomy.js";
@@ -46,7 +46,7 @@ const text = (label: string, value: string) => (
 );
 
 /** What a Visit has to show for itself: its Output, why it has none, or the model's text while it is still working. */
-function Result({
+function VisitOutcome({
   model,
   visit,
   latest,
@@ -186,7 +186,7 @@ export function RunStep({
           ))}
         </div>
       )}
-      {visit && details && <Result model={model} visit={visit} latest={visit === latest} details={details} />}
+      {visit && details && <VisitOutcome model={model} visit={visit} latest={visit === latest} details={details} />}
       <StepAnatomy step={step} skills={skills} unrecorded={unrecorded} visit={details} />
       {/* Keyed by the Visit, so a fold opened for one doesn't carry over to another. */}
       {visit && details && <VisitSections key={visit.visit} details={details} />}

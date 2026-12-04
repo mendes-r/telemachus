@@ -1,3 +1,4 @@
+import { NEXT_ERROR } from "../../engine/attempts.js";
 import type { RunEvent } from "../../engine/index.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
 
@@ -17,12 +18,9 @@ export interface SchemaFailure {
 export interface TransitionHistory {
   decisions: GuardDecision[];
   schemaFailures: SchemaFailure[];
-  /** Other Transitions with the same schema check: the Step's Output is checked once for all of them. */
+  /** Other Transitions with the same schema Guard: the Step's Output is checked once for all of them. */
   sharedWith: string[];
 }
-
-/** How the engine words a bad `next`. It is recorded with the schema errors, but no Guard made it. */
-const NEXT_ERROR = '"next" must be one of ';
 
 /** What a Run's events say happened at the Guard on one Transition, without attributing more than they record. */
 export function transitionHistory(events: RunEvent[], workflow: Workflow, from: string, to: string): TransitionHistory {

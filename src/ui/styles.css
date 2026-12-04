@@ -169,13 +169,15 @@ code {
   color: var(--status-failed);
 }
 
-.status-not-started {
+.status-not-started,
+.status-cancelled {
   color: var(--status-not-started);
 }
 .status-running {
   color: var(--status-running);
 }
-.status-waiting {
+.status-waiting,
+.status-paused {
   color: var(--status-waiting);
 }
 .status-succeeded {
@@ -525,13 +527,15 @@ code {
 .step-node-status svg {
   vertical-align: middle;
 }
-.step-node.step-status-not-started {
+.step-node.step-status-not-started,
+.step-node.step-status-cancelled {
   border-color: var(--status-not-started);
 }
 .step-node.step-status-running {
   border-color: var(--status-running);
 }
-.step-node.step-status-waiting {
+.step-node.step-status-waiting,
+.step-node.step-status-paused {
   border-color: var(--status-waiting);
 }
 .step-node.step-status-succeeded {
@@ -945,20 +949,20 @@ input[type="radio"] {
   color: var(--status-failed);
 }
 
-/* The Workflow switcher, beside the name. */
-.workflow-switcher {
+/* The menus beside the name. */
+.menu {
   position: relative;
   /* Above the Workflow's other buttons. */
   z-index: 6;
 }
-.workflow-switcher > button {
+.menu > button {
   font-size: 15px;
   border-radius: 0;
   background: var(--frame);
   color: var(--text);
   border-color: var(--line);
 }
-.workflow-menu {
+.menu-drop {
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
@@ -1138,7 +1142,8 @@ input[type="radio"] {
 .menu-list button[aria-current="true"] {
   border-color: var(--on-frame);
 }
-.dock-panel pre.output {
+.dock-panel pre.output,
+.performance-page pre.output {
   max-height: 14rem;
   overflow: auto;
   white-space: pre-wrap;

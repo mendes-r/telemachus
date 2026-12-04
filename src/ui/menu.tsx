@@ -34,7 +34,7 @@ export function Menu({
   return (
     <div
       ref={root}
-      className="workflow-switcher"
+      className="menu"
       onKeyDown={popover.onKeyDown}
       onBlur={(e) => {
         if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) onOpenChange(false);
@@ -49,7 +49,7 @@ export function Menu({
       >
         {button}
       </button>
-      {open && <div className="workflow-menu">{children(popover.close)}</div>}
+      {open && <div className="menu-drop">{children(popover.close)}</div>}
     </div>
   );
 }

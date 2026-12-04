@@ -3,6 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import type { ToolOutcome } from "./tool-outcome.js";
+import { EDIT_FILE_TOOL, READ_FILE_TOOL, SEARCH_TOOL, WRITE_FILE_TOOL } from "./tool-names.js";
 
 export interface FileAccess {
   write: boolean;
@@ -83,7 +84,7 @@ export function createFileTools(worktreeRoot: string, access: FileAccess) {
   const readFileTool = tool(
     guarded(async ({ path }: { path: string }) => readFile((await checked(path)).abs, "utf8")),
     {
-      name: "read_file",
+      name: READ_FILE_TOOL,
       description: "Read a text file in the Run's worktree.",
       schema: z.object({ path: z.string().describe("Path relative to the worktree root") }),
     },
@@ -118,7 +119,7 @@ export function createFileTools(worktreeRoot: string, access: FileAccess) {
       return hits.length > 0 ? hits.join("\n") : "No matches.";
     }),
     {
-      name: "search",
+      name: SEARCH_TOOL,
       description: "Search file contents in the Run's worktree with a regular expression. Lists path:line:text.",
       schema: z.object({ pattern: z.string().describe("JavaScript regular expression") }),
     },
@@ -132,7 +133,7 @@ export function createFileTools(worktreeRoot: string, access: FileAccess) {
       return `Wrote ${rel}`;
     }),
     {
-      name: "write_file",
+      name: WRITE_FILE_TOOL,
       description: "Create or overwrite a file in the Run's worktree.",
       schema: z.object({ path: z.string(), content: z.string() }),
     },
@@ -152,7 +153,7 @@ export function createFileTools(worktreeRoot: string, access: FileAccess) {
       return `Edited ${rel}`;
     }),
     {
-      name: "edit_file",
+      name: EDIT_FILE_TOOL,
       description: "Replace one exact occurrence of old_string with new_string in a file.",
       schema: z.object({ path: z.string(), old_string: z.string(), new_string: z.string() }),
     },

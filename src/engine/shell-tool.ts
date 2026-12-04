@@ -3,6 +3,7 @@ import { win32 } from "node:path";
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import { runProcess } from "./process.js";
+import { SHELL_TOOL } from "./tool-names.js";
 
 /**
  * Finds a POSIX shell, or undefined. Windows has none by default: Git Bash or WSL's bash must be installed.
@@ -33,7 +34,7 @@ export const MISSING_SHELL_MESSAGE =
 /** The shell Tool: runs one command with the Run's worktree as working directory. */
 export function createShellTool(worktreeRoot: string, shell: string) {
   return tool((args: { command: string }) => runProcess(shell, ["-c", args.command], { cwd: worktreeRoot }), {
-    name: "run_command",
+    name: SHELL_TOOL,
     description: "Run a shell command in the Run's worktree. Returns combined output and the exit code.",
     schema: z.object({ command: z.string() }),
   });
