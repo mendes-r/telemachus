@@ -94,6 +94,7 @@ export function useRun(runId: string | null) {
     model: reduceRun(events),
     run: loaded?.run,
     workflow,
+    unreadable: shown?.reason,
     changedSince,
     actions,
     actionError: failure && failure.runId === runId ? failure.message : null,
