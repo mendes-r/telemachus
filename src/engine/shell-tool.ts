@@ -28,9 +28,9 @@ export function findPosixShell(
 }
 
 export const MISSING_SHELL_MESSAGE =
-  "This Workflow grants a shell tool or declares a skill with Skill Scripts, but no POSIX shell was found. Install Git Bash or WSL (on Windows) so that `sh` or `bash` is available, then try again.";
+  "This Workflow grants the shell Tool or declares a skill with Skill Scripts, but no POSIX shell was found. Install Git Bash or WSL (on Windows) so that `sh` or `bash` is available, then try again.";
 
-/** The shell tool: runs one command with the Run's worktree as working directory. */
+/** The shell Tool: runs one command with the Run's worktree as working directory. */
 export function createShellTool(worktreeRoot: string, shell: string) {
   return tool((args: { command: string }) => runProcess(shell, ["-c", args.command], { cwd: worktreeRoot }), {
     name: "run_command",

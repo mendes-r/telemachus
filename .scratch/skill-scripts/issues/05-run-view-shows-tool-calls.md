@@ -16,5 +16,5 @@
 Implemented and merged on `integration/skill-scripts`.
 
 - Live arrival was not separately watched; live and finished Runs are built from the same Run events.
-- The engine does not flag file Tool refusals on the event, so the UI infers them from a "Refused:" prefix on the result.
-- A Skill Script's exit code is parsed from the last line of the result.
+- The engine flags refusals, file Tool ones included, on the `tool-call` event; Runs recorded before that show them unmarked.
+- How a process ended is the `exit` field of the `tool-call` event; in Runs without it, it stays in the output.

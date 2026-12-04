@@ -209,14 +209,13 @@ describe("runDetails", () => {
 });
 
 describe("runDetails: Tool calls", () => {
-  const toolCall = (step: string, tool: string, args: unknown, result: string, refused?: boolean): RunEvent => ({
-    type: "tool-call",
-    step,
-    tool,
-    args,
-    result,
-    ...(refused ? { refused } : {}),
-  });
+  const toolCall = (
+    step: string,
+    tool: string,
+    args: unknown,
+    result: string,
+    flags: { refused?: boolean; exit?: string } = {},
+  ): RunEvent => ({ type: "tool-call", step, tool, args, result, ...flags });
   const callsOf = (...events: RunEvent[]) => runDetails(reduceRun(events), null).toolCalls;
 
   it("lists each call with its Tool, arguments and result, in order, narrowed to one Step", () => {
@@ -235,7 +234,7 @@ describe("runDetails: Tool calls", () => {
 
   it("separates a Skill Script call into skill, script, arguments, output and exit code", () => {
     const args = { skill: "build", script: "hello.sh", args: ["a b"] };
-    expect(callsOf(toolCall("a", "run_script", args, "one\ntwo\nExit code: 3"))).toEqual([
+    expect(callsOf(toolCall("a", "run_script", args, "one\ntwo\nExit code: 3", { exit: "Exit code: 3" }))).toEqual([
       {
         step: "a",
         tool: "run_script",
@@ -251,8 +250,10 @@ describe("runDetails: Tool calls", () => {
   it("reads a script that printed nothing, one that was killed, and one called without arguments", () => {
     const args = { skill: "build", script: "s.sh" };
     const calls = callsOf(
-      toolCall("a", "run_script", args, "Exit code: 0"),
-      toolCall("a", "run_script", args, "partial\nKilled by SIGKILL (timeout 120s)"),
+      toolCall("a", "run_script", args, "Exit code: 0", { exit: "Exit code: 0" }),
+      toolCall("a", "run_script", args, "partial\nKilled by SIGKILL (timeout 120s)", {
+        exit: "Killed by SIGKILL (timeout 120s)",
+      }),
     );
     expect(calls.map((c) => [c.args, c.output, c.exit])).toEqual([
       [[], "", "Exit code: 0"],
@@ -260,15 +261,19 @@ describe("runDetails: Tool calls", () => {
     ]);
   });
 
-  it("marks refused calls: those the engine flags, and a file Tool's refusal", () => {
+  it("marks as refused only the calls the engine flags, whatever their result says", () => {
     const calls = callsOf(
-      toolCall("a", "run_script", { skill: "x", script: "y" }, "Refused: no", true),
-      toolCall("a", "run_command", { command: "ls" }, 'Tool "run_command" is not available to this Step.', true),
-      toolCall("a", "write_file", { path: "/etc/x" }, 'Refused: "/etc/x" is outside the worktree'),
-      toolCall("a", "mcp_tool", {}, "Refused: said the server"),
+      toolCall("a", "run_script", { skill: "x", script: "y" }, "Refused: no", { refused: true }),
+      toolCall("a", "write_file", { path: "/etc/x" }, "Refused: outside the worktree", { refused: true }),
+      toolCall("a", "read_file", { path: "notes" }, "Refused: is how this file starts"),
     );
-    expect(calls.map((c) => c.refused)).toEqual([true, true, true, false]);
-    expect(calls[0]!.exit).toBeUndefined();
+    expect(calls.map((c) => c.refused)).toEqual([true, true, false]);
+  });
+
+  it("takes how a process ended from the event, never from its output", () => {
+    const [call] = callsOf(toolCall("a", "run_script", { skill: "x", script: "y" }, "Error: no\nExit code: 0"));
+    expect(call).toMatchObject({ output: "Error: no\nExit code: 0" });
+    expect(call!.exit).toBeUndefined();
   });
 });
 

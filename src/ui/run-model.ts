@@ -1,4 +1,5 @@
 import type { Measure, RunEvent } from "../engine/index.js";
+import { RUN_SCRIPT_TOOL } from "../engine/tool-names.js";
 import type { StepStatus } from "./editor/canvas.js";
 
 type Of<T extends RunEvent["type"]> = Extract<RunEvent, { type: T }>;
@@ -100,33 +101,23 @@ export interface ToolCall {
   /** Set when the call asked for a Skill Script. */
   script?: { skill: string; name: string };
   output: string;
-  /** How a Skill Script ended: its exit code, or what stopped it. Absent if it never ran. */
+  /** How a process ended: its exit code, or what stopped it. Absent if no process ran. */
   exit?: string;
   refused: boolean;
 }
 
-/** The file Tools report a refusal only in their result; the engine does not flag it on the event. */
-const FILE_TOOLS = new Set(["read_file", "search", "write_file", "edit_file"]);
-
-function readToolCall({ step, tool, args, result, refused }: Of<"tool-call">): ToolCall {
-  const call: ToolCall = {
-    step,
-    tool,
-    args,
-    output: result,
-    refused: refused === true || (FILE_TOOLS.has(tool) && result.startsWith("Refused:")),
-  };
-  if (tool !== "run_script") return call;
+function readToolCall({ step, tool, args, result, refused, exit }: Of<"tool-call">): ToolCall {
+  const call: ToolCall = { step, tool, args, output: result, refused: refused === true };
+  // The result of a process ends with the line saying how it ended, which is shown apart from its output.
+  if (exit !== undefined && result.endsWith(exit)) {
+    call.exit = exit;
+    call.output = result.slice(0, -exit.length).replace(/\n$/, "");
+  }
+  if (tool !== RUN_SCRIPT_TOOL) return call;
   // The model chose these, so nothing about their shape is certain.
   const asked = (args ?? {}) as { skill?: unknown; script?: unknown; args?: unknown };
   call.script = { skill: String(asked.skill), name: String(asked.script) };
   call.args = asked.args ?? [];
-  // The result is the script's combined output, then a last line saying how it ended.
-  const lines = result.split("\n");
-  if (!call.refused && /^(Exit code: |Killed by )/.test(lines.at(-1)!)) {
-    call.exit = lines.pop();
-    call.output = lines.join("\n");
-  }
   return call;
 }
 

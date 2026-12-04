@@ -128,6 +128,14 @@ describe("Inventory: Skill Scripts", () => {
     ]);
   });
 
+  it("reports a broken link directly in scripts as a problem", async () => {
+    ws = createFixtureWorkspace({ ...build, [`${dir}/scripts/go.sh`]: sh }, { executable: [`${dir}/scripts/go.sh`] });
+    symlinkSync("gone.sh", join(ws.dir, `${dir}/scripts/dangling.sh`));
+    const { skills, problems } = await (await open()).inventory();
+    expect(skills[0]!.scripts.map((s) => s.name)).toEqual(["go.sh"]);
+    expect(problems).toEqual([{ path: `${dir}/scripts/dangling.sh`, message: expect.stringMatching(/broken link/) }]);
+  });
+
   it("flags copies of a skill with different script names or contents, but not identical ones", async () => {
     const files: Record<string, string> = {};
     const copies = (name: string, claude: Record<string, string>, agents: Record<string, string>) => {

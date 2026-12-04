@@ -16,10 +16,11 @@ import { isSpanContextValid, type Span } from "@opentelemetry/api";
 import { costUsd, type Pricing } from "./measurements.js";
 import { createFileTools } from "./file-tools.js";
 import { createShellTool } from "./shell-tool.js";
-import { createRunScriptTool, scriptNames, type SkillScript } from "./skill-scripts.js";
+import { createRunScriptTool, scriptNames, type ScriptRuntime, type SkillScript } from "./skill-scripts.js";
 import type { RunEvent } from "./runs.js";
 import { runEvals } from "./scoring.js";
 import { fail, setUsage, type Telemetry } from "./telemetry.js";
+import { toolOutcome, type ToolOutcome } from "./tool-outcome.js";
 import type { Step, Workflow } from "./workflow-schema.js";
 
 export interface SkillDef {
@@ -33,6 +34,10 @@ export interface SkillDef {
 export function findSkills(skills: SkillDef[], names: string[]): SkillDef[] {
   return names.flatMap((n) => skills.find((s) => s.name === n) ?? []);
 }
+
+/** Whether any skill the Step declares, Required or Available, has Skill Scripts. */
+export const declaresScripts = (skills: SkillDef[], step: Step): boolean =>
+  findSkills(skills, [...step.skills.required, ...step.skills.available]).some((k) => k.scripts.length > 0);
 
 export interface StepContext {
   /** Every skill in the Inventory; a Step can only reach the ones it declares. */
@@ -52,7 +57,7 @@ export interface StepContext {
   /** Built-in file tools the Step is granted; the only built-in tools it is offered. */
   fileTools?: StructuredToolInterface[];
   /** Where Skill Scripts are run from and in. Without it, none can be called. */
-  scripts?: { workspaceDir: string; worktreeRoot: string; shell: string };
+  scripts?: ScriptRuntime;
   /** Targets of the Step's outgoing Transitions when there is more than one; `next` must be one of them. */
   branches?: string[];
 }
@@ -71,7 +76,7 @@ export interface InterpreterDeps {
   worktreeDir: string;
   /** Path of the Workspace; Skill Scripts run from its skill folders. */
   workspaceDir: string;
-  /** Path of the POSIX shell used by Steps that grant the shell tool or have Skill Scripts. */
+  /** Path of the POSIX shell used by Steps that grant the shell Tool or have Skill Scripts. */
   shellPath?: string;
   emit(event: RunEvent): void;
   /** Where graph state (including retry and pause state) is checkpointed. In memory for now. */
@@ -159,13 +164,16 @@ export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel
   // A JSON-output Step answers by calling `extract`, a tool whose arguments are the Output schema,
   // so it can use its declared tools first and its real token usage is reported like any other Step's.
   const loaded = new Set<string>();
-  // Only skills already in context bring their Skill Scripts: an Available one does once the model has loaded it.
+  // Only skills already in context bring their Skill Scripts. An Available one is in context from the Turn after the
+  // model loads it: until then the model hasn't read how to use them.
+  let loadedBefore = new Set<string>();
   const runScript =
-    ctx.scripts && [...required, ...available].some((k) => k.scripts.length > 0)
+    ctx.scripts && declaresScripts(ctx.skills ?? [], step)
       ? createRunScriptTool({
           ...ctx.scripts,
-          inContext: () => [...required, ...available.filter((k) => loaded.has(k.name))],
+          inContext: () => [...required, ...available.filter((k) => loadedBefore.has(k.name))],
           loadable: () => available.filter((k) => !loaded.has(k.name)),
+          loading: () => available.filter((k) => loaded.has(k.name) && !loadedBefore.has(k.name)),
         })
       : undefined;
   const extractTool =
@@ -180,7 +188,7 @@ export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel
     ...(available.length > 0 ? [loadSkill] : []),
     ...mcpTools.values(),
     ...fileTools.values(),
-    ...(runScript ? [runScript.tool] : []),
+    ...(runScript ? [runScript] : []),
     ...(extractTool ? [extractTool] : []),
   ];
   const callable =
@@ -250,31 +258,26 @@ export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel
       continue;
     }
     messages.push(reply as BaseMessage);
+    loadedBefore = new Set(loaded);
     for (const call of calls) {
-      const script = call.name === runScript?.tool.name ? runScript : undefined;
-      const mcpTool: StructuredToolInterface | undefined =
-        mcpTools.get(call.name) ?? fileTools.get(call.name) ?? script?.tool;
-      if (mcpTool) {
-        const invoke = async () => {
+      // An MCP tool, a built-in file or shell Tool, or run_script.
+      const invocable: StructuredToolInterface | undefined =
+        mcpTools.get(call.name) ?? fileTools.get(call.name) ?? (call.name === runScript?.name ? runScript : undefined);
+      if (invocable) {
+        const invoke = async (): Promise<ToolOutcome> => {
           try {
-            return String(await mcpTool.invoke(call.args));
+            return toolOutcome(await invocable.invoke(call.args));
           } catch (e) {
-            return `Tool error: ${e instanceof Error ? e.message : String(e)}`;
+            return { result: `Tool error: ${e instanceof Error ? e.message : String(e)}` };
           }
         };
-        const result = ctx.trace
+        const outcome = ctx.trace
           ? await ctx.trace.telemetry.toolCall(ctx.trace.span, { name: call.name, id: call.id }, invoke)
           : await invoke();
-        const refused = script !== undefined && script.refusal(call.args) !== undefined;
-        emit({
-          type: "tool-call",
-          step: step.id,
-          tool: call.name,
-          args: call.args,
-          result,
-          ...(refused ? { refused } : {}),
-        });
-        messages.push(new ToolMessage({ content: result, tool_call_id: call.id ?? call.name, name: call.name }));
+        emit({ type: "tool-call", step: step.id, tool: call.name, args: call.args, ...outcome });
+        messages.push(
+          new ToolMessage({ content: outcome.result, tool_call_id: call.id ?? call.name, name: call.name }),
+        );
         continue;
       }
       if (call.name !== "load_skill") {

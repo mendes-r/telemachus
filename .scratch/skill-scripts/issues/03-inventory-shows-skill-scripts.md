@@ -19,5 +19,5 @@ Implemented and merged on `integration/skill-scripts`.
 
 - Every non-executable file directly in `scripts` is reported, including stray ones.
 - On Windows the message still says "not executable", where it means the file has no shebang.
-- Broken links in `scripts` are skipped silently.
+- A broken link directly in `scripts` is an Inventory problem.
 - The Inventory screen's list of Skill Scripts has not been viewed in a browser.

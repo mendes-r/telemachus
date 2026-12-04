@@ -1,9 +1,8 @@
 import { AIMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
-import { readdirSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, symlinkSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { openEngine } from "../../src/engine/index.js";
-import { isExecutableFile, scriptCommand } from "../../src/engine/skill-scripts.js";
+import { isExecutableFile, openEngine, scriptCommand } from "../../src/engine/index.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
@@ -24,6 +23,8 @@ interface Setup {
   files?: Record<string, string>;
   executable?: string[];
   findShell?: () => string | undefined;
+  /** Changes the Workspace before the engine opens it. */
+  prepare?: (dir: string) => void;
 }
 
 async function setup(
@@ -33,6 +34,7 @@ async function setup(
     files = { [`${SCRIPTS}/hello.sh`]: sh("echo hello") },
     executable = Object.keys(files),
     findShell,
+    prepare,
   }: Setup = {},
 ) {
   ws = createFixtureWorkspace(
@@ -50,6 +52,7 @@ ${step}
     },
     { executable },
   );
+  prepare?.(ws.dir);
   const model = new ScriptedChatModel(script);
   const engine = await openEngine({
     workspaceDir: ws.dir,
@@ -80,6 +83,7 @@ it("runs a Required Skill's script on the first Turn, without the shell grant", 
     tool: "run_script",
     args: { skill: "build", script: "hello.sh", args: [] },
     result: "hello\nExit code: 0",
+    exit: "Exit code: 0",
   });
 });
 
@@ -259,6 +263,39 @@ it("on Windows counts a file with a shebang as executable", async () => {
 const AVAILABLE = "    skills: { available: [build] }";
 const load = (name = "build", id = "l1") => call("load_skill", { name }, id);
 
+it("offers and runs a Required and an Available Skill's scripts in a resumed Run", async () => {
+  const after = (skills: string) => `    skills: { required: [build] }
+  - id: after
+    instruction: Finish.
+    model: { name: m }
+    skills: ${skills}
+transitions:
+  - { from: work, to: after, guard: { type: operator-approval } }`;
+  for (const [skills, beforeCall] of [
+    ["{ required: [build] }", []],
+    ["{ available: [build] }", [load()]],
+  ] as const) {
+    ws?.cleanup();
+    const { model, engine, toolResults, start } = await setup(
+      [new AIMessage("worked"), ...beforeCall, run("hello.sh", [], "build", "c2"), new AIMessage("done")],
+      { step: after(skills) },
+    );
+    const paused = await start();
+    expect(paused.status).toBe("paused");
+
+    const record = await (await engine.approveRun(paused.id)).done;
+    expect(record.status).toBe("succeeded");
+    expect(model.calls[1]!.tools).toContain("run_script");
+    expect(toolResults().at(-1)).toBe("hello\nExit code: 0");
+  }
+});
+
+it("reports a missing POSIX shell before a Run whose only scripted skill is Available", async () => {
+  const { engine } = await setup([new AIMessage("done")], { step: AVAILABLE, findShell: () => undefined });
+  await expect(engine.startRun("work", {})).rejects.toMatchObject({ code: "missing-shell" });
+  expect(await engine.listRuns()).toEqual([]);
+});
+
 it("runs an Available Skill's script only once the model has loaded the skill", async () => {
   const { model, toolResults, start } = await setup(
     [run("hello.sh", [], "build", "c1"), load(), run("hello.sh", [], "build", "c2"), new AIMessage("done")],
@@ -276,4 +313,49 @@ it("runs an Available Skill's script only once the model has loaded the skill", 
   expect(after).toBe("hello\nExit code: 0");
   const calls = record.events.filter((e) => e.type === "tool-call");
   expect(calls.map((e) => e.refused ?? false)).toEqual([true, false]);
+});
+
+it("refuses a script asked for in the reply that loads its skill, and says to call it in the next one", async () => {
+  const sameReply = new AIMessage({
+    content: "",
+    tool_calls: [
+      { id: "l1", name: "load_skill", args: { name: "build" }, type: "tool_call" },
+      { id: "c1", name: "run_script", args: { skill: "build", script: "hello.sh" }, type: "tool_call" },
+    ],
+  });
+  const { toolResults, start } = await setup([sameReply, run("hello.sh", [], "build", "c2"), new AIMessage("done")], {
+    step: AVAILABLE,
+  });
+  const record = await start();
+
+  const [, early, later] = toolResults();
+  expect(early).toMatch(/^Refused:.*"build".*next reply/);
+  expect(early).not.toContain("load_skill");
+  expect(later).toBe("hello\nExit code: 0");
+  const calls = record.events.filter((e) => e.type === "tool-call");
+  expect(calls.map((e) => e.refused ?? false)).toEqual([true, false]);
+});
+
+it("refuses a script whose link was retargeted outside the skill's folder after discovery", async () => {
+  const { toolResults, start } = await setup(
+    [
+      // The model is first called after the Run has read the skills.
+      () => {
+        const link = join(ws.dir, SCRIPTS, "alias.sh");
+        unlinkSync(link);
+        symlinkSync(join(ws.dir, "outside.sh"), link);
+        return run("alias.sh");
+      },
+      new AIMessage("done"),
+    ],
+    {
+      files: withHello({ "outside.sh": sh("echo outside") }),
+      executable: [`${SCRIPTS}/hello.sh`, "outside.sh"],
+      prepare: (dir) => symlinkSync("hello.sh", join(dir, SCRIPTS, "alias.sh")),
+    },
+  );
+  const record = await start();
+
+  expect(toolResults()[0]).toMatch(/^Refused:.*alias\.sh.*outside the skill's folder/);
+  expect(record.events).toContainEqual(expect.objectContaining({ tool: "run_script", refused: true }));
 });
