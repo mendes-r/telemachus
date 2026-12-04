@@ -45,6 +45,15 @@ export function InventoryScreen({ onAddStep }: { onAddStep?: () => void }) {
                 </summary>
                 <pre>{s.content}</pre>
               </details>
+              {s.scripts.length > 0 && (
+                <ul aria-label={`Skill Scripts of ${s.name}`}>
+                  {s.scripts.map((script) => (
+                    <li key={script.path}>
+                      Skill Script <code>{script.name}</code>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </li>
           ))}
         </ul>

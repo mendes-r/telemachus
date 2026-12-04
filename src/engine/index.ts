@@ -250,7 +250,9 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
         agentsMd,
         skills,
         mcpServers: mcp.mcpServers,
-        conflicts: [...findConflicts(resources), ...mcp.conflicts].sort((a, b) => a.name.localeCompare(b.name)),
+        conflicts: [...(await findConflicts(workspaceDir, resources)), ...mcp.conflicts].sort((a, b) =>
+          a.name.localeCompare(b.name),
+        ),
         problems,
       };
     }

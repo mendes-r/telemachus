@@ -3,6 +3,7 @@ import { join, resolve, sep } from "node:path";
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import { runProcess } from "./process.js";
+import type { InventoryProblem } from "./resources.js";
 
 /** An executable file directly in a skill's `scripts` folder. */
 export interface SkillScript {
@@ -23,29 +24,40 @@ export async function isExecutableFile(file: string, platform: NodeJS.Platform =
   }
 }
 
-/** The Skill Scripts of the skill in `skillDir` (relative to the Workspace root), sorted by name. */
-export async function readSkillScripts(workspaceDir: string, skillDir: string): Promise<SkillScript[]> {
+/**
+ * The Skill Scripts of the skill in `skillDir` (relative to the Workspace root), sorted by name, and a problem for each
+ * file directly in `scripts` that can't be one.
+ */
+export async function readSkillScripts(
+  workspaceDir: string,
+  skillDir: string,
+): Promise<{ scripts: SkillScript[]; problems: InventoryProblem[] }> {
+  const scripts: SkillScript[] = [];
+  const problems: InventoryProblem[] = [];
   let names: string[];
   let root: string;
   try {
     names = (await readdir(join(workspaceDir, skillDir, "scripts"))).sort();
     root = await realpath(join(workspaceDir, skillDir));
   } catch {
-    return [];
+    return { scripts, problems };
   }
-  const scripts: SkillScript[] = [];
   for (const name of names) {
     const path = `${skillDir}/scripts/${name}`;
     const file = join(workspaceDir, path);
     try {
-      if (!(await realpath(file)).startsWith(root + sep)) continue;
-      if (!(await stat(file)).isFile() || !(await isExecutableFile(file))) continue;
+      if (!(await realpath(file)).startsWith(root + sep))
+        problems.push({ path, message: "not a Skill Script: it resolves outside the skill's folder" });
+      else if (!(await stat(file)).isFile())
+        continue; // helper modules live in subfolders
+      else if (!(await isExecutableFile(file)))
+        problems.push({ path, message: "not a Skill Script: the file is not executable" });
+      else scripts.push({ name, path });
     } catch {
       continue; // a broken link, or a file that vanished mid-scan
     }
-    scripts.push({ name, path });
   }
-  return scripts;
+  return { scripts, problems };
 }
 
 /**
