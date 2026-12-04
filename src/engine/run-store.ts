@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { measurementsOf } from "./measurements.js";
 import type { RunRecord } from "./runs.js";
 
 export const RUNS_DIR = ".telemachus/runs";
@@ -25,7 +26,9 @@ export class RunStore {
   async get(id: string): Promise<RunRecord | undefined> {
     if (!/^[\w-]+$/.test(id)) return undefined;
     try {
-      return JSON.parse(await readFile(join(this.dir, `${id}.json`), "utf8")) as RunRecord;
+      const record = JSON.parse(await readFile(join(this.dir, `${id}.json`), "utf8")) as RunRecord;
+      // Figures are read from the events, so Runs stored before a Step was summed over its Visits read correctly.
+      return { ...record, measurements: measurementsOf(record.events) };
     } catch {
       return undefined;
     }
