@@ -32,8 +32,16 @@ _Avoid_: Revision, release
 One node of a **Workflow**: an instruction, a model, and the skills and **Tools** that are the only ones available while it is active. A skill brings its **Skill Scripts** with it.
 _Avoid_: Node, stage, task, agent
 
+**Visit**:
+One arrival of a **Run** at a **Step** along a **Transition**, or at its start. A loop back to a **Step** is a new Visit.
+_Avoid_: Pass, iteration
+
+**Attempt**:
+One try at a **Step**'s **Output** within a **Visit**. A failed **Guard**, including an **Operator**'s rejection, starts another Attempt, up to the limit the **Designer** sets.
+_Avoid_: Retry, try
+
 **Turn**:
-One model call within a **Step**, plus the tool calls it requested. A **Step** repeats Turns until it produces its **Output** or reaches its Turn limit, which the **Designer** sets for each **Step**. A **Step** that reaches the limit without an **Output** fails the **Run**.
+One model call within an **Attempt**, plus the tool calls it requested. An Attempt repeats Turns until it produces an **Output** or reaches the Turn limit, which the **Designer** sets for each **Step**. An Attempt that reaches the limit without an **Output** fails the **Run**.
 _Avoid_: Iteration, cycle, loop
 
 **Required Skill**:
