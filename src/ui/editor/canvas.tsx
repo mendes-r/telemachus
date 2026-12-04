@@ -25,7 +25,7 @@ import { autoLayout, MAX_CHIPS, skillChips, toolChips, type Chip } from "./step-
 
 export type StepStatus = "not-started" | "running" | "waiting" | "succeeded" | "failed";
 
-const STATUS: Record<StepStatus, { label: string; icon: string }> = {
+export const STATUS: Record<StepStatus, { label: string; icon: string }> = {
   "not-started": {
     label: "Not started",
     icon: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z",
@@ -277,6 +277,10 @@ export function WorkflowCanvas(props: CanvasProps) {
       const size = c.dimensions;
       setSizes((all) => ({ ...all, [c.id]: size }));
     }
+    // Selecting is not editing: a read-only graph reports it too, by keyboard as by mouse.
+    for (const c of changes) {
+      if (c.type === "select" && c.selected) onSelect?.({ step: c.id });
+    }
     if (readOnly || !onChange) return;
     let next = workflow;
     for (const c of changes) {
@@ -288,8 +292,6 @@ export function WorkflowCanvas(props: CanvasProps) {
           steps: next.steps.filter((s) => s.id !== c.id),
           transitions: next.transitions.filter((t) => t.from !== c.id && t.to !== c.id),
         };
-      } else if (c.type === "select" && c.selected) {
-        onSelect?.({ step: c.id });
       }
     }
     if (next !== workflow) onChange(next);
@@ -331,7 +333,7 @@ export function WorkflowCanvas(props: CanvasProps) {
       data-readonly={readOnly}
       // Escape goes back to nothing selected. Captured, or the graph blurs the box and the panel closes.
       onKeyDownCapture={(e) => {
-        if (readOnly || e.key !== "Escape" || !(props.selectedStep || props.selectedTransition)) return;
+        if (!onSelect || e.key !== "Escape" || !(props.selectedStep || props.selectedTransition)) return;
         e.preventDefault();
         e.stopPropagation();
         onSelect?.(null);
@@ -352,7 +354,9 @@ export function WorkflowCanvas(props: CanvasProps) {
         onEdgeClick={readOnly ? undefined : (_, edge) => onSelect?.({ transition: edge.id })}
         nodesDraggable={!readOnly}
         nodesConnectable={!readOnly}
-        elementsSelectable={!readOnly}
+        elementsSelectable={!readOnly || !!onSelect}
+        // A read-only graph's Transitions can't be selected, so they take no focus.
+        edgesFocusable={!readOnly}
         deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]}
         fitView
         fitViewOptions={{ maxZoom: 1 }}
