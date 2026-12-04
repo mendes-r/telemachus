@@ -158,10 +158,15 @@ export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel
   const fileTools = new Map((ctx.fileTools ?? []).map((t) => [t.name, t]));
   // A JSON-output Step answers by calling `extract`, a tool whose arguments are the Output schema,
   // so it can use its declared tools first and its real token usage is reported like any other Step's.
-  // Only skills already in context bring their Skill Scripts.
+  const loaded = new Set<string>();
+  // Only skills already in context bring their Skill Scripts: an Available one does once the model has loaded it.
   const runScript =
-    ctx.scripts && required.some((k) => k.scripts.length > 0)
-      ? createRunScriptTool({ ...ctx.scripts, inContext: () => required })
+    ctx.scripts && [...required, ...available].some((k) => k.scripts.length > 0)
+      ? createRunScriptTool({
+          ...ctx.scripts,
+          inContext: () => [...required, ...available.filter((k) => loaded.has(k.name))],
+          loadable: () => available.filter((k) => !loaded.has(k.name)),
+        })
       : undefined;
   const extractTool =
     step.output.type === "json"
@@ -194,7 +199,6 @@ export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel
         `Your previous Output failed validation against this Step's Output schema:\n${ctx.feedback.errors.map((e) => `- ${e}`).join("\n")}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a corrected Output.`,
       ),
     );
-  const loaded = new Set<string>();
   let output = "";
   let answered = false;
   const usage = { inputTokens: 0, outputTokens: 0 };
@@ -292,7 +296,7 @@ export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel
             loaded.add(skill.name);
             emit({ type: "skill-loaded", step: step.id, skill: skill.name, how: "on-demand" });
           }
-          result = skill.content;
+          result = [skill.content, scriptNames(skill)].filter(Boolean).join("\n\n");
         }
         return result;
       };

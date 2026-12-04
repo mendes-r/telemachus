@@ -3,6 +3,7 @@ import { join, resolve, sep } from "node:path";
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import { runProcess } from "./process.js";
+import type { InventoryProblem } from "./resources.js";
 
 /** An executable file directly in a skill's `scripts` folder. */
 export interface SkillScript {
@@ -23,29 +24,40 @@ export async function isExecutableFile(file: string, platform: NodeJS.Platform =
   }
 }
 
-/** The Skill Scripts of the skill in `skillDir` (relative to the Workspace root), sorted by name. */
-export async function readSkillScripts(workspaceDir: string, skillDir: string): Promise<SkillScript[]> {
+/**
+ * The Skill Scripts of the skill in `skillDir` (relative to the Workspace root), sorted by name, and a problem for each
+ * file directly in `scripts` that can't be one.
+ */
+export async function readSkillScripts(
+  workspaceDir: string,
+  skillDir: string,
+): Promise<{ scripts: SkillScript[]; problems: InventoryProblem[] }> {
+  const scripts: SkillScript[] = [];
+  const problems: InventoryProblem[] = [];
   let names: string[];
   let root: string;
   try {
     names = (await readdir(join(workspaceDir, skillDir, "scripts"))).sort();
     root = await realpath(join(workspaceDir, skillDir));
   } catch {
-    return [];
+    return { scripts, problems };
   }
-  const scripts: SkillScript[] = [];
   for (const name of names) {
     const path = `${skillDir}/scripts/${name}`;
     const file = join(workspaceDir, path);
     try {
-      if (!(await realpath(file)).startsWith(root + sep)) continue;
-      if (!(await stat(file)).isFile() || !(await isExecutableFile(file))) continue;
+      if (!(await realpath(file)).startsWith(root + sep))
+        problems.push({ path, message: "not a Skill Script: it resolves outside the skill's folder" });
+      else if (!(await stat(file)).isFile())
+        continue; // helper modules live in subfolders
+      else if (!(await isExecutableFile(file)))
+        problems.push({ path, message: "not a Skill Script: the file is not executable" });
+      else scripts.push({ name, path });
     } catch {
       continue; // a broken link, or a file that vanished mid-scan
     }
-    scripts.push({ name, path });
   }
-  return scripts;
+  return { scripts, problems };
 }
 
 /**
@@ -91,6 +103,8 @@ export function createRunScriptTool(options: {
   worktreeRoot: string;
   shell: string;
   inContext(): ScriptedSkill[];
+  /** The Step's Available Skills that aren't loaded yet. */
+  loadable(): ScriptedSkill[];
 }) {
   const find = (skill: unknown, script: unknown) =>
     options
@@ -100,7 +114,18 @@ export function createRunScriptTool(options: {
   const refusal = (args: { skill?: unknown; script?: unknown }): string | undefined => {
     if (find(args.skill, args.script)) return undefined;
     const allowed = options.inContext().flatMap((k) => k.scripts.map((s) => `${k.name}: ${s.name}`));
-    return `Refused: "${String(args.script)}" of skill "${String(args.skill)}" is not a Skill Script this Step may call. It may call (skill: script): ${allowed.join(", ") || "none"}.`;
+    const refused = `Refused: "${String(args.script)}" of skill "${String(args.skill)}" is not a Skill Script this Step may call.`;
+    const unloaded = options.loadable().filter((k) => k.scripts.length > 0);
+    // Script names stay hidden until their skill is loaded; the way to recover is to load it.
+    const toLoad = unloaded.some((k) => k.name === args.skill)
+      ? unloaded.filter((k) => k.name === args.skill)
+      : unloaded;
+    const hint =
+      toLoad.length > 0
+        ? `Load a skill with the load_skill tool to call its Skill Scripts: ${toLoad.map((k) => `"${k.name}"`).join(", ")}.`
+        : "";
+    const may = allowed.length > 0 ? `It may call (skill: script): ${allowed.join(", ")}.` : "";
+    return [refused, hint, may || (hint ? "" : "It may call (skill: script): none.")].filter(Boolean).join(" ");
   };
   const runScript = tool(
     async ({ skill, script, args = [] }: { skill: string; script: string; args?: string[] }) => {

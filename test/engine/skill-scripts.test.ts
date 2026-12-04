@@ -255,3 +255,25 @@ it("on Windows counts a file with a shebang as executable", async () => {
   expect(await isExecutableFile(join(ws.dir, "with"), "win32")).toBe(true);
   expect(await isExecutableFile(join(ws.dir, "without"), "win32")).toBe(false);
 });
+
+const AVAILABLE = "    skills: { available: [build] }";
+const load = (name = "build", id = "l1") => call("load_skill", { name }, id);
+
+it("runs an Available Skill's script only once the model has loaded the skill", async () => {
+  const { model, toolResults, start } = await setup(
+    [run("hello.sh", [], "build", "c1"), load(), run("hello.sh", [], "build", "c2"), new AIMessage("done")],
+    { step: AVAILABLE },
+  );
+  const record = await start();
+
+  expect(record.status).toBe("succeeded");
+  expect(model.calls[0]!.tools).toEqual(["load_skill", "run_script"]);
+  expect(String(model.calls[0]!.messages[0]!.content)).not.toContain("hello.sh");
+  const [before, loaded, after] = toolResults();
+  expect(before).toMatch(/^Refused:.*load_skill.*"build"/);
+  expect(before).not.toContain("none");
+  expect(loaded).toMatch(/BUILD-BODY[\s\S]*hello\.sh/);
+  expect(after).toBe("hello\nExit code: 0");
+  const calls = record.events.filter((e) => e.type === "tool-call");
+  expect(calls.map((e) => e.refused ?? false)).toEqual([true, false]);
+});

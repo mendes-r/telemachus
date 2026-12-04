@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import { symlinkSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { openEngine } from "../../src/engine/index.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
@@ -88,5 +90,67 @@ describe("Inventory: skills", () => {
     ws = createFixtureWorkspace({ ".claude/skills/a/SKILL.md": skillMd("a", "A") });
     await (await open()).inventory();
     expect(execFileSync("git", ["status", "--porcelain", "-uall"], { cwd: ws.dir }).toString()).toBe("");
+  });
+});
+
+describe("Inventory: Skill Scripts", () => {
+  const sh = "#!/bin/sh\necho hi\n";
+  const dir = ".claude/skills/build";
+  const build = { [`${dir}/SKILL.md`]: skillMd("build", "Build") };
+
+  it("lists the executable files directly in scripts, leaving subfolders to helpers", async () => {
+    ws = createFixtureWorkspace(
+      { ...build, [`${dir}/scripts/go.sh`]: sh, [`${dir}/scripts/lib/helper.sh`]: sh },
+      { executable: [`${dir}/scripts/go.sh`] },
+    );
+    const { skills, problems } = await (await open()).inventory();
+    expect(skills[0]!.scripts).toEqual([{ name: "go.sh", path: `${dir}/scripts/go.sh` }]);
+    expect(problems).toEqual([]);
+  });
+
+  it("reports a non-executable file directly in scripts as a problem", async () => {
+    ws = createFixtureWorkspace({ ...build, [`${dir}/scripts/notes.txt`]: "notes\n" });
+    const { skills, problems } = await (await open()).inventory();
+    expect(skills[0]!.scripts).toEqual([]);
+    expect(problems).toEqual([{ path: `${dir}/scripts/notes.txt`, message: expect.stringMatching(/not executable/) }]);
+  });
+
+  it("reports a file in scripts that resolves outside the skill's folder as a problem", async () => {
+    ws = createFixtureWorkspace(
+      { ...build, "tools/out.sh": sh, [`${dir}/scripts/go.sh`]: sh },
+      { executable: ["tools/out.sh", `${dir}/scripts/go.sh`] },
+    );
+    symlinkSync(join(ws.dir, "tools/out.sh"), join(ws.dir, `${dir}/scripts/out.sh`));
+    const { skills, problems } = await (await open()).inventory();
+    expect(skills[0]!.scripts.map((s) => s.name)).toEqual(["go.sh"]);
+    expect(problems).toEqual([
+      { path: `${dir}/scripts/out.sh`, message: expect.stringMatching(/outside the skill's folder/) },
+    ]);
+  });
+
+  it("flags copies of a skill with different script names or contents, but not identical ones", async () => {
+    const files: Record<string, string> = {};
+    const copies = (name: string, claude: Record<string, string>, agents: Record<string, string>) => {
+      for (const [location, scripts] of [
+        [".claude/skills", claude],
+        [".agents/skills", agents],
+      ] as const) {
+        files[`${location}/${name}/SKILL.md`] = skillMd(name, name);
+        for (const [file, content] of Object.entries(scripts)) files[`${location}/${name}/scripts/${file}`] = content;
+      }
+    };
+    copies("same", { "go.sh": sh }, { "go.sh": sh });
+    copies("renamed", { "go.sh": sh }, { "run.sh": sh });
+    copies("edited", { "go.sh": sh }, { "go.sh": "#!/bin/sh\necho bye\n" });
+    copies("missing", { "go.sh": sh }, {});
+    ws = createFixtureWorkspace(files, { executable: Object.keys(files).filter((f) => f.includes("/scripts/")) });
+    const { conflicts } = await (await open()).inventory();
+    expect(conflicts).toEqual(
+      ["edited", "missing", "renamed"].map((name) => ({
+        kind: "skill",
+        name,
+        paths: [`.agents/skills/${name}/SKILL.md`, `.claude/skills/${name}/SKILL.md`],
+      })),
+    );
   });
 });
