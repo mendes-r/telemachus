@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { usePopover } from "./use-popover.js";
 import { WorkflowList, type WorkflowListProps } from "./workflow-list.js";
 
 /** "new" opens the list with the name field focused. */
@@ -14,12 +15,8 @@ export function WorkflowSwitcher({
   onCreate,
 }: Omit<WorkflowListProps, "focusNewName"> & { state: SwitcherState; onState: (next: SwitcherState) => void }) {
   const root = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
   const open = state !== "closed";
-  const close = () => {
-    onState("closed");
-    button.current?.focus();
-  };
+  const { button, close, onKeyDown } = usePopover(open, () => onState("closed"));
 
   // Capturing, because the canvas stops pointer events from bubbling.
   useEffect(() => {
@@ -35,12 +32,7 @@ export function WorkflowSwitcher({
     <div
       ref={root}
       className="workflow-switcher"
-      onKeyDown={(e) => {
-        if (!open || e.key !== "Escape") return;
-        // Handled here, so the panel stays open.
-        e.preventDefault();
-        close();
-      }}
+      onKeyDown={onKeyDown}
       onBlur={(e) => {
         if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) onState("closed");
       }}

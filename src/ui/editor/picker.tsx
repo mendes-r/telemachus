@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type RefObject } from "react";
+import { usePopover } from "./use-popover.js";
 
 export interface PickerItem {
   /** The row's name, unique in the picker. */
@@ -40,30 +41,30 @@ export function RowText({ name, line, marker, reason, details }: Omit<PickerItem
 }
 
 /** The [+] button of a part of the Step panel and the searchable list it opens. */
-export function Picker({ label, search, items }: { label: string; search: string; items: PickerItem[] }) {
+export function Picker({
+  label,
+  search,
+  items,
+  buttonRef,
+}: {
+  label: string;
+  search: string;
+  items: PickerItem[];
+  buttonRef: RefObject<HTMLButtonElement | null>;
+}) {
   const [query, setQuery] = useState<string | null>(null);
-  const button = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const open = query !== null;
   useEffect(() => {
     if (open) field.current?.focus();
   }, [open]);
-  const close = () => {
-    setQuery(null);
-    button.current?.focus();
-  };
+  const { button, close, onKeyDown } = usePopover(open, () => setQuery(null));
+  // The part around the picker puts focus on its button too.
+  useImperativeHandle(buttonRef, () => button.current!, [button]);
   const wanted = (query ?? "").trim().toLowerCase();
   const found = items.filter((i) => `${i.name} ${i.line}`.toLowerCase().includes(wanted));
   return (
-    <div
-      className="picker"
-      onKeyDown={(e) => {
-        if (!open || e.key !== "Escape") return;
-        // Handled here, so the panel stays open.
-        e.preventDefault();
-        close();
-      }}
-    >
+    <div className="picker" onKeyDown={onKeyDown}>
       <button
         ref={button}
         type="button"

@@ -59,6 +59,9 @@ const ScriptsMarker = () => (
   </svg>
 );
 
+/** What a chip says without a pointer: how a skill is loaded, and that it has scripts. */
+const spoken = (chip: Chip) => (chip.scripts ? chip.title.replace(/\)$/, ", has scripts)") : chip.title);
+
 /** One row of a Step box: its skills or its Tools as chips. An empty row is not drawn. */
 function ChipRow({ part, chips, onOpen }: { part: StepPart; chips: Chip[]; onOpen?: (part: StepPart) => void }) {
   if (chips.length === 0) return null;
@@ -68,13 +71,18 @@ function ChipRow({ part, chips, onOpen }: { part: StepPart; chips: Chip[]; onOpe
       <span className="chip-row-label">{part}</span>
       <span className="chips" role="list">
         {chips.slice(0, MAX_CHIPS).map((chip) => (
-          <span className="chip" role="listitem" key={chip.label} title={chip.title}>
+          <span className="chip" role="listitem" key={chip.label} title={chip.title} aria-label={spoken(chip)}>
             <span className="chip-text">{chip.label}</span>
             {chip.scripts && <ScriptsMarker />}
           </span>
         ))}
         {hidden.length > 0 && (
-          <span className="chip" role="listitem" title={hidden.map((chip) => chip.title).join(", ")}>
+          <span
+            className="chip"
+            role="listitem"
+            title={hidden.map((chip) => chip.title).join(", ")}
+            aria-label={`+${hidden.length}: ${hidden.map(spoken).join(", ")}`}
+          >
             +{hidden.length}
             {hidden.some((chip) => chip.scripts) && <ScriptsMarker />}
           </span>
@@ -316,7 +324,19 @@ export function WorkflowCanvas(props: CanvasProps) {
   };
 
   return (
-    <div ref={box} className="canvas" aria-label="Workflow canvas" data-readonly={readOnly}>
+    <div
+      ref={box}
+      className="canvas"
+      aria-label="Workflow canvas"
+      data-readonly={readOnly}
+      // Escape goes back to nothing selected. Captured, or the graph blurs the box and the panel closes.
+      onKeyDownCapture={(e) => {
+        if (readOnly || e.key !== "Escape" || !(props.selectedStep || props.selectedTransition)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onSelect?.(null);
+      }}
+    >
       <ReactFlow
         nodes={nodes}
         edges={edges}
