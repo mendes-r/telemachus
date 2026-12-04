@@ -4,11 +4,19 @@
 
 **Blocked by:** 01: A Required Skill's script runs in a Step
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `run_script` is offered to a Step whose only scripted skill is Available
-- [ ] A call before the skill is loaded is refused and recorded as refused
-- [ ] The loaded skill's content is followed by its script names, and the call then runs
-- [ ] A resumed Run offers Skill Scripts the same way
-- [ ] The missing-shell check covers Available Skills with scripts
-- [ ] Engine tests script a model that calls before and after loading
+- [x] `run_script` is offered to a Step whose only scripted skill is Available
+- [x] A call before the skill is loaded is refused and recorded as refused
+- [x] The loaded skill's content is followed by its script names, and the call then runs
+- [x] A resumed Run offers Skill Scripts the same way
+- [x] The missing-shell check covers Available Skills with scripts
+- [x] Engine tests script a model that calls before and after loading
+
+## Comments
+
+Implemented and merged on `integration/skill-scripts`.
+
+- A refusal says which unloaded skill to load with `load_skill`, without naming its scripts.
+- A Run needs a POSIX shell if any Step's Required or Available Skill has a Skill Script, even if that Available Skill is never loaded.
+- The added engine test covers refusal before loading and the call after; the resumed Run and the missing-shell check have no dedicated test for Available Skills.

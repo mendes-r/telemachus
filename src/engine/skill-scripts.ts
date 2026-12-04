@@ -91,6 +91,8 @@ export function createRunScriptTool(options: {
   worktreeRoot: string;
   shell: string;
   inContext(): ScriptedSkill[];
+  /** The Step's Available Skills that aren't loaded yet. */
+  loadable(): ScriptedSkill[];
 }) {
   const find = (skill: unknown, script: unknown) =>
     options
@@ -100,7 +102,18 @@ export function createRunScriptTool(options: {
   const refusal = (args: { skill?: unknown; script?: unknown }): string | undefined => {
     if (find(args.skill, args.script)) return undefined;
     const allowed = options.inContext().flatMap((k) => k.scripts.map((s) => `${k.name}: ${s.name}`));
-    return `Refused: "${String(args.script)}" of skill "${String(args.skill)}" is not a Skill Script this Step may call. It may call (skill: script): ${allowed.join(", ") || "none"}.`;
+    const refused = `Refused: "${String(args.script)}" of skill "${String(args.skill)}" is not a Skill Script this Step may call.`;
+    const unloaded = options.loadable().filter((k) => k.scripts.length > 0);
+    // Script names stay hidden until their skill is loaded; the way to recover is to load it.
+    const toLoad = unloaded.some((k) => k.name === args.skill)
+      ? unloaded.filter((k) => k.name === args.skill)
+      : unloaded;
+    const hint =
+      toLoad.length > 0
+        ? `Load a skill with the load_skill tool to call its Skill Scripts: ${toLoad.map((k) => `"${k.name}"`).join(", ")}.`
+        : "";
+    const may = allowed.length > 0 ? `It may call (skill: script): ${allowed.join(", ")}.` : "";
+    return [refused, hint, may || (hint ? "" : "It may call (skill: script): none.")].filter(Boolean).join(" ");
   };
   const runScript = tool(
     async ({ skill, script, args = [] }: { skill: string; script: string; args?: string[] }) => {
