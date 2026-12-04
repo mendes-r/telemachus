@@ -871,3 +871,27 @@ input[type="radio"] {
 .dock-content > .run-view {
   padding-bottom: 6.5rem;
 }
+
+/* A Run's Tool calls: long arguments and results scroll inside their block instead of lengthening the view. */
+.tool-calls {
+  list-style: none;
+  padding: 0;
+}
+.tool-calls li {
+  margin-bottom: 0.75rem;
+  padding-left: 0.6rem;
+  border-left: 3px solid var(--line);
+}
+.tool-calls li.refused {
+  border-left-color: var(--status-failed);
+}
+.tool-calls p {
+  margin: 0;
+}
+.tool-calls pre {
+  margin: 0.25rem 0 0;
+  max-height: 10rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

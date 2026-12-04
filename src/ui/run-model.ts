@@ -91,6 +91,45 @@ export function reduceRun(events: RunEvent[]): RunModel {
   };
 }
 
+/** One Tool call as the Run view shows it. */
+export interface ToolCall {
+  step: string;
+  tool: string;
+  /** What the Tool was given. For a Skill Script, the arguments passed to the script. */
+  args: unknown;
+  /** Set when the call asked for a Skill Script. */
+  script?: { skill: string; name: string };
+  output: string;
+  /** How a Skill Script ended: its exit code, or what stopped it. Absent if it never ran. */
+  exit?: string;
+  refused: boolean;
+}
+
+/** The file Tools report a refusal only in their result; the engine does not flag it on the event. */
+const FILE_TOOLS = new Set(["read_file", "search", "write_file", "edit_file"]);
+
+function readToolCall({ step, tool, args, result, refused }: Of<"tool-call">): ToolCall {
+  const call: ToolCall = {
+    step,
+    tool,
+    args,
+    output: result,
+    refused: refused === true || (FILE_TOOLS.has(tool) && result.startsWith("Refused:")),
+  };
+  if (tool !== "run_script") return call;
+  // The model chose these, so nothing about their shape is certain.
+  const asked = (args ?? {}) as { skill?: unknown; script?: unknown; args?: unknown };
+  call.script = { skill: String(asked.skill), name: String(asked.script) };
+  call.args = asked.args ?? [];
+  // The result is the script's combined output, then a last line saying how it ended.
+  const lines = result.split("\n");
+  if (!call.refused && /^(Exit code: |Killed by )/.test(lines.at(-1)!)) {
+    call.exit = lines.pop();
+    call.output = lines.join("\n");
+  }
+  return call;
+}
+
 /** What the Run view's tables and lists show, for the whole Run or for one Step. */
 export interface RunDetails {
   visits: Visit[];
@@ -103,6 +142,7 @@ export interface RunDetails {
   total: Measure;
   scores: Of<"step-scored">[];
   skillsLoaded: Of<"skill-loaded">[];
+  toolCalls: ToolCall[];
 }
 
 const ofType = <T extends RunEvent["type"]>(events: RunEvent[], type: T) =>
@@ -129,5 +169,6 @@ export function runDetails(model: RunModel, step: string | null): RunDetails {
     },
     scores: ofType(shown, "step-scored"),
     skillsLoaded: ofType(shown, "skill-loaded"),
+    toolCalls: ofType(shown, "tool-call").map(readToolCall),
   };
 }
