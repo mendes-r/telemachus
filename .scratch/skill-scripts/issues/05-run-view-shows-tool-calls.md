@@ -4,9 +4,17 @@
 
 **Blocked by:** 01: A Required Skill's script runs in a Step
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Each `tool-call` event of a Step is shown in the Run view, live and for a finished Run, with its Tool, arguments and result
-- [ ] A `run_script` call shows its skill, script, arguments, output and exit code
-- [ ] Refused calls are visibly marked as refused
-- [ ] Long results don't swamp the view
+- [x] Each `tool-call` event of a Step is shown in the Run view, live and for a finished Run, with its Tool, arguments and result
+- [x] A `run_script` call shows its skill, script, arguments, output and exit code
+- [x] Refused calls are visibly marked as refused
+- [x] Long results don't swamp the view
+
+## Comments
+
+Implemented and merged on `integration/skill-scripts`.
+
+- Live arrival was not separately watched; live and finished Runs are built from the same Run events.
+- The engine does not flag file Tool refusals on the event, so the UI infers them from a "Refused:" prefix on the result.
+- A Skill Script's exit code is parsed from the last line of the result.

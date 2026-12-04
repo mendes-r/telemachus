@@ -5,7 +5,7 @@ import { api, ApiError, errorMessage } from "./api.js";
 import { withLayout, WorkflowCanvas } from "./editor/canvas.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { usd } from "./format.js";
-import { runDetails } from "./run-model.js";
+import { runDetails, type ToolCall } from "./run-model.js";
 import { useRun, type RunActions } from "./use-run.js";
 import { VersionBadge } from "./version-badge.js";
 
@@ -81,6 +81,37 @@ const row = (label: string, m: Measure) => (
 );
 
 const label = (v: { id: string; visit: number }) => (v.visit > 1 ? `${v.id} (visit ${v.visit})` : v.id);
+
+/** A block of a Tool call. It scrolls past a few lines, and takes focus so the keyboard can scroll it. */
+const block = (caption: string, of: string, text: string) => (
+  <>
+    <small>{caption}</small>
+    <pre aria-label={`${caption} of ${of}`} tabIndex={0}>
+      {text}
+    </pre>
+  </>
+);
+
+function ToolCallItem({ call }: { call: ToolCall }) {
+  const name = call.script ? `${call.script.skill}/${call.script.name}` : call.tool;
+  return (
+    <li className={call.refused ? "refused" : undefined}>
+      <p>
+        {call.step}: <code>{call.tool}</code>
+        {call.script && (
+          <>
+            {" "}
+            skill <code>{call.script.skill}</code>, script <code>{call.script.name}</code>
+          </>
+        )}
+        {call.refused && <strong className="status-failed"> Refused</strong>}
+        {call.exit && <span> {call.exit}</span>}
+      </p>
+      {block("Arguments", name, JSON.stringify(call.args, null, 2) ?? "")}
+      {block(call.script ? "Output" : "Result", name, call.output === "" ? "(no output)" : call.output)}
+    </li>
+  );
+}
 
 /** Follows one Run and renders it. What the Run is doing comes from `useRun`; this only draws it. */
 export function RunView({
@@ -173,6 +204,16 @@ export function RunView({
       </ol>
       <h3>Model activity</h3>
       <pre aria-label="Model activity">{details.activity}</pre>
+      {details.toolCalls.length > 0 && (
+        <>
+          <h3>Tool calls</h3>
+          <ol aria-label="Tool calls" className="tool-calls">
+            {details.toolCalls.map((call, i) => (
+              <ToolCallItem key={i} call={call} />
+            ))}
+          </ol>
+        </>
+      )}
       {details.measured.length > 0 && (
         <table aria-label="Measurements">
           <thead>
