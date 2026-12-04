@@ -83,10 +83,13 @@ const row = (label: string, m: Measure) => (
 const label = (v: { id: string; visit: number }) => (v.visit > 1 ? `${v.id} (visit ${v.visit})` : v.id);
 
 /** A block of a Tool call. It scrolls past a few lines, and takes focus so the keyboard can scroll it. */
-const block = (name: string, text: string) => (
-  <pre aria-label={name} tabIndex={0}>
-    {text}
-  </pre>
+const block = (caption: string, of: string, text: string) => (
+  <>
+    <small>{caption}</small>
+    <pre aria-label={`${caption} of ${of}`} tabIndex={0}>
+      {text}
+    </pre>
+  </>
 );
 
 function ToolCallItem({ call }: { call: ToolCall }) {
@@ -104,8 +107,8 @@ function ToolCallItem({ call }: { call: ToolCall }) {
         {call.refused && <strong className="status-failed"> Refused</strong>}
         {call.exit && <span> {call.exit}</span>}
       </p>
-      {block(`Arguments of ${name}`, JSON.stringify(call.args, null, 2) ?? "")}
-      {block(`Result of ${name}`, call.output === "" ? "(no output)" : call.output)}
+      {block("Arguments", name, JSON.stringify(call.args, null, 2) ?? "")}
+      {block(call.script ? "Output" : "Result", name, call.output === "" ? "(no output)" : call.output)}
     </li>
   );
 }

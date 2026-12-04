@@ -888,8 +888,13 @@ input[type="radio"] {
 .tool-calls p {
   margin: 0;
 }
+.tool-calls small {
+  display: block;
+  margin-top: 0.35rem;
+  color: var(--text-secondary);
+}
 .tool-calls pre {
-  margin: 0.25rem 0 0;
+  margin: 0;
   max-height: 10rem;
   overflow: auto;
   white-space: pre-wrap;
