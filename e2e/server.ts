@@ -8,7 +8,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { openEngine } from "../src/engine/index.js";
 import { createApp } from "../src/server/app.js";
 import { createFixtureWorkspace, fixtureServer } from "../test/support/fixture-workspace.js";
-import { ScriptedChatModel } from "../test/support/scripted-chat-model.js";
+import { ScriptedChatModel, type ScriptItem } from "../test/support/scripted-chat-model.js";
 
 const ws = createFixtureWorkspace(
   {
@@ -50,10 +50,14 @@ transitions:
 // Named by port, so runs side by side don't read each other's Workspace.
 writeFileSync(join(tmpdir(), `telemachus-e2e-workspace-${process.env.PORT ?? 4173}.txt`), ws.dir);
 
-const model = new ScriptedChatModel([new AIMessage("Draft v1"), new AIMessage("published")]);
-const stuck = new ScriptedChatModel([
+// The specs share these models and start any number of Runs, so each reply depends only on what is asked.
+const repeating = (reply: ScriptItem) => new ScriptedChatModel(Array<ScriptItem>(1000).fill(reply));
+const model = repeating(
+  (messages) => new AIMessage(messages.some((m) => String(m.content).includes("Publish.")) ? "published" : "Draft v1"),
+);
+const stuck = repeating(
   new AIMessageChunk({ content: "", tool_calls: [{ name: "extract", args: { title: 42 }, id: "t" }] }),
-]);
+);
 const engine = await openEngine({
   workspaceDir: ws.dir,
   env: { ANTHROPIC_API_KEY: "k" },
