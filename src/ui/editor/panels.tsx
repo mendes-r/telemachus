@@ -47,15 +47,15 @@ function WholeNumberField({
 }
 
 /** A closed section of the Step panel, summarising its value. It opens itself when it gets a problem. */
-function Section({
+export function Section({
   title,
   summary,
-  problem,
+  problem = false,
   children,
 }: {
   title: string;
   summary: string;
-  problem: boolean;
+  problem?: boolean;
   children: ReactNode;
 }) {
   const [state, setState] = useState({ open: problem, problem });
@@ -388,10 +388,13 @@ export function TransitionPanel({
 }
 
 /** Workflow panel: Run Inputs. */
-export function WorkflowPanel({ workflow, onChange }: Props) {
+export function WorkflowPanel({
+  workflow,
+  problems,
+  onChange,
+}: Omit<Props, "inventory"> & { problems: form.DraftProblem[] }) {
   return (
-    <fieldset aria-label="Run Inputs">
-      <legend>Run Inputs</legend>
+    <Section title="Run Inputs" {...form.runInputsSection(workflow, problems)}>
       {workflow.inputs.length === 0 && <p>No Run Inputs declared.</p>}
       {workflow.inputs.map((i, k) => (
         <div key={k} role="group" aria-label={`Run Input ${k + 1}`}>
@@ -429,6 +432,6 @@ export function WorkflowPanel({ workflow, onChange }: Props) {
         </div>
       ))}
       <button onClick={() => onChange(form.addInput(workflow))}>Add Run Input</button>
-    </fieldset>
+    </Section>
   );
 }

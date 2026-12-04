@@ -1,206 +1,205 @@
-import { useState } from "react";
-import { ActionBar, ActionCircle } from "./action-bar.js";
+import { useState, type Dispatch } from "react";
+import { ActionBar } from "./action-bar.js";
 import { Dock } from "./dock.js";
 import { withLayout, WorkflowCanvas } from "./editor/canvas.js";
 import { EmptyState, RunIllustration } from "./empty-state.js";
-import { approvalsLabel } from "./mode-toggle.js";
 import { PerformanceScreen } from "./performance.js";
-import { RunView } from "./run-view.js";
-import type { PendingApproval, WorkflowEntry } from "../engine/index.js";
+import type { PendingApproval as Waiting } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
-import { api, errorMessage } from "./api.js";
+import { ApprovalControls } from "./run/approval-controls.js";
+import { PendingApproval } from "./run/pending-approval.js";
+import { RunsMenu, RunWorkflowSwitcher } from "./run/run-menus.js";
+import type { RunModeAction, RunModeState } from "./run/run-mode-state.js";
+import { RunStep } from "./run/run-step.js";
+import { RunSummary } from "./run/run-summary.js";
+import { StartRun } from "./run/start-run.js";
+import { StepPreview } from "./run/step-preview.js";
+import { useRunBranch } from "./run/use-run-branch.js";
+import { useRun } from "./use-run.js";
 import { useRuns, useWorkflows } from "./use-live-data.js";
-import { VersionBadge } from "./version-badge.js";
 
-function RunForm({ entry, onStarted }: { entry: WorkflowEntry; onStarted: (id: string) => void }) {
-  const decls = entry.workflow?.inputs ?? [];
-  const [values, setValues] = useState<Record<string, string | boolean>>({});
-  const [error, setError] = useState<string | null>(null);
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    const inputs: Record<string, unknown> = {};
-    for (const d of decls) {
-      const v = values[d.name];
-      if (d.type === "boolean") inputs[d.name] = v === true;
-      else if (v !== undefined && v !== "") inputs[d.name] = d.type === "number" ? Number(v) : v;
-    }
-    try {
-      const { id } = await api.runs.start(entry.id, inputs);
-      setError(null);
-      onStarted(id);
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  }
-  return (
-    <form onSubmit={submit} aria-label="Run Inputs">
-      <h3>{entry.workflow?.name}</h3>
-      {decls.map((d) => (
-        <p key={d.name}>
-          <label>
-            {d.name}
-            {d.required ? " *" : ""}{" "}
-            {d.type === "boolean" ? (
-              <input type="checkbox" onChange={(e) => setValues({ ...values, [d.name]: e.target.checked })} />
-            ) : (
-              <input
-                type={d.type === "number" ? "number" : "text"}
-                step="any"
-                required={d.required}
-                onChange={(e) => setValues({ ...values, [d.name]: e.target.value })}
-              />
-            )}
-          </label>
-          {d.description && <small> {d.description}</small>}
-        </p>
-      ))}
-      {error && <p role="alert">{error}</p>}
-      <button type="submit">Start Run</button>
-    </form>
-  );
-}
-
-const svgIcon = (path: string) => (
+const DetailsIcon = (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
-    <path d={path} />
+    <path d="M4 6h16M4 12h16M4 18h10" />
   </svg>
 );
-const StartIcon = svgIcon("M7 4l13 8-13 8z");
-const RunsIcon = svgIcon("M4 6h16M4 12h16M4 18h16");
-const PerformanceIcon = svgIcon("M4 20V10M10 20V4M16 20v-8M22 20H2");
 
-type RunBand = "start" | "runs" | "performance";
-
-/** Run mode: start Runs, follow them, and read Performance, in the same dock as Builder mode. */
+/** Run mode: the Workflow's graph, or a Run's, and one panel that follows the selection, as in Builder mode. */
 export function RunMode({
+  state,
+  dispatch,
   approvals,
   openWorkflowId = null,
   openLayout,
 }: {
-  approvals: PendingApproval[];
-  /** The Workflow open in Builder mode, already selected here. */
+  /** Held by the app, so it survives switching modes. */
+  state: RunModeState;
+  dispatch: Dispatch<RunModeAction>;
+  approvals: Waiting[];
+  /** The Workflow open in Builder mode. */
   openWorkflowId?: string | null;
   /** Where Builder mode has its Steps, saved or not. Positions have no effect on Runs. */
   openLayout?: Workflow["layout"];
 }) {
   const workflows = useWorkflows();
-  const history = useRuns();
-  const [selected, setSelected] = useState<string | null>(openWorkflowId);
-  const [runId, setRunId] = useState<string | null>(null);
-  const [band, setBand] = useState<RunBand | null>(null);
-  const entry = workflows.find((w) => w.id === selected);
-  const shown = entry?.workflow && withLayout(entry.workflow, entry.id === openWorkflowId ? openLayout : undefined);
+  const runs = useRuns();
+  const { workflowId, runId, selection, panelOpen } = state;
+  const [performance, setPerformance] = useState(false);
+  const { model, run, workflow, changedSince, actions, actionError } = useRun(runId);
+  const branch = useRunBranch(runId, model.finished !== undefined);
+  const entry = workflows.find((w) => w.id === workflowId);
 
-  const startPanel = (
-    <>
-      {workflows.length === 0 && <p>No Workflows found under .telemachus/workflows.</p>}
-      <ul>
-        {workflows.map((w) => (
-          <li key={w.id}>
-            {w.valid ? (
-              <button aria-current={w.id === selected} onClick={() => setSelected(w.id)}>
-                {w.workflow?.name ?? w.id}
-              </button>
-            ) : (
-              <span>
-                {w.id} (not runnable: {w.problems?.join("; ")})
-              </span>
-            )}
-          </li>
-        ))}
-      </ul>
-      {runId && shown && <WorkflowCanvas workflow={shown} readOnly />}
-      {entry?.valid && (
-        <RunForm
-          key={entry.id}
-          entry={entry}
-          onStarted={(id) => {
-            setRunId(id);
-            setBand(null);
-          }}
+  // With a Run open, the graph is the Workflow the Run used, never the file as it is now.
+  const used = runId ? workflow : entry?.workflow;
+  const drawn = used && withLayout(used, workflowId === openWorkflowId ? openLayout : undefined);
+  const name = (runId ? run?.workflowName : entry?.workflow?.name) ?? workflowId ?? "";
+  const selectedStep = used?.steps.find((s) => s.id === selection?.step);
+
+  const openRun = (id: string, of: string) => {
+    setPerformance(false);
+    dispatch({ type: "open-run", runId: id, workflowId: of });
+  };
+
+  // One component for each state of the panel.
+  const panel = runId ? (
+    // Keyed by the Run, so folds and fields don't carry over to another.
+    <div key={runId}>
+      {model.pending && <PendingApproval pending={model.pending} />}
+      {selection ? (
+        <RunStep key={selection.step} model={model} selection={selection} />
+      ) : (
+        <RunSummary
+          name={name}
+          run={run}
+          model={model}
+          branch={branch}
+          onSelect={(next) => dispatch({ type: "select", selection: next })}
         />
       )}
-    </>
-  );
-
-  const runsPanel = (
-    <>
-      <section aria-label="Pending approvals" className="pinned">
-        <h3>Pending approvals</h3>
-        {approvals.length === 0 && <p>No Runs are waiting for you.</p>}
-        <ul>
-          {approvals.map((a) => (
-            <li key={a.runId}>
-              <button onClick={() => setRunId(a.runId)}>
-                {a.workflowName}: approve Step {a.step}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <section aria-label="Run history">
-        <h3>Run history</h3>
-        {history.length === 0 && <p>No Runs yet.</p>}
-        <ul>
-          {history.map((r) => (
-            <li key={r.id}>
-              <button onClick={() => setRunId(r.id)}>
-                {r.workflowName} {r.startedAt} {r.status}
-              </button>{" "}
-              <VersionBadge run={r} /> <code>{JSON.stringify(r.inputs)}</code>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </>
+    </div>
+  ) : selectedStep ? (
+    <StepPreview step={selectedStep} />
+  ) : entry?.valid ? (
+    <StartRun
+      key={entry.id}
+      entry={entry}
+      values={state.inputs[entry.id] ?? {}}
+      onFill={(values) => dispatch({ type: "fill", workflowId: entry.id, values })}
+      onStarted={(id) => openRun(id, entry.id)}
+    />
+  ) : (
+    <p>{entry ? `Not runnable: ${entry.problems?.join("; ")}` : "No Workflow chosen"}</p>
   );
 
   return (
-    <div className="dock-layout">
+    // The Performance page takes the full width. What it hides stays mounted, so a typed comment survives the visit.
+    <div className={performance ? "dock-layout on-performance" : "dock-layout"}>
       <div className="dock-content">
-        {runId ? (
-          <RunView key={runId} runId={runId} openWorkflowId={openWorkflowId} openLayout={openLayout} />
-        ) : (
-          <section aria-label="Run view">
-            {entry && shown ? (
-              <WorkflowCanvas key={entry.id} workflow={shown} readOnly />
-            ) : (
+        <section aria-label="Run view">
+          {performance ? (
+            <section className="performance-page" aria-label="Performance">
+              <h2>Performance</h2>
+              <PerformanceScreen />
+            </section>
+          ) : drawn ? (
+            <WorkflowCanvas
+              key={runId ?? workflowId}
+              workflow={drawn}
+              readOnly
+              stepStatus={
+                runId
+                  ? Object.fromEntries(
+                      drawn.steps.map((s) => [s.id, model.stepStatus[s.id] ?? ("not-started" as const)]),
+                    )
+                  : undefined
+              }
+              selectedStep={selection?.step}
+              onSelect={(next) => dispatch({ type: "select", selection: next?.step ? { step: next.step } : null })}
+            />
+          ) : (
+            !runId && (
               <EmptyState
                 illustration={<RunIllustration />}
                 title="No Run selected"
                 action="Start a Run"
-                onAction={() => setBand("start")}
+                onAction={() => dispatch({ type: "panel", open: true })}
               />
+            )
+          )}
+          {!performance && changedSince && (
+            <p role="status" className="canvas-note">
+              The Workflow file has changed since this Run started. The graph shows the Workflow the Run used.
+            </p>
+          )}
+          {!performance && runId && workflow === null && (
+            <p className="canvas-note">
+              The Workflow this Run used can't be read back from the Workspace, so its graph is not shown.
+            </p>
+          )}
+          <ActionBar
+            label="Run mode"
+            title={name}
+            beside={
+              <>
+                <RunWorkflowSwitcher
+                  workflows={workflows}
+                  chosen={workflowId}
+                  onChoose={(id) => {
+                    setPerformance(false);
+                    dispatch({ type: "choose", workflowId: id });
+                  }}
+                />
+                <RunsMenu
+                  runs={runs}
+                  approvals={approvals}
+                  workflowId={workflowId}
+                  openRunId={runId}
+                  onOpen={openRun}
+                />
+              </>
+            }
+          >
+            <button type="button" aria-pressed={performance} onClick={() => setPerformance(!performance)}>
+              Performance
+            </button>
+            {runId && run && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPerformance(false);
+                  dispatch({ type: "new-run", workflowId: run.workflowId, inputs: run.inputs });
+                }}
+              >
+                New Run
+              </button>
             )}
-            <ActionBar label="Run actions" title={shown?.name}>
-              {entry?.workflow ? (
-                <ActionCircle label="Run inputs" icon={StartIcon} onClick={() => setBand("start")} />
+          </ActionBar>
+          {runId && (
+            <ActionBar key={runId} label="Run actions">
+              {model.finished ? (
+                !branch.discarded && (
+                  <button type="button" className="action-pill" onClick={() => void branch.discard()}>
+                    Discard branch
+                  </button>
+                )
+              ) : model.pending ? (
+                <ApprovalControls actions={actions} />
+              ) : model.phase === "live" || model.phase === "paused" ? (
+                // A pause with an Output pending is handled above. Any other has nothing to approve; it can be cancelled.
+                <button type="button" className="action-pill" onClick={() => void actions.cancel()}>
+                  Cancel Run
+                </button>
               ) : null}
+              {actionError && <span role="alert">{actionError}</span>}
             </ActionBar>
-          </section>
-        )}
+          )}
+        </section>
       </div>
       <Dock
-        bands={[
-          { id: "start", label: "Start Run", icon: StartIcon, panel: startPanel },
-          {
-            id: "runs",
-            label: "Runs",
-            icon: RunsIcon,
-            badge: approvals.length,
-            badgeLabel: approvalsLabel(approvals.length),
-            panel: runsPanel,
-          },
-          {
-            id: "performance",
-            label: "Performance",
-            icon: PerformanceIcon,
-            openWidth: "wide",
-            panel: <PerformanceScreen />,
-          },
-        ]}
-        openId={band}
-        onChange={setBand}
+        bands={[{ id: "details", label: "Details", icon: DetailsIcon, panel }]}
+        openId={panelOpen ? "details" : null}
+        // Esc must not close a panel that is hidden.
+        onChange={(id) => !performance && dispatch({ type: "panel", open: id !== null })}
       />
     </div>
   );
