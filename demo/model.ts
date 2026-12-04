@@ -61,16 +61,18 @@ export class DemoModel extends BaseChatModel {
       return call("write_file", { path: "RELEASE_NOTES.md", content: output("draft").trim() + "\n" });
     }
     if (all.includes("REVIEW the draft")) {
-      const ok = /## Breaking changes/.test(output("draft"));
+      if (!toolResult) {
+        const draft = output("draft").trim();
+        return call("run_script", { skill: "release-style", script: "check-sections.sh", args: [draft] });
+      }
+      const result = text(toolResult);
+      const ok = /Exit code: 0$/.test(result);
+      const missing = [...result.matchAll(/^MISSING {2}(.*)$/gm)].map((m) => `"${m[1]}"`).join(", ");
       return call(
         "extract",
         ok
           ? { verdict: "pass", feedback: "Follows the house style.", next: "remember" }
-          : {
-              verdict: "revise",
-              feedback: 'Missing the required "## Breaking changes" section. Add it, even if it is "None".',
-              next: "draft",
-            },
+          : { verdict: "revise", feedback: `Missing required sections: ${missing}. Add them.`, next: "draft" },
       );
     }
     // draft

@@ -19,7 +19,7 @@ steps:
     reads: [gather]
   - id: review
     instruction: >-
-      REVIEW the draft against the release-style skill. Choose next: "draft" to
+      REVIEW the draft against the release-style skill, using its check script. Choose next: "draft" to
       send it back with feedback, or "remember" if it is ready.
     model: { name: demo-reviewer }
     skills: { required: [release-style] }
