@@ -81,7 +81,9 @@ export function skillsReader(location: string): ResourceReader {
         const { data, error } = parseFrontmatter(content);
         if (error) problems.push({ path, message: error });
         else if (!data.name) problems.push({ path, message: "frontmatter has no name" });
-        else
+        else {
+          const skillScripts = await readSkillScripts(workspaceDir, `${location}/${dir}`);
+          problems.push(...skillScripts.problems);
           resources.push({
             kind: "skill",
             name: data.name,
@@ -89,8 +91,9 @@ export function skillsReader(location: string): ResourceReader {
             location,
             path,
             content,
-            scripts: await readSkillScripts(workspaceDir, `${location}/${dir}`),
+            scripts: skillScripts.scripts,
           });
+        }
       }
       return { resources, problems };
     },
@@ -101,10 +104,16 @@ export const KNOWN_SKILL_LOCATIONS = [".github/skills", ".claude/skills", ".agen
 
 export const defaultReaders: ResourceReader[] = KNOWN_SKILL_LOCATIONS.map(skillsReader);
 
-const sameDefinition = (a: Resource, b: Resource) => a.description === b.description && a.content === b.content;
+/** What copies of a Resource must share: its definition and, for a skill, its scripts' names and contents. */
+async function definition(workspaceDir: string, r: Resource): Promise<string> {
+  const scripts = await Promise.all(
+    r.scripts.map(async (s) => [s.name, await readFile(join(workspaceDir, s.path), "base64")]),
+  );
+  return JSON.stringify([r.description, r.content, scripts]);
+}
 
 /** Flags names defined differently in more than one place; identical copies are not conflicts. */
-export function findConflicts(resources: Resource[]): InventoryConflict[] {
+export async function findConflicts(workspaceDir: string, resources: Resource[]): Promise<InventoryConflict[]> {
   const byKey = new Map<string, Resource[]>();
   for (const r of resources) {
     const key = `${r.kind}:${r.name}`;
@@ -112,7 +121,9 @@ export function findConflicts(resources: Resource[]): InventoryConflict[] {
   }
   const conflicts: InventoryConflict[] = [];
   for (const group of byKey.values()) {
-    if (group.every((r) => sameDefinition(r, group[0]!))) continue;
+    if (group.length === 1) continue;
+    const definitions = await Promise.all(group.map((r) => definition(workspaceDir, r)));
+    if (new Set(definitions).size === 1) continue;
     conflicts.push({ kind: group[0]!.kind, name: group[0]!.name, paths: group.map((r) => r.path).sort() });
   }
   return conflicts.sort((a, b) => a.name.localeCompare(b.name));

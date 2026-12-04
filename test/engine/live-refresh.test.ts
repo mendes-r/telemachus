@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { openEngine, type Engine, type Inventory } from "../../src/engine/index.js";
 import { createFixtureWorkspace, fixtureServer, type FixtureWorkspace } from "../support/fixture-workspace.js";
@@ -58,6 +58,30 @@ describe("live Inventory refresh", () => {
     await until(() => (latest.inventory?.conflicts.length ?? 0) > 0);
     rmSync(join(ws.dir, ".agents/skills/dup"), { recursive: true });
     await until(() => latest.inventory!.conflicts.length === 0);
+  });
+
+  it("recomputes Skill Scripts, their problems and conflicts as files under scripts change", async () => {
+    const { latest } = await start({
+      ".claude/skills/dup/SKILL.md": skill("dup"),
+      ".agents/skills/dup/SKILL.md": skill("dup"),
+    });
+    const claude = ".claude/skills/dup/scripts/go.sh";
+    const agents = ".agents/skills/dup/scripts/go.sh";
+    const scripts = () => latest.inventory?.skills.flatMap((s) => s.scripts.map((x) => x.path)) ?? [];
+
+    write(claude, "#!/bin/sh\necho one\n");
+    await until(() => latest.inventory?.problems.some((p) => p.path === claude) ?? false);
+    chmodSync(join(ws.dir, claude), 0o755);
+    await until(() => scripts().includes(claude) && latest.inventory!.problems.length === 0);
+
+    write(agents, "#!/bin/sh\necho one\n");
+    chmodSync(join(ws.dir, agents), 0o755);
+    await until(() => scripts().length === 2 && latest.inventory!.conflicts.length === 0);
+    write(agents, "#!/bin/sh\necho two\n");
+    await until(() => latest.inventory!.conflicts.length === 1);
+    rmSync(join(ws.dir, agents));
+    rmSync(join(ws.dir, claude));
+    await until(() => scripts().length === 0 && latest.inventory!.conflicts.length === 0);
   });
 
   it("recomputes MCP needs-setup when the config changes", async () => {
