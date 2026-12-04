@@ -223,6 +223,10 @@ test("a Run pauses at an approval Guard and completes after approval", async ({ 
   await expect(pending).toBeVisible();
   await expect(pending.getByLabel("Output awaiting approval from draft")).toHaveText("Draft v1");
   await expect(page.getByText("Paused at draft")).toBeVisible();
+  // A decision can be refused, so the Run can always be cancelled instead.
+  await expect(
+    page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Cancel Run" }),
+  ).toBeVisible();
   // The mode toggle's badge follows the Run through the server's stream, with no polling.
   await expect(page.getByRole("button", { name: /^Run ?1 pending approval$/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Runs, 1 pending approval" })).toBeVisible();

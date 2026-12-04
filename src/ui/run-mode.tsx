@@ -192,7 +192,7 @@ export function RunMode({
                   </button>
                 )
               ) : model.phase === "live" || model.phase === "paused" ? (
-                // A paused Run can be cancelled too; the decision about its Output is made in the panel.
+                // A paused Run can be cancelled too: a decision can be refused, leaving cancelling as the way out.
                 <button type="button" className="action-pill" onClick={() => void actions.cancel()}>
                   Cancel Run
                 </button>
