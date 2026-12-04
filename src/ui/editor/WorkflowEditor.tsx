@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ActionBar, ActionCircle } from "../action-bar.js";
-import { BuilderIllustration, EmptyState } from "../empty-state.js";
 import { Dock } from "../dock.js";
 import { InventoryScreen } from "../inventory.js";
-import { useInventory } from "../use-live-data.js";
+import { useInventory, useLoadedWorkflows } from "../use-live-data.js";
 import { edgeId, WorkflowCanvas } from "./canvas.js";
 import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
 import type { useWorkflowDocument } from "./use-workflow-document.js";
@@ -34,8 +33,11 @@ type Selection = { step?: string; transition?: string };
 export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocument> }) {
   const { draft } = doc;
   const inventory = useInventory() ?? null;
-  const [band, setBand] = useState<string | null>(null);
-  const [newNameRequest, setNewNameRequest] = useState(0);
+  // With no Workflow open, the Workflows band starts open so one can be chosen or created.
+  const [band, setBand] = useState<string | null>(doc.id ? null : "workflows");
+  // With no Workflows at all, the name field for a new one has focus.
+  const loaded = useLoadedWorkflows();
+  const focusNewName = loaded !== undefined && loaded.length === 0 && !doc.id ? 1 : 0;
 
   // Selection and the delete confirmation belong to one draft: when the draft is replaced by the file's content,
   // or the Workflow is deleted, they start again.
@@ -51,8 +53,9 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
   const setConfirmingDelete = (next: boolean) => setView({ loads: doc.loads, selection, confirmingDelete: next });
   const select = (next: Selection | null) => {
     setSelection(next);
-    // Selecting a Step or Transition opens Details; clicking empty canvas leaves the dock as it is.
-    if (next) setBand("details");
+    // Selecting a Step or Transition opens Details, unless the Inventory is open: it stays open while Resources are
+    // dragged onto Steps. Clicking empty canvas leaves the dock as it is.
+    if (next && band !== "inventory") setBand("details");
   };
 
   // Cmd+S / Ctrl+S saves the open Workflow. The listener always calls the latest save.
@@ -130,17 +133,6 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
     <div className="dock-layout">
       <section aria-label="Workflow editor" className="dock-content">
         <h2>Workflow editor</h2>
-        {!openId && (
-          <EmptyState
-            illustration={<BuilderIllustration />}
-            title="No Workflow open"
-            action="New Workflow"
-            onAction={() => {
-              setBand("workflows");
-              setNewNameRequest((n) => n + 1);
-            }}
-          />
-        )}
         {openId && !draft && <p role="alert">This file cannot be shown on the canvas: {fileProblems.join("; ")}</p>}
         {openId && draft && (
           <WorkflowCanvas
@@ -211,7 +203,7 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
                   await doc.create(name);
                   setBand(null);
                 }}
-                focusNewName={newNameRequest}
+                focusNewName={focusNewName}
               />
             ),
           },

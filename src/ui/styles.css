@@ -232,12 +232,141 @@ code {
 .step-node-part .none {
   color: var(--text-secondary);
 }
-.drag-item {
-  cursor: grab;
+/* Inventory: blocks to drag onto the canvas or a Step. */
+.inventory .block-group {
+  margin-top: 0.9rem;
 }
-.new-step {
+.inventory .block-group h3 {
+  margin: 0 0 0.4rem;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.inventory .block-group.unavailable h3 {
+  opacity: 0.6;
+}
+.block-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.block-grid .none {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.block-item {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  background: var(--work-area);
+  color: var(--text);
+  font-size: 12px;
+  cursor: grab;
+  user-select: none;
+}
+.block-item:active {
+  cursor: grabbing;
+}
+.block-item[data-kind="skill"] {
+  border-left-color: var(--accent);
+}
+.block-item[data-kind="tool"],
+.block-item[data-kind="files"],
+.block-item[data-kind="shell"] {
+  border-left-color: var(--status-succeeded);
+}
+.block-item.new-step {
   width: 100%;
+  justify-content: center;
   border-style: dashed;
+  border-left-width: 1px;
+}
+.inventory-warnings {
+  margin: 1rem 0 0;
+  padding: 0.4rem 0.6rem;
+  list-style: none;
+  border-left: 4px solid var(--status-waiting);
+  background: var(--work-area);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+/* While a skill is dragged, a Step's Skills band splits into a Required half and an Available half. */
+.step-node-part {
+  position: relative;
+}
+.skill-drop-zones {
+  display: none;
+  position: absolute;
+  inset: 0;
+  grid-template-columns: 1fr 1fr;
+}
+:root[data-dragging="skill"] .skill-drop-zones {
+  display: grid;
+}
+.skill-drop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--accent);
+  background: var(--frame);
+  color: var(--accent);
+  font-weight: 600;
+}
+.skill-drop.over {
+  background: var(--accent);
+  color: var(--on-primary);
+}
+
+/* Step details: what the Step has, each with a remove button. */
+.step-resources {
+  border-top: 1px solid var(--line);
+  padding: 0.5rem 0;
+}
+.step-resources h4 {
+  margin: 0 0 0.4rem;
+  font-size: 12px;
+}
+.step-resources ul {
+  list-style: none;
+  margin: 0 0 0.4rem;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.step-resources li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 2px 2px 8px;
+  border: 1px solid var(--border);
+  background: var(--work-area);
+  font-size: 12px;
+}
+.step-resources .none {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.step-resources .tag {
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+button.remove {
+  min-height: 0;
+  height: 20px;
+  width: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  line-height: 1;
 }
 .react-flow__edge-path {
   stroke: var(--accent);
@@ -513,44 +642,6 @@ code {
   outline: 3px solid var(--accent);
 }
 
-/* Empty screens */
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1rem;
-  padding: 2rem 1rem;
-  text-align: center;
-}
-.empty-title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--text);
-}
-.illustration {
-  width: min(120px, 100%);
-  height: auto;
-}
-.illustration .ill-frame {
-  fill: var(--frame-muted);
-}
-.illustration .ill-accent {
-  fill: var(--accent);
-}
-.illustration .ill-primary {
-  fill: var(--primary-fill);
-}
-.illustration .ill-surface {
-  fill: var(--text-secondary);
-}
-.illustration .ill-line {
-  fill: none;
-  stroke: var(--line);
-  stroke-width: 6;
-  stroke-linecap: butt;
-}
-
 /* Form alignment: label above field, every field the full width of its container. */
 .dock-panel label:not(.block),
 .workflow-list label {
@@ -631,7 +722,6 @@ code {
   margin-left: 1.5rem;
   margin-right: 1.5rem;
 }
-.dock-content > .empty-state,
 .dock-content > .run-view {
   margin-top: 1rem;
 }
@@ -845,8 +935,15 @@ input[type="radio"] {
   font-size: 12px;
 }
 .mode-toggle button:hover,
-.mode-toggle button[aria-pressed="true"] {
+.mode-toggle button[aria-pressed="true"],
+.mode-toggle button:disabled {
   background: transparent;
+}
+.mode-toggle button:disabled {
+  /* Dimmed by colour only, so the approvals badge on it stays at full strength. */
+  color: var(--text-secondary);
+  opacity: 1;
+  cursor: not-allowed;
 }
 .mode-toggle button[aria-pressed="true"] {
   color: var(--work-area);
