@@ -16,9 +16,12 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/style.css";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { WorkflowProblem } from "../../engine/validation.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
+import { useInventory } from "../use-live-data.js";
+import { skillOptions } from "./pickers.js";
+import { autoLayout, MAX_CHIPS, skillChips, toolChips, type Chip } from "./step-box.js";
 
 export type StepStatus = "not-started" | "running" | "waiting" | "succeeded" | "failed";
 
@@ -40,46 +43,71 @@ type StepNodeData = {
   label: string;
   instruction: string;
   model: string;
-  skills: string[];
-  tools: string[];
+  skills: Chip[];
+  tools: Chip[];
+  /** Given where the canvas is editable: opens that part of the panel. */
+  onOpenPart?: (part: StepPart) => void;
   problems: string[];
   status?: StepStatus;
 };
 
-const partIcon = (d: string) => (
-  <svg
-    aria-hidden="true"
-    viewBox="0 0 24 24"
-    width="16"
-    height="16"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-  >
-    <path d={d} />
+export type StepPart = "Skills" | "Tools";
+
+const ScriptsMarker = () => (
+  <svg className="chip-scripts" role="img" aria-label="has scripts" viewBox="0 0 24 24" width="11" height="11">
+    <path d="M4 5l7 7-7 7M13 19h7" fill="none" stroke="currentColor" strokeWidth="2.5" />
   </svg>
 );
-const BrainIcon = partIcon(
-  "M12 5a3 3 0 0 0-6 .5A3 3 0 0 0 4 11a3 3 0 0 0 2 5 3 3 0 0 0 6 1zm0 0a3 3 0 0 1 6 .5 3 3 0 0 1 2 5.5 3 3 0 0 1-2 5 3 3 0 0 1-6 1z",
-);
-const BodyIcon = partIcon("M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM5 21v-3a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v3");
-const ToolsIcon = partIcon("M14 7a4 4 0 0 0 5 5l-8 8-3-3 8-8a4 4 0 0 1-2-2zM14 7a4 4 0 0 1 5-4l-2 3 2 2 3-2");
 
-function Part({ label, icon, items }: { label: string; icon: ReactNode; items: string[] }) {
-  return (
-    <div className="step-node-part" role="group" aria-label={label} title={label}>
-      {icon}
-      <ul>
-        {items.length === 0 && <li className="none">No {label.toLowerCase()}</li>}
-        {items.map((x) => (
-          <li key={x}>{x}</li>
+/** One row of a Step box: its skills or its Tools as chips. An empty row is not drawn. */
+function ChipRow({ part, chips, onOpen }: { part: StepPart; chips: Chip[]; onOpen?: (part: StepPart) => void }) {
+  if (chips.length === 0) return null;
+  const hidden = chips.slice(MAX_CHIPS);
+  const content = (
+    <>
+      <span className="chip-row-label">{part}</span>
+      <span className="chips" role="list">
+        {chips.slice(0, MAX_CHIPS).map((chip) => (
+          <span className="chip" role="listitem" key={chip.label} title={chip.title}>
+            <span className="chip-text">{chip.label}</span>
+            {chip.scripts && <ScriptsMarker />}
+          </span>
         ))}
-      </ul>
+        {hidden.length > 0 && (
+          <span className="chip" role="listitem" title={hidden.map((chip) => chip.title).join(", ")}>
+            +{hidden.length}
+            {hidden.some((chip) => chip.scripts) && <ScriptsMarker />}
+          </span>
+        )}
+      </span>
+    </>
+  );
+  return (
+    <div className="step-node-part" role="group" aria-label={part}>
+      {onOpen ? (
+        <button
+          type="button"
+          className="chip-row"
+          onClick={(e: MouseEvent) => {
+            // The box's own click would only select the Step.
+            e.stopPropagation();
+            onOpen(part);
+          }}
+          // Nor must Enter or Space reach the box, which takes them as selecting it.
+          onKeyDown={(e: KeyboardEvent) => {
+            if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+          }}
+        >
+          {content}
+        </button>
+      ) : (
+        <div className="chip-row">{content}</div>
+      )}
     </div>
   );
 }
 
-/** A Step box: its name, then three bands for the brain (skills), the body (model) and the tools (MCP). */
+/** A Step box: its name and model together, then its skills and its Tools. */
 function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
   return (
     <div
@@ -105,6 +133,7 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
           )}{" "}
           {data.label}
         </strong>
+        <div className="step-node-model">{data.model}</div>
         {data.status && (
           <div className={`step-node-status status-${data.status}`}>
             <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
@@ -114,38 +143,13 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
           </div>
         )}
       </div>
-      <Part label="Skills" icon={BrainIcon} items={data.skills} />
-      <Part label="Model" icon={BodyIcon} items={[data.model]} />
-      <Part label="Tools" icon={ToolsIcon} items={data.tools} />
+      <ChipRow part="Skills" chips={data.skills} onOpen={data.onOpenPart} />
+      <ChipRow part="Tools" chips={data.tools} onOpen={data.onOpenPart} />
       <Handle type="source" position={Position.Right} />
     </div>
   );
 }
 const nodeTypes = { step: StepNode };
-
-/** Where a Step is drawn when the file records no position: columns by distance from the first Step. */
-export function autoLayout(wf: Workflow): Record<string, { x: number; y: number }> {
-  const depth = new Map<string, number>();
-  const queue = [wf.steps[0]?.id].filter((x): x is string => !!x);
-  if (queue[0]) depth.set(queue[0], 0);
-  for (let i = 0; i < queue.length; i++) {
-    for (const t of wf.transitions) {
-      if (t.from === queue[i] && !depth.has(t.to)) {
-        depth.set(t.to, depth.get(queue[i]!)! + 1);
-        queue.push(t.to);
-      }
-    }
-  }
-  const rows = new Map<number, number>();
-  const out: Record<string, { x: number; y: number }> = {};
-  for (const s of wf.steps) {
-    const d = depth.get(s.id) ?? Math.max(0, ...depth.values()) + 1;
-    const row = rows.get(d) ?? 0;
-    rows.set(d, row + 1);
-    out[s.id] = { x: d * 340, y: row * 220 };
-  }
-  return out;
-}
 
 /** The Workflow with some Steps drawn elsewhere. */
 export const withLayout = (wf: Workflow, layout: Workflow["layout"]): Workflow =>
@@ -165,6 +169,8 @@ export interface CanvasProps {
   onSelect?: (selection: { step?: string; transition?: string } | null) => void;
   /** The Designer asked for a new Step: with the button, or by dragging from a Step's output dot into empty space. */
   onAddStep?: (drag?: StepDrag) => void;
+  /** The Designer clicked a Step's row of skill or Tool chips. Not offered on a read-only graph. */
+  onOpenPart?: (step: string, part: StepPart) => void;
   /** A Step just added. It is brought into view if it isn't. A new object for each addition. */
   added?: { id: string } | null;
 }
@@ -178,7 +184,12 @@ export interface StepDrag {
 
 /** The Workflow drawn as a graph. The Workflow it is given is the only state; every edit goes out through onChange. */
 export function WorkflowCanvas(props: CanvasProps) {
-  const { workflow, problems = [], readOnly = false, onChange, onSelect, onAddStep, added } = props;
+  const { workflow, problems = [], readOnly = false, onChange, onSelect, onAddStep, onOpenPart, added } = props;
+  const inventory = useInventory();
+  const scripted = useMemo(
+    () => new Set((inventory ? skillOptions(inventory) : []).filter((s) => s.scripts.length).map((s) => s.name)),
+    [inventory],
+  );
   const positions = useMemo(() => ({ ...autoLayout(workflow), ...workflow.layout }), [workflow]);
   // React Flow hides a node until it knows its size. The nodes are rebuilt from the Workflow on every edit, so the
   // sizes it measured are kept here and handed back, or the whole graph blinks while a Step is dragged.
@@ -224,9 +235,10 @@ export function WorkflowCanvas(props: CanvasProps) {
     data: {
       label: s.id,
       instruction: s.instruction,
-      model: s.model.name,
-      skills: [...s.skills.required, ...s.skills.available.map((name) => `${name} (available)`)],
-      tools: s.mcpTools.map((t) => `${t.server}: ${t.tool}`),
+      model: `${s.model.provider} / ${s.model.name}`,
+      skills: skillChips(s, scripted),
+      tools: toolChips(s),
+      onOpenPart: !readOnly && onOpenPart ? (part: StepPart) => onOpenPart(s.id, part) : undefined,
       problems: problems.filter((p) => p.step === s.id).map((p) => p.message),
       status: props.stepStatus?.[s.id],
     },

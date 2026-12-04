@@ -809,3 +809,62 @@ steps:
   await expect(row(skills, "twice")).toContainText("conflict: defined differently in");
   copies.forEach((dir) => rmSync(dir, { recursive: true }));
 });
+
+const anatomy = `name: Anatomy
+steps:
+  - id: full
+    instruction: Do it.
+    model: { provider: anthropic, name: m }
+    skills: { required: [release, c-skill, d-skill], available: [lint] }
+    mcpTools: [{ server: demo, tool: echo }]
+    shell: true
+  - { id: bare, instruction: Do it., model: { name: m } }
+transitions:
+  - { from: full, to: bare, guard: { type: operator-approval } }
+`;
+
+test("a Step box shows name and model, then skill and Tool chips, in both modes", async ({ page }) => {
+  // c-skill and d-skill are missing from the Inventory; release has Skill Scripts.
+  writeFileSync(join(workspaceDir(), ".telemachus/workflows/anatomy.yaml"), anatomy);
+  await page.goto("/");
+  await openWorkflow(page, "Anatomy");
+
+  const full = page.getByTestId("step-full");
+  await expect(full.locator(".step-node-title")).toContainText("full");
+  await expect(full.locator(".step-node-title")).toContainText("anthropic / m");
+  const skills = full.getByRole("group", { name: "Skills" });
+  // Four skills by name: three chips and "+1".
+  await expect(skills.getByRole("listitem")).toHaveText(["c-skill", "d-skill", "lint", "+1"]);
+  // The hidden one has Skill Scripts, so "+1" carries the marker.
+  await expect(skills.getByRole("listitem").last().getByRole("img", { name: "has scripts" })).toBeVisible();
+  await expect(skills.getByRole("img", { name: "has scripts" })).toHaveCount(1);
+  await expect(full.getByRole("group", { name: "Tools" }).getByRole("listitem")).toHaveText(["demo / echo", "Shell"]);
+  await expect(page.getByTestId("step-bare").getByRole("group")).toHaveCount(0);
+
+  // A chip row opens its part of the panel, by mouse and by keyboard.
+  await full.getByRole("button", { name: /^Tools/ }).click();
+  await expect(toolsPart(page)).toBeFocused();
+  await expect(toolsPart(page)).toBeInViewport();
+  await full.getByRole("button", { name: /^Skills/ }).press("Enter");
+  await expect(skillsPart(page)).toBeFocused();
+  await edge(page).click();
+  await expect(edge(page)).toHaveAttribute("aria-expanded", "false");
+  await full.getByRole("button", { name: /^Tools/ }).press("Space");
+  await expect(toolsPart(page)).toBeFocused();
+  await expect(edge(page)).toHaveAttribute("aria-expanded", "true");
+
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  // Run mode already shows the open Workflow.
+  await expect(page.getByRole("region", { name: "Workflow editor" })).toHaveCount(0);
+  await expect(full.getByRole("group", { name: "Skills" })).toBeVisible();
+  await expect(full.getByRole("button")).toHaveCount(0);
+
+  // A Run's graph uses the same box, with each Step's status.
+  await page.getByRole("button", { name: "Start Run", exact: true }).click();
+  await page.getByRole("button", { name: "Approved" }).click();
+  await page.getByRole("form", { name: "Run Inputs" }).getByRole("button", { name: "Start Run" }).click();
+  const draft = page.getByRole("region", { name: "Run view" }).getByTestId("step-draft");
+  await expect(draft).toContainText("anthropic / m");
+  // The scripted model is shared by the specs, so which status it ends on is not this test's concern.
+  await expect(draft).toContainText(/Succeeded|Failed|Waiting for approval/);
+});

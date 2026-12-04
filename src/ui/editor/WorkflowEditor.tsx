@@ -3,7 +3,7 @@ import { ActionBar, ActionCircle } from "../action-bar.js";
 import { BuilderIllustration, EmptyState } from "../empty-state.js";
 import { Dock } from "../dock.js";
 import { useInventory } from "../use-live-data.js";
-import { edgeId, WorkflowCanvas, type StepDrag } from "./canvas.js";
+import { edgeId, WorkflowCanvas, type StepDrag, type StepPart } from "./canvas.js";
 import { addStep, addStepAfter, draftProblems, saveBlocker, sectionsWithProblems } from "./form-state.js";
 import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
 import type { useWorkflowDocument } from "./use-workflow-document.js";
@@ -62,6 +62,16 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
   useEffect(() => {
     if (added) stepFields.current?.focus();
   }, [added]);
+
+  // A chip row on the canvas was clicked: its part of the panel takes focus, which also scrolls it into view.
+  const [asked, setAsked] = useState<{ part: StepPart } | null>(null);
+  const openPart = (step: string, part: StepPart) => {
+    select({ step });
+    setAsked({ part });
+  };
+  useEffect(() => {
+    if (asked) stepFields.current?.querySelector<HTMLElement>(`section[aria-label="${asked.part}"]`)?.focus();
+  }, [asked]);
 
   // Cmd+S / Ctrl+S saves the open Workflow. The listener always calls the latest save.
   const saveRef = useRef(doc.save);
@@ -169,6 +179,7 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
             onChange={doc.edit}
             onSelect={select}
             onAddStep={add}
+            onOpenPart={openPart}
             added={added}
           />
         )}
