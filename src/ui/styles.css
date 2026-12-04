@@ -949,3 +949,33 @@ input[type="radio"] {
   --work-area: var(--frame);
   --surface: var(--frame-muted);
 }
+
+/* The Step panel: Skills and Tools as parts, the rest folded under one-line summaries. */
+.step-part {
+  margin: 0 0 0.75rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+.step-section {
+  border-top: 1px solid var(--line);
+  padding: 0.4rem 0;
+}
+.step-section > summary {
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.step-section > summary span {
+  margin-left: 0.5rem;
+  color: var(--text-secondary);
+}
+.step-section > summary .summary-problem {
+  color: var(--status-failed);
+}
+.step-section[open] > summary {
+  margin-bottom: 0.5rem;
+}
+.dock-panel textarea {
+  max-width: 100%;
+}

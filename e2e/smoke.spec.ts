@@ -12,6 +12,13 @@ const panel = (page: Page) => page.getByRole("region", { name: "Details panel" }
 /** The panel's thin edge, which also heads it when open. */
 const edge = (page: Page) => page.getByRole("button", { name: "Details", exact: true });
 
+/** The Step panel's Name field: the Step id. */
+const stepName = (page: Page) => panel(page).getByRole("textbox", { name: "Name", exact: true });
+/** One of the Step panel's folded sections. */
+const section = (page: Page, name: "Output" | "Reads" | "Limits" | "Evals") =>
+  panel(page).getByRole("group", { name, exact: true });
+const unfold = (page: Page, name: Parameters<typeof section>[1]) => section(page, name).locator("summary").click();
+
 async function createWorkflow(page: Page, name: string) {
   await switcher(page).click();
   await page.getByLabel("New Workflow name").fill(name);
@@ -100,7 +107,7 @@ test("a Step id can be cleared and retyped, and a taken id says why it isn't app
   await addStep(page);
   await page.getByTestId("step-step-1").click();
 
-  const id = page.getByLabel("Step id");
+  const id = stepName(page);
   await id.fill("");
   await expect(page.getByText("A Step id can't be empty.")).toBeVisible();
   await expect(page.getByTestId("step-step-1")).toBeVisible();
@@ -123,6 +130,7 @@ test("a Step's Turn limit and attempts can be cleared, retyped and saved to the 
   await page.goto("/");
   await createWorkflow(page, "Limits");
   await page.getByTestId("step-step-1").click();
+  await unfold(page, "Limits");
 
   const turns = page.getByLabel("Maximum Turns");
   await expect(turns).toHaveValue("25");
@@ -155,14 +163,17 @@ test("each Step shows its own JSON schema, not the one last typed for another", 
   await addStep(page);
 
   await page.getByTestId("step-step-1").click();
+  await unfold(page, "Output");
   await page.getByLabel("Output type").selectOption("json");
   await page.getByRole("textbox", { name: "JSON schema" }).fill('{"type":"object","title":"First"}');
 
   await page.getByTestId("step-step-2").click();
+  await unfold(page, "Output");
   await page.getByLabel("Output type").selectOption("json");
   await expect(page.getByRole("textbox", { name: "JSON schema" })).not.toHaveValue(/First/);
 
   await page.getByTestId("step-step-1").click();
+  await unfold(page, "Output");
   await expect(page.getByRole("textbox", { name: "JSON schema" })).toHaveValue(/First/);
 });
 
@@ -225,6 +236,7 @@ test("an Eval id can be cleared and retyped, and a taken id says why it isn't ap
   await createWorkflow(page, "Evaluator");
   await addStep(page);
   await page.getByTestId("step-step-1").click();
+  await unfold(page, "Evals");
   await page.getByRole("button", { name: "Add Eval" }).click();
   await page.getByRole("button", { name: "Add Eval" }).click();
 
@@ -351,10 +363,10 @@ test("one panel follows the selection and collapses to a thin edge", async ({ pa
   const width = async () => (await dock.boundingBox())!.width;
 
   await page.getByTestId("step-a").click();
-  await expect(panel(page).getByLabel("Step id")).toHaveValue("a");
+  await expect(stepName(page)).toHaveValue("a");
   await expect.poll(width).toBe(360);
   await page.getByTestId("step-b").click();
-  await expect(panel(page).getByLabel("Step id")).toHaveValue("b");
+  await expect(stepName(page)).toHaveValue("b");
   await page.locator(".react-flow__edge").click();
   await expect(panel(page).getByRole("group", { name: "Guard" })).toBeVisible();
 
@@ -372,7 +384,7 @@ test("one panel follows the selection and collapses to a thin edge", async ({ pa
   await expect(panel(page)).toBeVisible();
   await edge(page).click();
   await page.getByTestId("step-a").click();
-  await expect(panel(page).getByLabel("Step id")).toHaveValue("a");
+  await expect(stepName(page)).toHaveValue("a");
 });
 
 test("a Transition's Guard is one choice of three", async ({ page }) => {
@@ -437,4 +449,109 @@ test("the Workflow switcher is worked by keyboard", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect(list).toHaveCount(0);
   await expect(switcher(page)).toBeFocused();
+});
+
+test("a Step shows its body, then Skills and Tools, then closed sections that summarise their values", async ({
+  page,
+}) => {
+  writeFileSync(
+    join(workspaceDir(), ".telemachus/workflows/anatomy.yaml"),
+    `name: Anatomy
+steps:
+  - { id: a, instruction: A., model: { name: m } }
+  - id: b
+    instruction: B.
+    model: { name: m }
+    reads: [a]
+    output: { type: json, schema: { type: object } }
+    maxTurns: 7
+    onExhausted: pause
+    evals: [{ id: tone, type: judge, rubric: Polite., model: { name: m } }]
+transitions:
+  - { from: a, to: b }
+`,
+  );
+  await page.goto("/");
+  await openWorkflow(page, "Anatomy");
+  await page.getByTestId("step-b").click();
+
+  const parts = [
+    stepName(page),
+    panel(page).getByRole("combobox", { name: "Provider" }),
+    panel(page).getByRole("textbox", { name: "Model name" }),
+    panel(page).getByRole("textbox", { name: "Instruction" }),
+    panel(page).getByRole("region", { name: "Skills", exact: true }),
+    panel(page).getByRole("region", { name: "Tools", exact: true }),
+    section(page, "Output"),
+    section(page, "Reads"),
+    section(page, "Limits"),
+    section(page, "Evals"),
+  ];
+  const tops: number[] = [];
+  for (const part of parts) tops.push((await part.boundingBox())!.y);
+  expect(tops).toEqual([...tops].sort((x, y) => x - y));
+
+  await expect(section(page, "Output").locator("summary")).toHaveText("Output JSON");
+  await expect(section(page, "Reads").locator("summary")).toHaveText("Reads a");
+  await expect(section(page, "Limits").locator("summary")).toHaveText("Limits 3 attempts, 7 Turns, then pause");
+  await expect(section(page, "Evals").locator("summary")).toHaveText("Evals tone");
+  for (const name of ["Output", "Reads", "Limits", "Evals"] as const)
+    await expect(section(page, name)).not.toHaveAttribute("open");
+
+  // By keyboard; and the summary follows what is edited.
+  await section(page, "Limits").locator("summary").press("Enter");
+  await page.getByLabel("Maximum attempts").fill("1");
+  await expect(section(page, "Limits").locator("summary")).toHaveText("Limits 1 attempt, 7 Turns, then pause");
+
+  await page.getByTestId("step-a").click();
+  await expect(section(page, "Limits")).not.toHaveAttribute("open");
+  await expect(section(page, "Output").locator("summary")).toHaveText("Output Text");
+  await expect(section(page, "Reads").locator("summary")).toHaveText("Reads None");
+  await expect(section(page, "Evals").locator("summary")).toHaveText("Evals None");
+});
+
+test("a section with a validation problem opens itself", async ({ page }) => {
+  writeFileSync(
+    join(workspaceDir(), ".telemachus/workflows/problematic.yaml"),
+    `name: Problematic
+# The long edge label would cover b if the two sat side by side.
+layout: { a: { x: 0, y: 0 }, b: { x: 0, y: 300 } }
+steps:
+  - { id: a, instruction: A., model: { name: m }, reads: [b] }
+  - { id: b, instruction: B., model: { name: m } }
+transitions:
+  - { from: a, to: b, guard: { type: output-schema } }
+`,
+  );
+  await page.goto("/");
+  await openWorkflow(page, "Problematic");
+  await page.getByTestId("step-a").click();
+  await expect(section(page, "Reads")).toHaveAttribute("open");
+  await expect(section(page, "Output")).toHaveAttribute("open");
+  await expect(section(page, "Limits")).not.toHaveAttribute("open");
+  // It can still be closed.
+  await unfold(page, "Reads");
+  await expect(section(page, "Reads")).not.toHaveAttribute("open");
+
+  await page.getByTestId("step-b").click();
+  await expect(section(page, "Reads")).not.toHaveAttribute("open");
+
+  await unfold(page, "Evals");
+  await page.getByRole("button", { name: "Add Eval" }).click();
+  await page.getByLabel("Rubric").fill("");
+  await page.getByTestId("step-a").click();
+  await page.getByTestId("step-b").click();
+  await expect(section(page, "Evals")).toHaveAttribute("open");
+});
+
+test("a new Step has an empty instruction, reported as a validation problem until filled", async ({ page }) => {
+  await page.goto("/");
+  await createWorkflow(page, "Blank");
+  await addStep(page);
+  const problems = page.getByRole("list", { name: "Validation problems" });
+  await expect(problems).toContainText('Step "step-2" has no instruction.');
+  await page.getByTestId("step-step-2").click();
+  await expect(page.getByLabel("Instruction")).toHaveValue("");
+  await page.getByLabel("Instruction").fill("Do it.");
+  await expect(problems.getByText("has no instruction")).toHaveCount(0);
 });
