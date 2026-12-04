@@ -59,6 +59,8 @@ export interface Inventory {
 export interface RunWorkflow {
   /** The Workflow the Run used, or null when it can't be read back from the Workspace's history. */
   workflow: Workflow | null;
+  /** Why it can't be read back; set only when `workflow` is null. */
+  reason?: string;
   /** True when the Workflow file has changed since the Run started: edited, committed over, or deleted. */
   changedSince: boolean;
 }
@@ -342,12 +344,14 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     runWorkflow: async (id) => {
       const record = await runs.get(id);
       if (!record) return undefined;
-      const { workflow, file } = await readRunWorkflow(git, record);
+      const read = await readRunWorkflow(git, record);
+      const { workflow, file } = read;
+      const shown = read.workflow ? { workflow } : { workflow, reason: read.reason };
       // A Draft's snapshot has no file to compare with.
-      if (!file) return { workflow, changedSince: false };
+      if (!file) return { ...shown, changedSince: false };
       // Deleted, edited or committed over since: the graph still shows what the Run used, and says so.
       const now = await git.workflowVersion(file);
-      return { workflow, changedSince: now.draft || now.version !== record.workflowVersion };
+      return { ...shown, changedSince: now.draft || now.version !== record.workflowVersion };
     },
     listRuns: () => runs.list(),
     onRunsChange(listener) {

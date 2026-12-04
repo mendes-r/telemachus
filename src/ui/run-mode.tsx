@@ -47,7 +47,7 @@ export function RunMode({
   const runs = useRuns();
   const { workflowId, runId, selection, panelOpen } = state;
   const [performance, setPerformance] = useState(false);
-  const { model, run, workflow, changedSince, actions, actionError } = useRun(runId);
+  const { model, run, workflow, unreadable, changedSince, actions, actionError } = useRun(runId);
   const branch = useRunBranch(runId, model.finished !== undefined);
   const entry = workflows.find((w) => w.id === workflowId);
   // The rejection comment being typed, for the Run it is typed on. Held here because a collapsed panel is unmounted.
@@ -81,6 +81,17 @@ export function RunMode({
           onComment={(comment) => setTyped({ runId, comment })}
           error={actionError}
         />
+      )}
+      {unreadable && (
+        <>
+          <p role="note">The Workflow this Run used can't be read back, so its graph is not shown: {unreadable}.</p>
+          {/* With no graph there is no empty canvas to click, so the way back to the Run is here. */}
+          {selection && (
+            <button type="button" className="link" onClick={() => dispatch({ type: "select", selection: null })}>
+              Back to the Run
+            </button>
+          )}
+        </>
       )}
       {transitionPanel ? (
         transitionPanel
@@ -165,14 +176,9 @@ export function RunMode({
               />
             )
           )}
-          {!performance && changedSince && (
+          {!performance && changedSince && workflow && (
             <p role="status" className="canvas-note">
               The Workflow file has changed since this Run started. The graph shows the Workflow the Run used.
-            </p>
-          )}
-          {!performance && runId && workflow === null && (
-            <p className="canvas-note">
-              The Workflow this Run used can't be read back from the Workspace, so its graph is not shown.
             </p>
           )}
           <ActionBar

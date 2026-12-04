@@ -102,6 +102,10 @@ it("refuses a decision, with the reason, when the Run's Workflow can't be read b
     code: "cannot-resume",
     message: expect.stringContaining("Workflow Version 0123456 is not in the Workspace's git history"),
   };
+  expect(await engine.runWorkflow(paused.id)).toMatchObject({
+    workflow: null,
+    reason: "Workflow Version 0123456 is not in the Workspace's git history",
+  });
   await expect(engine.approveRun(paused.id)).rejects.toMatchObject(refusal);
   await expect(engine.rejectRun(paused.id, "no")).rejects.toMatchObject(refusal);
   expect(await engine.getRun(paused.id)).toMatchObject({ status: "paused", pendingApproval: { step: "draft" } });
