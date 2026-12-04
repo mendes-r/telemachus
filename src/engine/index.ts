@@ -24,7 +24,7 @@ export { loadWorkspaceEnv, createChatModel } from "./providers.js";
 export { EngineError, type EngineErrorCode } from "./runs.js";
 export type { Measure, Measurements, ModelPrice, Pricing } from "./measurements.js";
 export type { Performance, RunPerformance, StepPerformance } from "./performance.js";
-export type { RunEvent, RunHandle, RunRecord } from "./runs.js";
+export type { RecordedSkill, RunEvent, RunHandle, RunRecord } from "./runs.js";
 export type { WorkflowEntry } from "./workflows.js";
 export type { ProblemRule, ValidationResult, WorkflowProblem } from "./validation.js";
 

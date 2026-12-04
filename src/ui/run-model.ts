@@ -141,6 +141,7 @@ export interface RunDetails {
   total: Measure;
   scores: Of<"step-scored">[];
   skillsLoaded: Of<"skill-loaded">[];
+  skillsRefused: Of<"skill-refused">[];
   toolCalls: ToolCall[];
   /** The earlier Attempts: each rejected Output and why. */
   rejected: RejectedOutput[];
@@ -192,6 +193,7 @@ export function runDetails(model: RunModel, step: string | null, visit?: number)
     total,
     scores: ofType(shown, "step-scored"),
     skillsLoaded: ofType(shown, "skill-loaded"),
+    skillsRefused: ofType(shown, "skill-refused"),
     toolCalls: ofType(shown, "tool-call").map(readToolCall),
     rejected: rejectedOutputs(model.events).filter(
       (r) => (!step || r.step === step) && (visit === undefined || r.visit === visit),

@@ -12,6 +12,7 @@ import type { RunModeAction, RunModeState } from "./run/run-mode-state.js";
 import { RunStep } from "./run/run-step.js";
 import { RunSummary } from "./run/run-summary.js";
 import { RunTransition } from "./run/run-transition.js";
+import { scriptedSkills } from "./run/skill-details.js";
 import { StartRun } from "./run/start-run.js";
 import { StepPreview } from "./run/step-preview.js";
 import { useRunBranch } from "./run/use-run-branch.js";
@@ -89,6 +90,8 @@ export function RunMode({
           model={model}
           step={selectedStep}
           selection={selection}
+          skills={run?.skills}
+          unrecorded={run !== undefined && !run.skills}
           onSelect={(next) => dispatch({ type: "select", selection: next })}
         />
       ) : (
@@ -140,6 +143,8 @@ export function RunMode({
                   : undefined
               }
               visitCounts={runId ? visitCounts(model) : undefined}
+              // A Run's marker never comes from today's Inventory, only from what the Run recorded.
+              scripted={runId ? scriptedSkills(run?.skills ?? {}) : undefined}
               selectedStep={selection?.step}
               selectedTransition={transition && edgeId(transition.from, transition.to)}
               onSelect={(next) => {

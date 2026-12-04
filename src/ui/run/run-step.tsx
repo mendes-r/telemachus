@@ -1,3 +1,4 @@
+import type { RunRecord } from "../../engine/index.js";
 import type { Step } from "../../engine/workflow-schema.js";
 import { STATUS } from "../editor/canvas.js";
 import { count, Section } from "../editor/panels.js";
@@ -93,20 +94,10 @@ function Result({
 
 /** Everything else about a Visit, folded away. */
 function VisitSections({ details }: { details: RunDetails }) {
-  const { rejected, toolCalls, activity, measured, total, scores, skillsLoaded } = details;
+  const { rejected, toolCalls, activity, measured, total, scores } = details;
   const refused = toolCalls.filter((c) => c.refused).length;
   return (
     <>
-      {/* Ticket 07 turns this into marks on the Skills above. */}
-      {skillsLoaded.length > 0 && (
-        <ul aria-label="Skills loaded">
-          {skillsLoaded.map((e, i) => (
-            <li key={i}>
-              {e.skill} ({e.how})
-            </li>
-          ))}
-        </ul>
-      )}
       <Section title="Attempts" summary={rejected.length ? `${rejected.length} rejected` : "None rejected"}>
         <ol className="rows">
           {rejected.map((r) => (
@@ -153,12 +144,18 @@ export function RunStep({
   model,
   step,
   selection,
+  skills,
+  unrecorded,
   onSelect,
 }: {
   model: RunModel;
   /** Absent when the Run's Workflow can't be read back. */
   step: Step | undefined;
   selection: StepSelection;
+  /** The Run's own record of its skills. */
+  skills: RunRecord["skills"];
+  /** The Run is older than that record. */
+  unrecorded: boolean;
   onSelect: (selection: StepSelection) => void;
 }) {
   const id = selection.step;
@@ -190,7 +187,7 @@ export function RunStep({
         </div>
       )}
       {visit && details && <Result model={model} visit={visit} latest={visit === latest} details={details} />}
-      {step && <StepAnatomy step={step} />}
+      <StepAnatomy step={step} skills={skills} unrecorded={unrecorded} visit={details} />
       {/* Keyed by the Visit, so a fold opened for one doesn't carry over to another. */}
       {visit && details && <VisitSections key={visit.visit} details={details} />}
     </section>
