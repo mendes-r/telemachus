@@ -14,11 +14,9 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/style.css";
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { WorkflowProblem } from "../../engine/validation.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
-import { DRAG_TYPE, readDropped } from "./drag.js";
-import { addResource, addStep } from "./form-state.js";
 
 export type StepStatus = "not-started" | "running" | "waiting" | "succeeded" | "failed";
 
@@ -173,8 +171,8 @@ export function WorkflowCanvas(props: CanvasProps) {
   // sizes it measured are kept here and handed back, or the whole graph blinks while a Step is dragged.
   const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
   const [flow, setFlow] = useState<ReactFlowInstance<Node<StepNodeData>> | null>(null);
-  // A Workflow is often opened from a Dock band that is still sliding shut, so the canvas is still widening when the
-  // graph is first fitted. It is fitted again as the width settles.
+  // The canvas can still be changing width when the graph is first fitted, for example beside a Dock band that is
+  // sliding shut. It is fitted again as the width settles.
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!flow || !box.current) return;
@@ -263,36 +261,8 @@ export function WorkflowCanvas(props: CanvasProps) {
     onChange({ ...workflow, transitions: [...workflow.transitions, { from: c.source, to: c.target }] });
   };
 
-  const onDragOver = (e: DragEvent) => {
-    if (readOnly || !onChange || !e.dataTransfer.types.includes(DRAG_TYPE)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "copy";
-  };
-  // Dropped on a Step, a skill or tool is granted to it; dropped on empty canvas, it makes a new Step there.
-  const onDrop = (e: DragEvent) => {
-    const dropped = readDropped(e.dataTransfer.getData(DRAG_TYPE));
-    if (readOnly || !onChange || !flow || !dropped) return;
-    e.preventDefault();
-    const target = (e.target as Element).closest(".react-flow__node")?.getAttribute("data-id");
-    if (target && dropped.kind !== "step") {
-      onChange(addResource(workflow, target, dropped));
-      return;
-    }
-    const added = addStep(workflow);
-    const id = added.steps.at(-1)!.id;
-    const at = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
-    onChange(addResource({ ...added, layout: { ...positions, ...added.layout, [id]: at } }, id, dropped));
-  };
-
   return (
-    <div
-      ref={box}
-      className="canvas"
-      aria-label="Workflow canvas"
-      data-readonly={readOnly}
-      onDragOver={onDragOver}
-      onDrop={onDrop}
-    >
+    <div ref={box} className="canvas" aria-label="Workflow canvas" data-readonly={readOnly}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -302,7 +272,9 @@ export function WorkflowCanvas(props: CanvasProps) {
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
         onPaneClick={() => onSelect?.(null)}
-        onNodeClick={readOnly ? (_, node) => onSelect?.({ step: node.id }) : undefined}
+        // Clicking what is already selected changes no selection, but must still open a collapsed panel.
+        onNodeClick={(_, node) => onSelect?.({ step: node.id })}
+        onEdgeClick={readOnly ? undefined : (_, edge) => onSelect?.({ transition: edge.id })}
         nodesDraggable={!readOnly}
         nodesConnectable={!readOnly}
         elementsSelectable={!readOnly}

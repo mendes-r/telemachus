@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 export interface WorkflowListEntry {
   id: string;
@@ -6,22 +6,18 @@ export interface WorkflowListEntry {
   valid: boolean;
 }
 
-interface Props {
+export interface WorkflowListProps {
   entries: WorkflowListEntry[];
   openId: string | null;
   onOpen: (id: string) => void;
   onCreate: (name: string) => Promise<void>;
-  /** Bump to focus the name field, for example from the empty screen's New Workflow button. */
-  focusNewName?: number;
+  /** Focus the name field on opening, for example from the empty screen's New Workflow button. */
+  focusNewName?: boolean;
 }
 
-/** The Workflows dock panel: every Workflow, then a name field to create a new one. */
-export function WorkflowList({ entries, openId, onOpen, onCreate, focusNewName = 0 }: Props) {
+/** The switcher's content: every Workflow, then a name field to create a new one. */
+export function WorkflowList({ entries, openId, onOpen, onCreate, focusNewName = false }: WorkflowListProps) {
   const [name, setName] = useState("");
-  const nameInput = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (focusNewName) nameInput.current?.focus();
-  }, [focusNewName]);
 
   return (
     <div role="group" aria-label="Workflows" className="workflow-list">
@@ -43,7 +39,7 @@ export function WorkflowList({ entries, openId, onOpen, onCreate, focusNewName =
         }}
       >
         <label>
-          New Workflow name <input ref={nameInput} value={name} onChange={(e) => setName(e.target.value)} />
+          New Workflow name <input autoFocus={focusNewName} value={name} onChange={(e) => setName(e.target.value)} />
         </label>
         <button type="submit" className="primary">
           Create

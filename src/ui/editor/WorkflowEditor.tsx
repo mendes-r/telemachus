@@ -2,18 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { ActionBar, ActionCircle } from "../action-bar.js";
 import { BuilderIllustration, EmptyState } from "../empty-state.js";
 import { Dock } from "../dock.js";
-import { InventoryScreen } from "../inventory.js";
 import { useInventory } from "../use-live-data.js";
 import { edgeId, WorkflowCanvas } from "./canvas.js";
 import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
 import type { useWorkflowDocument } from "./use-workflow-document.js";
-import { WorkflowList } from "./workflow-list.js";
+import { WorkflowSwitcher, type SwitcherState } from "./workflow-switcher.js";
+import { WorkspacePanel } from "./workspace-panel.js";
 
-const InventoryIcon = (
-  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
-    <path d="M3 7h18v13H3zM8 7V4h8v3" />
-  </svg>
-);
 const icon = (d: string) => (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
     <path d={d} />
@@ -21,12 +16,7 @@ const icon = (d: string) => (
 );
 const SaveIcon = icon("M5 3h11l3 3v15H5zM8 3v6h7V3M8 21v-7h8v7");
 const DeleteIcon = icon("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13");
-const WorkflowsIcon = icon("M4 5h7v6H4zM13 13h7v6h-7zM11 8h3a2 2 0 0 1 2 2v3");
-const DetailsIcon = (
-  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
-    <path d="M4 6h16M4 12h16M4 18h10" />
-  </svg>
-);
+const DetailsIcon = icon("M4 6h16M4 12h16M4 18h10");
 
 type Selection = { step?: string; transition?: string };
 
@@ -34,8 +24,9 @@ type Selection = { step?: string; transition?: string };
 export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocument> }) {
   const { draft } = doc;
   const inventory = useInventory() ?? null;
-  const [band, setBand] = useState<string | null>(null);
-  const [newNameRequest, setNewNameRequest] = useState(0);
+  // The panel is a Dock of one band: collapsed, it is a thin edge.
+  const [panel, setPanel] = useState<"details" | null>(null);
+  const [switcher, setSwitcher] = useState<SwitcherState>("closed");
 
   // Selection and the delete confirmation belong to one draft: when the draft is replaced by the file's content,
   // or the Workflow is deleted, they start again.
@@ -51,8 +42,8 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
   const setConfirmingDelete = (next: boolean) => setView({ loads: doc.loads, selection, confirmingDelete: next });
   const select = (next: Selection | null) => {
     setSelection(next);
-    // Selecting a Step or Transition opens Details; clicking empty canvas leaves the dock as it is.
-    if (next) setBand("details");
+    // Selecting a Step or Transition opens the panel; clicking empty canvas leaves it as it is.
+    if (next) setPanel("details");
   };
 
   // Cmd+S / Ctrl+S saves the open Workflow. The listener always calls the latest save.
@@ -89,7 +80,7 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
         </ul>
       </>
     ) : (
-      <p>Open a Workflow to see its settings.</p>
+      <p>No Workflow open</p>
     )
   ) : (
     <>
@@ -121,13 +112,19 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
             </label>
           </p>
           <WorkflowPanel workflow={draft} inventory={inventory} onChange={doc.edit} />
+          <p>
+            <button type="button" onClick={doc.addStep}>
+              Add Step
+            </button>
+          </p>
+          <WorkspacePanel inventory={inventory} />
         </>
       )}
     </>
   );
 
   return (
-    <div className="dock-layout">
+    <div className="dock-layout builder">
       <section aria-label="Workflow editor" className="dock-content">
         <h2>Workflow editor</h2>
         {!openId && (
@@ -135,10 +132,7 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
             illustration={<BuilderIllustration />}
             title="No Workflow open"
             action="New Workflow"
-            onAction={() => {
-              setBand("workflows");
-              setNewNameRequest((n) => n + 1);
-            }}
+            onAction={() => setSwitcher("new")}
           />
         )}
         {openId && !draft && <p role="alert">This file cannot be shown on the canvas: {fileProblems.join("; ")}</p>}
@@ -153,7 +147,24 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
             onSelect={select}
           />
         )}
-        <ActionBar label="Workflow actions" title={openName}>
+        <ActionBar
+          label="Workflow actions"
+          title={openName}
+          beside={
+            <WorkflowSwitcher
+              state={switcher}
+              onState={setSwitcher}
+              entries={doc.entries.map((w) => ({ id: w.id, name: w.workflow?.name ?? w.id, valid: w.valid }))}
+              openId={openId}
+              onOpen={(id) => {
+                doc.open(id);
+                // A file that isn't a Workflow has nothing to select: show what is wrong with it.
+                if (!doc.entries.find((w) => w.id === id)?.workflow) setPanel("details");
+              }}
+              onCreate={doc.create}
+            />
+          }
+        >
           {draft && <ActionCircle label="Save" icon={SaveIcon} onClick={() => void doc.save()} />}
           {openId &&
             (confirmingDelete ? (
@@ -194,37 +205,9 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
         </ActionBar>
       </section>
       <Dock
-        bands={[
-          {
-            id: "workflows",
-            label: "Workflows",
-            icon: WorkflowsIcon,
-            panel: (
-              <WorkflowList
-                entries={doc.entries.map((w) => ({ id: w.id, name: w.workflow?.name ?? w.id, valid: w.valid }))}
-                openId={openId}
-                onOpen={(id) => {
-                  doc.open(id);
-                  setBand(null);
-                }}
-                onCreate={async (name) => {
-                  await doc.create(name);
-                  setBand(null);
-                }}
-                focusNewName={newNameRequest}
-              />
-            ),
-          },
-          {
-            id: "inventory",
-            label: "Inventory",
-            icon: InventoryIcon,
-            panel: <InventoryScreen onAddStep={draft ? doc.addStep : undefined} />,
-          },
-          { id: "details", label: "Details", icon: DetailsIcon, panel: details },
-        ]}
-        openId={band}
-        onChange={setBand}
+        bands={[{ id: "details", label: "Details", icon: DetailsIcon, panel: details }]}
+        openId={panel}
+        onChange={setPanel}
       />
     </div>
   );

@@ -7,13 +7,16 @@ export interface ActionBarProps {
   children: ReactNode;
   /** The open Workflow's name. With it, the bar sits top left with its buttons beside the name. */
   title?: string;
+  /** A control beside the name, outside the toolbar. It puts the bar top left even with no name. */
+  beside?: ReactNode;
 }
 
 /** Floating buttons centred along the bottom of the content area, above the mode switch. */
-export function ActionBar({ label, children, title }: ActionBarProps) {
+export function ActionBar({ label, children, title, beside }: ActionBarProps) {
   return (
-    <div className={title ? "action-bar-anchor titled" : "action-bar-anchor"}>
+    <div className={title || beside ? "action-bar-anchor titled" : "action-bar-anchor"}>
       {title && <p className="workflow-title">{title}</p>}
+      {beside}
       <div className="action-bar" role="toolbar" aria-label={label}>
         {children}
       </div>
