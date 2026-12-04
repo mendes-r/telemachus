@@ -175,7 +175,11 @@ export function schemaProblems(wf: Workflow): DraftProblem[] {
     const [top, index, ...rest] = issue.path;
     const step = top === "steps" && typeof index === "number" ? wf.steps[index]?.id : undefined;
     if (step === undefined)
-      return { rule: "invalid-file", message: `${issue.path.join(".") || "(root)"}: ${issue.message}` };
+      return {
+        rule: "invalid-file",
+        field: String(top ?? ""),
+        message: `${issue.path.join(".") || "(root)"}: ${issue.message}`,
+      };
     const field = String(rest[0]);
     const message =
       field === "instruction"
@@ -204,6 +208,14 @@ export function saveBlocker(wf: Workflow): string | null {
  */
 export function draftProblems(wf: Workflow, saved: WorkflowProblem[]): DraftProblem[] {
   return [...schemaProblems(wf), ...saved.filter((p) => p.rule !== "invalid-file")];
+}
+
+/** The folded Run Inputs section: their names, and whether one of them has something wrong. */
+export function runInputsSection(wf: Workflow, problems: DraftProblem[]): { summary: string; problem: boolean } {
+  return {
+    summary: wf.inputs.map((i) => i.name || "(unnamed)").join(", ") || "None",
+    problem: problems.some((p) => p.rule === "invalid-input" || p.field === "inputs"),
+  };
 }
 
 /** The folded sections of a Step's panel that have something wrong in them. */

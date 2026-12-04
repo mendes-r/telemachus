@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 /** The e2e server writes its fixture Workspace's path here on start. */
-const workspaceDir = () => readFileSync(join(tmpdir(), "telemachus-e2e-workspace.txt"), "utf8");
+const workspaceDir = () =>
+  readFileSync(join(tmpdir(), `telemachus-e2e-workspace-${process.env.E2E_PORT ?? 4173}.txt`), "utf8");
 
 /** The switcher beside the Workflow name, top left. */
 const switcher = (page: Page) => page.getByRole("button", { name: "Workflows", exact: true });
@@ -31,6 +32,20 @@ async function openWorkflow(page: Page, name: string) {
   await page.getByRole("group", { name: "Workflows" }).getByRole("button", { name }).click();
 }
 
+const runMode = (page: Page) => page.getByRole("button", { name: /^Run( ?\d+ pending approvals?)?$/ });
+/** The Runs control, top left. Its name carries the count of waiting Runs. */
+const runsControl = (page: Page) => page.getByRole("button", { name: /^Runs(,|$)/ });
+
+/** In Run mode: chooses a Workflow and starts a Run of it from the panel. */
+async function startRun(page: Page, name: string) {
+  await openWorkflow(page, name);
+  if ((await edge(page).getAttribute("aria-expanded")) !== "true") await edge(page).click();
+  await panel(page).getByRole("form", { name: "Run Inputs" }).getByRole("button", { name: "Start Run" }).click();
+}
+
+const summary = (page: Page) => panel(page).getByRole("region", { name: "Run summary" });
+const runStatus = (page: Page) => summary(page).locator("strong").first();
+
 /** Adds a Step from the panel, with nothing selected. */
 async function addStep(page: Page) {
   if ((await edge(page).getAttribute("aria-expanded")) !== "true") await edge(page).click();
@@ -50,8 +65,9 @@ test("the toggle switches between Builder and Run mode", async ({ page }) => {
 
   await run.click();
   await expect(run).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: "Start Run", exact: true })).toBeVisible();
+  await expect(runsControl(page)).toBeVisible();
   await expect(page.getByRole("button", { name: "Performance", exact: true })).toBeVisible();
+  await expect(edge(page)).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByRole("region", { name: "Workflow editor" })).toHaveCount(0);
 
   await builder.click();
@@ -185,10 +201,8 @@ test("a Run paused because a Step ran out of attempts has nothing to approve and
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Run", exact: true }).click();
-  await page.getByRole("button", { name: "Start Run", exact: true }).click();
-  await page.getByRole("button", { name: "Stuck" }).click();
-  await page.getByRole("form", { name: "Run Inputs" }).getByRole("button", { name: "Start Run" }).click();
+  await runMode(page).click();
+  await startRun(page, "Stuck");
 
   await expect(page.getByText(/Paused at a:/)).toBeVisible();
   await expect(page.getByRole("region", { name: "Pending approval" })).toHaveCount(0);
@@ -196,20 +210,18 @@ test("a Run paused because a Step ran out of attempts has nothing to approve and
   await expect(actions.getByRole("button", { name: "Approve" })).toHaveCount(0);
 
   await actions.getByRole("button", { name: "Cancel Run" }).click();
-  await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("cancelled");
+  await expect(runStatus(page)).toHaveText("cancelled");
   await expect(page.getByText(/Paused at a:/)).toHaveCount(0);
 });
 
 test("a Run pauses at an approval Guard and completes after approval", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Run", exact: true }).click();
-  await page.getByRole("button", { name: "Start Run", exact: true }).click();
-  await page.getByRole("button", { name: "Approved" }).click();
-  await page.getByRole("form", { name: "Run Inputs" }).getByRole("button", { name: "Start Run" }).click();
+  await runMode(page).click();
+  await startRun(page, "Approved");
 
-  const panel = page.getByRole("region", { name: "Pending approval" });
-  await expect(panel).toBeVisible();
-  await expect(panel.getByLabel("Output awaiting approval from draft")).toHaveText("Draft v1");
+  const pending = page.getByRole("region", { name: "Pending approval" });
+  await expect(pending).toBeVisible();
+  await expect(pending.getByLabel("Output awaiting approval from draft")).toHaveText("Draft v1");
   await expect(page.getByText("Paused at draft")).toBeVisible();
   // A decision can be refused, so the Run can always be cancelled instead.
   await expect(
@@ -217,26 +229,66 @@ test("a Run pauses at an approval Guard and completes after approval", async ({ 
   ).toBeVisible();
   // The mode toggle's badge follows the Run through the server's stream, with no polling.
   await expect(page.getByRole("button", { name: /^Run ?1 pending approval$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Runs, 1 pending approval" })).toBeVisible();
+
+  // Selecting a Step by keyboard; the pending approval stays above it.
+  await page.locator('.react-flow__node[data-id="publish"]').focus();
+  await page.keyboard.press("Enter");
+  await expect(panel(page).getByRole("region", { name: "Step publish" })).toContainText("Not visited");
+  await expect(pending).toBeVisible();
+  await page.keyboard.press("Escape");
+  await summary(page).getByRole("group", { name: "Steps taken" }).locator("summary").click();
+  await summary(page).getByRole("list", { name: "Steps" }).getByRole("button", { name: "draft" }).click();
+  await expect(panel(page).getByRole("region", { name: "Step draft" })).toBeVisible();
 
   await page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Approve" }).click();
-  const runView = page.getByRole("region", { name: "Run view" });
-  await expect(runView.locator("strong").first()).toHaveText("succeeded");
+  // The selection stays where it was while the Run goes on.
+  await expect(pending).toHaveCount(0);
+  await expect(panel(page).getByRole("region", { name: "Step draft" })).toBeVisible();
+  await clickEmptyCanvas(page);
+  await expect(runStatus(page)).toHaveText("succeeded");
   await expect(page.getByLabel("Output of publish")).toHaveText("published");
-  await expect(page.getByRole("region", { name: "Pending approval" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Run", exact: true })).toBeVisible();
+
+  // The Run stays open across a switch to Builder mode and back.
+  await page.getByRole("button", { name: "Builder" }).click();
+  await runMode(page).click();
+  await expect(runStatus(page)).toHaveText("succeeded");
+
+  // New Run goes back to Start Run; a past Run is chosen from Runs.
+  await page.getByRole("button", { name: "New Run" }).click();
+  await expect(panel(page).getByRole("form", { name: "Run Inputs" })).toBeVisible();
+  await runsControl(page).click();
+  await page
+    .getByRole("region", { name: "Run history" })
+    .getByRole("button", { name: /^succeeded/ })
+    .first()
+    .click();
+  await expect(runStatus(page)).toHaveText("succeeded");
+
+  await page.getByRole("button", { name: "Performance", exact: true }).click();
+  await expect(page.getByRole("table", { name: "Run performance" })).toBeVisible();
 });
 
 test("Run mode lists a Workflow that appears on disk, without switching modes", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Run", exact: true }).click();
-  await page.getByRole("button", { name: "Start Run", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Approved" })).toBeVisible();
+  await runMode(page).click();
+  await switcher(page).click();
+  const list = page.getByRole("group", { name: "Workflows" });
+  await expect(list.getByRole("button", { name: "Approved" })).toBeVisible();
 
   writeFileSync(
     join(workspaceDir(), ".telemachus/workflows/added.yaml"),
     "name: Added on disk\nsteps:\n  - { id: only, instruction: Do it., model: { name: m } }\n",
   );
-  await expect(page.getByRole("button", { name: "Added on disk" })).toBeVisible();
+  await expect(list.getByRole("button", { name: "Added on disk" })).toBeVisible();
+
+  // One that isn't valid is listed with the reason, and can't be started.
+  const invalid = join(workspaceDir(), ".telemachus/workflows/invalid.yaml");
+  writeFileSync(invalid, "name: Invalid\n");
+  await expect(list.getByText(/invalid \(not runnable: /)).toBeVisible();
+  await expect(list.getByRole("button", { name: /invalid/i })).toHaveCount(0);
+  rmSync(invalid);
 });
 
 test("an Eval id can be cleared and retyped, and a taken id says why it isn't applied", async ({ page }) => {
@@ -301,9 +353,9 @@ test("a closing Dock band shows its collapsed icon and label at once, with the p
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Run", exact: true }).click();
-  const button = page.getByRole("button", { name: "Runs", exact: true });
+  const button = edge(page);
   await button.click();
-  await expect(page.locator(".dock-band.open")).toHaveCSS("width", "320px");
+  await expect(page.locator(".dock-band.open")).toHaveCSS("width", "360px");
 
   const frame = await button.evaluate(async (el: HTMLElement) => {
     el.click();
@@ -318,7 +370,7 @@ test("a closing Dock band shows its collapsed icon and label at once, with the p
   });
   expect(frame).toMatchObject({ writing: "vertical-rl", opacity: "1", panel: "1" });
   expect(frame.width).toBeGreaterThan(200);
-  await expect(page.getByRole("region", { name: "Runs panel" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Details panel" })).toHaveCount(0);
 });
 
 test("the mode switch stays exactly in place across modes and open Dock bands", async ({ page }) => {
@@ -348,10 +400,10 @@ test("the canvas controls stay put across modes, and the Workflow's buttons sit 
   expect(Math.abs(save.y + save.height / 2 - (title.y + title.height / 2))).toBeLessThan(2);
 
   await page.getByRole("button", { name: "Run", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Run inputs" })).toBeVisible();
+  await expect(runsControl(page)).toBeVisible();
   expect(await zoom.boundingBox()).toEqual(start);
-  // Run mode's three bands are 72px wider than Builder mode's one edge, so the centred graph sits 36px further left.
-  await expect.poll(() => node.boundingBox()).toEqual({ ...drawn!, x: drawn!.x - 36 });
+  // Both modes have a one-band panel, so the graph doesn't move sideways either.
+  await expect.poll(() => node.boundingBox()).toEqual(drawn);
 });
 
 const chain = (name: string) => `name: ${name}
@@ -393,6 +445,27 @@ test("one panel follows the selection and collapses to a thin edge", async ({ pa
   await edge(page).click();
   await page.getByTestId("step-a").click();
   await expect(stepName(page)).toHaveValue("a");
+});
+
+test("Run Inputs are folded under their names, and open when one has a problem", async ({ page }) => {
+  const file = (id: string) => join(workspaceDir(), `.telemachus/workflows/${id}.yaml`);
+  const input = "  - { name: topic, type: string }\n";
+  writeFileSync(file("folded"), `${chain("Folded")}inputs:\n${input}`);
+  writeFileSync(file("doubled"), `${chain("Doubled")}inputs:\n${input}${input}`);
+  await page.goto("/");
+  await openWorkflow(page, "Folded");
+  await edge(page).click();
+  const section = panel(page).getByRole("group", { name: "Run Inputs" });
+  const name = section.getByLabel("Input name");
+  await expect(section.locator("summary")).toHaveText("Run Inputs topic");
+  await expect(name).toBeHidden();
+
+  await section.locator("summary").press("Enter");
+  await name.fill("subject");
+  await expect(section.locator("summary")).toHaveText("Run Inputs subject");
+
+  await openWorkflow(page, "Doubled");
+  await expect(section.getByLabel("Input name").first()).toBeVisible();
 });
 
 test("a Transition's Guard is one choice of three", async ({ page }) => {
@@ -864,9 +937,7 @@ test("a Step box shows name and model, then skill and Tool chips, in both modes"
   await expect(full.getByRole("button")).toHaveCount(0);
 
   // A Run's graph uses the same box, with each Step's status.
-  await page.getByRole("button", { name: "Start Run", exact: true }).click();
-  await page.getByRole("button", { name: "Approved" }).click();
-  await page.getByRole("form", { name: "Run Inputs" }).getByRole("button", { name: "Start Run" }).click();
+  await startRun(page, "Approved");
   const draft = page.getByRole("region", { name: "Run view" }).getByTestId("step-draft");
   await expect(draft).toContainText("anthropic / m");
   // The scripted model is shared by the specs, so which status it ends on is not this test's concern.
@@ -1006,4 +1077,33 @@ test("chips say how a skill is loaded, and what +N hides, without a pointer", as
   await expect(full.getByRole("button", { name: /^Skills/ })).toHaveAccessibleName(
     /lint \(On demand\).*\+1: release \(Always loaded, has scripts\)/,
   );
+});
+
+test("Performance is a full-width page in place of the canvas and panel, opened and left by keyboard", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await runMode(page).click();
+  await openWorkflow(page, "Approved");
+  await edge(page).click();
+  const canvas = page.getByLabel("Workflow canvas");
+  await expect(canvas).toBeVisible();
+
+  const toggle = page.getByRole("button", { name: "Performance", exact: true });
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  const performance = page.getByRole("region", { name: "Performance" });
+  await expect(performance.getByRole("heading", { name: "Workflow Versions" })).toBeVisible();
+  await expect(performance.getByRole("heading", { name: "Approval Guards" })).toBeVisible();
+  await expect(canvas).toHaveCount(0);
+  await expect(page.getByRole("complementary", { name: "Dock" })).toBeHidden();
+  expect((await performance.boundingBox())!.width).toBe(page.viewportSize()!.width);
+
+  // Esc must not close the panel nobody can see: it is as it was on the way back.
+  await page.keyboard.press("Escape");
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(canvas).toBeVisible();
+  await expect(performance).toHaveCount(0);
+  await expect(panel(page).getByRole("form", { name: "Run Inputs" })).toBeVisible();
 });

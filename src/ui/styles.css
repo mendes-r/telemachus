@@ -340,10 +340,7 @@ code {
   flex: 1;
 }
 .dock-band.open {
-  width: 320px;
-}
-.dock-band.open[data-width="wide"] {
-  width: 50vw;
+  width: 360px;
 }
 /*
  * A closing band is already a collapsed one: its icon and label are in place from the first frame, and the panel
@@ -363,10 +360,7 @@ code {
 }
 /* The panel keeps its full width while the band slides, so its content doesn't reflow. */
 .dock-band .dock-panel {
-  width: 319px;
-}
-.dock-band[data-width="wide"] .dock-panel {
-  width: calc(50vw - 1px);
+  width: 359px;
 }
 @media (prefers-reduced-motion: reduce) {
   .dock-band {
@@ -500,11 +494,6 @@ code {
 }
 
 /* Run action bar */
-.dock-content > .run-view {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-}
 .action-bar .action-pill {
   background: var(--primary-fill);
   color: var(--on-primary);
@@ -662,8 +651,7 @@ code {
   margin-left: 1.5rem;
   margin-right: 1.5rem;
 }
-.dock-content > .empty-state,
-.dock-content > .run-view {
+.dock-content > .empty-state {
   margin-top: 1rem;
 }
 .canvas[data-readonly="false"] {
@@ -750,8 +738,8 @@ input[type="radio"] {
   font-weight: 400;
 }
 
-/* Run mode's preview of the open Workflow fills the screen, as the Builder canvas does. */
-.dock-content > section[aria-label="Run view"]:not(.run-view) > .canvas {
+/* Run mode's graph fills the screen, as the Builder canvas does. */
+.dock-content > section[aria-label="Run view"] > .canvas {
   flex: 1;
   height: auto;
   min-height: 100vh;
@@ -826,19 +814,19 @@ input[type="radio"] {
   top: calc(100% + 0.5rem);
   bottom: auto;
 }
-/* Run mode's preview sits edge to edge like the Builder canvas, so the graph and its controls don't move. */
-.dock-content > section[aria-label="Run view"]:not(.run-view) {
+/* It sits edge to edge like the Builder canvas, so the graph and its controls don't move. */
+.dock-layout .dock-content > section[aria-label="Run view"] {
   margin: 0;
 }
 
 /*
  * The mode switch: a track with a thumb that slides under the chosen mode. It is fixed to the window, centred on the
- * space beside Run mode's three collapsed Dock bands, so neither the mode, its buttons nor an open band can move it.
+ * space beside the collapsed panel, so neither the mode, its buttons nor an open panel can move it.
  */
 .mode-toggle {
   position: fixed;
   bottom: 16px;
-  left: calc(50% - 54px);
+  left: calc(50% - 18px);
   translate: -50% 0;
   z-index: 10;
   display: grid;
@@ -899,9 +887,6 @@ input[type="radio"] {
 .action-bar-anchor {
   bottom: 56px;
 }
-.dock-content > .run-view {
-  padding-bottom: 6.5rem;
-}
 
 /* A Run's Tool calls: long arguments and results scroll inside their block instead of lengthening the view. */
 .tool-calls {
@@ -932,13 +917,6 @@ input[type="radio"] {
   overflow-wrap: anywhere;
 }
 
-/* Builder mode's one panel: a Dock of a single band, 360px open. */
-.dock-layout.builder .dock-band.open {
-  width: 360px;
-}
-.dock-layout.builder .dock-band .dock-panel {
-  width: 359px;
-}
 .workspace {
   margin: 1rem 0 0;
   padding-top: 0.5rem;
@@ -1110,5 +1088,66 @@ input[type="radio"] {
   color: var(--text-secondary);
 }
 .row-text details[open] .row-line {
+  display: none;
+}
+
+/* Run mode: notes over the graph, the Performance page, and the lists dropped down from the top left. */
+.canvas-note {
+  position: absolute;
+  top: var(--dock-head);
+  left: 15px;
+  right: 15px;
+  z-index: 4;
+  margin: 0;
+}
+.performance-page {
+  padding: calc(var(--dock-head) + 0.5rem) 1.5rem 6rem;
+  overflow-x: auto;
+}
+.menu-list {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+}
+.menu-list li {
+  margin-bottom: 0.25rem;
+  overflow-wrap: anywhere;
+}
+.menu-list button {
+  display: block;
+  width: 100%;
+  height: auto;
+  text-align: left;
+}
+.action-bar.action-bar .menu-list button {
+  height: auto;
+}
+.menu-list button[aria-current="true"] {
+  border-color: var(--on-frame);
+}
+.dock-panel pre.output {
+  max-height: 14rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dock-panel table {
+  width: 100%;
+  font-size: 12px;
+  text-align: left;
+}
+.dock-panel button.link {
+  padding: 0;
+  min-height: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+}
+.performance-page table {
+  width: 100%;
+}
+.on-performance > .dock,
+.on-performance [aria-label="Run actions"] {
   display: none;
 }
