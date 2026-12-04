@@ -868,3 +868,128 @@ test("a Step box shows name and model, then skill and Tool chips, in both modes"
   // The scripted model is shared by the specs, so which status it ends on is not this test's concern.
   await expect(draft).toContainText(/Succeeded|Failed|Waiting for approval/);
 });
+
+const canvasAddStep = (page: Page) => page.getByLabel("Workflow canvas").getByRole("button", { name: "Add Step" });
+
+test("Add Step with a Step selected also adds the Transition from it, as dragging its output dot does", async ({
+  page,
+}) => {
+  await openStep(page, "Chained");
+  await canvasAddStep(page).press("Enter");
+  await expect(stepName(page)).toHaveValue("step-2");
+  await expect(page.locator(".react-flow__edge")).toHaveCount(1);
+
+  // A second Transition from the same Step, which a drag allows too.
+  await page.getByTestId("step-step-1").click();
+  await canvasAddStep(page).press("Enter");
+  await expect(stepName(page)).toHaveValue("step-3");
+  await expect(page.locator(".react-flow__edge")).toHaveCount(2);
+
+  // With nothing selected, a bare Step.
+  await clickEmptyCanvas(page);
+  await canvasAddStep(page).press("Enter");
+  await expect(stepName(page)).toHaveValue("step-4");
+  await expect(page.locator(".react-flow__edge")).toHaveCount(2);
+});
+
+test("a Step added with a button doesn't cover Steps with saved positions", async ({ page }) => {
+  // The saved positions are where an unconnected Step, and one after a, would otherwise be drawn.
+  writeFileSync(
+    join(workspaceDir(), ".telemachus/workflows/crowded.yaml"),
+    `name: Crowded
+layout: { a: { x: 0, y: 0 }, b: { x: 340, y: 440 }, c: { x: 340, y: 0 } }
+steps:
+  - { id: a, instruction: A., model: { name: m } }
+  - { id: b, instruction: B., model: { name: m } }
+  - { id: c, instruction: C., model: { name: m } }
+`,
+  );
+  await page.goto("/");
+  await openWorkflow(page, "Crowded");
+  const nodes = page.locator(".react-flow__node");
+  const overlaps = async () => {
+    const boxes = await Promise.all((await nodes.all()).map(async (n) => (await n.boundingBox())!));
+    return boxes.some((p, i) =>
+      boxes.some(
+        (q, k) => i < k && p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height,
+      ),
+    );
+  };
+  await canvasAddStep(page).click();
+  await expect(nodes).toHaveCount(4);
+  await expect.poll(overlaps).toBe(false);
+  await page.getByTestId("step-a").click();
+  await canvasAddStep(page).click();
+  await expect(nodes).toHaveCount(5);
+  await expect.poll(overlaps).toBe(false);
+});
+
+test("Escape on the canvas deselects, and only then closes the panel", async ({ page }) => {
+  writeFileSync(join(workspaceDir(), ".telemachus/workflows/escape.yaml"), chain("Escape"));
+  await page.goto("/");
+  await openWorkflow(page, "Escape");
+  const workflowName = panel(page).getByLabel("Name", { exact: true });
+  const node = page.locator('.react-flow__node[data-id="a"]');
+  // A box is hidden until measured, and a hidden one takes no focus.
+  await expect(page.getByTestId("step-a")).toBeVisible();
+  await node.press("Enter");
+  await expect(stepName(page)).toHaveValue("a");
+  await page.keyboard.press("Escape");
+  await expect(workflowName).toHaveValue("Escape");
+  await expect(node).not.toHaveClass(/selected/);
+  // Focus stays where it was, so the keyboard user carries on from there.
+  await expect(node).toBeFocused();
+
+  const edgeLine = page.locator(".react-flow__edge");
+  await edgeLine.press("Enter");
+  await expect(panel(page).getByRole("group", { name: "Guard" })).toBeVisible();
+  await edgeLine.press("Escape");
+  await expect(workflowName).toHaveValue("Escape");
+
+  await node.press("Escape");
+  await expect(panel(page)).toHaveCount(0);
+});
+
+test("removing a skill or Tool moves focus to the next row, else to the [+] button", async ({ page }) => {
+  writeFileSync(
+    join(workspaceDir(), ".telemachus/workflows/removal.yaml"),
+    `name: Removal
+steps:
+  - id: a
+    instruction: A.
+    model: { name: m }
+    skills: { required: [lint, release] }
+    mcpTools: [{ server: demo, tool: echo }]
+    shell: true
+`,
+  );
+  await page.goto("/");
+  await openWorkflow(page, "Removal");
+  await page.getByTestId("step-a").click();
+  const skills = skillsPart(page);
+  const tools = toolsPart(page);
+
+  await skills.getByRole("button", { name: "Remove lint" }).press("Enter");
+  await expect(row(skills, "release")).toBeFocused();
+  await skills.getByRole("button", { name: "Remove release" }).press("Enter");
+  await expect(skills.getByRole("button", { name: "Add skill" })).toBeFocused();
+
+  await tools.getByRole("button", { name: "Remove demo / echo" }).press("Enter");
+  await expect(row(tools, "Shell")).toBeFocused();
+  await tools.getByRole("button", { name: "Remove Shell" }).press("Enter");
+  await expect(tools.getByRole("button", { name: "Add Tool" })).toBeFocused();
+});
+
+test("chips say how a skill is loaded, and what +N hides, without a pointer", async ({ page }) => {
+  writeFileSync(join(workspaceDir(), ".telemachus/workflows/anatomy.yaml"), anatomy);
+  await page.goto("/");
+  await openWorkflow(page, "Anatomy");
+  const full = page.getByTestId("step-full");
+  const chips = full.getByRole("group", { name: "Skills" }).getByRole("listitem");
+  await expect(chips.nth(2)).toHaveAccessibleName("lint (On demand)");
+  await expect(chips.nth(0)).toHaveAccessibleName("c-skill (Always loaded)");
+  await expect(chips.last()).toHaveAccessibleName("+1: release (Always loaded, has scripts)");
+  await expect(full.getByRole("button", { name: /^Skills/ })).toHaveAccessibleName(
+    /lint \(On demand\).*\+1: release \(Always loaded, has scripts\)/,
+  );
+});

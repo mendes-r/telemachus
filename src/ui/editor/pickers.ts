@@ -56,6 +56,9 @@ export function mcpToolOptions(inv: Inventory): McpToolOption[] {
   return out;
 }
 
+/** The one line a row shows of a description. */
+export const firstLine = (text: string) => text.split("\n")[0]!;
+
 /** Why a server that isn't available isn't, as a row shows it. */
 export function serverProblem(option: McpToolOption): string | null {
   if (option.status === "available") return null;

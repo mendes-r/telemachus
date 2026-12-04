@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode, type RefObject } from "react";
 import type { Inventory } from "../../engine/index.js";
 import { PROVIDERS, type Workflow } from "../../engine/workflow-schema.js";
 import * as form from "./form-state.js";
@@ -122,7 +122,15 @@ export function StepPanel({
   onChange,
   onRenamed,
   problemSections,
-}: Props & { stepId: string; onRenamed: (id: string) => void; problemSections: Set<form.StepSection> }) {
+  skillsRef,
+  toolsRef,
+}: Props & {
+  stepId: string;
+  onRenamed: (id: string) => void;
+  problemSections: Set<form.StepSection>;
+  skillsRef: RefObject<HTMLElement | null>;
+  toolsRef: RefObject<HTMLElement | null>;
+}) {
   const stepIndex = workflow.steps.findIndex((s) => s.id === stepId);
   const step = workflow.steps[stepIndex];
   // What is typed in a field belongs to the Step it was typed for. Not keyed by Step: a rename moves the selection to
@@ -181,8 +189,8 @@ export function StepPanel({
 
       {/* Keyed by position like the sections below, so an open picker doesn't follow the selection. */}
       <Fragment key={`parts-${stepIndex}`}>
-        <SkillsPart workflow={workflow} inventory={inventory} step={step} onChange={onChange} />
-        <ToolsPart workflow={workflow} inventory={inventory} step={step} onChange={onChange} />
+        <SkillsPart workflow={workflow} inventory={inventory} step={step} onChange={onChange} sectionRef={skillsRef} />
+        <ToolsPart workflow={workflow} inventory={inventory} step={step} onChange={onChange} sectionRef={toolsRef} />
       </Fragment>
 
       {/* Keyed by position, so a rename doesn't close them and selecting another Step does. */}

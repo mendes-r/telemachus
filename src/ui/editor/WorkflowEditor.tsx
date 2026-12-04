@@ -4,7 +4,7 @@ import { BuilderIllustration, EmptyState } from "../empty-state.js";
 import { Dock } from "../dock.js";
 import { useInventory } from "../use-live-data.js";
 import { edgeId, WorkflowCanvas, type StepDrag, type StepPart } from "./canvas.js";
-import { addStep, addStepAfter, draftProblems, saveBlocker, sectionsWithProblems } from "./form-state.js";
+import { addStepAfter, addStepByButton, draftProblems, saveBlocker, sectionsWithProblems } from "./form-state.js";
 import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
 import type { useWorkflowDocument } from "./use-workflow-document.js";
 import { WorkflowSwitcher, type SwitcherState } from "./workflow-switcher.js";
@@ -48,10 +48,13 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
     if (next) setPanel("details");
   };
 
+  const step = draft?.steps.find((s) => s.id === selection?.step);
+
   /** Adds a Step and selects it. */
   const add = (drag?: StepDrag) => {
     if (!draft) return;
-    const next = drag ? addStepAfter(draft, drag.from, drag.position, drag.drawn) : addStep(draft);
+    // A button is the keyboard route to the drag: it starts from the selected Step, if there is one.
+    const next = drag ? addStepAfter(draft, drag.from, drag.position, drag.drawn) : addStepByButton(draft, step?.id);
     const { id } = next.steps[next.steps.length - 1]!;
     doc.edit(next);
     setView({ ...fresh, selection: { step: id }, added: { id } });
@@ -69,8 +72,10 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
     select({ step });
     setAsked({ part });
   };
+  const skillsPart = useRef<HTMLElement>(null);
+  const toolsPart = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (asked) stepFields.current?.querySelector<HTMLElement>(`section[aria-label="${asked.part}"]`)?.focus();
+    if (asked) (asked.part === "Skills" ? skillsPart : toolsPart).current?.focus();
   }, [asked]);
 
   // Cmd+S / Ctrl+S saves the open Workflow. The listener always calls the latest save.
@@ -89,7 +94,6 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const step = draft?.steps.find((s) => s.id === selection?.step);
   const transition = draft?.transitions.find((t) => edgeId(t.from, t.to) === selection?.transition);
 
   const openId = doc.id;
@@ -132,6 +136,8 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
             stepId={step.id}
             problemSections={sectionsWithProblems(problems, step.id)}
             onChange={doc.edit}
+            skillsRef={skillsPart}
+            toolsRef={toolsPart}
             onRenamed={(id) => setSelection({ step: id })}
           />
         </div>

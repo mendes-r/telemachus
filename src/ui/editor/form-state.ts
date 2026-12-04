@@ -7,6 +7,7 @@ import {
   type Workflow,
   WorkflowSchema,
 } from "../../engine/workflow-schema.js";
+import { autoLayout, COLUMN, freeSpot } from "./step-box.js";
 
 /** Pure edits behind the Step, Transition and Workflow panels. Each returns a new Workflow. */
 
@@ -189,7 +190,9 @@ export function schemaProblems(wf: Workflow): DraftProblem[] {
  * as "not a valid Workflow", so it is not written.
  */
 export function saveBlocker(wf: Workflow): string | null {
-  const ids = wf.steps.filter((s) => s.instruction === "").map((s) => s.id);
+  const ids = schemaProblems(wf)
+    .filter((p) => p.field === "instruction")
+    .map((p) => p.step);
   if (ids.length === 0) return null;
   const who = ids.length === 1 ? `${ids[0]} has` : `Steps ${ids.join(", ")} have`;
   return `Can't save: ${who} no instruction.`;
@@ -256,6 +259,21 @@ export function addStepAfter(
     transitions: [...next.transitions, { from, to }],
     layout: { ...drawn, ...wf.layout, [to]: position },
   };
+}
+
+/**
+ * What a button adds: with a Step `from`, what dragging from its output dot does, the new Step placed beside it;
+ * without, a bare Step. Either way it covers no other Step.
+ */
+export function addStepByButton(wf: Workflow, from?: string): Workflow {
+  const drawn = { ...autoLayout(wf), ...wf.layout };
+  const source = from === undefined ? undefined : drawn[from];
+  if (source) return addStepAfter(wf, from!, freeSpot(wf, drawn, { x: source.x + COLUMN, y: source.y }), drawn);
+  const next = addStep(wf);
+  // With no saved positions the automatic layout already keeps Steps apart.
+  if (!wf.layout) return next;
+  const { id } = next.steps[next.steps.length - 1]!;
+  return { ...next, layout: { ...wf.layout, [id]: freeSpot(wf, drawn, autoLayout(next)[id]!) } };
 }
 
 export function addInput(wf: Workflow): Workflow {

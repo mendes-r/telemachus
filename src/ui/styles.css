@@ -982,6 +982,7 @@ input[type="radio"] {
 
 /* The Step panel: Skills and Tools as parts, the rest folded under one-line summaries. */
 .step-part {
+  position: relative;
   margin: 0 0 0.75rem;
   padding-top: 0.5rem;
   border-top: 1px solid var(--line);
@@ -1022,9 +1023,6 @@ input[type="radio"] {
 }
 
 /* Skills and Tools: a [+] beside the heading, the attached rows, and the picker's rows. */
-.step-part {
-  position: relative;
-}
 .picker-button {
   position: absolute;
   top: 0.25rem;
@@ -1073,6 +1071,7 @@ input[type="radio"] {
   color: var(--text-secondary);
 }
 .marker {
+  margin-left: 0.4rem;
   font-size: 11px;
   color: var(--text-secondary);
   border: 1px solid var(--line);
@@ -1107,9 +1106,6 @@ input[type="radio"] {
 .hint {
   margin: 0;
   color: var(--text-secondary);
-}
-.marker {
-  margin-left: 0.4rem;
 }
 .row-text details[open] .row-line {
   display: none;
