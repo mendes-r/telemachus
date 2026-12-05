@@ -158,15 +158,54 @@ export function setGuard(wf: Workflow, from: string, to: string, guard: Guard): 
 
 /** Something dragged out of the Inventory onto the canvas. */
 export type Dropped =
-  { kind: "step" } | { kind: "skill"; name: string } | { kind: "tool"; server: string; tool: string };
+  | { kind: "step" }
+  | { kind: "skill"; name: string }
+  | { kind: "tool"; server: string; tool: string }
+  | { kind: "files"; write: boolean }
+  | { kind: "shell" };
 
-/** Grants a dropped Resource to a Step: a skill becomes Required, unless the Step already declares it. */
-export function addResource(wf: Workflow, stepId: string, dropped: Dropped): Workflow {
+export type SkillKind = "required" | "available";
+
+/**
+ * Grants a dropped Resource to a Step. A skill is declared as `skillKind`, moving it if the Step declared it the other
+ * way. File tools take the dropped access and keep the Step's path patterns.
+ */
+export function addResource(
+  wf: Workflow,
+  stepId: string,
+  dropped: Dropped,
+  skillKind: SkillKind = "required",
+): Workflow {
   const step = wf.steps.find((s) => s.id === stepId);
-  if (!step || dropped.kind === "step") return wf;
-  if (dropped.kind === "tool") return toggleMcpTool(wf, stepId, dropped, true);
-  const declared = [...step.skills.required, ...step.skills.available].includes(dropped.name);
-  return declared ? wf : toggleSkill(wf, stepId, "required", dropped.name, true);
+  if (!step) return wf;
+  switch (dropped.kind) {
+    case "step":
+      return wf;
+    case "tool":
+      return toggleMcpTool(wf, stepId, dropped, true);
+    case "files":
+      return setFiles(wf, stepId, { write: dropped.write, paths: step.files?.paths ?? [] });
+    case "shell":
+      return step.shell ? wf : patchStep(wf, stepId, { shell: true });
+    case "skill": {
+      if (step.skills[skillKind].includes(dropped.name)) return wf;
+      const other: SkillKind = skillKind === "required" ? "available" : "required";
+      return toggleSkill(toggleSkill(wf, stepId, other, dropped.name, false), stepId, skillKind, dropped.name, true);
+    }
+  }
+}
+
+/** Takes a skill off a Step, however it was declared. */
+export function removeSkill(wf: Workflow, stepId: string, name: string): Workflow {
+  return toggleSkill(toggleSkill(wf, stepId, "required", name, false), stepId, "available", name, false);
+}
+
+/** Takes the Shell tool off a Step. */
+export function removeShell(wf: Workflow, stepId: string): Workflow {
+  const step = wf.steps.find((s) => s.id === stepId);
+  if (!step?.shell) return wf;
+  const { shell: _drop, ...rest } = step;
+  return { ...wf, steps: wf.steps.map((s) => (s.id === stepId ? rest : s)) };
 }
 
 /** Appends a Step with an unused id. It uses the model of the last Step, or a default one for the first. */

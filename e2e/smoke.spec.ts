@@ -1,10 +1,65 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 /** The e2e server writes its fixture Workspace's path here on start. */
 const workspaceDir = () => readFileSync(join(tmpdir(), "telemachus-e2e-workspace.txt"), "utf8");
+
+/** Opens a Workflow from the Workflows band, which is open when the app starts. */
+async function openWorkflow(page: Page, name: string) {
+  await page.getByRole("group", { name: "Workflows" }).getByRole("button", { name, exact: true }).click();
+}
+
+test("the app starts with the Workflows band open, a blank canvas, and Run mode off until a Workflow is open", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByRole("group", { name: "Workflows" })).toBeVisible();
+  await expect(page.locator(".illustration")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "New Workflow" })).toHaveCount(0);
+  const run = page.getByRole("button", { name: /^Run( \d+ pending approvals?)?$/ });
+  await expect(run).toBeDisabled();
+
+  await openWorkflow(page, "Approved");
+  await expect(page.getByRole("group", { name: "Workflows" })).toHaveCount(0);
+  await expect(page.getByTestId("step-draft")).toBeVisible();
+  await expect(run).toBeEnabled();
+});
+
+test("a skill dropped on a Step's Available half is declared Available, shown in Details and removed there", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("New Workflow name").fill("Skilled");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByRole("button", { name: "Inventory" }).click();
+  const skills = page.getByTestId("step-step-1").getByRole("group", { name: "Skills" });
+  const box = (await skills.boundingBox())!;
+  await page
+    .getByRole("region", { name: "Inventory panel" })
+    .getByText("house-style", { exact: true })
+    .dragTo(skills, { targetPosition: { x: box.width - 20, y: box.height / 2 } });
+  await expect(skills).toContainText("house-style (available)");
+
+  await page
+    .getByRole("region", { name: "Inventory panel" })
+    .getByText("Shell", { exact: true })
+    .dragTo(page.getByTestId("step-step-1"));
+  await expect(page.getByTestId("step-step-1").getByRole("group", { name: "Tools" })).toContainText("Shell");
+
+  // The Inventory stays open when the Step is selected.
+  await page.getByTestId("step-step-1").click();
+  await expect(page.getByRole("region", { name: "Inventory panel" })).toBeVisible();
+  await page.getByRole("button", { name: "Details" }).click();
+  const details = page.getByRole("region", { name: "Details panel" });
+  await expect(details.getByRole("checkbox")).toHaveCount(0);
+  await expect(details.getByRole("region", { name: "Skills" })).toContainText(/house-style\s*Available/);
+  await details.getByRole("button", { name: "Remove skill house-style" }).click();
+  await expect(skills).not.toContainText("house-style");
+  await details.getByRole("button", { name: "Remove tool Shell" }).click();
+  await expect(page.getByTestId("step-step-1").getByRole("group", { name: "Tools" })).not.toContainText("Shell");
+});
 
 test("the toggle switches between Builder and Run mode", async ({ page }) => {
   await page.goto("/");
@@ -12,6 +67,8 @@ test("the toggle switches between Builder and Run mode", async ({ page }) => {
   const run = page.getByRole("button", { name: /^Run( \d+ pending approvals?)?$/ });
   await expect(builder).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("region", { name: "Workflow editor" })).toBeVisible();
+  await expect(run).toBeDisabled();
+  await openWorkflow(page, "Approved");
 
   await run.click();
   await expect(run).toHaveAttribute("aria-pressed", "true");
@@ -25,7 +82,6 @@ test("the toggle switches between Builder and Run mode", async ({ page }) => {
 
 test("a Workflow created and edited in the UI is saved to its file and reloads unchanged", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Workflows" }).click();
   await page.getByLabel("New Workflow name").fill("Greeter");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await page.getByTestId("step-step-1").click();
@@ -37,7 +93,6 @@ test("a Workflow created and edited in the UI is saved to its file and reloads u
   expect(file).toContain("Say hello to the Operator.");
 
   await page.reload();
-  await page.getByRole("button", { name: "Workflows" }).click();
   await page.getByRole("group", { name: "Workflows" }).getByRole("button", { name: "Greeter" }).click();
   await page.getByTestId("step-step-1").click();
   await expect(page.getByLabel("Instruction")).toHaveValue("Say hello to the Operator.");
@@ -45,7 +100,6 @@ test("a Workflow created and edited in the UI is saved to its file and reloads u
 
 test("saving a Workflow whose file fails the schema keeps the draft open, with the problems", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Workflows" }).click();
   await page.getByLabel("New Workflow name").fill("Broken");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await page.getByTestId("step-step-1").click();
@@ -76,12 +130,12 @@ test("saving a Workflow whose file fails the schema keeps the draft open, with t
 
 test("a Step id can be cleared and retyped, and a taken id says why it isn't applied", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Workflows" }).click();
   await page.getByLabel("New Workflow name").fill("Renamer");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await page.getByRole("button", { name: "Inventory" }).click();
   await page.getByRole("button", { name: "New Step" }).click();
   await page.getByTestId("step-step-1").click();
+  await page.getByRole("button", { name: "Details" }).click();
 
   const id = page.getByLabel("Step id");
   await id.fill("");
@@ -104,7 +158,6 @@ test("a Step id can be cleared and retyped, and a taken id says why it isn't app
 
 test("a Step's Turn limit and attempts can be cleared, retyped and saved to the file", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Workflows" }).click();
   await page.getByLabel("New Workflow name").fill("Limits");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await page.getByTestId("step-step-1").click();
@@ -136,13 +189,13 @@ test("a Step's Turn limit and attempts can be cleared, retyped and saved to the 
 
 test("each Step shows its own JSON schema, not the one last typed for another", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Workflows" }).click();
   await page.getByLabel("New Workflow name").fill("Schemas");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await page.getByRole("button", { name: "Inventory" }).click();
   await page.getByRole("button", { name: "New Step" }).click();
 
   await page.getByTestId("step-step-1").click();
+  await page.getByRole("button", { name: "Details" }).click();
   await page.getByLabel("Output type").selectOption("json");
   await page.getByRole("textbox", { name: "JSON schema" }).fill('{"type":"object","title":"First"}');
 
@@ -158,6 +211,7 @@ test("a Run paused because a Step ran out of attempts has nothing to approve and
   page,
 }) => {
   await page.goto("/");
+  await openWorkflow(page, "Approved");
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await page.getByRole("button", { name: "Start Run", exact: true }).click();
   await page.getByRole("button", { name: "Stuck" }).click();
@@ -175,6 +229,7 @@ test("a Run paused because a Step ran out of attempts has nothing to approve and
 
 test("a Run pauses at an approval Guard and completes after approval", async ({ page }) => {
   await page.goto("/");
+  await openWorkflow(page, "Approved");
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await page.getByRole("button", { name: "Start Run", exact: true }).click();
   await page.getByRole("button", { name: "Approved" }).click();
@@ -197,6 +252,7 @@ test("a Run pauses at an approval Guard and completes after approval", async ({ 
 
 test("Run mode lists a Workflow that appears on disk, without switching modes", async ({ page }) => {
   await page.goto("/");
+  await openWorkflow(page, "Approved");
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await page.getByRole("button", { name: "Start Run", exact: true }).click();
   await expect(page.getByRole("button", { name: "Approved" })).toBeVisible();
@@ -210,12 +266,12 @@ test("Run mode lists a Workflow that appears on disk, without switching modes", 
 
 test("an Eval id can be cleared and retyped, and a taken id says why it isn't applied", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Workflows" }).click();
   await page.getByLabel("New Workflow name").fill("Evaluator");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await page.getByRole("button", { name: "Inventory" }).click();
   await page.getByRole("button", { name: "New Step" }).click();
   await page.getByTestId("step-step-1").click();
+  await page.getByRole("button", { name: "Details" }).click();
   await page.getByRole("button", { name: "Add Eval" }).click();
   await page.getByRole("button", { name: "Add Eval" }).click();
 
@@ -236,7 +292,6 @@ test("an Eval id can be cleared and retyped, and a taken id says why it isn't ap
 
 test("dragging from the Inventory adds a Step, which is still there after a mode switch", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Workflows" }).click();
   await page.getByLabel("New Workflow name").fill("Dragged");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await page.getByRole("button", { name: "Inventory" }).click();
@@ -255,7 +310,6 @@ test("dragging from the Inventory adds a Step, which is still there after a mode
 
 test("Run mode fills the screen with the open Workflow, with Steps where Builder mode left them", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Workflows" }).click();
   await page.getByLabel("New Workflow name").fill("Moved");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   const step = page.getByTestId("step-step-1");
@@ -302,7 +356,6 @@ test("the mode switch stays exactly in place across modes and open Dock bands", 
   await page.goto("/");
   const toggle = page.getByRole("group", { name: "Mode", exact: true });
   const start = await toggle.boundingBox();
-  await page.getByRole("button", { name: "Workflows" }).click();
   await page.getByLabel("New Workflow name").fill("Switch");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   expect(await toggle.boundingBox()).toEqual(start);
@@ -314,7 +367,6 @@ test("the mode switch stays exactly in place across modes and open Dock bands", 
 
 test("the canvas controls stay put across modes, and the Workflow's buttons sit beside its name", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Workflows" }).click();
   await page.getByLabel("New Workflow name").fill("Steady");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   const zoom = page.getByRole("button", { name: "Zoom In" });

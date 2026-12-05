@@ -2,7 +2,6 @@ import { useState } from "react";
 import { ActionBar, ActionCircle } from "./action-bar.js";
 import { Dock } from "./dock.js";
 import { withLayout, WorkflowCanvas } from "./editor/canvas.js";
-import { EmptyState, RunIllustration } from "./empty-state.js";
 import { approvalsLabel } from "./mode-toggle.js";
 import { PerformanceScreen } from "./performance.js";
 import { RunView } from "./run-view.js";
@@ -162,16 +161,7 @@ export function RunMode({
           <RunView key={runId} runId={runId} openWorkflowId={openWorkflowId} openLayout={openLayout} />
         ) : (
           <section aria-label="Run view">
-            {entry && shown ? (
-              <WorkflowCanvas key={entry.id} workflow={shown} readOnly />
-            ) : (
-              <EmptyState
-                illustration={<RunIllustration />}
-                title="No Run selected"
-                action="Start a Run"
-                onAction={() => setBand("start")}
-              />
-            )}
+            {entry && shown && <WorkflowCanvas key={entry.id} workflow={shown} readOnly />}
             <ActionBar label="Run actions" title={shown?.name}>
               {entry?.workflow ? (
                 <ActionCircle label="Run inputs" icon={StartIcon} onClick={() => setBand("start")} />

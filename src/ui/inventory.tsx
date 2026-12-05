@@ -1,102 +1,94 @@
+import type { ReactNode } from "react";
 import { draggableResource } from "./editor/drag.js";
+import type { Dropped } from "./editor/form-state.js";
 import { useInventory } from "./use-live-data.js";
 
+/** One thing to drag onto a Step: its name, with what it is in the tooltip. */
+function Block({ dropped, title, children }: { dropped: Dropped; title?: string; children: ReactNode }) {
+  return (
+    <li className="block-item" data-kind={dropped.kind} title={title} {...draggableResource(dropped)}>
+      {children}
+    </li>
+  );
+}
+
+function Group({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <section className="block-group" aria-label={label}>
+      <h3>{label}</h3>
+      <ul className="block-grid">{children}</ul>
+    </section>
+  );
+}
+
+/** The Inventory: blocks to drag onto the canvas or onto a Step. */
 export function InventoryScreen({ onAddStep }: { onAddStep?: () => void }) {
   // Live: the engine pushes a fresh Inventory when Resource files change.
   const inventory = useInventory();
   if (!inventory) return <p>Loading inventory...</p>;
+  const warnings = [
+    ...inventory.conflicts.map((c) => `${c.kind} ${c.name} is defined differently in ${c.paths.join(", ")}`),
+    ...inventory.problems.map((p) => `${p.path}: ${p.message}`),
+  ];
   return (
-    <section aria-label="Inventory">
+    <section aria-label="Inventory" className="inventory">
       {onAddStep && (
-        <>
-          <button
-            type="button"
-            className="drag-item new-step"
-            onClick={onAddStep}
-            {...draggableResource({ kind: "step" })}
-          >
-            New Step
-          </button>
-          <p>Drag New Step, a skill or a tool onto the canvas. Drop a skill or tool on a Step to add it there.</p>
-        </>
+        <button
+          type="button"
+          className="block-item new-step"
+          title="Click, or drag onto the canvas"
+          onClick={onAddStep}
+          {...draggableResource({ kind: "step" })}
+        >
+          New Step
+        </button>
       )}
-      <h3>AGENTS.md (Workspace Context)</h3>
-      {inventory.agentsMd.length === 0 ? (
-        <p>No AGENTS.md found in this Workspace.</p>
-      ) : (
-        <ul>
-          {inventory.agentsMd.map((a) => (
-            <li key={a.path}>
-              <code>{a.path}</code>
-            </li>
-          ))}
-        </ul>
-      )}
-      <h3>Skills</h3>
-      {inventory.skills.length === 0 ? (
-        <p>No skills found in this Workspace.</p>
-      ) : (
-        <ul>
-          {inventory.skills.map((s) => (
-            <li key={s.path}>
-              <details>
-                <summary className="drag-item" {...draggableResource({ kind: "skill", name: s.name })}>
-                  <strong>{s.name}</strong> - {s.description} (<code>{s.path}</code>)
-                </summary>
-                <pre>{s.content}</pre>
-              </details>
-            </li>
-          ))}
-        </ul>
-      )}
-      <h3>MCP servers</h3>
-      {inventory.mcpServers.length === 0 ? (
-        <p>No MCP servers configured in this Workspace.</p>
-      ) : (
-        <ul>
-          {inventory.mcpServers.map((s) => (
-            <li key={s.name}>
-              <strong>{s.name}</strong> [{s.status === "needs-setup" ? "needs setup" : s.status}] found in{" "}
-              {s.locations.map((l) => l.path).join(", ")}
-              {s.reason && <em> ({s.reason})</em>}
-              <ul>
-                {s.tools.map((t) => (
-                  <li
-                    key={t.name}
-                    className="drag-item"
-                    {...draggableResource({ kind: "tool", server: s.name, tool: t.name })}
-                  >
-                    <code>{t.name}</code> {t.description}
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
-      )}
-      {inventory.conflicts.length > 0 && (
-        <>
-          <h3>Conflicts</h3>
-          <ul>
-            {inventory.conflicts.map((c) => (
-              <li key={`${c.kind}:${c.name}`}>
-                {c.kind} <strong>{c.name}</strong> is defined differently in: {c.paths.join(", ")}
-              </li>
+      <Group label="Skills">
+        {inventory.skills.length === 0 && <li className="none">None</li>}
+        {inventory.skills.map((s) => (
+          <Block key={s.path} dropped={{ kind: "skill", name: s.name }} title={s.description}>
+            {s.name}
+          </Block>
+        ))}
+      </Group>
+      <Group label="Built-in tools">
+        <Block dropped={{ kind: "files", write: false }} title="Read and search files in the Run's worktree">
+          Files: read
+        </Block>
+        <Block
+          dropped={{ kind: "files", write: true }}
+          title="Read, search, write and edit files in the Run's worktree"
+        >
+          Files: read & write
+        </Block>
+        <Block dropped={{ kind: "shell" }} title="Run commands in the Run's worktree">
+          Shell
+        </Block>
+      </Group>
+      {inventory.mcpServers.map((s) =>
+        s.status === "available" ? (
+          <Group key={s.name} label={s.name}>
+            {s.tools.length === 0 && <li className="none">No tools</li>}
+            {s.tools.map((t) => (
+              <Block key={t.name} dropped={{ kind: "tool", server: s.name, tool: t.name }} title={t.description}>
+                {t.name}
+              </Block>
             ))}
-          </ul>
-        </>
+          </Group>
+        ) : (
+          <section key={s.name} className="block-group unavailable" aria-label={s.name}>
+            <h3 title={s.reason}>
+              {s.name} <small>({s.status === "needs-setup" ? "needs setup" : s.status})</small>
+            </h3>
+          </section>
+        ),
       )}
-      {inventory.problems.length > 0 && (
-        <>
-          <h3>Problems</h3>
-          <ul>
-            {inventory.problems.map((p) => (
-              <li key={p.path}>
-                <code>{p.path}</code>: {p.message}
-              </li>
-            ))}
-          </ul>
-        </>
+      {warnings.length > 0 && (
+        <ul className="inventory-warnings" aria-label="Inventory warnings">
+          {warnings.map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
       )}
     </section>
   );
