@@ -137,6 +137,7 @@ export function runDetails(model: RunModel, step: string | null): RunDetails {
       latencyMs: sum((m) => m.latencyMs),
       attempts: sum((m) => m.attempts),
       turns: sum((m) => m.turns),
+      credits: sum((m) => m.credits),
     },
     scores: ofType(shown, "step-scored"),
     skillsLoaded: ofType(shown, "skill-loaded"),

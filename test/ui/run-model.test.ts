@@ -13,6 +13,7 @@ const measure = (n: number) => ({
   latencyMs: n * 10,
   attempts: 1,
   turns: n,
+  credits: 0,
 });
 const started = (step: string): RunEvent => ({ type: "step-started", step });
 const output = (step: string, text: string): RunEvent => ({ type: "step-output", step, output: text });
@@ -227,6 +228,7 @@ describe("runDetails", () => {
       latencyMs: 30,
       attempts: 2,
       turns: 3,
+      credits: 0,
     });
     expect(d.failedAttempts).toHaveLength(1);
     expect(d.scores).toHaveLength(1);

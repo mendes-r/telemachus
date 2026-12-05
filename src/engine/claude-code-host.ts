@@ -245,9 +245,6 @@ function startSession(query: ClaudeQuery, request: SessionRequest): HostSession 
 }
 
 const NOT_SIGNED_IN = "Claude Code is not signed in. Run `claude` in a terminal and sign in.";
-/** How long a sign-in check is believed. A missing login is re-checked soon, so signing in is noticed. */
-const SIGNED_IN_TTL_MS = 5 * 60_000;
-const SIGNED_OUT_TTL_MS = 10_000;
 const PROBE_TIMEOUT_MS = 20_000;
 
 const isSignedIn = (account: AccountInfo | undefined) =>
@@ -280,7 +277,6 @@ async function probeSignIn(query: ClaudeQuery, env: Env): Promise<string | undef
 /** The adapter for the claude-code Provider. `query` is the Agent SDK's, replaced in tests. */
 export function claudeCodeHost({ query = sdkQuery }: { query?: ClaudeQuery } = {}): HostAdapter {
   const open = new Set<HostSession>();
-  let checked: { problem: Promise<string | undefined>; until: number } | undefined;
   return {
     async startSession(request) {
       const session = startSession(query, request);
@@ -293,15 +289,7 @@ export function claudeCodeHost({ query = sdkQuery }: { query?: ClaudeQuery } = {
         },
       };
     },
-    signInProblem(env) {
-      if (!checked || Date.now() >= checked.until) {
-        // Callers that arrive while the check runs share it.
-        const entry = { problem: probeSignIn(query, env), until: Infinity };
-        void entry.problem.then((p) => (entry.until = Date.now() + (p ? SIGNED_OUT_TTL_MS : SIGNED_IN_TTL_MS)));
-        checked = entry;
-      }
-      return checked.problem;
-    },
+    signInProblem: (env) => probeSignIn(query, env),
     async close() {
       await Promise.all([...open].map((s) => s.close()));
     },

@@ -29,7 +29,8 @@ import type { HostAdapter } from "./host.js";
 
 export { BEGIN_MESSAGE, LimitReachedError } from "./host.js";
 export { claudeCodeHost } from "./claude-code-host.js";
-export type { HostAdapter, HostSession, HostTool, HostUsage, SessionRequest, ToolResult } from "./host.js";
+export { createCopilotHost, type CopilotHostOptions } from "./copilot-host.js";
+export type { HostAdapter, HostModel, HostSession, HostTool, HostUsage, SessionRequest, ToolResult } from "./host.js";
 
 export type { ModelSpec } from "./providers.js";
 export { createTracerProvider, langfuseExporterConfig } from "./telemetry.js";
@@ -151,6 +152,9 @@ export interface EngineOptions {
   findShell?: () => string | undefined;
 }
 
+/** How long a sign-in check is trusted: Workflows are validated on every list, save and start. */
+const SIGN_IN_TTL_MS = 30_000;
+
 const SKIPPED_DIRS = new Set([".git", "node_modules", ".telemachus"]);
 
 async function findAgentsMd(root: string, rel = ""): Promise<string[]> {
@@ -266,13 +270,20 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
   }
 
   const inventory = computeInventory;
-  /** Asks only the hosts the Workflow uses, as asking may start the host's runtime. */
+  const signIns = new Map<SubscriptionProvider, { at: number; problem: Promise<string | undefined> }>();
+  /** The sign-in problems of the subscription Providers a Workflow uses. Asking may start the host's runtime. */
   const signInProblems = async (wf: Workflow) => {
     const used = new Set(wf.steps.flatMap((s) => [s.model.provider, ...s.evals.map((e) => e.model.provider)]));
     const problems: Record<string, string> = {};
-    for (const provider of used) {
-      if (!isSubscription(provider)) continue;
-      const problem = await options.hosts?.[provider]?.signInProblem?.(env);
+    for (const provider of [...used].filter(isSubscription)) {
+      const host = options.hosts?.[provider];
+      if (!host?.signInProblem) continue;
+      let cached = signIns.get(provider);
+      if (!cached || Date.now() - cached.at > SIGN_IN_TTL_MS) {
+        const problem = host.signInProblem(env).catch((e) => `its sign-in could not be checked: ${e.message}`);
+        signIns.set(provider, (cached = { at: Date.now(), problem }));
+      }
+      const problem = await cached.problem;
       if (problem) problems[provider] = problem;
     }
     return problems;

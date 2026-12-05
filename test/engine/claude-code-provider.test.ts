@@ -290,7 +290,7 @@ describe("Claude Code not signed in", () => {
         rule: "provider-signed-out",
         step: "a",
         message:
-          'Step "a" uses Provider "claude-code", but Claude Code is not signed in. Run `claude` in a terminal and sign in.',
+          'Step "a" uses Provider "claude-code": Claude Code is not signed in. Run `claude` in a terminal and sign in.',
       },
     ]);
     await expect(engine.startRun("w", {})).rejects.toMatchObject({ code: "invalid-workflow" });

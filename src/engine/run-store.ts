@@ -5,7 +5,7 @@ import type { RunRecord } from "./runs.js";
 
 export const RUNS_DIR = ".telemachus/runs";
 
-/** Fills in figures a record written by an earlier Telemachus doesn't have: its Turns and estimated cost read as 0. */
+/** Fills in figures a record written by an earlier Telemachus doesn't have: they read as 0. */
 function upgrade(record: RunRecord): RunRecord {
   const measures = [
     record.measurements?.total,
@@ -16,6 +16,7 @@ function upgrade(record: RunRecord): RunRecord {
     if (!m) continue;
     m.turns ??= 0;
     m.estimatedCostUsd ??= 0;
+    m.credits ??= 0;
   }
   return record;
 }
