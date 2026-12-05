@@ -7,7 +7,7 @@ import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { BEGIN_MESSAGE, LimitReachedError, type HostAdapter, type SessionRequest } from "./host.js";
+import { BEGIN_MESSAGE, LimitReachedError, NOT_RUN, type HostAdapter, type SessionRequest } from "./host.js";
 import type { Env } from "./providers.js";
 
 /** The part of the SDK's `CopilotSession` the adapter uses, so tests can replace it. */
@@ -36,12 +36,20 @@ export interface CopilotHostOptions {
   ghToken?: (env: Env) => Promise<string | undefined>;
   /** Where the runtime keeps its state, apart from the user's own `~/.copilot` and its settings. */
   baseDirectory?: string;
+  /** The user's own environment. */
+  env?: Env;
+  /** How long the sign-in check may take. */
+  signInTimeoutMs?: number;
 }
 
 const SIGNED_OUT = "Copilot is not signed in. Run `gh auth login`, or sign in to Copilot with `copilot login`.";
 
-/** Environment keys that would sign in as someone else, point the runtime elsewhere or change the model. */
-const OVERRIDES = /^(COPILOT_(GITHUB_TOKEN|SDK_AUTH_TOKEN|HOME|MODEL|ALLOW_ALL|PROVIDER_.*)|GH_TOKEN|GITHUB_TOKEN)$/i;
+/**
+ * Keys of the user's environment that would sign in as someone else, point the runtime elsewhere or change the model.
+ * `COPILOT_GITHUB_TOKEN` is handed over as the login instead, and `GH_HOST` still says where the user signs in.
+ */
+const OVERRIDES =
+  /^(COPILOT_(GITHUB_TOKEN|SDK_AUTH_TOKEN|API_TOKEN|API_URL|DEBUG_GITHUB_API_URL|HOME|MODEL|ALLOW_ALL|PROVIDERS_CONFIG|PROVIDER_.*)|GITHUB_COPILOT_API_TOKEN|GH_TOKEN|GITHUB_TOKEN)$/i;
 
 const runtimeEnv = (env: Env): Env => Object.fromEntries(Object.entries(env).filter(([k]) => !OVERRIDES.test(k)));
 
@@ -62,14 +70,17 @@ async function sdkClient(options: CopilotClientOptions): Promise<CopilotClientLi
 
 /** How long an aborted session gets to report that it is idle. */
 const ABORT_GRACE_MS = 5000;
+const SIGN_IN_TIMEOUT_MS = 20_000;
 
 export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter {
   const createClient = options.createClient ?? sdkClient;
   const ghToken = options.ghToken ?? ghAuthToken;
   const baseDirectory = options.baseDirectory ?? join(homedir(), ".telemachus", "copilot");
+  const env = options.env ?? process.env;
+  const signInTimeoutMs = options.signInTimeoutMs ?? SIGN_IN_TIMEOUT_MS;
   let starting: Promise<CopilotClientLike> | undefined;
 
-  const start = async (env: Env) => {
+  const start = async () => {
     const clean = runtimeEnv(env);
     // A classic token (`ghp_`) is not accepted by Copilot, so it must not hide a login that would work.
     const usable = (token: string | undefined) => (token?.startsWith("ghp_") ? undefined : token);
@@ -86,8 +97,8 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
     return client;
   };
   /** One runtime for the life of the engine, started on first use. */
-  const clientFor = (env: Env) =>
-    (starting ??= start(env).catch((e) => {
+  const client = () =>
+    (starting ??= start().catch((e) => {
       starting = undefined;
       throw e;
     }));
@@ -98,16 +109,28 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
   };
 
   return {
-    async signInProblem(env) {
-      const client = await clientFor(env);
-      if ((await client.getAuthStatus()).isAuthenticated) return undefined;
-      // The next check starts afresh, so signing in needs no restart.
-      await stop();
-      return SIGNED_OUT;
+    async signInProblem() {
+      let timer: NodeJS.Timeout | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("timed out")), signInTimeoutMs);
+      });
+      const check = async () => (await (await client()).getAuthStatus()).isAuthenticated;
+      try {
+        if (await Promise.race([check(), timeout])) return undefined;
+        // The next check starts afresh, so signing in needs no restart.
+        await stop();
+        return SIGNED_OUT;
+      } catch (e) {
+        // Not waited for: a runtime that hangs while starting would hold this up too.
+        void stop().catch(() => {});
+        return `${SIGNED_OUT} (Checking failed: ${e instanceof Error ? e.message : String(e)})`;
+      } finally {
+        clearTimeout(timer);
+      }
     },
 
-    async listModels(env) {
-      const models = await (await clientFor(env)).listModels();
+    async listModels() {
+      const models = await (await client()).listModels();
       return models
         .filter((m) => m.id !== "auto" && m.policy?.state !== "disabled")
         .map(({ id, name }) => ({ id, name }));
@@ -116,13 +139,16 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
     async startSession(request) {
       if (request.model === "auto")
         throw new Error('Copilot model "auto" would let Copilot choose the model: name one instead');
-      const client = await clientFor(request.env);
+      const runtime = await client();
+      /** Calls of a reply that submits the Output, other than the one that does. */
+      const skipped = new Set<string>();
       let session: CopilotSessionLike | undefined;
-      session = await client.createSession(sessionConfig(request, () => void session?.abort().catch(() => {})));
+      const stopLoop = () => void session?.abort().catch(() => {});
+      session = await runtime.createSession(sessionConfig(request, skipped, stopLoop));
       const open = session;
       const close = async () => {
         await open.disconnect();
-        await client.deleteSession(open.sessionId).catch(() => {});
+        await runtime.deleteSession(open.sessionId).catch(() => {});
       };
       try {
         // Never switch to another model on a rate limit: that would quietly change the Step's model.
@@ -131,14 +157,14 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
         await close().catch(() => {});
         throw e;
       }
-      return { send: (messages) => send(open, request, messages), close };
+      return { send: (messages) => send(open, request, skipped, messages), close };
     },
 
     close: stop,
   };
 }
 
-function sessionConfig(request: SessionRequest, stopLoop: () => void): SessionConfig {
+function sessionConfig(request: SessionRequest, skipped: Set<string>, stopLoop: () => void): SessionConfig {
   return {
     clientName: "telemachus",
     model: request.model,
@@ -163,7 +189,9 @@ function sessionConfig(request: SessionRequest, stopLoop: () => void): SessionCo
       overridesBuiltInTool: true,
       isTerminal: t.endsStep ?? false,
       async handler(args, invocation) {
-        const result = await request.callTool(t.name, args, invocation.toolCallId);
+        const result = skipped.has(invocation.toolCallId)
+          ? NOT_RUN
+          : await request.callTool(t.name, args, invocation.toolCallId);
         // A terminal tool stops the loop by itself; anything else that ends the Step has to be stopped.
         if (result.endsStep && !t.endsStep) stopLoop();
         return { textResultForLlm: result.text, resultType: result.isError ? "failure" : "success" };
@@ -173,7 +201,14 @@ function sessionConfig(request: SessionRequest, stopLoop: () => void): SessionCo
 }
 
 /** Sends the messages and follows the session's events until it is idle. Resolves to the last reply's text. */
-function send(session: CopilotSessionLike, request: SessionRequest, messages: string[]): Promise<string> {
+function send(
+  session: CopilotSessionLike,
+  request: SessionRequest,
+  skipped: Set<string>,
+  messages: string[],
+): Promise<string> {
+  const offered = new Set(request.tools.map((t) => t.name));
+  const ending = new Set(request.tools.filter((t) => t.endsStep).map((t) => t.name));
   if (request.signal.aborted) return Promise.resolve("");
   return new Promise((resolve, reject) => {
     let text = "";
@@ -210,10 +245,23 @@ function send(session: CopilotSessionLike, request: SessionRequest, messages: st
         case "assistant.message_delta":
           request.text(event.data.deltaContent);
           break;
-        case "assistant.message":
+        case "assistant.message": {
           text += event.data.content;
           request.replyEnded();
+          // The reply names its tool calls before any of them runs.
+          const calls = event.data.toolRequests ?? [];
+          const final = calls.find((c) => ending.has(c.name));
+          for (const call of calls) {
+            if (final) {
+              if (call !== final) skipped.add(call.toolCallId);
+            } else if (!offered.has(call.name)) {
+              // The runtime rejects a tool it was not given by itself; this records the refusal as on any Provider.
+              // It rejects only for a cancelled Run, which the abort signal already handles.
+              void request.callTool(call.name, call.arguments ?? {}, call.toolCallId).catch(() => {});
+            }
+          }
           break;
+        }
         case "session.error": {
           const { errorType, message } = event.data;
           const limited = errorType === "rate_limit" || errorType === "quota";

@@ -1,5 +1,4 @@
 import type { HostAdapter } from "./host.js";
-import type { Env } from "./providers.js";
 import type { Eval } from "./workflow-schema.js";
 
 /** One Eval's result for one Step: a score in 0..1, or an error when the Eval itself could not run. */
@@ -23,10 +22,9 @@ function parseVerdict(text: string): { score: number; reason?: string } {
 const JUDGE_PROMPT =
   'You grade the output of one workflow step against a rubric. Reply with only JSON: {"score": <number from 0 to 1>, "reason": "<one sentence>"}.';
 
-/** Where a judge's session runs: it has no tools, but a host still needs a directory and an environment. */
+/** Where a judge's session runs: it has no tools, but a host still needs a directory. */
 export interface JudgeContext {
   cwd: string;
-  env?: Env;
   signal?: AbortSignal;
 }
 
@@ -39,7 +37,6 @@ async function ask(host: HostAdapter, model: string, question: string, ctx: Judg
     systemPrompt: JUDGE_PROMPT,
     tools: [],
     cwd: ctx.cwd,
-    env: ctx.env ?? {},
     signal: ctx.signal ? AbortSignal.any([ctx.signal, stop.signal]) : stop.signal,
     turnLimit: 1,
     callTool: async (name) => ({ text: `Tool "${name}" is not available to a judge.`, isError: true }),

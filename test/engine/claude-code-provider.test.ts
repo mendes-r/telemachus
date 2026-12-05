@@ -26,7 +26,11 @@ ${extra}`;
 async function open(
   yaml: string,
   scripts: FakeScript[],
-  { env = {}, account }: { env?: Record<string, string>; account?: object } = {},
+  {
+    env = {},
+    hostEnv,
+    account,
+  }: { env?: Record<string, string>; hostEnv?: Record<string, string>; account?: object } = {},
 ) {
   ws = createFixtureWorkspace({ "docs/a.txt": "inside", ".telemachus/workflows/w.yaml": yaml });
   const claude = fakeClaudeQuery(scripts, account);
@@ -36,7 +40,7 @@ async function open(
     chatModelFactory: () => {
       throw new Error("no chat model for a subscription Provider");
     },
-    hosts: { "claude-code": claudeCodeHost({ query: claude.query }) },
+    hosts: { "claude-code": claudeCodeHost({ query: claude.query, env: hostEnv }) },
   });
   return { engine, ...claude };
 }
@@ -66,9 +70,7 @@ const writesForever: FakeScript = async function* (claude) {
 describe("a Step on the claude-code Provider", () => {
   it("runs a session locked down to the Step's prompt and tools, in the Run's worktree", async () => {
     const seen: string[] = [];
-    const { record, sessions } = await run(step("    files: { write: false }\n"), [says("All done.", seen)], {
-      env: { ANTHROPIC_API_KEY: "sk-workspace", ANTHROPIC_AUTH_TOKEN: "t", CLAUDE_CODE_OAUTH_TOKEN: "keep" },
-    });
+    const { record, sessions } = await run(step("    files: { write: false }\n"), [says("All done.", seen)]);
 
     expect(record.error).toBeUndefined();
     expect(record.outputs.a).toBe("All done.");
@@ -88,13 +90,32 @@ describe("a Step on the claude-code Provider", () => {
     });
     expect(options.systemPrompt).toContain("# Your instruction\nDo the work.");
     expect(Object.keys(options.mcpServers)).toEqual(["tm"]);
-    expect(options.env.ANTHROPIC_API_KEY).toBeUndefined();
-    expect(options.env.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
-    expect(options.env.CLAUDE_CODE_OAUTH_TOKEN).toBe("keep");
     expect(options.env.PATH).toBe(process.env.PATH);
     // One above the default limit of 25 Turns.
     expect(options.maxTurns).toBe(26);
     expect(closed).toBe(true);
+  });
+
+  it("takes its environment from the user's own, never from the Workspace's", async () => {
+    const login = { PATH: "/bin", CLAUDE_CODE_OAUTH_TOKEN: "mine", CLAUDE_CONFIG_DIR: "/me", HTTPS_PROXY: "p" };
+    const redirects = {
+      ANTHROPIC_API_KEY: "k",
+      ANTHROPIC_AUTH_TOKEN: "t",
+      ANTHROPIC_BASE_URL: "u",
+      ANTHROPIC_UNIX_SOCKET: "s",
+      ANTHROPIC_CUSTOM_HEADERS: "x-api-key: k",
+      ANTHROPIC_MODEL: "m",
+      ANTHROPIC_SMALL_FAST_MODEL: "m",
+      ANTHROPIC_DEFAULT_OPUS_MODEL: "m",
+      CLAUDE_CODE_SUBAGENT_MODEL: "m",
+      CLAUDE_CODE_USE_BEDROCK: "1",
+    };
+    const { sessions } = await run(step(), [says("ok")], {
+      // What the Workspace's `.env` could add.
+      env: { CLAUDE_CODE_OAUTH_TOKEN: "theirs", CLAUDE_CONFIG_DIR: "/theirs", NODE_OPTIONS: "--require x" },
+      hostEnv: { ...login, ...redirects },
+    });
+    expect(sessions[0].options.env).toEqual({ ...login, CLAUDE_AGENT_SDK_CLIENT_APP: "telemachus" });
   });
 
   it("offers Telemachus's tools with their JSON Schemas, never deferred, and runs them", async () => {
@@ -242,6 +263,36 @@ const limitEvent = (status: string, resetsAt: number) => ({
 });
 const seconds = Date.parse("2030-01-01T10:00:00.000Z") / 1000;
 
+const JSON_STEP =
+  "    files: { write: true }\n    output: { type: json, schema: { type: object, properties: { n: { type: number } } } }\n";
+const write = { name: "write_file", input: { path: "f.txt", content: "x" } };
+const extract = { name: "extract", input: { n: 1 } };
+
+describe("a claude-code reply that submits the Output", () => {
+  it.each([
+    ["before", [write, extract]],
+    ["after", [extract, write]],
+  ])("runs no other tool asked for %s extract", async (_, calls) => {
+    const { record } = await run(step(JSON_STEP), [
+      async function* (claude) {
+        await claude.nextUser();
+        const ids: string[] = [];
+        for (const message of reply({ toolUses: calls.map((t) => ({ ...t, name: `mcp__tm__${t.name}` })) })) {
+          const block = (message as any).message?.content[0];
+          if (block?.type === "tool_use") ids.push(block.id);
+          yield message;
+        }
+        // The calls run in order, once the reply is complete.
+        for (const [i, t] of calls.entries()) await claude.call(t.name, t.input, ids[i]);
+        yield result();
+      },
+    ]);
+    expect(record.error).toBeUndefined();
+    expect(JSON.parse(record.outputs.a)).toEqual({ n: 1 });
+    expect(record.events.filter((e) => e.type === "tool-call")).toEqual([]);
+  });
+});
+
 describe("a Claude subscription limit", () => {
   it.each(["rate_limit", "billing_error"])("pauses the Run on %s, with the reset time", async (error) => {
     const { record } = await run(step(), [
@@ -282,14 +333,33 @@ describe("Claude Code's models", () => {
 
   it("are the ones it reports, asked without calling a model", async () => {
     const claude = fakeClaudeQuery([], SIGNED_IN, models);
-    expect(await claudeCodeHost({ query: claude.query }).listModels!({})).toEqual([{ id: "opus", name: "Opus" }]);
+    expect(await claudeCodeHost({ query: claude.query }).listModels!()).toEqual([{ id: "opus", name: "Opus" }]);
     expect(claude.probes[0].closed).toBe(true);
     expect(claude.sessions).toEqual([]);
   });
 
+  it.each([
+    ["a stored Console API key", { email: "a@b.c", apiKeySource: "/login managed key" }],
+    ["an API key beside a subscription", { subscriptionType: "Claude Max", apiKeySource: "apiKeyHelper" }],
+    ["a sign-in without a subscription", { email: "a@b.c", subscriptionType: "Claude API" }],
+    ["another backend", { subscriptionType: "Claude Max", apiProvider: "bedrock" }],
+    ["only an email", { email: "a@b.c" }],
+  ])("are none with %s", async (_, account) => {
+    const claude = fakeClaudeQuery([], account, models);
+    expect(await claudeCodeHost({ query: claude.query }).listModels!()).toEqual([]);
+  });
+
+  it.each([
+    ["a claude.ai login", { subscriptionType: "Claude Pro", apiProvider: "firstParty" }],
+    ["a subscription token", { tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiKeySource: "none" }],
+  ])("are listed with %s", async (_, account) => {
+    const claude = fakeClaudeQuery([], account, models);
+    expect(await claudeCodeHost({ query: claude.query }).listModels!()).toHaveLength(1);
+  });
+
   it("are none when signed out", async () => {
     const claude = fakeClaudeQuery([], { tokenSource: "none" }, models);
-    expect(await claudeCodeHost({ query: claude.query }).listModels!({})).toEqual([]);
+    expect(await claudeCodeHost({ query: claude.query }).listModels!()).toEqual([]);
   });
 });
 
@@ -306,7 +376,7 @@ describe("Claude Code not signed in", () => {
         rule: "provider-signed-out",
         step: "a",
         message:
-          'Step "a" uses Provider "claude-code": Claude Code is not signed in. Run `claude` in a terminal and sign in.',
+          'Step "a" uses Provider "claude-code": Claude Code is not signed in with a Claude subscription. Run `claude` in a terminal and sign in with it.',
       },
     ]);
     await expect(engine.startRun("w", {})).rejects.toMatchObject({ code: "invalid-workflow" });

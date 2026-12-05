@@ -53,7 +53,7 @@ export function recordStep(m: Measurements, step: string, measure: Measure): voi
     total.latencyMs += s.latencyMs;
     total.attempts += s.attempts;
     total.turns += s.turns;
-    total.credits += s.credits ?? 0;
+    total.credits += s.credits;
   }
   m.total = total;
 }

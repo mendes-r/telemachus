@@ -133,6 +133,12 @@ export function validateInputs(decls: RunInputDecl[], inputs: Record<string, unk
   return problems;
 }
 
+/** A Run that is no longer paused waits for nothing. */
+function clearPause(record: RunRecord): void {
+  delete record.pendingApproval;
+  delete record.pendingResume;
+}
+
 type Listener = (event: RunEvent) => void;
 
 interface LiveRun {
@@ -302,7 +308,6 @@ export class Runs {
         await this.deps.store.save(record);
         const graph = buildGraph(workflow, {
           hostFor: this.deps.hostFor,
-          env: this.deps.env,
           workspaceContext: await this.deps.workspaceContext(),
           skills: await this.deps.skills(),
           runInputs: record.inputs,
@@ -374,8 +379,7 @@ export class Runs {
       if (record.status === "paused" && abort.signal.aborted) {
         // Cancelled in the instant between pausing and being saved.
         record.status = "cancelled";
-        delete record.pendingApproval;
-        delete record.pendingResume;
+        clearPause(record);
       }
       if (record.status === "paused") {
         // Not finished: the pause is already announced by "run-paused"; the checkpoint keeps the Run's state.
@@ -462,8 +466,7 @@ export class Runs {
       const shellPath = await this.preflight(record.workflowId, entry.workflow);
       const host = await this.startHost(entry.workflow);
       record.status = "running";
-      delete record.pendingApproval;
-      delete record.pendingResume;
+      clearPause(record);
       delete record.error;
       return this.drive(record, entry.workflow, host, shellPath, resume);
     } finally {
@@ -482,8 +485,7 @@ export class Runs {
     if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
     if (record.status !== "paused") throw new EngineError("run-not-active", `Run "${id}" is not running or paused`);
     record.status = "cancelled";
-    delete record.pendingApproval;
-    delete record.pendingResume;
+    clearPause(record);
     record.finishedAt = new Date().toISOString();
     record.events.push({ type: "run-finished", status: "cancelled" });
     await this.deps.store.save(record);

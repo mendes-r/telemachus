@@ -3,8 +3,6 @@
  * the measurements. A host adapter only runs the model loop: it starts a session, sends messages, reports Turns, usage
  * and streamed text, and stops when asked.
  */
-import type { Env } from "./providers.js";
-
 export interface HostTool {
   name: string;
   description: string;
@@ -41,8 +39,6 @@ export interface SessionRequest {
   tools: HostTool[];
   /** Absolute path of the Run's worktree. */
   cwd: string;
-  /** The Workspace environment. */
-  env: Env;
   /** Aborted when the Run is cancelled or the engine refuses another Turn: stop, and let `send` settle. */
   signal: AbortSignal;
   /** The Step's Turn limit, for a host that has a backstop of its own. Absent means unlimited. */
@@ -82,15 +78,24 @@ export interface HostModel {
   name: string;
 }
 
+/**
+ * A host runs on the user's own login and environment. Nothing of the Workspace's `.env` is passed to it, so a
+ * repository can't change who is billed, where requests go or which model answers.
+ */
 export interface HostAdapter {
   /** Why the user's login can't be used, naming how to sign in; undefined when it can. Never calls a model. The engine caches the answer. */
-  signInProblem?(env: Env): Promise<string | undefined>;
+  signInProblem?(): Promise<string | undefined>;
   /** The models the signed-in user may pick. */
-  listModels?(env: Env): Promise<HostModel[]>;
+  listModels?(): Promise<HostModel[]>;
   startSession(request: SessionRequest): Promise<HostSession>;
   /** Stops anything long-lived the adapter keeps. Called when the engine closes. */
   close?(): Promise<void>;
 }
+
+/**
+ * What a host answers, without running anything, to the other calls of a reply that also calls an `endsStep` tool.
+ */
+export const NOT_RUN: ToolResult = { text: "Not run: this reply submits the Step's Output.", isError: true };
 
 /** What a host that needs a non-empty first prompt sends. */
 export const BEGIN_MESSAGE = "Begin.";

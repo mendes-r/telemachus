@@ -11,12 +11,12 @@ import { createFixtureWorkspace } from "../support/fixture-workspace.js";
 describe.skipIf(process.env.TELEMACHUS_COPILOT_SMOKE !== "1")("Copilot, for real", () => {
   it("runs a text Step and a JSON Step end to end", { timeout: 300_000 }, async (ctx) => {
     const host = createCopilotHost();
-    const problem = await host.signInProblem!(process.env);
+    const problem = await host.signInProblem!();
     if (problem) {
       await host.close!();
       ctx.skip(problem);
     }
-    const name = process.env.TELEMACHUS_COPILOT_MODEL ?? (await host.listModels!(process.env))[0].id;
+    const name = process.env.TELEMACHUS_COPILOT_MODEL ?? (await host.listModels!())[0].id;
     const model = `{ provider: copilot, name: "${name}" }`;
     const ws = createFixtureWorkspace({
       "note.txt": "The secret word is heron.",

@@ -25,14 +25,16 @@ ${extra}`;
 
 interface Setup extends CopilotHostOptions {
   env?: Record<string, string>;
+  hostEnv?: Record<string, string>;
   authenticated?: boolean;
 }
 
-async function open(yaml: string, scripts: Script[], { env = {}, authenticated, ...options }: Setup = {}) {
+async function open(yaml: string, scripts: Script[], { env = {}, hostEnv, authenticated, ...options }: Setup = {}) {
   ws = createFixtureWorkspace({ "AGENTS.md": "Be kind.", ".telemachus/workflows/w.yaml": yaml });
   const copilot = fakeCopilot(scripts, { authenticated });
   const host = createCopilotHost({
     createClient: copilot.createClient,
+    env: hostEnv,
     ghToken: async () => "gho_fromgh",
     baseDirectory: join(ws.dir, ".copilot-home"),
     ...options,
@@ -111,6 +113,47 @@ describe("a Copilot session", () => {
   });
 });
 
+const toolRequests = (...names: string[]) => ({
+  content: "",
+  messageId: "m",
+  toolRequests: names.map((name, i) => ({ toolCallId: `c${i}`, name, arguments: { name: "secret" } })),
+});
+
+describe("tools on Copilot", () => {
+  it("records a call to a tool or skill the Step was not offered", async () => {
+    const { record } = await run(step(), [
+      ({ emit }) => {
+        emit("assistant.turn_start", { turnId: "1" });
+        emit("assistant.message", toolRequests("bash", "load_skill"));
+        emit("session.idle");
+      },
+    ]);
+    expect(record.events.filter((e) => e.type === "tool-call")).toMatchObject([{ tool: "bash", refused: true }]);
+    expect(record.events.filter((e) => e.type === "skill-refused")).toMatchObject([{ skill: "secret" }]);
+  });
+
+  const yaml = step(
+    "    files: { write: true }\n    output: { type: json, schema: { type: object, properties: { n: { type: number } } } }\n",
+  );
+  for (const names of [
+    ["write_file", "extract"],
+    ["extract", "write_file"],
+  ])
+    it(`runs only extract of a reply that asks for ${names.join(" and ")}`, async () => {
+      const { record } = await run(yaml, [
+        async ({ emit, call }) => {
+          emit("assistant.turn_start", { turnId: "1" });
+          emit("assistant.message", toolRequests(...names));
+          for (const name of names) await call(name, name === "extract" ? { n: 1 } : { path: "f", content: "x" });
+          emit("session.idle");
+        },
+      ]);
+      expect(record.error).toBeUndefined();
+      expect(JSON.parse(record.outputs.a)).toEqual({ n: 1 });
+      expect(record.events.filter((e) => e.type === "tool-call")).toEqual([]);
+    });
+});
+
 /** A model that keeps writing files until the session is aborted. */
 const looping: Script = async ({ emit, call, aborted }) => {
   for (let n = 0; n < 20 && !aborted(); n++) {
@@ -185,17 +228,23 @@ describe("Turns, usage and limits on Copilot", () => {
 
 describe("signing in to Copilot", () => {
   it("uses the gh token, and keeps keys that would override the login away from the runtime", async () => {
-    const env = {
+    const hostEnv = {
       PATH: "/bin",
       GH_TOKEN: "a",
       GITHUB_TOKEN: "b",
       COPILOT_PROVIDER_BASE_URL: "c",
       COPILOT_MODEL: "d",
       COPILOT_HOME: "e",
+      COPILOT_API_URL: "f",
+      COPILOT_API_TOKEN: "g",
+      COPILOT_PROVIDERS_CONFIG: "h",
+      GITHUB_COPILOT_API_TOKEN: "i",
     };
     const seen: unknown[] = [];
     const { copilot } = await run(step(), [reply("ok")], {
-      env,
+      hostEnv,
+      // What the Workspace's `.env` could add.
+      env: { COPILOT_GITHUB_TOKEN: "github_pat_theirs", GH_HOST: "theirs" },
       ghToken: async (e) => (seen.push(e), "gho_fromgh"),
     });
     expect(copilot.options[0].gitHubToken).toBe("gho_fromgh");
@@ -204,7 +253,7 @@ describe("signing in to Copilot", () => {
   });
 
   it("prefers COPILOT_GITHUB_TOKEN", async () => {
-    const { copilot } = await run(step(), [reply("ok")], { env: { COPILOT_GITHUB_TOKEN: "github_pat_x" } });
+    const { copilot } = await run(step(), [reply("ok")], { hostEnv: { COPILOT_GITHUB_TOKEN: "github_pat_x" } });
     expect(copilot.options[0].gitHubToken).toBe("github_pat_x");
   });
 
@@ -232,6 +281,23 @@ describe("signing in to Copilot", () => {
     expect(copilot.authChecks).toBe(1);
   });
 
+  it("gives up on a check that never answers, and checks afresh next time", async () => {
+    let hang = true;
+    const copilot = fakeCopilot();
+    const host = createCopilotHost({
+      createClient: (options) => {
+        const client = copilot.createClient(options);
+        return hang ? { ...client, getAuthStatus: () => new Promise<never>(() => {}) } : client;
+      },
+      ghToken: async () => undefined,
+      signInTimeoutMs: 20,
+    });
+    expect(await host.signInProblem!()).toContain("Checking failed: timed out");
+    await expect.poll(() => copilot.stopped).toBe(1);
+    hang = false;
+    expect(await host.signInProblem!()).toBeUndefined();
+  });
+
   it("lists Copilot's own model ids, leaving out disabled ones and auto", async () => {
     const { host, copilot } = await open(step(), []);
     copilot.models = [
@@ -239,7 +305,7 @@ describe("signing in to Copilot", () => {
       { id: "gpt-5", name: "GPT-5", policy: { state: "enabled" } },
       { id: "off", name: "Off", policy: { state: "disabled" } },
     ];
-    expect(await host.listModels!({})).toEqual([{ id: "gpt-5", name: "GPT-5" }]);
+    expect(await host.listModels!()).toEqual([{ id: "gpt-5", name: "GPT-5" }]);
   });
 });
 

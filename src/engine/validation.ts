@@ -37,11 +37,11 @@ export interface ValidationResult {
 /** What a Workflow's references are checked against. Omit to check only the Workflow itself. */
 export interface ValidationInventory {
   skills: string[];
-  /** `tools` is undefined when the server was not started: its tools are then checked when a Run starts it. */
   /** Subscription Providers that have a host adapter. */
   hosts?: string[];
   /** Why a subscription Provider's login can't be used, by Provider. */
   signInProblems?: Record<string, string>;
+  /** `tools` is undefined when the server was not started: its tools are then checked when a Run starts it. */
   mcpServers: (Omit<McpServerResource, "tools"> & { tools?: McpServerResource["tools"] })[];
 }
 
