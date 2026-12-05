@@ -74,8 +74,8 @@ export const StepSchema = z.object({
   evals: z.array(EvalSchema).default([]),
   /** How many times the Step may run before a failed Guard exhausts it. */
   maxAttempts: z.number().int().min(1).default(3),
-  /** How many Turns the Step may take to produce its Output before the Run fails. */
-  maxTurns: z.number().int().min(1).default(DEFAULT_MAX_TURNS),
+  /** How many Turns the Step may take to produce its Output before the Run fails, or `unlimited`. */
+  maxTurns: z.union([z.number().int().min(1), z.literal("unlimited")]).default(DEFAULT_MAX_TURNS),
   /** What happens when attempts run out: the Run fails, or pauses for the Operator. */
   onExhausted: z.enum(["fail", "pause"]).default("fail"),
   model: z.object({

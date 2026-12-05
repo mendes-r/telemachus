@@ -77,6 +77,7 @@ const row = (label: string, m: Measure) => (
     <td>{usd(m.costUsd)}</td>
     <td>{m.latencyMs} ms</td>
     <td>{m.attempts}</td>
+    <td>{m.turns}</td>
   </tr>
 );
 
@@ -168,6 +169,7 @@ export function RunView({
         {details.visits.map((st, i) => (
           <li key={i} aria-current={st.state === "active" ? "step" : undefined}>
             {label(st)}: {st.state}
+            {st.state === "active" && st.turn !== undefined && `, Turn ${st.turn}`}
           </li>
         ))}
       </ol>
@@ -183,6 +185,7 @@ export function RunView({
               <th>Cost</th>
               <th>Latency</th>
               <th>Attempts</th>
+              <th>Turns</th>
             </tr>
           </thead>
           <tbody>

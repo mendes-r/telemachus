@@ -19,13 +19,16 @@ function WholeNumberField({
   onChange,
 }: {
   label: string;
-  value: number;
+  /** `unlimited` shows as an empty, disabled field. */
+  value: number | "unlimited";
   scope: string;
   onChange: (n: number) => void;
 }) {
   const [typed, setTyped] = useState<{ scope: string; text: string } | null>(null);
   const isValid = (text: string) => text.trim() !== "" && Number.isInteger(Number(text)) && Number(text) >= 1;
-  const text = typed?.scope === scope ? typed.text : String(value);
+  const unlimited = value === "unlimited";
+  const text = unlimited ? "" : typed?.scope === scope ? typed.text : String(value);
+  const invalid = !unlimited && !isValid(text);
   return (
     <>
       <label>
@@ -33,7 +36,9 @@ function WholeNumberField({
         <input
           inputMode="numeric"
           value={text}
-          aria-invalid={!isValid(text)}
+          disabled={unlimited}
+          placeholder={unlimited ? "Unlimited" : undefined}
+          aria-invalid={invalid}
           onChange={(e) => {
             setTyped({ scope, text: e.target.value });
             if (isValid(e.target.value)) onChange(Number(e.target.value));
@@ -41,7 +46,7 @@ function WholeNumberField({
           onBlur={() => setTyped(null)}
         />
       </label>
-      {!isValid(text) && <span role="alert"> Enter a whole number, 1 or more.</span>}
+      {invalid && <span role="alert"> Enter a whole number, 1 or more.</span>}
     </>
   );
 }
@@ -321,6 +326,13 @@ export function StepPanel({
           scope={step.id}
           onChange={(n) => patch({ maxTurns: n })}
         />{" "}
+        <button
+          type="button"
+          aria-pressed={step.maxTurns === "unlimited"}
+          onClick={() => onChange(form.setUnlimitedTurns(workflow, step.id, step.maxTurns !== "unlimited"))}
+        >
+          Unlimited
+        </button>{" "}
         <label>
           When attempts run out{" "}
           <select value={step.onExhausted} onChange={(e) => patch({ onExhausted: e.target.value as "fail" | "pause" })}>

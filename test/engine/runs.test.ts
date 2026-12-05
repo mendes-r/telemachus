@@ -76,6 +76,7 @@ it("emits live events: step start, model activity, Output, finish; late subscrib
   expect(live.map((e) => e.type)).toEqual([
     "run-started",
     "step-started",
+    "turn",
     "activity",
     "step-measured",
     "step-output",

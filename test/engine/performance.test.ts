@@ -52,7 +52,7 @@ it("shows cost, tokens, latency, attempts and Eval scores per Run and per Step",
   const { runs } = await engine.performance();
   expect(runs).toHaveLength(1);
   expect(runs[0]).toMatchObject({ runId: run.id, workflowId: "summarise", status: "succeeded", draft: false });
-  expect(runs[0].total).toMatchObject({ inputTokens: 1200, outputTokens: 600, attempts: 2 });
+  expect(runs[0].total).toMatchObject({ inputTokens: 1200, outputTokens: 600, attempts: 2, turns: 2 });
   expect(runs[0].total.costUsd).toBeCloseTo(2.4, 6);
   expect(runs[0].steps.write).toMatchObject({ inputTokens: 1000, outputTokens: 500, attempts: 1 });
   expect(runs[0].steps.write.costUsd).toBeCloseTo(2, 6);
@@ -105,7 +105,7 @@ it("compares Workflow Versions of a Workflow with mean figures, leaving Draft Ru
   expect(wf.versions.map((v) => v.version)).toEqual([v2, v1]); // newest first
   const [b, a] = wf.versions;
   expect(a.runCount).toBe(2);
-  expect(a.mean).toMatchObject({ inputTokens: 400, outputTokens: 200, attempts: 2 });
+  expect(a.mean).toMatchObject({ inputTokens: 400, outputTokens: 200, attempts: 2, turns: 2 });
   expect(a.steps.write).toMatchObject({ inputTokens: 200, outputTokens: 100 });
   expect(a.steps.write.scores.concise).toBeCloseTo(0.6, 6);
   expect(b.runCount).toBe(1);

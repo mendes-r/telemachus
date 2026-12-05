@@ -9,6 +9,8 @@ export interface Visit {
   visit: number;
   state: "active" | "stopped" | "done";
   output?: string;
+  /** The Turn the Step's latest attempt is on, or ended on. */
+  turn?: number;
 }
 
 /**
@@ -76,6 +78,10 @@ export function reduceRun(events: RunEvent[]): RunModel {
     } else if (e.type === "step-output") {
       const v = visits[visits.length - 1];
       if (v && v.id === e.step) Object.assign(v, { state: "done", output: e.output });
+    } else if (e.type === "turn") {
+      // A Turn after the Step's Output means the Operator rejected it and the Step is at work again.
+      const v = visits[visits.length - 1];
+      if (v && v.id === e.step) Object.assign(v, { state: finished || paused ? "stopped" : "active", turn: e.turn });
     }
   }
 
@@ -126,6 +132,7 @@ export function runDetails(model: RunModel, step: string | null): RunDetails {
       costUsd: sum((m) => m.costUsd),
       latencyMs: sum((m) => m.latencyMs),
       attempts: sum((m) => m.attempts),
+      turns: sum((m) => m.turns),
     },
     scores: ofType(shown, "step-scored"),
     skillsLoaded: ofType(shown, "skill-loaded"),

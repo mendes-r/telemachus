@@ -26,6 +26,7 @@ function RunDetail({ run }: { run: RunPerformance }) {
           <th>Tokens in/out</th>
           <th>Latency</th>
           <th>Attempts</th>
+          <th>Turns</th>
           <th>Eval score</th>
           <th />
         </tr>
@@ -40,6 +41,7 @@ function RunDetail({ run }: { run: RunPerformance }) {
             </td>
             <td>{secs(s.latencyMs)}</td>
             <td>{s.attempts}</td>
+            <td>{s.turns}</td>
             <td>{mean(s.scores)}</td>
             <td>
               <TraceLink href={s.traceUrl} />
@@ -75,6 +77,7 @@ export function PerformanceScreen() {
               <th>Tokens in/out</th>
               <th>Latency</th>
               <th>Attempts</th>
+              <th>Turns</th>
               <th />
             </tr>
           </thead>
@@ -91,6 +94,7 @@ export function PerformanceScreen() {
                 </td>
                 <td>{secs(r.total.latencyMs)}</td>
                 <td>{r.total.attempts}</td>
+                <td>{r.total.turns}</td>
                 <td>
                   <button aria-expanded={open === r.runId} onClick={() => setOpen(open === r.runId ? null : r.runId)}>
                     Steps
@@ -147,6 +151,12 @@ export function PerformanceScreen() {
                 <th>Attempts</th>
                 {wf.versions.map((v) => (
                   <td key={v.version}>{num(v.mean.attempts)}</td>
+                ))}
+              </tr>
+              <tr>
+                <th>Turns</th>
+                {wf.versions.map((v) => (
+                  <td key={v.version}>{num(v.mean.turns)}</td>
                 ))}
               </tr>
               {stepIds.flatMap((id) => [

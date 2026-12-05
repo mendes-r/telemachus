@@ -22,6 +22,8 @@ export type RunStatus = "running" | "paused" | "succeeded" | "failed" | "cancell
 export type RunEvent =
   | { type: "run-started" }
   | { type: "step-started"; step: string }
+  /** A Turn of the Step's current attempt has started; `turn` counts from 1. */
+  | { type: "turn"; step: string; turn: number }
   | { type: "skill-loaded"; step: string; skill: string; how: "required" | "on-demand" }
   | { type: "skill-refused"; step: string; skill: string }
   | { type: "activity"; step: string; text: string }
@@ -310,6 +312,7 @@ export class Runs {
           worktreeDir: this.deps.git.absolute(wt.worktree),
           shellPath,
           checkpointer: this.checkpointer(),
+          signal: abort.signal,
           emit,
         });
         const cancelled = new Promise<never>((_, reject) =>

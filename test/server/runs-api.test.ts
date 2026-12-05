@@ -46,6 +46,7 @@ it("lists Workflows, starts a Run, streams its events over SSE and lists history
   expect(events.map((e) => e.type)).toEqual([
     "run-started",
     "step-started",
+    "turn",
     "activity",
     "step-measured",
     "step-output",

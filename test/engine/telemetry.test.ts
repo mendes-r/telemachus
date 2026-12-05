@@ -52,6 +52,7 @@ it("emits GenAI spans for the Run, the Step and the model call, nested", async (
     "gen_ai.conversation.id": record.id,
     "telemachus.step.id": "write",
     "telemachus.attempt": 1,
+    "telemachus.turns": 1,
     "gen_ai.usage.input_tokens": 10,
     "gen_ai.usage.output_tokens": 4,
   });

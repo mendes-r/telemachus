@@ -18,7 +18,7 @@ import { createFileTools } from "./file-tools.js";
 import { createShellTool } from "./shell-tool.js";
 import type { RunEvent } from "./runs.js";
 import { runEvals } from "./scoring.js";
-import { fail, setUsage, type Telemetry } from "./telemetry.js";
+import { fail, setTurns, setUsage, type Telemetry } from "./telemetry.js";
 import type { Step, Workflow } from "./workflow-schema.js";
 
 export interface SkillDef {
@@ -44,6 +44,8 @@ export interface StepContext {
   trace?: { telemetry: Telemetry; span: Span };
   /** Built-in file tools the Step is granted; the only built-in tools it is offered. */
   fileTools?: StructuredToolInterface[];
+  /** Aborted when the Run is cancelled: the Step makes no further model or tool calls. */
+  signal?: AbortSignal;
   /** Targets of the Step's outgoing Transitions when there is more than one; `next` must be one of them. */
   branches?: string[];
 }
@@ -65,6 +67,8 @@ export interface InterpreterDeps {
   emit(event: RunEvent): void;
   /** Where graph state (including retry and pause state) is checkpointed. In memory for now. */
   checkpointer?: BaseCheckpointSaver;
+  /** Aborted when the Run is cancelled. */
+  signal?: AbortSignal;
 }
 
 /** Validation errors of a JSON Output against the schema its Step declares; empty when valid. */
@@ -182,12 +186,19 @@ export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel
   let answered = false;
   const usage = { inputTokens: 0, outputTokens: 0 };
   // A Turn is one model call and the tool calls it asked for. The Step has `maxTurns` of them to produce its Output.
-  for (let turn = 0; turn < step.maxTurns; turn++) {
+  const limit = step.maxTurns === "unlimited" ? Infinity : step.maxTurns;
+  let turns = 0;
+  while (turns < limit) {
+    // The graph stops waiting for a cancelled Run, but this loop would carry on spending without this check.
+    ctx.signal?.throwIfAborted();
+    turns++;
+    emit({ type: "turn", step: step.id, turn: turns });
+    if (ctx.trace) setTurns(ctx.trace.span, turns);
     let reply: any;
     let text = "";
     const chat = ctx.trace?.telemetry.chatSpan(ctx.trace.span, step.model);
     try {
-      for await (const chunk of await callable.stream(messages)) {
+      for await (const chunk of await callable.stream(messages, { signal: ctx.signal })) {
         reply = reply === undefined ? chunk : concat(reply, chunk);
         const delta = chunkText(chunk.content);
         if (!delta) continue;
@@ -214,7 +225,7 @@ export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel
     if (extracted) {
       output = JSON.stringify(extracted.args, null, 2);
       emit({ type: "activity", step: step.id, text: output });
-      return { output, usage };
+      return { output, usage, turns };
     }
     if (calls.length === 0) {
       if (!extractTool) {
@@ -230,6 +241,7 @@ export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel
     }
     messages.push(reply as BaseMessage);
     for (const call of calls) {
+      ctx.signal?.throwIfAborted();
       const mcpTool = mcpTools.get(call.name) ?? fileTools.get(call.name);
       if (mcpTool) {
         const invoke = async () => {
@@ -277,7 +289,7 @@ export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel
   }
   // Still calling tools on the last Turn: a text Step has no Output, and a JSON Step never submitted one.
   if (!answered) throw new Error(`Step "${step.id}" used all ${step.maxTurns} Turns without producing its Output`);
-  return { output, usage };
+  return { output, usage, turns };
 }
 
 /** What the Operator decides at an approval Guard; it is the value the paused Run resumes with. */
@@ -293,6 +305,8 @@ export interface ApprovalRequest {
   output: string;
 }
 
+const noSpend = () => ({ inputTokens: 0, outputTokens: 0, latencyMs: 0, turns: 0 });
+
 const gateId = (from: string, to: string) => `${from}~approve~${to}`;
 
 /**
@@ -303,7 +317,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
   // Retry state lives in graph state, so a checkpointer carries it across a pause and restart.
   const State = Annotation.Root({
     outputs: Annotation<Record<string, string>>({ reducer: (a, b) => ({ ...a, ...b }), default: () => ({}) }),
-    spent: Annotation<Record<string, { inputTokens: number; outputTokens: number; latencyMs: number }>>({
+    spent: Annotation<Record<string, { inputTokens: number; outputTokens: number; latencyMs: number; turns: number }>>({
       reducer: (a, b) => ({ ...a, ...b }),
       default: () => ({}),
     }),
@@ -351,6 +365,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             upstream: upstreamIds.map((id) => ({ step: id, output: state.outputs[id] })),
             ...(state.feedback[step.id] ? { feedback: state.feedback[step.id]! } : {}),
             trace: { telemetry: deps.telemetry, span },
+            signal: deps.signal,
             ...(branches ? { branches } : {}),
           },
           model,
@@ -363,13 +378,15 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       } finally {
         span.end();
       }
-      const { output, usage } = result;
-      // Tokens and time add up across attempts; the Step's Measure is announced when its last attempt ends.
-      const before = state.spent[step.id] ?? { inputTokens: 0, outputTokens: 0, latencyMs: 0 };
+      const { output, usage, turns } = result;
+      // Tokens, Turns and time add up across attempts; the Step's Measure is announced when its last attempt ends.
+      const before = state.spent[step.id] ?? noSpend();
       const spent = {
         inputTokens: before.inputTokens + usage.inputTokens,
         outputTokens: before.outputTokens + usage.outputTokens,
         latencyMs: before.latencyMs + Math.round(performance.now() - started),
+        // A Run paused before Turns were measured has none in its checkpoint.
+        turns: (before.turns ?? 0) + turns,
       };
       const measure = () =>
         deps.emit({
@@ -409,7 +426,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           outputs: { [step.id]: output },
           // A loop can bring the Run back here, so the next visit starts with fresh attempts and totals.
           attempts: { [step.id]: keep ? attempt : 0 },
-          spent: { [step.id]: keep ? spent : { inputTokens: 0, outputTokens: 0, latencyMs: 0 } },
+          spent: { [step.id]: keep ? spent : noSpend() },
           previous: step.id,
           next: branches ? (JSON.parse(output) as { next: string }).next : undefined,
           feedback: { [step.id]: null },
@@ -445,7 +462,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       if (decision.approved)
         return {
           attempts: { [t.from]: 0 },
-          spent: { [t.from]: { inputTokens: 0, outputTokens: 0, latencyMs: 0 } },
+          spent: { [t.from]: noSpend() },
           feedback: { [t.from]: null },
           retry: null,
         };

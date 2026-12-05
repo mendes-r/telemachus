@@ -185,6 +185,18 @@ test("a Step's Turn limit and attempts can be cleared, retyped and saved to the 
   await turns.fill("0");
   await page.getByLabel("Instruction").click();
   await expect(turns).toHaveValue("40");
+
+  const unlimited = page.getByRole("button", { name: "Unlimited" });
+  await unlimited.click();
+  await expect(unlimited).toHaveAttribute("aria-pressed", "true");
+  await expect(turns).toBeDisabled();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  expect(readFileSync(join(workspaceDir(), ".telemachus/workflows/limits.yaml"), "utf8")).toContain(
+    "maxTurns: unlimited",
+  );
+  await unlimited.click();
+  await expect(turns).toHaveValue("25");
 });
 
 test("each Step shows its own JSON schema, not the one last typed for another", async ({ page }) => {
