@@ -1,5 +1,6 @@
 import {
   Background,
+  BaseEdge,
   Controls,
   Handle,
   MarkerType,
@@ -7,6 +8,7 @@ import {
   ReactFlow,
   type Connection,
   type Edge,
+  type EdgeProps,
   type Node,
   type ReactFlowInstance,
   type OnEdgesChange,
@@ -17,8 +19,9 @@ import "@xyflow/react/style.css";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import type { WorkflowProblem } from "../../engine/validation.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
-import { DRAG_TYPE, readDropped } from "./drag.js";
-import { addResource, addStep } from "./form-state.js";
+import { DRAG_TYPE, endDrag, readDropped } from "./drag.js";
+import { addResource, addStep, type SkillKind } from "./form-state.js";
+import { labelPoint, roundedPath, routeTransition, type Point, type Rect } from "./route.js";
 
 export type StepStatus = "not-started" | "running" | "waiting" | "succeeded" | "failed";
 
@@ -65,7 +68,17 @@ const BrainIcon = partIcon(
 const BodyIcon = partIcon("M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM5 21v-3a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v3");
 const ToolsIcon = partIcon("M14 7a4 4 0 0 0 5 5l-8 8-3-3 8-8a4 4 0 0 1-2-2zM14 7a4 4 0 0 1 5-4l-2 3 2 2 3-2");
 
-function Part({ label, icon, items }: { label: string; icon: ReactNode; items: string[] }) {
+function Part({
+  label,
+  icon,
+  items,
+  children,
+}: {
+  label: string;
+  icon: ReactNode;
+  items: string[];
+  children?: ReactNode;
+}) {
   return (
     <div className="step-node-part" role="group" aria-label={label} title={label}>
       {icon}
@@ -75,6 +88,23 @@ function Part({ label, icon, items }: { label: string; icon: ReactNode; items: s
           <li key={x}>{x}</li>
         ))}
       </ul>
+      {children}
+    </div>
+  );
+}
+
+/** One half of the Skills band, shown only while a skill is dragged: dropping there declares the skill that way. */
+function SkillDropHalf({ kind }: { kind: SkillKind }) {
+  const [over, setOver] = useState(false);
+  return (
+    <div
+      className={`skill-drop${over ? " over" : ""}`}
+      data-skill-kind={kind}
+      onDragEnter={() => setOver(true)}
+      onDragLeave={() => setOver(false)}
+      onDrop={() => setOver(false)}
+    >
+      {kind === "required" ? "Required" : "Available"}
     </div>
   );
 }
@@ -114,7 +144,12 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
           </div>
         )}
       </div>
-      <Part label="Skills" icon={BrainIcon} items={data.skills} />
+      <Part label="Skills" icon={BrainIcon} items={data.skills}>
+        <div className="skill-drop-zones" aria-hidden="true">
+          <SkillDropHalf kind="required" />
+          <SkillDropHalf kind="available" />
+        </div>
+      </Part>
       <Part label="Model" icon={BodyIcon} items={[data.model]} />
       <Part label="Tools" icon={ToolsIcon} items={data.tools} />
       <Handle type="source" position={Position.Right} />
@@ -122,6 +157,38 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
   );
 }
 const nodeTypes = { step: StepNode };
+
+type RoutedEdgeData = { points: Point[] };
+
+/** A Transition drawn along its route, which keeps clear of every Step. */
+function RoutedEdge({ data, markerEnd, label, style, interactionWidth }: EdgeProps<Edge<RoutedEdgeData>>) {
+  const points = data?.points ?? [];
+  const at = labelPoint(points);
+  return (
+    <BaseEdge
+      path={roundedPath(points)}
+      markerEnd={markerEnd}
+      label={label}
+      labelX={at.x}
+      labelY={at.y}
+      style={style}
+      interactionWidth={interactionWidth}
+    />
+  );
+}
+const edgeTypes = { routed: RoutedEdge };
+
+/** The size a Step is taken to have before it has been measured. */
+const UNMEASURED = { width: 220, height: 150 };
+
+/** Tool names as a Step box shows them: MCP tools, then the built-in ones. */
+export function toolLabels(s: Workflow["steps"][number]): string[] {
+  return [
+    ...s.mcpTools.map((t) => `${t.server}: ${t.tool}`),
+    ...(s.files ? [s.files.write ? "Files: read & write" : "Files: read"] : []),
+    ...(s.shell ? ["Shell"] : []),
+  ];
+}
 
 /** Where a Step is drawn when the file records no position: columns by distance from the first Step. */
 export function autoLayout(wf: Workflow): Record<string, { x: number; y: number }> {
@@ -197,12 +264,24 @@ export function WorkflowCanvas(props: CanvasProps) {
       instruction: s.instruction,
       model: s.model.name,
       skills: [...s.skills.required, ...s.skills.available.map((name) => `${name} (available)`)],
-      tools: s.mcpTools.map((t) => `${t.server}: ${t.tool}`),
+      tools: toolLabels(s),
       problems: problems.filter((p) => p.step === s.id).map((p) => p.message),
       status: props.stepStatus?.[s.id],
     },
   }));
-  const edges: Edge[] = workflow.transitions.map((t) => {
+  // Every Transition is routed around every Step, from where the Steps are now and the sizes they were drawn at.
+  const routes = useMemo(() => {
+    const rects = new Map<string, Rect>(
+      workflow.steps.map((s) => [s.id, { ...positions[s.id]!, ...(sizes[s.id] ?? UNMEASURED) }]),
+    );
+    const all = [...rects.values()];
+    return new Map(
+      workflow.transitions
+        .filter((t) => rects.has(t.from) && rects.has(t.to))
+        .map((t) => [edgeId(t.from, t.to), routeTransition(rects.get(t.from)!, rects.get(t.to)!, all)]),
+    );
+  }, [workflow.steps, workflow.transitions, positions, sizes]);
+  const edges: Edge<RoutedEdgeData>[] = workflow.transitions.map((t) => {
     const id = edgeId(t.from, t.to);
     const issues = problems.filter((p) => p.transition?.from === t.from && p.transition.to === t.to);
     const label = [
@@ -213,8 +292,10 @@ export function WorkflowCanvas(props: CanvasProps) {
       .join(" | ");
     return {
       id,
+      type: "routed",
       source: t.from,
       target: t.to,
+      data: { points: routes.get(id) ?? [] },
       label: label || undefined,
       selected: props.selectedTransition === id,
       markerEnd: { type: MarkerType.ArrowClosed },
@@ -268,14 +349,18 @@ export function WorkflowCanvas(props: CanvasProps) {
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
   };
-  // Dropped on a Step, a skill or tool is granted to it; dropped on empty canvas, it makes a new Step there.
+  // Dropped on a Step, a skill or tool is granted to it (a skill the way the half it lands on says); dropped on empty
+  // canvas, it makes a new Step there.
   const onDrop = (e: DragEvent) => {
+    endDrag();
     const dropped = readDropped(e.dataTransfer.getData(DRAG_TYPE));
     if (readOnly || !onChange || !flow || !dropped) return;
     e.preventDefault();
-    const target = (e.target as Element).closest(".react-flow__node")?.getAttribute("data-id");
+    const on = e.target as Element;
+    const target = on.closest(".react-flow__node")?.getAttribute("data-id");
     if (target && dropped.kind !== "step") {
-      onChange(addResource(workflow, target, dropped));
+      const kind = on.closest("[data-skill-kind]")?.getAttribute("data-skill-kind") as SkillKind | null;
+      onChange(addResource(workflow, target, dropped, kind ?? "required"));
       return;
     }
     const added = addStep(workflow);
@@ -297,6 +382,7 @@ export function WorkflowCanvas(props: CanvasProps) {
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onInit={setFlow}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}

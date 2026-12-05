@@ -11,6 +11,13 @@ import { createFixtureWorkspace } from "../test/support/fixture-workspace.js";
 import { ScriptedChatModel } from "../test/support/scripted-chat-model.js";
 
 const ws = createFixtureWorkspace({
+  ".claude/skills/house-style/SKILL.md": `---
+name: house-style
+description: How we write
+---
+
+Write short sentences.
+`,
   ".telemachus/workflows/approved.yaml": `
 name: Approved
 steps:
