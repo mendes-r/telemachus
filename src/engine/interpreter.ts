@@ -137,7 +137,7 @@ export async function runStep(
   ctx: StepContext,
   host: HostAdapter,
   emit: (e: RunEvent) => void,
-): Promise<{ output: string; usage: HostUsage; turns: number; limit?: LimitHit }> {
+): Promise<{ output: string; usage: Required<HostUsage>; turns: number; limit?: LimitHit }> {
   const inventory = new Map<string, SkillDef>();
   for (const s of ctx.skills ?? []) if (!inventory.has(s.name)) inventory.set(s.name, s);
   const find = (names: string[]) => names.flatMap((n) => inventory.get(n) ?? []);
@@ -250,7 +250,7 @@ export async function runStep(
   // `load_skill` answers even when not offered, so asking for a skill is always recorded as a refused skill.
   if (!byName.has(loadSkill.name)) byName.set(loadSkill.name, loadSkill);
 
-  const usage: HostUsage = { inputTokens: 0, outputTokens: 0 };
+  const usage: Required<HostUsage> = { inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0 };
   // A Turn is one model call and the tool calls it asked for. The Step has `maxTurns` of them to produce its Output.
   const limit = step.maxTurns === "unlimited" ? Infinity : step.maxTurns;
   let turns = 0;
@@ -316,6 +316,7 @@ export async function runStep(
       emit({ type: "activity", step: step.id, text: delta });
     },
     usage(spent) {
+      usage.estimatedCostUsd += spent.estimatedCostUsd ?? 0;
       for (const total of [usage, chat?.usage]) {
         if (!total) continue;
         total.inputTokens += spent.inputTokens;
@@ -369,7 +370,7 @@ export interface ApprovalRequest {
   output: string;
 }
 
-const noSpend = () => ({ inputTokens: 0, outputTokens: 0, latencyMs: 0, turns: 0 });
+const noSpend = () => ({ inputTokens: 0, outputTokens: 0, latencyMs: 0, turns: 0, estimatedCostUsd: 0 });
 
 /** What a Run paused by a subscription limit reports to whoever resumes it. */
 export interface LimitRequest extends LimitHit {
@@ -390,7 +391,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
   // Retry state lives in graph state, so a checkpointer carries it across a pause and restart.
   const State = Annotation.Root({
     outputs: Annotation<Record<string, string>>({ reducer: (a, b) => ({ ...a, ...b }), default: () => ({}) }),
-    spent: Annotation<Record<string, { inputTokens: number; outputTokens: number; latencyMs: number; turns: number }>>({
+    spent: Annotation<Record<string, ReturnType<typeof noSpend>>>({
       reducer: (a, b) => ({ ...a, ...b }),
       default: () => ({}),
     }),
@@ -466,6 +467,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         latencyMs: before.latencyMs + Math.round(performance.now() - started),
         // A Run paused before Turns were measured has none in its checkpoint.
         turns: (before.turns ?? 0) + turns,
+        estimatedCostUsd: (before.estimatedCostUsd ?? 0) + usage.estimatedCostUsd,
       };
       const measure = (attempts = attempt) =>
         deps.emit({

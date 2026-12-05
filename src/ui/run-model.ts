@@ -133,6 +133,7 @@ export function runDetails(model: RunModel, step: string | null): RunDetails {
       inputTokens: sum((m) => m.inputTokens),
       outputTokens: sum((m) => m.outputTokens),
       costUsd: sum((m) => m.costUsd),
+      estimatedCostUsd: sum((m) => m.estimatedCostUsd ?? 0),
       latencyMs: sum((m) => m.latencyMs),
       attempts: sum((m) => m.attempts),
       turns: sum((m) => m.turns),

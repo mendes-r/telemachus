@@ -17,6 +17,7 @@ export type ProblemRule =
   | "mcp-server-unavailable"
   | "unknown-mcp-tool"
   | "unavailable-provider"
+  | "provider-signed-out"
   | "invalid-file";
 
 /** A problem with a Workflow, tied to the Step, Transition or Run Input it concerns. */
@@ -39,6 +40,8 @@ export interface ValidationInventory {
   /** `tools` is undefined when the server was not started: its tools are then checked when a Run starts it. */
   /** Subscription Providers that have a host adapter. */
   hosts?: string[];
+  /** Why a Provider that has an adapter can't be used right now, by Provider. */
+  signInProblems?: Record<string, string>;
   mcpServers: (Omit<McpServerResource, "tools"> & { tools?: McpServerResource["tools"] })[];
 }
 
@@ -152,6 +155,12 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
             rule: "unavailable-provider",
             step: step.id,
             message: `Step "${step.id}" uses Provider "${provider}", which is not available yet`,
+          });
+        else if (isSubscription(provider) && inventory.signInProblems?.[provider])
+          add({
+            rule: "provider-signed-out",
+            step: step.id,
+            message: `Step "${step.id}" uses Provider "${provider}", but ${inventory.signInProblems[provider]}`,
           });
       for (const name of [...step.skills.required, ...step.skills.available])
         if (!skills.has(name))

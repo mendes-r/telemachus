@@ -28,6 +28,7 @@ import { chatModelHost } from "./chat-model-host.js";
 import type { HostAdapter } from "./host.js";
 
 export { BEGIN_MESSAGE, LimitReachedError } from "./host.js";
+export { claudeCodeHost } from "./claude-code-host.js";
 export type { HostAdapter, HostSession, HostTool, HostUsage, SessionRequest, ToolResult } from "./host.js";
 
 export type { ModelSpec } from "./providers.js";
@@ -265,6 +266,17 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
   }
 
   const inventory = computeInventory;
+  /** Asks only the hosts the Workflow uses, as asking may start the host's runtime. */
+  const signInProblems = async (wf: Workflow) => {
+    const used = new Set(wf.steps.flatMap((s) => [s.model.provider, ...s.evals.map((e) => e.model.provider)]));
+    const problems: Record<string, string> = {};
+    for (const provider of used) {
+      if (!isSubscription(provider)) continue;
+      const problem = await options.hosts?.[provider]?.signInProblem?.(env);
+      if (problem) problems[provider] = problem;
+    }
+    return problems;
+  };
   /** Applies the Inventory-aware rules to an entry: the one validation that the list, the editor and Runs all share. */
   const withInventory = async (entry: WorkflowEntry, configOnly = false): Promise<WorkflowEntry> => {
     const wf = entry.workflow;
@@ -274,7 +286,12 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       ? (await readMcpServers(workspaceDir, env, { only: servers, cache: mcpCache, configOnly })).mcpServers
       : [];
     const skills = (await readSkills()).map((s) => s.name);
-    const issues = validateWorkflow(wf, { skills, mcpServers, hosts: Object.keys(options.hosts ?? {}) });
+    const issues = validateWorkflow(wf, {
+      skills,
+      mcpServers,
+      hosts: Object.keys(options.hosts ?? {}),
+      signInProblems: await signInProblems(wf),
+    });
     const { problems: _p, issues: _i, ...rest } = entry;
     return issues.length === 0
       ? { ...rest, valid: true }

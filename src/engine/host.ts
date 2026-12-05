@@ -26,6 +26,8 @@ export interface HostUsage {
   /** Every input token, cache reads and writes included. */
   inputTokens: number;
   outputTokens: number;
+  /** What the host estimates these tokens would have cost over the API. Not money charged. */
+  estimatedCostUsd?: number;
 }
 
 export interface SessionRequest {
@@ -74,6 +76,8 @@ export interface HostSession {
 
 export interface HostAdapter {
   startSession(request: SessionRequest): Promise<HostSession>;
+  /** Why the host can't be used right now (not signed in), for validation. The adapter caches the answer. */
+  signInProblem?(env: Env): Promise<string | undefined>;
   /** Stops anything long-lived the adapter keeps. Called when the engine closes. */
   close?(): Promise<void>;
 }

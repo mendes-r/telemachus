@@ -54,12 +54,13 @@ it("reads Run records written before Turns were measured as 0 Turns", async () =
   const file = join(ws.dir, ".telemachus/runs", `${record.id}.json`);
   writeFileSync(
     file,
-    JSON.stringify(record, (key, value) => (key === "turns" ? undefined : value)),
+    JSON.stringify(record, (key, value) => (key === "turns" || key === "estimatedCostUsd" ? undefined : value)),
   );
 
   const stored = await engine.getRun(record.id);
   expect(stored?.measurements.steps.write.turns).toBe(0);
   expect(stored?.measurements.total.turns).toBe(0);
+  expect(stored?.measurements.total.estimatedCostUsd).toBe(0);
   expect(stored?.events.find((e) => e.type === "step-measured")).toMatchObject({ measure: { turns: 0 } });
   const { runs } = await engine.performance();
   expect(runs[0].total.turns).toBe(0);

@@ -9,6 +9,7 @@ const measure = (n: number) => ({
   inputTokens: n,
   outputTokens: n * 2,
   costUsd: n / 100,
+  estimatedCostUsd: 0,
   latencyMs: n * 10,
   attempts: 1,
   turns: n,
@@ -218,7 +219,15 @@ describe("runDetails", () => {
     expect(d.activity).toBe("HelloWorld");
     expect(d.visits.map((v) => v.id)).toEqual(["a", "b"]);
     expect(d.measured).toHaveLength(2);
-    expect(d.total).toEqual({ inputTokens: 3, outputTokens: 6, costUsd: 0.03, latencyMs: 30, attempts: 2, turns: 3 });
+    expect(d.total).toEqual({
+      inputTokens: 3,
+      outputTokens: 6,
+      costUsd: 0.03,
+      estimatedCostUsd: 0,
+      latencyMs: 30,
+      attempts: 2,
+      turns: 3,
+    });
     expect(d.failedAttempts).toHaveLength(1);
     expect(d.scores).toHaveLength(1);
     expect(d.skillsLoaded).toHaveLength(1);
