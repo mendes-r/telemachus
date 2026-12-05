@@ -7,6 +7,7 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { openEngine } from "../src/engine/index.js";
 import { createApp } from "../src/server/app.js";
+import { FakeHost } from "../test/support/fake-host.js";
 import { createFixtureWorkspace } from "../test/support/fixture-workspace.js";
 import { ScriptedChatModel } from "../test/support/scripted-chat-model.js";
 
@@ -40,6 +41,12 @@ steps:
 transitions:
   - { from: a, to: b, guard: { type: output-schema } }
 `,
+  // Its subscription Provider reaches its limit once.
+  ".telemachus/workflows/limited.yaml": `
+name: Limited
+steps:
+  - { id: only, instruction: Work., model: { provider: claude-code, name: m } }
+`,
 });
 writeFileSync(join(tmpdir(), "telemachus-e2e-workspace.txt"), ws.dir);
 
@@ -47,7 +54,12 @@ const model = new ScriptedChatModel([new AIMessage("Draft v1"), new AIMessage("p
 const stuck = new ScriptedChatModel([
   new AIMessageChunk({ content: "", tool_calls: [{ name: "extract", args: { title: 42 }, id: "t" }] }),
 ]);
+const limited = new FakeHost([
+  { limit: { reason: "Five-hour limit reached", resetsAt: "2030-01-01T10:00:00.000Z" } },
+  { text: "Done after the reset." },
+]);
 const engine = await openEngine({
+  hosts: { "claude-code": limited },
   workspaceDir: ws.dir,
   env: { ANTHROPIC_API_KEY: "k" },
   chatModelFactory: (spec) => (spec.model === "m-stuck" ? stuck : model),

@@ -19,6 +19,9 @@ const REQUIRED_ENV: Record<Provider, string[]> = {
   openai: ["OPENAI_API_KEY"],
   "azure-openai": ["AZURE_OPENAI_API_KEY"],
   ollama: [],
+  // A subscription Provider signs in with the user's own login, not a key.
+  "claude-code": [],
+  copilot: [],
 };
 
 export function missingEnv(provider: string, env: Env): string[] {

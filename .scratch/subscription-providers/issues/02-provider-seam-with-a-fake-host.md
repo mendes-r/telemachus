@@ -18,11 +18,11 @@ A host adapter only starts a session in the **Run**'s worktree with that prompt 
 
 **Blocked by:** 01
 
-**Status:** open
+**Status:** resolved
 
-- [ ] `provider` accepts `claude-code` and `copilot`. Until tickets 03 and 04 land, a **Workflow** using them fails validation with a clear problem.
-- [ ] A fake host adapter for tests runs a scripted sequence of Turns through the seam, calling Telemachus's tools by name.
-- [ ] Engine tests through the fake host show the same behaviour as through the scripted chat model. They cover:
+- [x] `provider` accepts `claude-code` and `copilot`. Until tickets 03 and 04 land, a **Workflow** using them fails validation with a clear problem.
+- [x] A fake host adapter for tests runs a scripted sequence of Turns through the seam, calling Telemachus's tools by name.
+- [x] Engine tests through the fake host show the same behaviour as through the scripted chat model. They cover:
   - the Step's prompt;
   - only declared tools offered, and an undeclared call refused;
   - skills loaded on demand;
@@ -30,11 +30,11 @@ A host adapter only starts a session in the **Run**'s worktree with that prompt 
   - JSON Output through `extract`, with schema retries and branching;
   - the Turn limit aborting the host, and `unlimited` letting it run;
   - Turns and tokens measured.
-- [ ] A fake-host "limit reached" pauses the **Run**. The pause records the reason and the reset time.
-- [ ] Resume re-runs the interrupted **Step** without counting an attempt, then the **Run** continues. Resume is refused for other pauses, and for **Runs** that aren't paused.
-- [ ] `POST /api/runs/:id/resume`, and a Resume button in the Run view for a limit pause, sit beside Cancel.
-- [ ] An **Eval** whose judge uses the fake host records its score.
-- [ ] The existing scripted-model tests pass unchanged.
+- [x] A fake-host "limit reached" pauses the **Run**. The pause records the reason and the reset time.
+- [x] Resume re-runs the interrupted **Step** without counting an attempt, then the **Run** continues. Resume is refused for other pauses, and for **Runs** that aren't paused.
+- [x] `POST /api/runs/:id/resume`, and a Resume button in the Run view for a limit pause, sit beside Cancel.
+- [x] An **Eval** whose judge uses the fake host records its score.
+- [x] The existing scripted-model tests pass unchanged.
 
 ## Comments
 

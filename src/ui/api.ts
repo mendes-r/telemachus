@@ -120,6 +120,8 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Rejects the Output with a comment, which the Step receives as feedback. */
       reject: async (id: string, comment: string) =>
         void (await request("POST", `/api/runs/${enc(id)}/reject`, { comment })),
+      /** Runs the Step a subscription limit interrupted again. */
+      resume: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/resume`)),
       cancel: (id: string) => request<RunRecord>("POST", `/api/runs/${enc(id)}/cancel`),
       /** Replays the Run's events, then streams new ones. */
       events: (id: string, listener: (event: RunEvent) => void) =>

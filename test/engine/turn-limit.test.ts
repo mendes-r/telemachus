@@ -1,8 +1,8 @@
 import { AIMessage } from "@langchain/core/messages";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { openEngine } from "../../src/engine/index.js";
 import { StepSchema } from "../../src/engine/workflow-schema.js";
-import { parseWorkflow } from "../../src/engine/workflows.js";
+import { parseWorkflow, toFileForm } from "../../src/engine/workflows.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
@@ -73,6 +73,49 @@ describe("a Step's Turn limit", () => {
     expect(model.calls).toHaveLength(2);
   });
 
+  it("lets an unlimited Step call tools 100 times and then answer", async () => {
+    const { model, record } = await runWith(step("    maxTurns: unlimited\n"), [
+      ...callsForever(100),
+      new AIMessage("Done at last."),
+    ]);
+    expect(record.error).toBeUndefined();
+    expect(record.status).toBe("succeeded");
+    expect(record.outputs.a).toBe("Done at last.");
+    expect(model.calls).toHaveLength(101);
+    expect(record.measurements.steps.a.turns).toBe(101);
+  });
+
+  it("announces each Turn as it starts, giving the live count", async () => {
+    const { record } = await runWith(step(), [callTool(0), new AIMessage("All done.")]);
+    expect(record.events.filter((e) => e.type === "turn")).toEqual([
+      { type: "turn", step: "a", turn: 1 },
+      { type: "turn", step: "a", turn: 2 },
+    ]);
+  });
+
+  it("makes no further model calls once an unlimited Step's Run is cancelled", async () => {
+    ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": step("    maxTurns: unlimited\n") });
+    let calls = 0;
+    const forever = () => callTool(calls++);
+    const model = new ScriptedChatModel(Array.from({ length: 5000 }, () => forever));
+    const engine = await openEngine({
+      workspaceDir: ws.dir,
+      env: { ANTHROPIC_API_KEY: "k" },
+      chatModelFactory: () => model,
+    });
+    try {
+      const run = await engine.startRun("w", {});
+      await vi.waitFor(() => expect(calls).toBeGreaterThan(2), { timeout: 5000 });
+      await engine.cancelRun(run.id);
+      expect((await run.done).status).toBe("cancelled");
+      const afterCancel = calls;
+      await new Promise((r) => setTimeout(r, 200));
+      expect(calls).toBeLessThanOrEqual(afterCancel + 1);
+    } finally {
+      await engine.close();
+    }
+  });
+
   it("lets a Step with a limit of one answer without tools", async () => {
     const { record } = await runWith(step("    maxTurns: 1\n"), [new AIMessage("Straight away.")]);
     expect(record.status).toBe("succeeded");
@@ -90,6 +133,13 @@ describe("the maxTurns setting in a Workflow file", () => {
       expect(entry.valid, bad).toBe(false);
       expect(entry.problems?.join(";"), bad).toContain("maxTurns");
     }
+  });
+
+  it("also accepts unlimited, and writes it to the file while leaving 25 out", () => {
+    const written = (extra: string) => toFileForm(parse(extra).workflow!).steps as Record<string, unknown>[];
+    expect(parse("    maxTurns: unlimited\n").workflow?.steps[0].maxTurns).toBe("unlimited");
+    expect(written("    maxTurns: unlimited\n")[0].maxTurns).toBe("unlimited");
+    expect(written("    maxTurns: 25\n")[0]).not.toHaveProperty("maxTurns");
   });
 
   it("defaults to 25 when absent", () => {

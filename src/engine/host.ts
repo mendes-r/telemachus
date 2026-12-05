@@ -1,0 +1,98 @@
+/**
+ * The seam every model loop goes through. Telemachus owns the system prompt, the tools, Turn counting, the Output and
+ * the measurements. A host adapter only runs the model loop: it starts a session, sends messages, reports Turns, usage
+ * and streamed text, and stops when asked.
+ */
+import type { Env } from "./providers.js";
+
+export interface HostTool {
+  name: string;
+  description: string;
+  /** JSON Schema of the arguments. */
+  inputSchema: Record<string, unknown>;
+  /** A call to this tool ends the Step (`extract`): the host should stop its loop after it. */
+  endsStep?: boolean;
+}
+
+export interface ToolResult {
+  text: string;
+  /** The call was refused or the tool failed; `text` says why. */
+  isError?: boolean;
+  /** The Step is over: stop the loop and let `send` resolve. */
+  endsStep?: boolean;
+}
+
+export interface HostUsage {
+  /** Every input token, cache reads and writes included. */
+  inputTokens: number;
+  outputTokens: number;
+  /** What the host estimates these tokens would have cost over the API. Not money charged. */
+  estimatedCostUsd?: number;
+}
+
+export interface SessionRequest {
+  /** The model name as the Workflow gives it. */
+  model: string;
+  /** Replaces whatever system prompt the host has of its own. */
+  systemPrompt: string;
+  /** The only tools the model may be offered. Every call goes through `callTool`. */
+  tools: HostTool[];
+  /** Absolute path of the Run's worktree. */
+  cwd: string;
+  /** The Workspace environment. */
+  env: Env;
+  /** Aborted when the Run is cancelled or the engine refuses another Turn: stop, and let `send` settle. */
+  signal: AbortSignal;
+  /** The Step's Turn limit, for a host that has a backstop of its own. Absent means unlimited. */
+  turnLimit?: number;
+  /**
+   * Runs one of `tools`. Refuses a tool that was not offered, and any call once the Step is over.
+   * Rejects only when the Run is cancelled.
+   */
+  callTool(name: string, args: unknown, callId?: string): Promise<ToolResult>;
+  /**
+   * Call once per model call, as it starts. False means the model call must not happen (or, if the host only learns of
+   * it afterwards, that the session must stop now): the Step has used its Turns, or already has its Output.
+   */
+  turnStarted(): boolean;
+  /** The current Turn's model reply is complete, though its tools may still run. Sets when the Turn's chat span ends. */
+  replyEnded(): void;
+  /** Streamed text of a reply. */
+  text(delta: string): void;
+  /** Tokens spent since the last report. Added up, and accepted even after the session was told to stop. */
+  usage(usage: HostUsage): void;
+}
+
+export interface HostSession {
+  /**
+   * Sends user messages and runs the host's loop until it stops: a reply with no tool calls, a tool result with
+   * `endsStep`, or `turnStarted` returning false. Resolves to the text of the last reply only.
+   * `messages` is empty when the Step has nothing to hand over besides the system prompt; a host that needs a prompt
+   * sends BEGIN_MESSAGE. A later `send` continues the same conversation.
+   */
+  send(messages: string[]): Promise<string>;
+  close(): Promise<void>;
+}
+
+export interface HostAdapter {
+  startSession(request: SessionRequest): Promise<HostSession>;
+  /** Why the host can't be used right now (not signed in), for validation. The adapter caches the answer. */
+  signInProblem?(env: Env): Promise<string | undefined>;
+  /** Stops anything long-lived the adapter keeps. Called when the engine closes. */
+  close?(): Promise<void>;
+}
+
+/** What a host that needs a non-empty first prompt sends. */
+export const BEGIN_MESSAGE = "Begin.";
+
+/** Thrown by `startSession` or `send` when the subscription's limit is reached: the Run pauses instead of failing. */
+export class LimitReachedError extends Error {
+  constructor(
+    reason: string,
+    /** When the limit resets, as an ISO 8601 time, if the host says. */
+    readonly resetsAt?: string,
+  ) {
+    super(reason);
+    this.name = "LimitReachedError";
+  }
+}

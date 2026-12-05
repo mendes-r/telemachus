@@ -20,6 +20,7 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409> = {
   "run-active": 409,
   "run-discarded": 409,
   "not-awaiting-approval": 409,
+  "not-resumable": 409,
   "run-not-active": 409,
 };
 
@@ -107,6 +108,9 @@ export function createApp(engine: Engine): Hono {
     const comment = typeof body.comment === "string" ? body.comment : "";
     return guarded(c, async () => c.json({ id: (await engine.rejectRun(c.req.param("id"), comment)).id }, 202));
   });
+  app.post("/api/runs/:id/resume", (c) =>
+    guarded(c, async () => c.json({ id: (await engine.resumeRun(c.req.param("id"))).id }, 202)),
+  );
   app.post("/api/runs/:id/cancel", (c) => guarded(c, async () => c.json(await engine.cancelRun(c.req.param("id")))));
   app.get("/api/runs/:id/events", async (c) => {
     const id = c.req.param("id");

@@ -1,0 +1,139 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { ClaudeQuery } from "../../src/engine/claude-code-host.js";
+
+/**
+ * Stands in for the Claude Agent SDK's `query`, so the adapter runs offline. A script yields the SDK messages of one
+ * session; its tool calls go through the in-process MCP server the adapter passed, over the real MCP protocol.
+ */
+export interface FakeClaude {
+  options: any;
+  /** The content of the next user message the adapter sends. */
+  nextUser(): Promise<string>;
+  /** Calls a tool the way Claude Code does, then runs the PostToolUse hooks; `stopped` says a hook ended the loop. */
+  call(name: string, args: unknown): Promise<{ text: string; isError: boolean; stopped: boolean }>;
+  listTools(): Promise<{ name: string; inputSchema: unknown; _meta?: unknown }[]>;
+}
+
+export type FakeScript = (claude: FakeClaude) => AsyncGenerator<unknown>;
+
+export interface FakeSessionLog {
+  options: any;
+  closed: boolean;
+}
+
+export const SIGNED_IN = { email: "someone@example.com", subscriptionType: "max", apiProvider: "firstParty" };
+
+export function fakeClaudeQuery(scripts: FakeScript[], account: object = SIGNED_IN) {
+  const sessions: FakeSessionLog[] = [];
+  const probes: FakeSessionLog[] = [];
+  const query = ((request: { prompt: AsyncIterable<any>; options: any }) => {
+    const { options, prompt } = request;
+    const log = { options, closed: false };
+    const input = prompt[Symbol.asyncIterator]();
+    let client: Promise<Client> | undefined;
+    const connect = () =>
+      (client ??= (async () => {
+        const [near, far] = InMemoryTransport.createLinkedPair();
+        const c = new Client({ name: "fake-claude", version: "0" });
+        await options.mcpServers.tm.instance.connect(far);
+        await c.connect(near);
+        return c;
+      })());
+    const claude: FakeClaude = {
+      options,
+      async nextUser() {
+        const { value } = await input.next();
+        const content = value.message.content;
+        return typeof content === "string" ? content : content.map((b: { text: string }) => b.text).join("\n\n");
+      },
+      async call(name, args) {
+        const result = (await (await connect()).callTool({ name, arguments: args as Record<string, unknown> })) as any;
+        let stopped = false;
+        for (const matcher of options.hooks?.PostToolUse ?? [])
+          for (const hook of matcher.hooks) {
+            const out = await hook({ hook_event_name: "PostToolUse", tool_name: `mcp__tm__${name}` }, undefined, {});
+            stopped ||= out.continue === false;
+          }
+        return { text: result.content[0].text, isError: !!result.isError, stopped };
+      },
+      listTools: async () => (await (await connect()).listTools()).tools,
+    };
+    let generator: AsyncGenerator<unknown> | undefined;
+    const iterator = () => {
+      if (!generator) {
+        const script = scripts.shift();
+        if (!script) throw new Error("fakeClaudeQuery: no script left");
+        sessions.push(log);
+        generator = script(claude);
+      }
+      return generator;
+    };
+    return {
+      [Symbol.asyncIterator]: () => ({ next: () => iterator().next() }),
+      async initializationResult() {
+        probes.push(log);
+        return { account, models: [] };
+      },
+      close() {
+        log.closed = true;
+      },
+    };
+  }) as unknown as ClaudeQuery;
+  return { query, sessions, probes };
+}
+
+interface Reply {
+  text?: string;
+  toolUses?: { name: string; input?: unknown }[];
+  usage?: { input: number; cacheRead?: number; output: number };
+}
+
+let messageId = 0;
+
+/** The messages of one model call: stream events, and an assistant message per content block. */
+export function* reply({ text, toolUses = [], usage = { input: 0, output: 0 } }: Reply = {}) {
+  const id = `msg_${++messageId}`;
+  const stream = (event: unknown) => ({ type: "stream_event", event, parent_tool_use_id: null });
+  const assistant = (block: unknown) => ({
+    type: "assistant",
+    message: { id, content: [block] },
+    parent_tool_use_id: null,
+  });
+  yield stream({
+    type: "message_start",
+    message: {
+      id,
+      usage: { input_tokens: usage.input, cache_read_input_tokens: usage.cacheRead ?? 0, output_tokens: 1 },
+    },
+  });
+  if (text) {
+    yield stream({ type: "content_block_delta", delta: { type: "text_delta", text } });
+    yield assistant({ type: "text", text });
+  }
+  for (const [i, t] of toolUses.entries())
+    yield assistant({ type: "tool_use", id: `${id}_${i}`, name: t.name, input: t.input ?? {} });
+  yield stream({ type: "message_delta", usage: { output_tokens: usage.output } });
+  yield stream({ type: "message_stop" });
+}
+
+export function result(
+  totals: { input?: number; cacheRead?: number; output?: number; cost?: number } = {},
+  extra: object = {},
+) {
+  return {
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    total_cost_usd: totals.cost ?? 0,
+    modelUsage: {
+      "claude-sonnet": {
+        inputTokens: totals.input ?? 0,
+        cacheReadInputTokens: totals.cacheRead ?? 0,
+        cacheCreationInputTokens: 0,
+        outputTokens: totals.output ?? 0,
+      },
+    },
+    ...extra,
+  };
+}
