@@ -15,6 +15,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import {
   BEGIN_MESSAGE,
   LimitReachedError,
+  NOT_RUN,
   type HostAdapter,
   type HostModel,
   type HostSession,
@@ -28,23 +29,18 @@ export type ClaudeQuery = typeof sdkQuery;
 const SERVER = "tm";
 const PREFIX = `mcp__${SERVER}__`;
 
-/** Variables that would make Claude Code bill an API key or another provider instead of the user's own login. */
-const OVERRIDES_LOGIN = [
-  "ANTHROPIC_API_KEY",
-  "ANTHROPIC_AUTH_TOKEN",
-  "ANTHROPIC_BASE_URL",
-  "CLAUDE_CODE_USE_BEDROCK",
-  "CLAUDE_CODE_USE_VERTEX",
-  "CLAUDE_CODE_USE_FOUNDRY",
-  "CLAUDE_CODE_USE_ANTHROPIC_AWS",
-  "CLAUDE_CODE_USE_MANTLE",
-];
+/**
+ * Variables of the user's environment that would make Claude Code bill an API key or another provider, send requests
+ * somewhere else or answer with another model than the Step names. Everything else is the user's own to set, login
+ * settings such as `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR` included.
+ */
+const OVERRIDES =
+  /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL|UNIX_SOCKET|CUSTOM_HEADERS|MODEL|SMALL_FAST_MODEL|DEFAULT_.*MODEL.*)|CLAUDE_CODE_(SUBAGENT_MODEL|USE_(BEDROCK|VERTEX|FOUNDRY|ANTHROPIC_AWS|MANTLE)))$/i;
 
 function hostEnv(env: Env): Env {
   // The SDK replaces the subprocess environment with this one, so it must be complete.
-  const merged: Env = { ...process.env, ...env, CLAUDE_AGENT_SDK_CLIENT_APP: "telemachus" };
-  for (const name of OVERRIDES_LOGIN) delete merged[name];
-  return merged;
+  const own = Object.fromEntries(Object.entries(env).filter(([name]) => !OVERRIDES.test(name)));
+  return { ...own, CLAUDE_AGENT_SDK_CLIENT_APP: "telemachus" };
 }
 
 /** Options every Claude Code process gets: nothing of the user's or the project's is loaded or kept. */
@@ -60,7 +56,7 @@ const lockdown = (env: Env): Options => ({
 });
 
 /** Telemachus's tools as an in-process MCP server. Their JSON Schemas are passed on as they are. */
-function toolServer(request: SessionRequest, ended: () => void) {
+function toolServer(request: SessionRequest, skipped: (callId: string) => boolean, ended: () => void) {
   const server = createSdkMcpServer({ name: SERVER, tools: [] });
   server.instance.server.setRequestHandler(ListToolsRequestSchema, () => ({
     tools: request.tools.map((t) => ({
@@ -73,7 +69,11 @@ function toolServer(request: SessionRequest, ended: () => void) {
   }));
   server.instance.server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     const id = params._meta?.["claudecode/toolUseId"];
-    const result = await request.callTool(params.name, params.arguments ?? {}, typeof id === "string" ? id : undefined);
+    const callId = typeof id === "string" ? id : undefined;
+    const result =
+      callId !== undefined && skipped(callId)
+        ? NOT_RUN
+        : await request.callTool(params.name, params.arguments ?? {}, callId);
     if (result.endsStep) ended();
     return { content: [{ type: "text" as const, text: result.text }], ...(result.isError ? { isError: true } : {}) };
   });
@@ -115,7 +115,7 @@ function resetTime(resetsAt: number | undefined): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
-function startSession(query: ClaudeQuery, request: SessionRequest): HostSession {
+function startSession(query: ClaudeQuery, env: Env, request: SessionRequest): HostSession {
   const abort = new AbortController();
   const aborted = new Promise<undefined>((resolve) => abort.signal.addEventListener("abort", () => resolve(undefined)));
   const stop = () => abort.abort();
@@ -126,12 +126,22 @@ function startSession(query: ClaudeQuery, request: SessionRequest): HostSession 
   let stepEnded = false;
   const input = userInput();
   const offered = new Set(request.tools.map((t) => t.name));
+  const ending = new Set(request.tools.filter((t) => t.endsStep).map((t) => t.name));
+  /** The reply each tool call was asked for in, and the replies that submit the Output. */
+  const replyOf = new Map<string, string>();
+  const submitting = new Set<string>();
+  const endingCalls = new Set<string>();
+  /**
+   * A reply that submits the Output has nothing else run. Best effort: Claude Code reports a reply block by block, so a
+   * call it runs before the `extract` block has arrived can't be held back.
+   */
+  const skipped = (callId: string) => !endingCalls.has(callId) && submitting.has(replyOf.get(callId) ?? "");
   const options: Options = {
-    ...lockdown(request.env),
+    ...lockdown(env),
     model: request.model,
     systemPrompt: request.systemPrompt,
     cwd: request.cwd,
-    mcpServers: offered.size > 0 ? { [SERVER]: toolServer(request, () => (stepEnded = true)) } : {},
+    mcpServers: offered.size > 0 ? { [SERVER]: toolServer(request, skipped, () => (stepEnded = true)) } : {},
     allowedTools: [...offered].map((name) => PREFIX + name),
     hooks: {
       PostToolUse: [
@@ -216,8 +226,13 @@ function startSession(query: ClaudeQuery, request: SessionRequest): HostSession 
           for (const block of content) {
             if (block.type !== "tool_use") continue;
             const name = block.name.startsWith(PREFIX) ? block.name.slice(PREFIX.length) : block.name;
+            replyOf.set(block.id, id);
+            if (ending.has(name)) {
+              endingCalls.add(block.id);
+              submitting.add(id);
+            }
             // Claude Code rejects a tool it was not given by itself; this records the refusal as on any Provider.
-            if (!offered.has(name)) await request.callTool(name, block.input, block.id);
+            if (!offered.has(name) && !skipped(block.id)) await request.callTool(name, block.input, block.id);
           }
         } else if (message.type === "rate_limit_event") {
           // The rejected window is the one to wait for; later events may describe other windows.
@@ -251,14 +266,23 @@ function startSession(query: ClaudeQuery, request: SessionRequest): HostSession 
   };
 }
 
-const NOT_SIGNED_IN = "Claude Code is not signed in. Run `claude` in a terminal and sign in.";
+const NOT_SIGNED_IN =
+  "Claude Code is not signed in with a Claude subscription. Run `claude` in a terminal and sign in with it.";
 const PROBE_TIMEOUT_MS = 20_000;
 
+/** Tokens made by `claude setup-token`, which are a subscription's although the account doesn't say so. */
+const SUBSCRIPTION_TOKENS = ["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR"];
+
+/**
+ * Only a subscription login will do: an API key, a Console sign-in or another backend would bill real money for what
+ * Telemachus shows as an estimate. Claude Code calls an Anthropic sign-in without a subscription "Claude API".
+ */
 const isSignedIn = (account: AccountInfo | undefined) =>
   !!account &&
-  (!!account.email ||
-    !!account.subscriptionType ||
-    [account.tokenSource, account.apiKeySource].some((source) => !!source && source !== "none"));
+  (account.apiProvider ?? "firstParty") === "firstParty" &&
+  [undefined, "none", "oauth"].includes(account.apiKeySource) &&
+  ((!!account.subscriptionType && account.subscriptionType !== "Claude API") ||
+    SUBSCRIPTION_TOKENS.includes(account.tokenSource ?? ""));
 
 /** Asks Claude Code who is signed in and what it offers. No user message is ever sent, so no model is called. */
 async function probe(query: ClaudeQuery, env: Env): Promise<{ problem?: string; models: HostModel[] }> {
@@ -283,12 +307,18 @@ async function probe(query: ClaudeQuery, env: Env): Promise<{ problem?: string; 
   }
 }
 
-/** The adapter for the claude-code Provider. `query` is the Agent SDK's, replaced in tests. */
-export function claudeCodeHost({ query = sdkQuery }: { query?: ClaudeQuery } = {}): HostAdapter {
+/**
+ * The adapter for the claude-code Provider. `query` is the Agent SDK's and `env` the user's own environment, both
+ * replaced in tests.
+ */
+export function claudeCodeHost({
+  query = sdkQuery,
+  env = process.env,
+}: { query?: ClaudeQuery; env?: Env } = {}): HostAdapter {
   const open = new Set<HostSession>();
   return {
     async startSession(request) {
-      const session = startSession(query, request);
+      const session = startSession(query, env, request);
       open.add(session);
       return {
         send: (messages) => session.send(messages),
@@ -298,8 +328,8 @@ export function claudeCodeHost({ query = sdkQuery }: { query?: ClaudeQuery } = {
         },
       };
     },
-    signInProblem: async (env) => (await probe(query, env)).problem,
-    listModels: async (env) => (await probe(query, env)).models,
+    signInProblem: async () => (await probe(query, env)).problem,
+    listModels: async () => (await probe(query, env)).models,
     async close() {
       await Promise.all([...open].map((s) => s.close()));
     },

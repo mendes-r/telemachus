@@ -286,7 +286,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     if (!host?.signInProblem) return undefined;
     let cached = signIns.get(provider);
     if (!cached || Date.now() - cached.at > SIGN_IN_TTL_MS) {
-      const problem = host.signInProblem(env).catch((e) => `its sign-in could not be checked: ${e.message}`);
+      const problem = host.signInProblem().catch((e) => `its sign-in could not be checked: ${e.message}`);
       signIns.set(provider, (cached = { at: Date.now(), problem }));
     }
     return cached.problem;
@@ -307,7 +307,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     const problem = await signInProblem(provider);
     if (problem) return { problem, models: [] };
     // A list that can't be had leaves the name to be typed.
-    return { models: (await host.listModels?.(env).catch(() => [])) ?? [] };
+    return { models: (await host.listModels?.().catch(() => [])) ?? [] };
   };
   /** Applies the Inventory-aware rules to an entry: the one validation that the list, the editor and Runs all share. */
   const withInventory = async (entry: WorkflowEntry, configOnly = false): Promise<WorkflowEntry> => {

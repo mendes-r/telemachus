@@ -23,7 +23,6 @@ import {
   type SessionRequest,
   type ToolResult,
 } from "./host.js";
-import type { Env } from "./providers.js";
 import type { RunEvent } from "./runs.js";
 import { runEvals } from "./scoring.js";
 import { fail, setTurns, setUsage, type Telemetry } from "./telemetry.js";
@@ -56,8 +55,6 @@ export interface StepContext {
   signal?: AbortSignal;
   /** Absolute path of the Run's worktree. */
   cwd: string;
-  /** The Workspace environment, for the host. */
-  env?: Env;
   /** Targets of the Step's outgoing Transitions when there is more than one; `next` must be one of them. */
   branches?: string[];
 }
@@ -67,7 +64,6 @@ export type HostFor = (spec: { provider: string; model: string }) => HostAdapter
 
 export interface InterpreterDeps {
   hostFor: HostFor;
-  env?: Env;
   workspaceContext: StepContext["workspaceContext"];
   skills: SkillDef[];
   runInputs: Record<string, string | number | boolean>;
@@ -252,7 +248,7 @@ export async function runStep(
 
   const usage: Required<HostUsage> = { inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, credits: 0 };
   // A Turn is one model call and the tool calls it asked for. The Step has `maxTurns` of them to produce its Output.
-  const limit = step.maxTurns === "unlimited" ? Infinity : step.maxTurns;
+  const turnLimit = step.maxTurns === "unlimited" ? Infinity : step.maxTurns;
   let turns = 0;
   /** The host asked for a Turn past the limit. */
   let exhausted = false;
@@ -277,9 +273,8 @@ export async function runStep(
       endsStep,
     })),
     cwd: ctx.cwd,
-    env: ctx.env ?? {},
     signal: ctx.signal ? AbortSignal.any([ctx.signal, stop.signal]) : stop.signal,
-    ...(limit === Infinity ? {} : { turnLimit: limit }),
+    ...(turnLimit === Infinity ? {} : { turnLimit }),
     async callTool(name, args, callId) {
       // The graph stops waiting for a cancelled Run, but a host's loop would carry on without this check.
       ctx.signal?.throwIfAborted();
@@ -294,7 +289,7 @@ export async function runStep(
     },
     turnStarted() {
       ctx.signal?.throwIfAborted();
-      if (extracted !== undefined || turns >= limit) {
+      if (extracted !== undefined || turns >= turnLimit) {
         exhausted ||= extracted === undefined;
         stop.abort();
         return false;
@@ -337,7 +332,7 @@ export async function runStep(
       if (extracted !== undefined) output = extracted;
       else if (exhausted) break;
       else if (!extractTool) output = reply;
-      else if (turns >= limit) break;
+      else if (turns >= turnLimit) break;
       else prompts = [`Submit your final Output by calling the ${EXTRACT_TOOL} tool.`];
     }
     closeChat();
@@ -446,7 +441,6 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             trace: { telemetry: deps.telemetry, span },
             signal: deps.signal,
             cwd: deps.worktreeDir,
-            env: deps.env,
             ...(branches ? { branches } : {}),
           },
           host,
@@ -510,7 +504,6 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         // Evals score the finished Step; their results are recorded but never read back by routing.
         const scored = await runEvals(step.evals, { instruction: step.instruction, output }, deps.hostFor, {
           cwd: deps.worktreeDir,
-          env: deps.env,
           signal: deps.signal,
         });
         for (const result of scored) {

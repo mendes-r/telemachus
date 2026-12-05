@@ -32,7 +32,7 @@ describe.skipIf(!enabled)("claude-code against the real Agent SDK", () => {
   afterAll(() => host.close?.());
 
   it("runs a text Step and a JSON Step end to end", { timeout: 300_000 }, async (context) => {
-    const problem = await host.signInProblem!(process.env);
+    const problem = await host.signInProblem!();
     if (problem) context.skip(problem);
     const ws = createFixtureWorkspace({ "note.txt": "ithaca\n", ".telemachus/workflows/w.yaml": WORKFLOW });
     const engine = await openEngine({

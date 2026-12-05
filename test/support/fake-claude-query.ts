@@ -11,7 +11,7 @@ export interface FakeClaude {
   /** The content of the next user message the adapter sends. */
   nextUser(): Promise<string>;
   /** Calls a tool the way Claude Code does, then runs the PostToolUse hooks; `stopped` says a hook ended the loop. */
-  call(name: string, args: unknown): Promise<{ text: string; isError: boolean; stopped: boolean }>;
+  call(name: string, args: unknown, toolUseId?: string): Promise<{ text: string; isError: boolean; stopped: boolean }>;
   listTools(): Promise<{ name: string; inputSchema: unknown; _meta?: unknown }[]>;
 }
 
@@ -47,8 +47,14 @@ export function fakeClaudeQuery(scripts: FakeScript[], account: object = SIGNED_
         const content = value.message.content;
         return typeof content === "string" ? content : content.map((b: { text: string }) => b.text).join("\n\n");
       },
-      async call(name, args) {
-        const result = (await (await connect()).callTool({ name, arguments: args as Record<string, unknown> })) as any;
+      async call(name, args, toolUseId) {
+        const result = (await (
+          await connect()
+        ).callTool({
+          name,
+          arguments: args as Record<string, unknown>,
+          ...(toolUseId ? { _meta: { "claudecode/toolUseId": toolUseId } } : {}),
+        })) as any;
         let stopped = false;
         for (const matcher of options.hooks?.PostToolUse ?? [])
           for (const hook of matcher.hooks) {
