@@ -54,13 +54,13 @@ function deriveStepStatus(
 
 export function reduceRun(events: RunEvent[]): RunModel {
   const finished = events.find((e) => e.type === "run-finished");
-  // Paused now: the latest pause is not followed by a decision, and the Run has not been cancelled out of it.
+  // Paused now: the latest pause is not followed by a decision or a resume, and the Run has not been cancelled out of it.
   const lastPause = events.findLastIndex((e) => e.type === "run-paused");
   const lastPauseEvent = lastPause >= 0 ? events[lastPause] : undefined;
   const paused =
     !finished &&
     lastPauseEvent?.type === "run-paused" &&
-    !events.slice(lastPause).some((e) => e.type === "approval-decided")
+    !events.slice(lastPause).some((e) => e.type === "approval-decided" || e.type === "run-resumed")
       ? lastPauseEvent
       : undefined;
   // An approval pause announces the Output and then the pause, one after the other. Any other pause (a Step out of
@@ -116,7 +116,10 @@ const ofType = <T extends RunEvent["type"]>(events: RunEvent[], type: T) =>
 
 export function runDetails(model: RunModel, step: string | null): RunDetails {
   const shown = step ? model.events.filter((e) => "step" in e && e.step === step) : model.events;
-  const measured = ofType(shown, "step-measured");
+  // A measurement taken at a limit pause is part of the Step's next one.
+  const measured = ofType(shown, "step-measured").filter(
+    (e, i, all) => !e.partial || !all.slice(i + 1).some((later) => later.step === e.step),
+  );
   const sum = (f: (m: Measure) => number) => measured.reduce((n, e) => n + f(e.measure), 0);
   return {
     visits: step ? model.visits.filter((v) => v.id === step) : model.visits,

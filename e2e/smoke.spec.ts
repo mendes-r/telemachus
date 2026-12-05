@@ -233,6 +233,7 @@ test("a Run paused because a Step ran out of attempts has nothing to approve and
   await expect(page.getByRole("region", { name: "Pending approval" })).toHaveCount(0);
   const actions = page.getByRole("toolbar", { name: "Run actions" });
   await expect(actions.getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await expect(actions.getByRole("button", { name: "Resume" })).toHaveCount(0);
 
   await actions.getByRole("button", { name: "Cancel Run" }).click();
   await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("cancelled");
@@ -396,4 +397,22 @@ test("the canvas controls stay put across modes, and the Workflow's buttons sit 
   await expect(page.getByRole("button", { name: "Run inputs" })).toBeVisible();
   expect(await zoom.boundingBox()).toEqual(start);
   await expect.poll(() => node.boundingBox()).toEqual(drawn);
+});
+
+test("a Run paused by a subscription limit can be resumed", async ({ page }) => {
+  await page.goto("/");
+  await openWorkflow(page, "Approved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Start Run", exact: true }).click();
+  await page.getByRole("button", { name: "Limited" }).click();
+  await page.getByRole("form", { name: "Run Inputs" }).getByRole("button", { name: "Start Run" }).click();
+
+  await expect(page.getByText(/Paused at only: Five-hour limit reached \(the limit resets .+\)/)).toBeVisible();
+  const actions = page.getByRole("toolbar", { name: "Run actions" });
+  await expect(actions.getByRole("button", { name: "Cancel Run" })).toBeVisible();
+  await actions.getByRole("button", { name: "Resume" }).click();
+
+  await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
+  await expect(page.getByLabel("Output of only")).toHaveText("Done after the reset.");
+  await expect(page.getByText(/Paused at only/)).toHaveCount(0);
 });

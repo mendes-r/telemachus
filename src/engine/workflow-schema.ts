@@ -1,7 +1,14 @@
 import { z } from "zod";
 
-export const PROVIDERS = ["anthropic", "openai", "azure-openai", "ollama"] as const;
+/** Providers billed through a subscription; their host runs the model loop (see host.ts). */
+export const SUBSCRIPTION_PROVIDERS = ["claude-code", "copilot"] as const;
+export type SubscriptionProvider = (typeof SUBSCRIPTION_PROVIDERS)[number];
+
+export const PROVIDERS = ["anthropic", "openai", "azure-openai", "ollama", ...SUBSCRIPTION_PROVIDERS] as const;
 export type Provider = (typeof PROVIDERS)[number];
+
+export const isSubscription = (provider: string): provider is SubscriptionProvider =>
+  (SUBSCRIPTION_PROVIDERS as readonly string[]).includes(provider);
 
 export const RunInputSchema = z.object({
   name: z.string().min(1),

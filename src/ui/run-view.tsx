@@ -135,6 +135,7 @@ export function RunView({
       {paused && (
         <p role="alert">
           Paused at {paused.step}: {paused.reason}
+          {paused.resetsAt && ` (the limit resets ${new Date(paused.resetsAt).toLocaleString()})`}
         </p>
       )}
       {pending && (
@@ -264,10 +265,18 @@ export function RunView({
         ) : pending ? (
           <ApprovalControls actions={actions} />
         ) : model.phase === "live" || model.phase === "paused" ? (
-          // A pause with an Output pending is handled above. Any other pause has nothing to approve; it can be cancelled.
-          <button type="button" className="action-pill" onClick={() => void actions.cancel()}>
-            Cancel Run
-          </button>
+          // A pause with an Output pending is handled above. A subscription limit can be resumed; any other pause has
+          // nothing to approve. All of them can be cancelled.
+          <>
+            {paused?.limit && (
+              <button type="button" className="action-pill" onClick={() => void actions.resume()}>
+                Resume
+              </button>
+            )}
+            <button type="button" className="action-pill" onClick={() => void actions.cancel()}>
+              Cancel Run
+            </button>
+          </>
         ) : null}
         {actionError && <span role="alert">{actionError}</span>}
       </ActionBar>
