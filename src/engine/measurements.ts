@@ -6,6 +6,8 @@ export interface Measure {
   latencyMs: number;
   attempts: number;
   turns: number;
+  /** Copilot AI credits; never converted to or added to USD. */
+  credits: number;
 }
 
 export interface Measurements {
@@ -27,6 +29,7 @@ export const emptyMeasure = (): Measure => ({
   latencyMs: 0,
   attempts: 0,
   turns: 0,
+  credits: 0,
 });
 export const emptyMeasurements = (): Measurements => ({ steps: {}, total: emptyMeasure() });
 
@@ -46,6 +49,7 @@ export function recordStep(m: Measurements, step: string, measure: Measure): voi
     total.latencyMs += s.latencyMs;
     total.attempts += s.attempts;
     total.turns += s.turns;
+    total.credits += s.credits ?? 0;
   }
   m.total = total;
 }

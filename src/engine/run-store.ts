@@ -5,14 +5,18 @@ import type { RunRecord } from "./runs.js";
 
 export const RUNS_DIR = ".telemachus/runs";
 
-/** Fills in figures a record written by an earlier Telemachus doesn't have: its Turns read as 0. */
+/** Fills in figures a record written by an earlier Telemachus doesn't have: its Turns and credits read as 0. */
 function upgrade(record: RunRecord): RunRecord {
   const measures = [
     record.measurements?.total,
     ...Object.values(record.measurements?.steps ?? {}),
     ...(record.events ?? []).flatMap((e) => (e.type === "step-measured" ? [e.measure] : [])),
   ];
-  for (const m of measures) if (m) m.turns ??= 0;
+  for (const m of measures) {
+    if (!m) continue;
+    m.turns ??= 0;
+    m.credits ??= 0;
+  }
   return record;
 }
 

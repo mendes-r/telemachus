@@ -26,6 +26,8 @@ export interface HostUsage {
   /** Every input token, cache reads and writes included. */
   inputTokens: number;
   outputTokens: number;
+  /** Copilot AI credits spent. Absent when the host doesn't say. */
+  credits?: number;
 }
 
 export interface SessionRequest {
@@ -72,7 +74,17 @@ export interface HostSession {
   close(): Promise<void>;
 }
 
+/** A model a subscription Provider offers, under the Provider's own id. */
+export interface HostModel {
+  id: string;
+  name: string;
+}
+
 export interface HostAdapter {
+  /** Why the user's login can't be used, naming how to sign in; undefined when it can. Never calls a model. */
+  signInProblem?(env: Env): Promise<string | undefined>;
+  /** The models the signed-in user may pick. */
+  listModels?(env: Env): Promise<HostModel[]>;
   startSession(request: SessionRequest): Promise<HostSession>;
   /** Stops anything long-lived the adapter keeps. Called when the engine closes. */
   close?(): Promise<void>;

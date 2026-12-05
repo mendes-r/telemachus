@@ -28,7 +28,8 @@ import { chatModelHost } from "./chat-model-host.js";
 import type { HostAdapter } from "./host.js";
 
 export { BEGIN_MESSAGE, LimitReachedError } from "./host.js";
-export type { HostAdapter, HostSession, HostTool, HostUsage, SessionRequest, ToolResult } from "./host.js";
+export { createCopilotHost, type CopilotHostOptions } from "./copilot-host.js";
+export type { HostAdapter, HostModel, HostSession, HostTool, HostUsage, SessionRequest, ToolResult } from "./host.js";
 
 export type { ModelSpec } from "./providers.js";
 export { createTracerProvider, langfuseExporterConfig } from "./telemetry.js";
@@ -150,6 +151,9 @@ export interface EngineOptions {
   findShell?: () => string | undefined;
 }
 
+/** How long a sign-in check is trusted: Workflows are validated on every list, save and start. */
+const SIGN_IN_TTL_MS = 30_000;
+
 const SKIPPED_DIRS = new Set([".git", "node_modules", ".telemachus"]);
 
 async function findAgentsMd(root: string, rel = ""): Promise<string[]> {
@@ -265,6 +269,24 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
   }
 
   const inventory = computeInventory;
+  const signIns = new Map<SubscriptionProvider, { at: number; problem: Promise<string | undefined> }>();
+  /** The sign-in problems of the subscription Providers a Workflow uses. */
+  const signInProblems = async (wf: Workflow) => {
+    const used = new Set(wf.steps.flatMap((s) => [s.model.provider, ...s.evals.map((e) => e.model.provider)]));
+    const problems: Record<string, string> = {};
+    for (const provider of [...used].filter(isSubscription)) {
+      const host = options.hosts?.[provider];
+      if (!host?.signInProblem) continue;
+      let cached = signIns.get(provider);
+      if (!cached || Date.now() - cached.at > SIGN_IN_TTL_MS) {
+        const problem = host.signInProblem(env).catch((e) => `its sign-in could not be checked: ${e.message}`);
+        signIns.set(provider, (cached = { at: Date.now(), problem }));
+      }
+      const problem = await cached.problem;
+      if (problem) problems[provider] = problem;
+    }
+    return problems;
+  };
   /** Applies the Inventory-aware rules to an entry: the one validation that the list, the editor and Runs all share. */
   const withInventory = async (entry: WorkflowEntry, configOnly = false): Promise<WorkflowEntry> => {
     const wf = entry.workflow;
@@ -274,7 +296,12 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       ? (await readMcpServers(workspaceDir, env, { only: servers, cache: mcpCache, configOnly })).mcpServers
       : [];
     const skills = (await readSkills()).map((s) => s.name);
-    const issues = validateWorkflow(wf, { skills, mcpServers, hosts: Object.keys(options.hosts ?? {}) });
+    const issues = validateWorkflow(wf, {
+      skills,
+      mcpServers,
+      hosts: Object.keys(options.hosts ?? {}),
+      signInProblems: await signInProblems(wf),
+    });
     const { problems: _p, issues: _i, ...rest } = entry;
     return issues.length === 0
       ? { ...rest, valid: true }
