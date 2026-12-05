@@ -58,8 +58,17 @@ const limited = new FakeHost([
   { limit: { reason: "Five-hour limit reached", resetsAt: "2030-01-01T10:00:00.000Z" } },
   { text: "Done after the reset." },
 ]);
+const claudeCode = Object.assign(limited, {
+  listModels: async () => [
+    { id: "fake-opus", name: "Fake Opus" },
+    { id: "fake-sonnet", name: "Fake Sonnet" },
+  ],
+});
+const copilot = Object.assign(new FakeHost([]), {
+  signInProblem: async () => "Copilot is not signed in. Run `gh auth login`.",
+});
 const engine = await openEngine({
-  hosts: { "claude-code": limited },
+  hosts: { "claude-code": claudeCode, copilot },
   workspaceDir: ws.dir,
   env: { ANTHROPIC_API_KEY: "k" },
   chatModelFactory: (spec) => (spec.model === "m-stuck" ? stuck : model),

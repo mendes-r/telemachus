@@ -416,3 +416,34 @@ test("a Run paused by a subscription limit can be resumed", async ({ page }) => 
   await expect(page.getByLabel("Output of only")).toHaveText("Done after the reset.");
   await expect(page.getByText(/Paused at only/)).toHaveCount(0);
 });
+
+test("a subscription Provider's model is picked from its list or typed, and a signed-out one says how to sign in", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("New Workflow name").fill("Subscribed");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByTestId("step-step-1").click();
+
+  await page.getByLabel("Model provider").selectOption("claude-code");
+  await page.getByLabel("Model choices").selectOption({ label: "Fake Sonnet" });
+  await expect(page.getByLabel("Model name")).toHaveValue("fake-sonnet");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  const file = () => readFileSync(join(workspaceDir(), ".telemachus/workflows/subscribed.yaml"), "utf8");
+  expect(file()).toContain("name: fake-sonnet");
+
+  await page.getByLabel("Model name").fill("newer-model");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(file).toContain("name: newer-model");
+
+  // The Eval editor offers the same list.
+  await page.getByRole("button", { name: "Add Eval" }).click();
+  await page.getByLabel("Judge model provider").selectOption("claude-code");
+  await page.getByLabel("Judge model choices").selectOption("fake-opus");
+  await expect(page.getByLabel("Judge model name")).toHaveValue("fake-opus");
+
+  await page.getByLabel(/^Model provider/).selectOption("copilot");
+  await expect(page.getByRole("status").filter({ hasText: "gh auth login" })).toBeVisible();
+  await expect(page.getByLabel(/^Model choices/)).toHaveCount(0);
+});

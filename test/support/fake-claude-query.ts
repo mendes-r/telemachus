@@ -24,7 +24,7 @@ export interface FakeSessionLog {
 
 export const SIGNED_IN = { email: "someone@example.com", subscriptionType: "max", apiProvider: "firstParty" };
 
-export function fakeClaudeQuery(scripts: FakeScript[], account: object = SIGNED_IN) {
+export function fakeClaudeQuery(scripts: FakeScript[], account: object = SIGNED_IN, models: object[] = []) {
   const sessions: FakeSessionLog[] = [];
   const probes: FakeSessionLog[] = [];
   const query = ((request: { prompt: AsyncIterable<any>; options: any }) => {
@@ -73,7 +73,7 @@ export function fakeClaudeQuery(scripts: FakeScript[], account: object = SIGNED_
       [Symbol.asyncIterator]: () => ({ next: () => iterator().next() }),
       async initializationResult() {
         probes.push(log);
-        return { account, models: [] };
+        return { account, models };
       },
       close() {
         log.closed = true;

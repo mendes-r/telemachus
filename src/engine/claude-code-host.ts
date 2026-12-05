@@ -12,7 +12,14 @@ import {
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { BEGIN_MESSAGE, LimitReachedError, type HostAdapter, type HostSession, type SessionRequest } from "./host.js";
+import {
+  BEGIN_MESSAGE,
+  LimitReachedError,
+  type HostAdapter,
+  type HostModel,
+  type HostSession,
+  type SessionRequest,
+} from "./host.js";
 import type { Env } from "./providers.js";
 
 export type ClaudeQuery = typeof sdkQuery;
@@ -253,8 +260,8 @@ const isSignedIn = (account: AccountInfo | undefined) =>
     !!account.subscriptionType ||
     [account.tokenSource, account.apiKeySource].some((source) => !!source && source !== "none"));
 
-/** Asks Claude Code who is signed in. No user message is ever sent, so no model is called. */
-async function probeSignIn(query: ClaudeQuery, env: Env): Promise<string | undefined> {
+/** Asks Claude Code who is signed in and what it offers. No user message is ever sent, so no model is called. */
+async function probe(query: ClaudeQuery, env: Env): Promise<{ problem?: string; models: HostModel[] }> {
   const input = userInput();
   let running: ReturnType<ClaudeQuery> | undefined;
   let timer: NodeJS.Timeout | undefined;
@@ -263,10 +270,12 @@ async function probeSignIn(query: ClaudeQuery, env: Env): Promise<string | undef
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error("timed out")), PROBE_TIMEOUT_MS);
     });
-    const { account } = await Promise.race([running.initializationResult(), timeout]);
-    return isSignedIn(account) ? undefined : NOT_SIGNED_IN;
+    const { account, models } = await Promise.race([running.initializationResult(), timeout]);
+    if (!isSignedIn(account)) return { problem: NOT_SIGNED_IN, models: [] };
+    return { models: models.map((m) => ({ id: m.value, name: m.displayName })) };
   } catch (e) {
-    return `${NOT_SIGNED_IN} (Checking failed: ${e instanceof Error ? e.message : String(e)})`;
+    const why = e instanceof Error ? e.message : String(e);
+    return { problem: `${NOT_SIGNED_IN} (Checking failed: ${why})`, models: [] };
   } finally {
     clearTimeout(timer);
     input.close();
@@ -289,7 +298,8 @@ export function claudeCodeHost({ query = sdkQuery }: { query?: ClaudeQuery } = {
         },
       };
     },
-    signInProblem: (env) => probeSignIn(query, env),
+    signInProblem: async (env) => (await probe(query, env)).problem,
+    listModels: async (env) => (await probe(query, env)).models,
     async close() {
       await Promise.all([...open].map((s) => s.close()));
     },

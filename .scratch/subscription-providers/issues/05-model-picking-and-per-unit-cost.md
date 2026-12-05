@@ -14,10 +14,10 @@ Wherever cost is shown (Step, **Run** total, per-version mean), it is shown per 
 
 **Blocked by:** 03, 04
 
-**Status:** open
+**Status:** resolved
 
-- [ ] The server exposes each subscription **Provider**'s model list and sign-in state, and the picker uses them with a free-text fallback.
-- [ ] Measure totals and per-version means keep USD, estimated USD and credits separate, in the engine as well as the UI.
-- [ ] The Performance screen and the Run view show cost per unit, with zero units left out. The estimate is visibly marked.
-- [ ] UI tests cover formatting for a single unit, mixed units, and all zero. A **Run** record from before this change still reads, with USD only.
-- [ ] The e2e smoke test picks a subscription **Provider**'s model with a fake model list.
+- [x] The server exposes each subscription **Provider**'s model list and sign-in state, and the picker uses them with a free-text fallback.
+- [x] Measure totals and per-version means keep USD, estimated USD and credits separate, in the engine as well as the UI.
+- [x] The Performance screen and the Run view show cost per unit, with zero units left out. The estimate is visibly marked.
+- [x] UI tests cover formatting for a single unit, mixed units, and all zero. A **Run** record from before this change still reads, with USD only.
+- [x] The e2e smoke test picks a subscription **Provider**'s model with a fake model list.

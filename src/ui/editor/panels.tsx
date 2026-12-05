@@ -1,6 +1,7 @@
-import { useState } from "react";
-import type { Inventory } from "../../engine/index.js";
-import { PROVIDERS, type Workflow } from "../../engine/workflow-schema.js";
+import { useEffect, useState } from "react";
+import type { Inventory, ProviderModels } from "../../engine/index.js";
+import { isSubscription, PROVIDERS, type Workflow } from "../../engine/workflow-schema.js";
+import { api, errorMessage } from "../api.js";
 import * as form from "./form-state.js";
 import { mcpToolOptions, skillOptions } from "./pickers.js";
 
@@ -51,6 +52,23 @@ function WholeNumberField({
   );
 }
 
+/** What a subscription Provider offers; undefined for any other Provider, and until it has answered. */
+function useProviderModels(provider: string): ProviderModels | undefined {
+  const [loaded, setLoaded] = useState<{ provider: string; offer: ProviderModels }>();
+  useEffect(() => {
+    if (!isSubscription(provider)) return;
+    let stale = false;
+    const answer = (offer: ProviderModels) => void (stale || setLoaded({ provider, offer }));
+    api.providers.models(provider).then(answer, (e) => answer({ problem: errorMessage(e), models: [] }));
+    return () => void (stale = true);
+  }, [provider]);
+  return loaded?.provider === provider ? loaded.offer : undefined;
+}
+
+/**
+ * A model's Provider and name. A subscription Provider's models can be picked from the list it reports; the name can
+ * always be typed, for a model the list doesn't have yet.
+ */
 function ModelFields({
   value,
   onChange,
@@ -60,6 +78,8 @@ function ModelFields({
   onChange: (v: { provider: (typeof PROVIDERS)[number]; name: string }) => void;
   label: string;
 }) {
+  const offer = useProviderModels(value.provider);
+  const provider = value.provider as (typeof PROVIDERS)[number];
   return (
     <>
       <label>
@@ -74,12 +94,30 @@ function ModelFields({
         </select>
       </label>{" "}
       <label>
-        {label} name{" "}
-        <input
-          value={value.name}
-          onChange={(e) => onChange({ provider: value.provider as (typeof PROVIDERS)[number], name: e.target.value })}
-        />
+        {label} name <input value={value.name} onChange={(e) => onChange({ provider, name: e.target.value })} />
       </label>
+      {offer && offer.models.length > 0 && (
+        <>
+          {" "}
+          <label>
+            {label} choices{" "}
+            <select
+              value={offer.models.some((m) => m.id === value.name) ? value.name : ""}
+              onChange={(e) => onChange({ provider, name: e.target.value })}
+            >
+              <option value="" disabled>
+                Choose from {value.provider}
+              </option>
+              {offer.models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </>
+      )}
+      {offer?.problem && <span role="status"> {offer.problem}</span>}
     </>
   );
 }

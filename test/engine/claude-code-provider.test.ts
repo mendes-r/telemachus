@@ -277,6 +277,22 @@ describe("a Claude subscription limit", () => {
   });
 });
 
+describe("Claude Code's models", () => {
+  const models = [{ value: "opus", displayName: "Opus", description: "" }];
+
+  it("are the ones it reports, asked without calling a model", async () => {
+    const claude = fakeClaudeQuery([], SIGNED_IN, models);
+    expect(await claudeCodeHost({ query: claude.query }).listModels!({})).toEqual([{ id: "opus", name: "Opus" }]);
+    expect(claude.probes[0].closed).toBe(true);
+    expect(claude.sessions).toEqual([]);
+  });
+
+  it("are none when signed out", async () => {
+    const claude = fakeClaudeQuery([], { tokenSource: "none" }, models);
+    expect(await claudeCodeHost({ query: claude.query }).listModels!({})).toEqual([]);
+  });
+});
+
 describe("Claude Code not signed in", () => {
   const yaml = step(`    evals:\n      - { id: e, type: judge, rubric: r, model: ${model} }\n`);
   const signedOut = { apiProvider: "firstParty", tokenSource: "none", apiKeySource: "none" };

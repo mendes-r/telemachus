@@ -4,7 +4,7 @@ import { ActionBar } from "./action-bar.js";
 import { api, ApiError, errorMessage } from "./api.js";
 import { withLayout, WorkflowCanvas } from "./editor/canvas.js";
 import type { Workflow } from "../engine/workflow-schema.js";
-import { usd } from "./format.js";
+import { cost } from "./format.js";
 import { runDetails } from "./run-model.js";
 import { useRun, type RunActions } from "./use-run.js";
 import { VersionBadge } from "./version-badge.js";
@@ -74,7 +74,7 @@ const row = (label: string, m: Measure) => (
     <th scope="row">{label}</th>
     <td>{m.inputTokens}</td>
     <td>{m.outputTokens}</td>
-    <td>{usd(m.costUsd)}</td>
+    <td>{cost(m)}</td>
     <td>{m.latencyMs} ms</td>
     <td>{m.attempts}</td>
     <td>{m.turns}</td>
