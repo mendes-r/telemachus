@@ -1,10 +1,16 @@
-import { LimitReachedError, type HostAdapter, type SessionRequest, type ToolResult } from "../../src/engine/index.js";
+import {
+  LimitReachedError,
+  type HostAdapter,
+  type HostUsage,
+  type SessionRequest,
+  type ToolResult,
+} from "../../src/engine/index.js";
 
 /** One scripted Turn: what the model says and which of Telemachus's tools it calls, or the subscription limit. */
 export interface FakeTurn {
   text?: string;
   calls?: { name: string; args?: unknown }[];
-  usage?: { inputTokens: number; outputTokens: number };
+  usage?: HostUsage;
   /** The subscription limit is reached during this Turn, after its text and usage. */
   limit?: { reason: string; resetsAt?: string };
 }

@@ -25,7 +25,7 @@ import {
 } from "./workflows.js";
 import { isSubscription, type SubscriptionProvider, type Workflow } from "./workflow-schema.js";
 import { chatModelHost } from "./chat-model-host.js";
-import type { HostAdapter } from "./host.js";
+import type { HostAdapter, HostModel } from "./host.js";
 
 export { BEGIN_MESSAGE, LimitReachedError } from "./host.js";
 export { claudeCodeHost } from "./claude-code-host.js";
@@ -84,6 +84,13 @@ export interface PendingApproval {
   output: string;
 }
 
+/** What a subscription Provider offers the signed-in user. */
+export interface ProviderModels {
+  /** Why the Provider can't be used, naming how to sign in. The list is then empty. */
+  problem?: string;
+  models: HostModel[];
+}
+
 export interface Engine {
   readonly workspaceDir: string;
   /** Computes a fresh Inventory snapshot. Snapshots are plain values: later changes never touch one already taken. */
@@ -93,6 +100,8 @@ export interface Engine {
   /** Stops watching the Workspace. */
   close(): Promise<void>;
   workflows(): Promise<WorkflowEntry[]>;
+  /** A subscription Provider's sign-in state and model list. Never calls a model. */
+  providerModels(provider: SubscriptionProvider): Promise<ProviderModels>;
   /** Creates a starter Workflow named `name` and returns it. */
   createWorkflow(name: string): Promise<WorkflowEntry>;
   /** Writes a Workflow file. Invalid Workflows are saved too; the returned entry carries their problems. */
@@ -271,22 +280,34 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
 
   const inventory = computeInventory;
   const signIns = new Map<SubscriptionProvider, { at: number; problem: Promise<string | undefined> }>();
-  /** The sign-in problems of the subscription Providers a Workflow uses. Asking may start the host's runtime. */
+  /** Why a subscription Provider's login can't be used, if its host can say. Asking may start the host's runtime. */
+  const signInProblem = async (provider: SubscriptionProvider) => {
+    const host = options.hosts?.[provider];
+    if (!host?.signInProblem) return undefined;
+    let cached = signIns.get(provider);
+    if (!cached || Date.now() - cached.at > SIGN_IN_TTL_MS) {
+      const problem = host.signInProblem(env).catch((e) => `its sign-in could not be checked: ${e.message}`);
+      signIns.set(provider, (cached = { at: Date.now(), problem }));
+    }
+    return cached.problem;
+  };
+  /** The sign-in problems of the subscription Providers a Workflow uses. */
   const signInProblems = async (wf: Workflow) => {
     const used = new Set(wf.steps.flatMap((s) => [s.model.provider, ...s.evals.map((e) => e.model.provider)]));
     const problems: Record<string, string> = {};
     for (const provider of [...used].filter(isSubscription)) {
-      const host = options.hosts?.[provider];
-      if (!host?.signInProblem) continue;
-      let cached = signIns.get(provider);
-      if (!cached || Date.now() - cached.at > SIGN_IN_TTL_MS) {
-        const problem = host.signInProblem(env).catch((e) => `its sign-in could not be checked: ${e.message}`);
-        signIns.set(provider, (cached = { at: Date.now(), problem }));
-      }
-      const problem = await cached.problem;
+      const problem = await signInProblem(provider);
       if (problem) problems[provider] = problem;
     }
     return problems;
+  };
+  const providerModels = async (provider: SubscriptionProvider): Promise<ProviderModels> => {
+    const host = options.hosts?.[provider];
+    if (!host) return { problem: `Provider "${provider}" is not available yet`, models: [] };
+    const problem = await signInProblem(provider);
+    if (problem) return { problem, models: [] };
+    // A list that can't be had leaves the name to be typed.
+    return { models: (await host.listModels?.(env).catch(() => [])) ?? [] };
   };
   /** Applies the Inventory-aware rules to an entry: the one validation that the list, the editor and Runs all share. */
   const withInventory = async (entry: WorkflowEntry, configOnly = false): Promise<WorkflowEntry> => {
@@ -373,6 +394,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     workspaceDir,
     inventory,
     workflows,
+    providerModels,
     createWorkflow: async (name) => withInventory(await createWorkflow(workspaceDir, name)),
     saveWorkflow: async (id, doc) => withInventory(await saveWorkflow(workspaceDir, id, doc)),
     deleteWorkflow: (id) => deleteWorkflow(workspaceDir, id),

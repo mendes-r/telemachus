@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { RunPerformance, StepPerformance } from "../engine/index.js";
-import { num, secs, usd } from "./format.js";
+import { cost, num, secs } from "./format.js";
 import { usePerformance } from "./use-live-data.js";
 
 const mean = (scores: StepPerformance["scores"]) => {
@@ -35,7 +35,7 @@ function RunDetail({ run }: { run: RunPerformance }) {
         {Object.entries(run.steps).map(([id, s]) => (
           <tr key={id}>
             <td>{id}</td>
-            <td>{usd(s.costUsd)}</td>
+            <td>{cost(s)}</td>
             <td>
               {s.inputTokens} / {s.outputTokens}
             </td>
@@ -88,7 +88,7 @@ export function PerformanceScreen() {
                 <td>{new Date(r.startedAt).toLocaleString()}</td>
                 <td>{r.draft ? "Draft" : (r.workflowVersion ?? "-").slice(0, 7)}</td>
                 <td>{r.status}</td>
-                <td>{usd(r.total.costUsd)}</td>
+                <td>{cost(r.total)}</td>
                 <td>
                   {r.total.inputTokens} / {r.total.outputTokens}
                 </td>
@@ -130,7 +130,7 @@ export function PerformanceScreen() {
               <tr>
                 <th>Cost</th>
                 {wf.versions.map((v) => (
-                  <td key={v.version}>{usd(v.mean.costUsd)}</td>
+                  <td key={v.version}>{cost(v.mean)}</td>
                 ))}
               </tr>
               <tr>
@@ -163,7 +163,7 @@ export function PerformanceScreen() {
                 <tr key={id}>
                   <th>Step {id}: cost</th>
                   {wf.versions.map((v) => (
-                    <td key={v.version}>{v.steps[id] ? usd(v.steps[id].costUsd) : "-"}</td>
+                    <td key={v.version}>{v.steps[id] ? cost(v.steps[id]) : "-"}</td>
                   ))}
                 </tr>,
                 ...[...new Set(wf.versions.flatMap((v) => Object.keys(v.steps[id]?.scores ?? {})))].map((evalId) => (
