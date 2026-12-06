@@ -79,8 +79,7 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
 
   return {
     providers: {
-      /** Every supported Provider's label, kind, state and models. */
-      /** `fresh` skips the server's 30 second cache. */
+      /** Every supported Provider's label, kind, state and models. `fresh` skips the server's 30 second cache. */
       list: (options: { fresh?: boolean } = {}) =>
         request<ProviderInfo[]>("GET", options.fresh ? "/api/providers?fresh=1" : "/api/providers"),
     },

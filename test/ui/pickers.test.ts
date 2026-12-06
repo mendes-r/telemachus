@@ -72,6 +72,7 @@ describe("providerOptions", () => {
     }) as unknown as ProviderInfo;
   const list = [info("openai", true), info("copilot", false, "Run `gh auth login`.")];
   const copilotLabel = "copilot · subscription (SDK) (unavailable: Run `gh auth login`.)";
+  const copilotCurrentLabel = "copilot · subscription (SDK) (current, unavailable: Run `gh auth login`.)";
 
   it("labels each Provider from the server and greys out an unusable one with its reason", () => {
     expect(providerOptions(list, "openai")).toEqual([
@@ -81,11 +82,17 @@ describe("providerOptions", () => {
   });
 
   it("keeps an unusable Provider a Step already names selectable and flags it", () => {
-    expect(providerOptions(list, "copilot")[1]).toEqual({ value: "copilot", label: copilotLabel, disabled: false });
+    expect(providerOptions(list, "copilot")[1]).toEqual({
+      value: "copilot",
+      label: copilotCurrentLabel,
+      disabled: false,
+    });
   });
 
-  it("shows only the current Provider until the list has loaded", () => {
-    expect(providerOptions(undefined, "openai")).toEqual([{ value: "openai", label: "openai", disabled: false }]);
+  it("shows a loading state, not a bare id, until the list has loaded", () => {
+    expect(providerOptions(undefined, "openai")).toEqual([
+      { value: "openai", label: "Loading Providers…", disabled: false },
+    ]);
   });
 });
 
@@ -102,8 +109,11 @@ describe("modelOnProviderSwitch", () => {
     expect(modelOnProviderSwitch(list, "anthropic", "claude-b")).toBe("claude-b");
   });
 
-  it("keeps the name for a Provider without a list, or before the lists have loaded", () => {
-    expect(modelOnProviderSwitch(list, "azure-openai", "my-deployment")).toBe("my-deployment");
+  it("clears the name for a Provider without a list, so another Provider's name is not left behind", () => {
+    expect(modelOnProviderSwitch(list, "azure-openai", "gpt-4o")).toBe("");
+  });
+
+  it("keeps the name before the lists have loaded", () => {
     expect(modelOnProviderSwitch(undefined, "anthropic", "x")).toBe("x");
   });
 });

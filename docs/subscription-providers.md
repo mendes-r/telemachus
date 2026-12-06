@@ -79,3 +79,12 @@ npm install --omit=optional
 That flag also skips the native binaries of the build tools (esbuild, for one), so in a development checkout remove just the two SDKs instead: `npm uninstall @anthropic-ai/claude-agent-sdk @github/copilot-sdk`, and keep that change out of the commit.
 
 A **Workflow** that uses `claude-code` or `copilot` then fails validation with the exact `npm install` command to run. **Workflows** that use only API Providers are unaffected. The SDKs are loaded the first time a subscription Provider is used, and never bundled into `dist`.
+
+## The Provider and model pickers
+
+- The editor reads the Provider list once when it opens and again when the window regains focus, so signing in or adding a key elsewhere shows up. One list is shared by every Step and Judge field.
+- The server caches the list (and each subscription sign-in check) for about 30 seconds. The Refresh button asks for `/api/providers?fresh=1`, which skips that cache, and updates every field.
+- A model list that can't be fetched within 5 seconds leaves the name as free text, with a short status line. The Provider stays usable.
+- Switching to a Provider with no list (`azure-openai`, or a failed call) clears the name, and validation flags it until one is typed.
+- A Provider a Step already names but that can't be used stays selectable, labelled "current, unavailable" with the reason.
+- Not verified: the real Anthropic, OpenAI and Ollama list calls (tests use fakes; no keys were used).

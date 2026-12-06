@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
-import type { Inventory, ProviderInfo } from "../../engine/index.js";
+import { useState } from "react";
+import type { Inventory } from "../../engine/index.js";
 import { PROVIDERS, type Workflow } from "../../engine/workflow-schema.js";
-import { api, errorMessage } from "../api.js";
 import * as form from "./form-state.js";
+import { useProviders } from "./providers.js";
 import { mcpToolOptions, modelOnProviderSwitch, modelWarning, providerOptions, skillOptions } from "./pickers.js";
 
 type Props = { workflow: Workflow; inventory: Inventory | null; onChange: (next: Workflow) => void };
@@ -49,31 +49,6 @@ function WholeNumberField({
       {invalid && <span role="alert"> Enter a whole number, 1 or more.</span>}
     </>
   );
-}
-
-/**
- * The Providers Telemachus supports and their state, loaded when the editor opens and when the window regains focus
- * (so signing in or adding a key elsewhere shows up), and again on `refresh`, which also skips the server's 30 second
- * cache so the answer is never old. Undefined until the first answer.
- */
-function useProviders(): { list?: ProviderInfo[]; error?: string; refresh: () => void } {
-  const [state, setState] = useState<{ list?: ProviderInfo[]; error?: string }>({});
-  const [request, setRequest] = useState({ tick: 0, fresh: false });
-  const refresh = () => setRequest((r) => ({ tick: r.tick + 1, fresh: true }));
-  const refocus = () => setRequest((r) => ({ tick: r.tick + 1, fresh: false }));
-  useEffect(() => {
-    let stale = false;
-    api.providers.list({ fresh: request.fresh }).then(
-      (list) => void (stale || setState({ list })),
-      (e) => void (stale || setState((s) => ({ ...s, error: errorMessage(e) }))),
-    );
-    return () => void (stale = true);
-  }, [request]);
-  useEffect(() => {
-    window.addEventListener("focus", refocus);
-    return () => window.removeEventListener("focus", refocus);
-  }, []);
-  return { ...state, refresh };
 }
 
 /** The value of the model select that opens free text, for a model the list doesn't have. */

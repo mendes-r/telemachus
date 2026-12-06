@@ -83,6 +83,30 @@ it("serves an empty list when the Provider can't list its models", async () => {
   expect((await byId(api)).copilot).toMatchObject({ usable: true, models: [] });
 });
 
+it("keeps a subscription Provider usable and shows a status line when its model list failed", async () => {
+  const host = Object.assign(new FakeHost([]), {
+    listModels: async (): Promise<never> => {
+      throw new Error("boom with /secret/path");
+    },
+  });
+  const { api } = await apiWith({ copilot: host });
+  const copilot = (await byId(api)).copilot;
+  expect(copilot).toMatchObject({ usable: true, models: [], modelsProblem: expect.stringContaining("copilot") });
+  expect(JSON.stringify(copilot)).not.toContain("/secret/path");
+});
+
+it("does not forward the host's raw error text when its sign-in could not be checked", async () => {
+  const host = Object.assign(new FakeHost([]), {
+    signInProblem: async (): Promise<never> => {
+      throw new Error("token sk-leak at /home/me");
+    },
+  });
+  const { api } = await apiWith({ copilot: host });
+  const copilot = (await byId(api)).copilot;
+  expect(copilot.usable).toBe(false);
+  expect(JSON.stringify(copilot)).not.toMatch(/sk-leak|\/home\/me/);
+});
+
 it("says a subscription Provider without a host is not available", async () => {
   const { api } = await apiWith({});
   expect((await byId(api))["claude-code"]).toMatchObject({

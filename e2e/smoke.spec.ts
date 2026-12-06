@@ -477,10 +477,10 @@ test("an API Provider's models are picked from its list, switching Provider keep
   await page.getByLabel("Model provider").selectOption("claude-code");
   await expect(page.getByLabel("Model choices")).toHaveValue("fake-opus");
 
-  // Azure has no list, so the name is free text; switching there keeps the name.
+  // Azure has no list, so the name is free text; switching there clears another Provider's name.
   await page.getByLabel("Model provider").selectOption("azure-openai");
   await expect(page.getByLabel("Model choices")).toHaveCount(0);
-  await expect(page.getByLabel("Model name")).toHaveValue("fake-opus");
+  await expect(page.getByLabel("Model name")).toHaveValue("");
 
   // Ollama's list can't be fetched: free text and a status line, and the editor still works.
   await page.getByLabel("Model provider").selectOption("ollama");

@@ -1,7 +1,7 @@
 import { watch, type FSWatcher } from "node:fs";
-import { listApiModels, MODEL_LIST_TIMEOUT_MS } from "./api-models.js";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { listApiModels, MODEL_LIST_TIMEOUT_MS } from "./api-models.js";
 import { readMcpServers, type McpServerResource, type ToolListCache } from "./mcp.js";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { missingEnv, type ModelSpec } from "./providers.js";
@@ -189,9 +189,19 @@ export interface EngineOptions {
   findShell?: () => string | undefined;
 }
 
-/** How long a sign-in check is trusted: Workflows are validated on every list, save and start. */
-const SIGN_IN_TTL_MS = 30_000;
-const PROVIDERS_TTL_MS = 30_000;
+/** How long a sign-in check or the Provider list is trusted: Workflows are validated on every list, save and start. */
+const CACHE_TTL_MS = 30_000;
+
+/** Remembers `make()` per key for `CACHE_TTL_MS`; `fresh` always recomputes. */
+function ttlCache<T>() {
+  const entries = new Map<string, { at: number; value: T }>();
+  return (key: string, fresh: boolean, make: () => T): T => {
+    let entry = entries.get(key);
+    if (fresh || !entry || Date.now() - entry.at > CACHE_TTL_MS)
+      entries.set(key, (entry = { at: Date.now(), value: make() }));
+    return entry.value;
+  };
+}
 
 const SKIPPED_DIRS = new Set([".git", "node_modules", ".telemachus"]);
 
@@ -308,17 +318,12 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
   }
 
   const inventory = computeInventory;
-  const signIns = new Map<SubscriptionProvider, { at: number; problem: Promise<string | undefined> }>();
+  const signIns = ttlCache<Promise<string | undefined>>();
   /** Why a subscription Provider's login can't be used, if its host can say. Asking may start the host's runtime. */
   const signInProblem = async (provider: SubscriptionProvider, fresh = false) => {
     const host = options.hosts?.[provider];
     if (!host?.signInProblem) return undefined;
-    let cached = signIns.get(provider);
-    if (fresh || !cached || Date.now() - cached.at > SIGN_IN_TTL_MS) {
-      const problem = host.signInProblem().catch((e) => `its sign-in could not be checked: ${e.message}`);
-      signIns.set(provider, (cached = { at: Date.now(), problem }));
-    }
-    return cached.problem;
+    return signIns(provider, fresh, () => host.signInProblem!().catch(() => "its sign-in could not be checked"));
   };
   /** The sign-in problems of the subscription Providers a Workflow uses. */
   const signInProblems = async (wf: Workflow) => {
@@ -360,12 +365,10 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       return { ...base, usable: true, models: [], modelsProblem: `${(e as Error).message}.` };
     }
   };
-  let providersCache: { at: number; list: Promise<ProviderInfo[]> } | undefined;
+  const providersCache = ttlCache<Promise<ProviderInfo[]>>();
   const providers = (opts: { fresh?: boolean } = {}) => {
     const fresh = opts.fresh ?? false;
-    if (fresh || !providersCache || Date.now() - providersCache.at > PROVIDERS_TTL_MS)
-      providersCache = { at: Date.now(), list: Promise.all(PROVIDERS.map((id) => providerInfo(id, fresh))) };
-    return providersCache.list;
+    return providersCache("all", fresh, () => Promise.all(PROVIDERS.map((id) => providerInfo(id, fresh))));
   };
   /** Applies the Inventory-aware rules to an entry: the one validation that the list, the editor and Runs all share. */
   const withInventory = async (entry: WorkflowEntry, configOnly = false): Promise<WorkflowEntry> => {
