@@ -255,8 +255,15 @@ describe("what stays in Telemachus on a subscription Provider", () => {
 describe("an Eval judged on a subscription Provider", () => {
   it("records its score", async () => {
     const yaml = step(`    evals:\n      - { id: tidy, type: judge, rubric: Is it tidy?, model: ${model} }\n`);
-    const { host, record } = await run(yaml, [{ text: "Done." }, { text: '{"score": 0.5, "reason": "Half."}' }]);
-    expect(record.scores.a).toEqual([{ id: "tidy", score: 0.5, reason: "Half." }]);
+    const { host, record } = await run(yaml, [
+      { text: "Done." },
+      { text: '{"score": 0.5, "reason": "Half."}', usage: { inputTokens: 9, outputTokens: 3, estimatedCostUsd: 0.25 } },
+    ]);
+    expect(record.scores.a).toMatchObject([{ id: "tidy", score: 0.5, reason: "Half." }]);
+    expect(record.scores.a[0]).toMatchObject({
+      usage: { inputTokens: 9, outputTokens: 3, estimatedCostUsd: 0.25 },
+      cost: { costUsd: 0, estimatedCostUsd: 0.25, credits: 0 },
+    });
     const judge = host.sessions[1];
     expect(judge.request.tools).toEqual([]);
     expect(judge.sent[0][0]).toContain("Is it tidy?");
@@ -270,12 +277,12 @@ describe("a subscription Provider with no adapter", () => {
     const { engine } = await open(yaml, [], { hosts: {} });
     const [entry] = await engine.workflows();
     expect(entry.valid).toBe(false);
-    const problem = (provider: string) => ({
-      rule: "unavailable-provider",
+    const problem = (provider: string, who: string) => ({
+      rule: "provider-unusable",
       step: "a",
-      message: `Step "a" uses Provider "${provider}", which is not available yet`,
+      message: `${who} uses Provider "${provider}": Provider "${provider}" is not available yet`,
     });
-    expect(entry.issues).toEqual([problem("claude-code"), problem("copilot")]);
+    expect(entry.issues).toEqual([problem("claude-code", 'Step "a"'), problem("copilot", 'Eval "e" of Step "a"')]);
     await expect(engine.startRun("w", {})).rejects.toMatchObject({ code: "invalid-workflow" });
     expect((await engine.saveWorkflow("w", entry.workflow)).workflow?.steps[0].model.provider).toBe("claude-code");
   });

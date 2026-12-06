@@ -1,19 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { MISSING_SHELL_MESSAGE } from "./shell-tool.js";
-import { emptyMeasurements, recordStep, type Measure, type Measurements, type Pricing } from "./measurements.js";
+import { emptyMeasurements, recordStep, type Measure, type Measurements } from "./measurements.js";
 import { isSpanContextValid } from "@opentelemetry/api";
 import { Command } from "@langchain/langgraph";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
-import {
-  buildGraph,
-  NO_OPERATOR_TEXT,
-  NOT_ANSWERING_REFUSED_TEXT,
-  type ApprovalDecision,
-  type AskReply,
-  type HostFor,
-} from "./interpreter.js";
+import { buildGraph, type ApprovalDecision } from "./interpreter.js";
+import { OperatorQuestions } from "./operator-questions.js";
 import { McpUsageError, startMcpHost, type McpHost, type McpUsageErrorCode } from "./mcp-host.js";
-import { missingEnv, type Env } from "./providers.js";
+import type { ProviderCatalog } from "./provider-catalog.js";
+import type { Env } from "./providers.js";
 import { fail, type Telemetry } from "./telemetry.js";
 import type { EvalResult } from "./scoring.js";
 import type { SkillDef } from "./interpreter.js";
@@ -45,7 +40,15 @@ export type RunEvent =
   /** The Operator switched answering on or off, or started the Run with it off. */
   | { type: "answering-changed"; answering: boolean }
   /** A Step put a question to the Operator and is waiting for the answer. */
-  | { type: "question-asked"; step: string; attempt: number; question: string; askedAt: string }
+  | {
+      type: "question-asked";
+      step: string;
+      attempt: number;
+      question: string;
+      askedAt: string;
+      /** Absent in Run records saved before questions had ids. */
+      questionId?: string;
+    }
   /** The question is closed: answered, left unanswered because the Operator is not answering, refused, or cancelled with the Run. */
   | {
       type: "question-answered";
@@ -56,6 +59,8 @@ export type RunEvent =
       outcome: QuestionOutcome;
       askedAt: string;
       waitedMs: number;
+      /** The `questionId` of the `question-asked` it closes. Absent in Run records saved before questions had ids. */
+      questionId?: string;
     }
   | {
       type: "step-measured";
@@ -80,6 +85,7 @@ export interface OperatorQuestion {
   askedAt: string;
   /** How long the Step waited, in milliseconds. */
   waitedMs: number;
+  questionId?: string;
 }
 
 /** The Operator Questions the events close, in order: what the Run record's `questions` holds. */
@@ -199,13 +205,9 @@ export function answeringOf(record: { answering?: boolean }): boolean {
 }
 
 /** A question a Step is waiting on. Answered in the order asked. */
-interface PendingQuestion {
-  settle(outcome: Exclude<QuestionOutcome, "refused">, answer?: string): void;
-}
-
 interface LiveRun {
   record: RunRecord;
-  pending: PendingQuestion[];
+  questions: OperatorQuestions;
   listeners: Set<Listener>;
   abort: AbortController;
   /** Records an event on the Run and tells its listeners. */
@@ -227,8 +229,7 @@ export class Runs {
       git: WorkspaceGit;
       env: Env;
       workspaceDir: string;
-      hostFor: HostFor;
-      pricing?: Pricing;
+      catalog: ProviderCatalog;
       telemetry: Telemetry;
       workflow(id: string): Promise<WorkflowEntry | undefined>;
       workspaceContext(): Promise<{ path: string; content: string }[]>;
@@ -249,8 +250,11 @@ export class Runs {
   ): Promise<RunHandle> {
     const entry = await this.deps.workflow(workflowId);
     if (!entry) throw new EngineError("unknown-workflow", `No Workflow "${workflowId}" in this Workspace`);
-    if (!entry.valid || !entry.workflow)
+    if (!entry.valid || !entry.workflow) {
+      // A missing key is reported as such, ahead of the general "not valid" it also causes.
+      if (entry.workflow) this.checkKeys(entry.workflow);
       throw new EngineError("invalid-workflow", `Workflow "${workflowId}" is not valid`, entry.problems);
+    }
     const workflow = entry.workflow;
 
     const problems = validateInputs(workflow.inputs, inputs);
@@ -290,18 +294,32 @@ export class Runs {
       : { draft: false, workflowVersion: version.version };
   }
 
+  /**
+   * Throws `missing-key` naming the Step, or the Eval and its own Provider, that lacks an API key. A Subscription
+   * Provider that is signed out is reported by validation, not here.
+   */
+  private checkKeys(workflow: Workflow): void {
+    for (const step of workflow.steps) {
+      const users = [
+        { who: `Step "${step.id}"`, provider: step.model.provider },
+        ...step.evals.map((e) => ({ who: `Eval "${e.id}" of Step "${step.id}"`, provider: e.model.provider })),
+      ];
+      for (const { who, provider } of users) {
+        // Keys only: asking a Subscription Provider's host may start it, and validation has already done that.
+        const missing = this.deps.catalog.missingKeys(provider);
+        if (missing.length)
+          throw new EngineError(
+            "missing-key",
+            `${who} uses ${provider}, but ${missing.join(", ")} is not set. Add it to your environment or the Workspace .env file.`,
+            missing,
+          );
+      }
+    }
+  }
+
   /** Checks everything a Run needs from the Workspace before it starts or resumes. Returns the shell path, if any Step needs one. */
   private async preflight(workflowId: string, workflow: Workflow): Promise<string | undefined> {
-    for (const step of workflow.steps) {
-      const providers = new Set([step.model.provider, ...step.evals.map((e) => e.model.provider)]);
-      const missing = [...providers].flatMap((p) => missingEnv(p, this.deps.env));
-      if (missing.length > 0)
-        throw new EngineError(
-          "missing-key",
-          `Step "${step.id}" uses ${step.model.provider}, but ${missing.join(", ")} is not set. Add it to your environment or the Workspace .env file.`,
-          missing,
-        );
-    }
+    this.checkKeys(workflow);
 
     const needsShell = workflow.steps.some((s) => s.shell);
     const shellPath = needsShell ? this.deps.findShell() : undefined;
@@ -336,7 +354,12 @@ export class Runs {
   ): RunHandle {
     const listeners = new Set<Listener>();
     const abort = new AbortController();
-    const entry: LiveRun = { record, pending: [], listeners, abort, emit: (event) => emit(event) };
+    const questions = new OperatorQuestions({
+      emit: (event) => emit(event),
+      answering: answeringOf(record),
+      signal: abort.signal,
+    });
+    const entry: LiveRun = { record, questions, listeners, abort, emit: (event) => emit(event) };
     this.live.set(record.id, entry);
     this.deps.changed?.();
     const emit: Listener = (event) => {
@@ -380,12 +403,12 @@ export class Runs {
         }
         await this.deps.store.save(record);
         const graph = buildGraph(workflow, {
-          hostFor: this.deps.hostFor,
+          hostFor: (spec) => this.deps.catalog.adapterFor(spec),
           workspaceContext: await this.deps.workspaceContext(),
           skills: await this.deps.skills(),
           runInputs: record.inputs,
           toolsFor: (step) => host.toolsFor(step),
-          pricing: this.deps.pricing ?? {},
+          costOf: (spec, usage) => this.deps.catalog.costOf(spec, usage),
           telemetry: this.deps.telemetry,
           runSpan,
           runId: record.id,
@@ -394,52 +417,7 @@ export class Runs {
           checkpointer: this.checkpointer(),
           signal: abort.signal,
           emit,
-          askOperator: ({ step, attempt, question, refuse }) =>
-            new Promise<AskReply>((resolve, reject) => {
-              const askedAt = Date.now();
-              const asked = new Date(askedAt).toISOString();
-              if (refuse || !answeringOf(record)) {
-                // Nobody is answering: the Step is told at once, and no time is spent waiting.
-                const outcome = refuse ? "refused" : "no-operator";
-                const text = refuse ? NOT_ANSWERING_REFUSED_TEXT : NO_OPERATOR_TEXT;
-                emit({ type: "question-asked", step, attempt, question, askedAt: asked });
-                emit({
-                  type: "question-answered",
-                  step,
-                  attempt,
-                  question,
-                  answer: text,
-                  outcome,
-                  askedAt: asked,
-                  waitedMs: 0,
-                });
-                resolve({ text, outcome });
-                return;
-              }
-              const pending: PendingQuestion = {
-                settle(outcome, answer) {
-                  const at = entry.pending.indexOf(pending);
-                  if (at < 0) return; // already closed
-                  entry.pending.splice(at, 1);
-                  emit({
-                    type: "question-answered",
-                    step,
-                    attempt,
-                    question,
-                    ...(answer !== undefined ? { answer } : {}),
-                    outcome,
-                    askedAt: asked,
-                    waitedMs: Date.now() - askedAt,
-                  });
-                  if (outcome !== "cancelled") resolve({ text: answer!, outcome });
-                  else reject(new Error("Run cancelled by the Operator"));
-                },
-              };
-              entry.pending.push(pending);
-              emit({ type: "question-asked", step, attempt, question, askedAt: asked });
-              // Any abort closes the question, so a later answer is refused rather than given to a dead call.
-              abort.signal.addEventListener("abort", () => pending.settle("cancelled"), { once: true });
-            }),
+          questions,
         });
         const cancelled = new Promise<never>((_, reject) =>
           abort.signal.addEventListener("abort", () => reject(new Error("Run cancelled by the Operator")), {
@@ -569,10 +547,8 @@ export class Runs {
     }
     const answer = text.trim();
     if (!answer) throw new EngineError("answer-required", "An answer can't be empty");
-    // Taking the question off the list is what makes a second answer sent at once find nothing to answer.
-    const pending = live.pending[0];
-    if (!pending) throw new EngineError("not-awaiting-answer", `Run "${id}" is not waiting for an answer`);
-    pending.settle("answered", answer);
+    if (!live.questions.answer(answer))
+      throw new EngineError("not-awaiting-answer", `Run "${id}" is not waiting for an answer`);
   }
 
   /**
@@ -584,12 +560,10 @@ export class Runs {
       throw new EngineError("answering-required", "Say whether the Operator is answering: true or false");
     const live = this.live.get(id);
     if (live) {
-      if (answeringOf(live.record) === answering) return;
-      live.record.answering = answering;
-      live.emit({ type: "answering-changed", answering });
-      // Saved before the waiting questions are answered, so the change is kept whatever the Step does next.
-      await this.deps.store.save(live.record);
-      if (!answering) for (const pending of [...live.pending]) pending.settle("no-operator", NO_OPERATOR_TEXT);
+      await live.questions.setAnswering(answering, () => {
+        live.record.answering = answering;
+        return this.deps.store.save(live.record);
+      });
       return;
     }
     const record = await this.deps.store.get(id);
@@ -639,7 +613,7 @@ export class Runs {
     const live = this.live.get(id);
     if (live?.done) {
       // The Run's lingering work says nothing once aborted, so the open questions are closed first.
-      for (const pending of [...live.pending]) pending.settle("cancelled");
+      live.questions.cancel();
       live.abort.abort();
       return live.done;
     }

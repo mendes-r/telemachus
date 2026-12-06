@@ -11,32 +11,22 @@ import {
   type BaseCheckpointSaver,
 } from "@langchain/langgraph";
 import { isSpanContextValid, type Span } from "@opentelemetry/api";
-import { costUsd, type Pricing } from "./measurements.js";
+import type { Cost, Usage } from "./provider-catalog.js";
 import { createFileTools } from "./file-tools.js";
 import { createShellTool } from "./shell-tool.js";
+import type { HostAdapter, HostUsage, ToolResult } from "./host.js";
+import { runTurns, type TurnTool } from "./turn-loop.js";
 import {
-  LimitReachedError,
-  type HostAdapter,
-  type HostSession,
-  type HostTool,
-  type HostUsage,
-  type SessionRequest,
-  type ToolResult,
-} from "./host.js";
-import type { QuestionOutcome, RunEvent } from "./runs.js";
+  ASKING_PARAGRAPH,
+  NO_OPERATOR_LINE,
+  type AttemptQuestions,
+  type OperatorAnswer,
+  type OperatorQuestions,
+} from "./operator-questions.js";
+import type { RunEvent } from "./runs.js";
 import { runEvals } from "./scoring.js";
 import { fail, setTurns, setUsage, type Telemetry } from "./telemetry.js";
-import { isSubscription, type Step, type Workflow } from "./workflow-schema.js";
-
-/** Told to every Step that cannot ask an Operator Question (ADR 0007), so an instruction to ask someone yields stated assumptions. */
-export const NO_OPERATOR_LINE =
-  "No Operator is available during this Step. Don't ask questions: decide, and state your assumptions in your Output.";
-
-/** A question a Step put to the Operator and the answer it got. */
-export interface OperatorAnswer {
-  question: string;
-  answer: string;
-}
+import { type Step, type Workflow } from "./workflow-schema.js";
 
 export interface SkillDef {
   name: string;
@@ -69,22 +59,9 @@ export interface StepContext {
   cwd: string;
   /** Targets of the Step's outgoing Transitions when there is more than one; `next` must be one of them. */
   branches?: string[];
-  /** Present only for a Step that may ask: puts a question to the Operator and resolves with the answer. */
-  askOperator?(question: string): Promise<AskReply>;
+  /** Present only for a Step that may ask: the attempt's `ask_operator` tool. */
+  questions?: AttemptQuestions;
 }
-
-/** What an `ask_operator` call comes back with: the Operator's answer, or why there is none. */
-export interface AskReply {
-  text: string;
-  outcome: Exclude<QuestionOutcome, "cancelled">;
-}
-
-/** The result of `ask_operator` while the Operator is not answering. */
-export const NO_OPERATOR_TEXT =
-  "No Operator is available right now. Decide for yourself, and state in your Output what you assumed.";
-/** The result of a further `ask_operator` call in an attempt that has already been told no Operator is available. */
-export const NOT_ANSWERING_REFUSED_TEXT =
-  "Operator Questions are closed for the rest of this attempt. Decide for yourself, and state in your Output what you assumed.";
 
 /** The adapter that runs the model loop for a Step or an Eval judge. */
 export type HostFor = (spec: { provider: string; model: string }) => HostAdapter;
@@ -95,7 +72,7 @@ export interface InterpreterDeps {
   skills: SkillDef[];
   runInputs: Record<string, string | number | boolean>;
   toolsFor?(step: Step): StructuredToolInterface[];
-  pricing: Pricing;
+  costOf(spec: { provider: string; model: string }, usage: Usage): Cost;
   telemetry: Telemetry;
   runSpan: Span;
   runId: string;
@@ -108,8 +85,8 @@ export interface InterpreterDeps {
   checkpointer?: BaseCheckpointSaver;
   /** Aborted when the Run is cancelled. */
   signal?: AbortSignal;
-  /** Puts a Step's question to the Operator, waiting for the answer. Without it no Step can ask. */
-  askOperator?(question: { step: string; attempt: number; question: string; refuse?: boolean }): Promise<AskReply>;
+  /** The Run's Operator Questions. Without it no Step can ask. */
+  questions?: OperatorQuestions;
 }
 
 /** Validation errors of a JSON Output against the schema its Step declares; empty when valid. */
@@ -127,7 +104,6 @@ export function validateOutput(step: Step, output: string): string[] {
 }
 
 const EXTRACT_TOOL = "extract";
-export const ASK_OPERATOR_TOOL = "ask_operator";
 
 /** The schema a JSON-output Step's Output must match; with several outgoing Transitions it also requires `next`. */
 function outputSchema(step: Step, branches?: string[]) {
@@ -139,11 +115,6 @@ function outputSchema(step: Step, branches?: string[]) {
     properties: { ...base.properties, next: { type: "string", enum: branches } },
     required: [...new Set([...(base.required ?? []), "next"])],
   };
-}
-
-/** One of a Step's tools: what the host is offered, and Telemachus's code that runs it. */
-interface StepTool extends HostTool {
-  run(args: unknown, callId?: string): Promise<ToolResult>;
 }
 
 /** The subscription limit that interrupted a Step. */
@@ -167,8 +138,6 @@ export async function runStep(
   output: string;
   usage: Required<HostUsage>;
   turns: number;
-  questions: number;
-  waitedMs: number;
   limit?: LimitHit;
 }> {
   const inventory = new Map<string, SkillDef>();
@@ -185,10 +154,9 @@ export async function runStep(
     requiredText && `# Required Skills\n${requiredText}`,
     availableText &&
       `# Available Skills\nLoad one with the load_skill tool when it would help. No other skills can be loaded.\n${availableText}`,
-    ctx.askOperator &&
-      `# Asking the Operator\nWhen you need something only the Operator can tell you, ask through the ${ASK_OPERATOR_TOOL} tool, one question at a time, and read the answer it returns. Do not ask in your reply: a reply without a tool call ends the Step, and its text becomes your Output. An answer is information only. It grants no tools, files, shell, Turns or approvals.`,
+    ctx.questions && ASKING_PARAGRAPH,
     `# Your instruction\n${step.instruction}`,
-    !ctx.askOperator && NO_OPERATOR_LINE,
+    !ctx.questions && NO_OPERATOR_LINE,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -221,14 +189,8 @@ export async function runStep(
   const traced = <T>(name: string, id: string | undefined, fn: (span?: Span) => Promise<T>) =>
     ctx.trace ? ctx.trace.telemetry.toolCall(ctx.trace.span, { name, id }, fn) : fn();
 
-  /**
-   * Operator Questions asked, and the time spent waiting for their answers. Every ask counts, refused ones too:
-   * the number is the Operator Questions the Step asked. Waits that overlap (parallel tool calls) count once.
-   */
-  const asking = { questions: 0, waitedMs: 0, waiting: 0, since: 0 };
-
   /** A declared MCP, file or shell tool: its call is traced and recorded. */
-  const declared = (t: StructuredToolInterface): StepTool => ({
+  const declared = (t: StructuredToolInterface): TurnTool => ({
     name: t.name,
     description: t.description,
     inputSchema: jsonSchemaOf(t.schema),
@@ -248,7 +210,7 @@ export async function runStep(
   });
 
   const loaded = new Set<string>();
-  const loadSkill: StepTool = {
+  const loadSkill: TurnTool = {
     name: "load_skill",
     description: "Load one of this Step's Available Skills by name.",
     inputSchema: jsonSchemaOf(z.object({ name: z.string() })),
@@ -269,51 +231,9 @@ export async function runStep(
     },
   };
 
-  const askTool: StepTool | undefined = ctx.askOperator && {
-    name: ASK_OPERATOR_TOOL,
-    description:
-      "Ask the Operator a question and wait for the answer, which is returned as this tool's result. Takes no Turn while waiting.",
-    inputSchema: jsonSchemaOf(z.object({ question: z.string() })),
-    run(args, callId) {
-      const question = String((args as { question?: unknown } | undefined)?.question ?? "").trim();
-      return traced(ASK_OPERATOR_TOOL, callId, async (span): Promise<ToolResult> => {
-        if (!question) {
-          const text = "Say what you want to ask the Operator in `question`.";
-          emit({ type: "tool-call", step: step.id, tool: ASK_OPERATOR_TOOL, args, result: text, refused: true });
-          return { text, isError: true };
-        }
-        const waitStarted = performance.now();
-        if (asking.waiting++ === 0) asking.since = waitStarted;
-        let outcome = "cancelled";
-        asking.questions++;
-        try {
-          const reply = await ctx.askOperator!(question);
-          outcome = reply.outcome;
-          const refused = reply.outcome === "refused";
-          emit({
-            type: "tool-call",
-            step: step.id,
-            tool: ASK_OPERATOR_TOOL,
-            args,
-            result: reply.text,
-            ...(refused ? { refused: true } : {}),
-          });
-          return refused ? { text: reply.text, isError: true } : { text: reply.text };
-        } finally {
-          // Only the outcome and the time go to the trace, never the question or the answer.
-          const waited = Math.round(performance.now() - waitStarted);
-          if (--asking.waiting === 0) asking.waitedMs += Math.round(performance.now() - asking.since);
-          span?.setAttribute("telemachus.question.outcome", outcome);
-          span?.setAttribute("telemachus.question.wait_ms", waited);
-        }
-      });
-    },
-  };
-
-  let extracted: string | undefined;
   // A JSON-output Step answers by calling `extract`, a tool whose arguments are the Output schema,
   // so it can use its declared tools first and its real token usage is reported like any other Step's.
-  const extractTool: StepTool | undefined =
+  const extractTool: TurnTool | undefined =
     step.output.type === "json"
       ? {
           name: EXTRACT_TOOL,
@@ -321,9 +241,9 @@ export async function runStep(
           inputSchema: outputSchema(step, ctx.branches) as Record<string, unknown>,
           endsStep: true,
           async run(args) {
-            extracted = JSON.stringify(args, null, 2);
-            emit({ type: "activity", step: step.id, text: extracted });
-            return { text: "Output received.", endsStep: true };
+            const output = JSON.stringify(args, null, 2);
+            emit({ type: "activity", step: step.id, text: output });
+            return { text: "Output received.", endsStep: true, output };
           },
         }
       : undefined;
@@ -331,118 +251,48 @@ export async function runStep(
   const offered = [
     ...(available.length > 0 ? [loadSkill] : []),
     ...[...(ctx.tools ?? []), ...(ctx.fileTools ?? [])].map(declared),
-    ...(askTool ? [askTool] : []),
+    ...(ctx.questions ? [ctx.questions.tool] : []),
     ...(extractTool ? [extractTool] : []),
   ];
   const byName = new Map(offered.map((t) => [t.name, t]));
   // `load_skill` answers even when not offered, so asking for a skill is always recorded as a refused skill.
   if (!byName.has(loadSkill.name)) byName.set(loadSkill.name, loadSkill);
 
-  const usage: Required<HostUsage> = { inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, credits: 0 };
   // A Turn is one model call and the tool calls it asked for. The Step has `maxTurns` of them to produce its Output.
-  const turnLimit = step.maxTurns === "unlimited" ? Infinity : step.maxTurns;
-  let turns = 0;
-  /** The host asked for a Turn past the limit. */
-  let exhausted = false;
-  const stop = new AbortController();
-  // The current Turn's chat span. It stays open for usage reported after the reply ended.
-  let chat: { span: Span; usage: HostUsage; replyEnd?: number } | undefined;
-  const closeChat = (error?: unknown) => {
-    if (!chat) return;
-    if (error) fail(chat.span, error);
-    setUsage(chat.span, chat.usage);
-    chat.span.end(chat.replyEnd);
-    chat = undefined;
-  };
-
-  const request: SessionRequest = {
-    model: step.model.name,
+  const run = await runTurns({
+    host,
+    model: step.model,
     systemPrompt: system,
-    tools: offered.map(({ name, description, inputSchema, endsStep }) => ({
-      name,
-      description,
-      inputSchema,
-      endsStep,
-    })),
+    opening,
+    tools: offered,
+    // `load_skill` answers even when not offered, so asking for a skill is always recorded as a refused skill.
+    unoffered: [loadSkill],
+    turnLimit: step.maxTurns === "unlimited" ? Infinity : step.maxTurns,
     cwd: ctx.cwd,
-    signal: ctx.signal ? AbortSignal.any([ctx.signal, stop.signal]) : stop.signal,
-    ...(turnLimit === Infinity ? {} : { turnLimit }),
-    async callTool(name, args, callId) {
-      // The graph stops waiting for a cancelled Run, but a host's loop would carry on without this check.
-      ctx.signal?.throwIfAborted();
-      if (extracted !== undefined || exhausted)
-        return { text: "This Step is over; no more tools can be run.", isError: true, endsStep: true };
-      const found = byName.get(name);
-      if (found) return found.run(args, callId);
-      // Enforcement lives here, not in the prompt: a tool the Step did not declare is never run.
-      const text = `Tool "${name}" is not available to this Step. Available tools: ${offered.map((t) => t.name).join(", ") || "none"}.`;
-      emit({ type: "tool-call", step: step.id, tool: name, args, result: text, refused: true });
-      return { text, isError: true };
+    signal: ctx.signal,
+    trace: ctx.trace,
+    emit(event) {
+      if (event.type === "turn") {
+        emit({ type: "turn", step: step.id, turn: event.turn });
+        if (ctx.trace) setTurns(ctx.trace.span, event.turn);
+      } else if (event.type === "text") emit({ type: "activity", step: step.id, text: event.delta });
+      else
+        emit({
+          type: "tool-call",
+          step: step.id,
+          tool: event.tool,
+          args: event.args,
+          result: event.result,
+          refused: true,
+        });
     },
-    turnStarted() {
-      ctx.signal?.throwIfAborted();
-      if (extracted !== undefined || turns >= turnLimit) {
-        exhausted ||= extracted === undefined;
-        stop.abort();
-        return false;
-      }
-      closeChat();
-      turns++;
-      emit({ type: "turn", step: step.id, turn: turns });
-      if (ctx.trace) {
-        setTurns(ctx.trace.span, turns);
-        const span = ctx.trace.telemetry.chatSpan(ctx.trace.span, step.model);
-        chat = { span, usage: { inputTokens: 0, outputTokens: 0 } };
-      }
-      return true;
-    },
-    replyEnded() {
-      if (chat) chat.replyEnd = Date.now();
-    },
-    text(delta) {
-      emit({ type: "activity", step: step.id, text: delta });
-    },
-    usage(spent) {
-      usage.estimatedCostUsd += spent.estimatedCostUsd ?? 0;
-      usage.credits += spent.credits ?? 0;
-      for (const total of [usage, chat?.usage]) {
-        if (!total) continue;
-        total.inputTokens += spent.inputTokens;
-        total.outputTokens += spent.outputTokens;
-      }
-    },
-  };
-
-  let output: string | undefined;
-  let session: HostSession | undefined;
-  try {
-    session = await host.startSession(request);
-    let prompts = opening;
-    while (output === undefined) {
-      const reply = await session.send(prompts);
-      ctx.signal?.throwIfAborted();
-      if (extracted !== undefined) output = extracted;
-      else if (exhausted) break;
-      else if (!extractTool) output = reply;
-      else if (turns >= turnLimit) break;
-      else prompts = [`Submit your final Output by calling the ${EXTRACT_TOOL} tool.`];
-    }
-    closeChat();
-  } catch (e) {
-    closeChat(e);
-    ctx.signal?.throwIfAborted();
-    // A host may fail its own session when told to stop; the Step's fate is already decided then.
-    if (extracted !== undefined) output = extracted;
-    else if (e instanceof LimitReachedError)
-      return { output: "", usage, turns, ...asking, limit: { reason: e.message, resetsAt: e.resetsAt } };
-    else if (!exhausted) throw e;
-  } finally {
-    await session?.close().catch(() => {});
-  }
+  });
+  const { usage, turns, limit } = run;
+  if (limit) return { output: "", usage, turns, limit };
   // Still calling tools on the last Turn: a text Step has no Output, and a JSON Step never submitted one.
-  if (output === undefined)
+  if (run.output === undefined)
     throw new Error(`Step "${step.id}" used all ${step.maxTurns} Turns without producing its Output`);
-  return { output, usage, turns, ...asking };
+  return { output: run.output, usage, turns };
 }
 
 /** What the Operator decides at an approval Guard; it is the value the paused Run resumes with. */
@@ -520,7 +370,6 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
     const branches = targets(step.id).length > 1 ? targets(step.id) : undefined;
     graph.addNode(step.id, async (state: typeof State.State) => {
       const attempt = (state.attempts[step.id] ?? 0) + 1;
-      let told = false; // this attempt has been told no Operator is available
       // An attempt the subscription limit interrupted is run again, not counted, and its Step already started.
       const resumed = state.limit?.step === step.id;
       if (attempt === 1 && !resumed) deps.emit({ type: "step-started", step: step.id });
@@ -528,10 +377,20 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       const upstreamIds = [...new Set([...(state.previous ? [state.previous] : []), ...step.reads])].filter(
         (id) => state.outputs[id] !== undefined,
       );
-      // Answers given in this attempt are kept in state only when the attempt ends in a way that runs the Step again.
-      const answers = [...(state.answers?.[step.id] ?? [])];
       const started = performance.now();
       const span = deps.telemetry.stepSpan(deps.runSpan, { runId: deps.runId, id: step.id, attempt });
+      // The answers kept in state from earlier attempts of this visit. Those of this attempt join them when it ends,
+      // and are kept in state only when the attempt ends in a way that runs the Step again.
+      const earlier = state.answers?.[step.id] ?? [];
+      const asking =
+        step.questions && deps.questions
+          ? deps.questions.forAttempt({
+              step: step.id,
+              attempt,
+              earlier,
+              trace: { telemetry: deps.telemetry, span },
+            })
+          : undefined;
       let result: Awaited<ReturnType<typeof runStep>>;
       try {
         result = await runStep(
@@ -545,26 +404,14 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
               ...(step.shell && deps.shellPath ? [createShellTool(deps.worktreeDir, deps.shellPath)] : []),
             ],
             ...(i === 0 ? { runInputs: deps.runInputs } : {}),
-            ...(answers.length > 0 ? { answers: [...answers] } : {}),
+            ...(earlier.length > 0 ? { answers: [...earlier] } : {}),
             upstream: upstreamIds.map((id) => ({ step: id, output: state.outputs[id] })),
             ...(state.feedback[step.id] ? { feedback: state.feedback[step.id]! } : {}),
             trace: { telemetry: deps.telemetry, span },
             signal: deps.signal,
             cwd: deps.worktreeDir,
             ...(branches ? { branches } : {}),
-            ...(step.questions && deps.askOperator
-              ? {
-                  // Once an attempt has been told no Operator is available, asking again is refused, so a Step with
-                  // unlimited Turns can't loop on instant replies. A new attempt starts afresh.
-                  askOperator: async (question: string) => {
-                    const reply = await deps.askOperator!({ step: step.id, attempt, question, refuse: told });
-                    if (reply.outcome === "no-operator") told = true;
-                    // Only what the Operator really answered is handed on to later attempts.
-                    if (reply.outcome === "answered") answers.push({ question, answer: reply.text });
-                    return reply;
-                  },
-                }
-              : {}),
+            ...(asking ? { questions: asking } : {}),
           },
           host,
           deps.emit,
@@ -576,7 +423,8 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       } finally {
         span.end();
       }
-      const { output, usage, turns, limit, questions, waitedMs } = result;
+      const { output, usage, turns, limit } = result;
+      const { answers, questions, waitedMs } = asking?.finish() ?? { answers: earlier, questions: 0, waitedMs: 0 };
       // Tokens, Turns and time add up across attempts; the Step's Measure is announced when its last attempt ends.
       const before = state.spent[step.id] ?? noSpend();
       const spent = {
@@ -598,10 +446,8 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           ...(isSpanContextValid(span.spanContext()) ? { spanId: span.spanContext().spanId } : {}),
           measure: {
             ...spent,
-            // A subscription Provider charges no money per token, whatever its model is called.
-            costUsd: isSubscription(step.model.provider)
-              ? 0
-              : costUsd(deps.pricing[step.model.name], spent.inputTokens, spent.outputTokens),
+            // The Provider says which unit its spend counts in; the others are zero.
+            ...deps.costOf({ provider: step.model.provider, model: step.model.name }, spent),
             attempts,
           },
           ...(limit ? { partial: true } : {}),
@@ -637,7 +483,12 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           step.evals,
           { instruction: step.instruction, output },
           deps.hostFor,
-          { cwd: deps.worktreeDir, signal: deps.signal },
+          {
+            cwd: deps.worktreeDir,
+            signal: deps.signal,
+            trace: { telemetry: deps.telemetry, span },
+            costOf: deps.costOf,
+          },
         );
         spent.inputTokens += judged.usage.inputTokens;
         spent.outputTokens += judged.usage.outputTokens;

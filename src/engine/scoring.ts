@@ -1,4 +1,8 @@
+import type { Span } from "@opentelemetry/api";
 import { LimitReachedError, type HostAdapter, type HostUsage } from "./host.js";
+import type { Cost, Usage } from "./provider-catalog.js";
+import type { Telemetry } from "./telemetry.js";
+import { runTurns } from "./turn-loop.js";
 import type { Eval } from "./workflow-schema.js";
 
 /** One Eval's result for one Step: a score in 0..1, or an error when the Eval itself could not run. */
@@ -9,6 +13,10 @@ export interface EvalResult {
   error?: string;
   /** The error is the judge reaching its subscription limit: the Eval is unscored, not broken. */
   limited?: boolean;
+  /** What the judge used, raw, and what that cost in the Provider's own unit. Already counted in the Step's Measure. */
+  usage: Required<HostUsage>;
+  turns: number;
+  cost: Cost;
 }
 
 /** What the judges of one Step's Evals spent. It counts towards that Step's Measure. */
@@ -30,52 +38,13 @@ function parseVerdict(text: string): { score: number; reason?: string } {
 const JUDGE_PROMPT =
   'You grade the output of one workflow step against a rubric. Reply with only JSON: {"score": <number from 0 to 1>, "reason": "<one sentence>"}.';
 
-/** Where a judge's session runs: it has no tools, but a host still needs a directory. */
+/** Where a judge runs: it has no tools, but a host still needs a directory. */
 export interface JudgeContext {
   cwd: string;
   signal?: AbortSignal;
-}
-
-/** Asks a judge one question through the host seam: one Turn, no tools. */
-async function ask(
-  host: HostAdapter,
-  model: string,
-  question: string,
-  ctx: JudgeContext,
-  spend: JudgeSpend,
-): Promise<string> {
-  let turns = 0;
-  const stop = new AbortController();
-  const session = await host.startSession({
-    model,
-    systemPrompt: JUDGE_PROMPT,
-    tools: [],
-    cwd: ctx.cwd,
-    signal: ctx.signal ? AbortSignal.any([ctx.signal, stop.signal]) : stop.signal,
-    turnLimit: 1,
-    callTool: async (name) => ({ text: `Tool "${name}" is not available to a judge.`, isError: true }),
-    turnStarted() {
-      if (turns++ === 0) {
-        spend.turns++;
-        return true;
-      }
-      stop.abort();
-      return false;
-    },
-    replyEnded() {},
-    text() {},
-    usage(spent) {
-      spend.usage.inputTokens += spent.inputTokens;
-      spend.usage.outputTokens += spent.outputTokens;
-      spend.usage.estimatedCostUsd += spent.estimatedCostUsd ?? 0;
-      spend.usage.credits += spent.credits ?? 0;
-    },
-  });
-  try {
-    return await session.send([question]);
-  } finally {
-    await session.close().catch(() => {});
-  }
+  /** The Step's span: each judge's chat spans go under it. */
+  trace?: { telemetry: Telemetry; span: Span };
+  costOf(spec: { provider: string; model: string }, usage: Usage): Cost;
 }
 
 /**
@@ -91,18 +60,49 @@ export async function runEvals(
   const results: EvalResult[] = [];
   const spend: JudgeSpend = { usage: { inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, credits: 0 }, turns: 0 };
   for (const e of evals) {
+    const spec = { provider: e.model.provider, model: e.model.name };
+    const none = { usage: { inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, credits: 0 }, turns: 0 };
+    let ran: { usage: Required<HostUsage>; turns: number } = none;
     try {
-      const judge = hostFor({ provider: e.model.provider, model: e.model.name });
       const question = `Rubric:\n${e.rubric}\n\nStep instruction:\n${subject.instruction}\n\nStep output:\n${subject.output}`;
-      results.push({ id: e.id, ...parseVerdict(await ask(judge, e.model.name, question, ctx, spend)) });
+      const run = await runTurns({
+        host: hostFor(spec),
+        model: e.model,
+        systemPrompt: JUDGE_PROMPT,
+        opening: [question],
+        tools: [],
+        turnLimit: 1,
+        cwd: ctx.cwd,
+        signal: ctx.signal,
+        trace: ctx.trace,
+      });
+      ran = run;
+      // A judge's limit never pauses the Run: the Step's Output is already accepted. The Eval stays unscored.
+      if (run.limit) throw new LimitReachedError(run.limit.reason, run.limit.resetsAt);
+      if (run.output === undefined) throw new Error("Judge gave no reply");
+      results.push({ id: e.id, ...parseVerdict(run.output), ...measured(ran, spec, ctx) });
     } catch (err) {
       results.push({
         id: e.id,
         error: err instanceof Error ? err.message : String(err),
-        // A judge's limit never pauses the Run: the Step's Output is already accepted. The Eval stays unscored.
         ...(err instanceof LimitReachedError ? { limited: true } : {}),
+        ...measured(ran, spec, ctx),
       });
     }
+    spend.turns += ran.turns;
+    spend.usage.inputTokens += ran.usage.inputTokens;
+    spend.usage.outputTokens += ran.usage.outputTokens;
+    spend.usage.estimatedCostUsd += ran.usage.estimatedCostUsd;
+    spend.usage.credits += ran.usage.credits;
   }
   return { results, spend };
+}
+
+/** What one judge spent, as its Eval records it: raw usage and the cost in the Provider's own unit. */
+function measured(
+  ran: { usage: Required<HostUsage>; turns: number },
+  spec: { provider: string; model: string },
+  ctx: JudgeContext,
+) {
+  return { usage: ran.usage, turns: ran.turns, cost: ctx.costOf(spec, ran.usage) };
 }

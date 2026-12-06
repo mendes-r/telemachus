@@ -3,6 +3,7 @@ import { openEngine } from "../../src/engine/index.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
+const KEY = { ANTHROPIC_API_KEY: "k" };
 let ws: FixtureWorkspace;
 afterEach(() => ws?.cleanup());
 
@@ -21,7 +22,11 @@ const NO_NEXT_OUTPUT = `
 
 async function validate(yaml: string, files: Record<string, string> = {}) {
   ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": yaml, ...files });
-  const engine = await openEngine({ workspaceDir: ws.dir, chatModelFactory: () => new ScriptedChatModel([]) });
+  const engine = await openEngine({
+    workspaceDir: ws.dir,
+    chatModelFactory: () => new ScriptedChatModel([]),
+    env: KEY,
+  });
   try {
     return await engine.validateWorkflow("w");
   } finally {
@@ -169,7 +174,11 @@ it("serves validation over HTTP for the editor and Run mode", async () => {
   ws = createFixtureWorkspace({
     ".telemachus/workflows/w.yaml": `name: W\nsteps:${step("a")}${step("island")}\n`,
   });
-  const engine = await openEngine({ workspaceDir: ws.dir, chatModelFactory: () => new ScriptedChatModel([]) });
+  const engine = await openEngine({
+    workspaceDir: ws.dir,
+    chatModelFactory: () => new ScriptedChatModel([]),
+    env: KEY,
+  });
   try {
     const app = createApp(engine);
     const res = await app.request("/api/workflows/w/validation");
