@@ -3,14 +3,14 @@ import type {
   Inventory,
   PendingApproval,
   Performance,
-  ProviderModels,
+  ProviderInfo,
   RunEvent,
   RunRecord,
   RunWorkflow,
   ValidationResult,
   WorkflowEntry,
 } from "../engine/index.js";
-import type { SubscriptionProvider, Workflow } from "../engine/workflow-schema.js";
+import type { Workflow } from "../engine/workflow-schema.js";
 
 /** A request the server refused. `code` is the engine's typed error when the failure was one. */
 export class ApiError extends Error {
@@ -79,9 +79,9 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
 
   return {
     providers: {
-      /** A subscription Provider's sign-in state and models. */
-      models: (provider: SubscriptionProvider) =>
-        request<ProviderModels>("GET", `/api/providers/${enc(provider)}/models`),
+      /** Every supported Provider's label, kind, state and models. `fresh` skips the server's 30 second cache. */
+      list: (options: { fresh?: boolean } = {}) =>
+        request<ProviderInfo[]>("GET", options.fresh ? "/api/providers?fresh=1" : "/api/providers"),
     },
     inventory: {
       get: () => request<Inventory>("GET", "/api/inventory"),
@@ -126,6 +126,12 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Rejects the Output with a comment, which the Step receives as feedback. */
       reject: async (id: string, comment: string) =>
         void (await request("POST", `/api/runs/${enc(id)}/reject`, { comment })),
+      /** Answers the Operator Question a running Run's Step is waiting on. */
+      answer: async (id: string, answer: string) =>
+        void (await request("POST", `/api/runs/${enc(id)}/answer`, { answer })),
+      /** Says whether the Operator is answering the Run's Operator Questions. */
+      setAnswering: async (id: string, answering: boolean) =>
+        void (await request("POST", `/api/runs/${enc(id)}/answering`, { answering })),
       /** Runs the Step a subscription limit interrupted again. */
       resume: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/resume`)),
       cancel: (id: string) => request<RunRecord>("POST", `/api/runs/${enc(id)}/cancel`),

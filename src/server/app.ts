@@ -1,7 +1,6 @@
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import { EngineError, type Engine, type EngineErrorCode, type RunEvent } from "../engine/index.js";
-import { isSubscription } from "../engine/workflow-schema.js";
 
 /** HTTP status of every typed engine error. Adding an error code without a status is a compile error. */
 const STATUS: Record<EngineErrorCode, 400 | 404 | 409> = {
@@ -12,6 +11,8 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409> = {
   "missing-key": 400,
   "missing-shell": 400,
   "comment-required": 400,
+  "answer-required": 400,
+  "answering-required": 400,
   "unknown-mcp-server": 400,
   "mcp-server-conflict": 400,
   "mcp-needs-setup": 400,
@@ -21,6 +22,7 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409> = {
   "run-active": 409,
   "run-discarded": 409,
   "not-awaiting-approval": 409,
+  "not-awaiting-answer": 409,
   "not-resumable": 409,
   "run-not-active": 409,
 };
@@ -50,13 +52,9 @@ export function createApp(engine: Engine): Hono {
   app.get("/api/inventory", async (c) => c.json(await engine.inventory()));
   // One `inventory` event per change of Resource files on disk.
   app.get("/api/inventory/events", (c) => sse(c, "inventory", (listener) => engine.onInventoryChange(listener)));
-  // A subscription Provider's sign-in state and models, for the model picker.
-  app.get("/api/providers/:provider/models", async (c) => {
-    const provider = c.req.param("provider");
-    return isSubscription(provider)
-      ? c.json(await engine.providerModels(provider))
-      : c.json({ error: "No model list for this Provider" }, 404);
-  });
+  // Every supported Provider's label, kind, state and models, for the Provider and model pickers.
+  // `?fresh=1` skips the cache, for the Refresh button.
+  app.get("/api/providers", async (c) => c.json(await engine.providers({ fresh: c.req.query("fresh") === "1" })));
   app.get("/api/workflows", async (c) => c.json(await engine.workflows()));
   // One `workflows` event per change of Workflow files on disk, hand edits included.
   app.get("/api/workflows/events", (c) => sse(c, "workflows", (listener) => engine.onWorkflowsChange(listener)));
@@ -79,9 +77,15 @@ export function createApp(engine: Engine): Hono {
   });
 
   app.post("/api/runs", async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { workflowId?: string; inputs?: Record<string, unknown> };
+    const body = (await c.req.json().catch(() => ({}))) as {
+      workflowId?: string;
+      inputs?: Record<string, unknown>;
+      answering?: unknown;
+    };
     return guarded(c, async () => {
-      const run = await engine.startRun(String(body.workflowId ?? ""), body.inputs ?? {});
+      const run = await engine.startRun(String(body.workflowId ?? ""), body.inputs ?? {}, {
+        ...(typeof body.answering === "boolean" ? { answering: body.answering } : {}),
+      });
       return c.json({ id: run.id }, 202);
     });
   });
@@ -115,6 +119,21 @@ export function createApp(engine: Engine): Hono {
     const body = (await c.req.json().catch(() => ({}))) as { comment?: unknown };
     const comment = typeof body.comment === "string" ? body.comment : "";
     return guarded(c, async () => c.json({ id: (await engine.rejectRun(c.req.param("id"), comment)).id }, 202));
+  });
+  app.post("/api/runs/:id/answer", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { answer?: unknown };
+    const answer = typeof body.answer === "string" ? body.answer : "";
+    return guarded(c, async () => {
+      await engine.answerRun(c.req.param("id"), answer);
+      return c.json({ ok: true }, 202);
+    });
+  });
+  app.post("/api/runs/:id/answering", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { answering?: unknown };
+    return guarded(c, async () => {
+      await engine.setRunAnswering(c.req.param("id"), body.answering as boolean);
+      return c.json({ ok: true });
+    });
   });
   app.post("/api/runs/:id/resume", (c) =>
     guarded(c, async () => c.json({ id: (await engine.resumeRun(c.req.param("id"))).id }, 202)),

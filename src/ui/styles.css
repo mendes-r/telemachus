@@ -19,6 +19,7 @@
   --line: #66707b;
   --surface: #d0d7de;
   --accent: #0349b4;
+  --edge: #8f8f99;
   --primary-fill: #0349b4;
   --on-primary: #ffffff;
   --status-not-started: #4b535d;
@@ -41,6 +42,7 @@
   --line: #6e7681;
   --surface: #21262d;
   --accent: #58a6ff;
+  --edge: #7d8590;
   --primary-fill: #3fb950;
   --on-primary: #0d1117;
   --status-not-started: #9da7b3;
@@ -369,7 +371,17 @@ button.remove {
   line-height: 1;
 }
 .react-flow__edge-path {
-  stroke: var(--accent);
+  stroke: var(--edge);
+  stroke-width: 2;
+}
+.react-flow__arrowhead polyline {
+  stroke: var(--edge);
+}
+.react-flow__handle {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--edge);
+  background: var(--work-area);
 }
 
 /* Dock */
@@ -518,9 +530,14 @@ button.remove {
   border-color: var(--status-failed);
 }
 .react-flow__edge.selected .react-flow__edge-path {
-  stroke-width: 4;
+  stroke: var(--accent);
+  stroke-width: 3;
 }
-.react-flow__edge.has-problems .react-flow__edge-path {
+.react-flow__edge.selected .react-flow__arrowhead polyline {
+  stroke: var(--accent);
+}
+.react-flow__edge.has-problems .react-flow__edge-path,
+.react-flow__edge.has-problems .react-flow__arrowhead polyline {
   stroke: var(--status-failed);
 }
 .dock-panel .pinned {

@@ -17,6 +17,8 @@ function upgrade(record: RunRecord): RunRecord {
     m.turns ??= 0;
     m.estimatedCostUsd ??= 0;
     m.credits ??= 0;
+    m.questions ??= 0;
+    m.waitedMs ??= 0;
   }
   return record;
 }

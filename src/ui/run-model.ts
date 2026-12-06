@@ -1,4 +1,5 @@
 import type { Measure, RunEvent } from "../engine/index.js";
+import { ANSWERING_BY_DEFAULT } from "../engine/workflow-schema.js";
 import type { StepStatus } from "./editor/canvas.js";
 
 type Of<T extends RunEvent["type"]> = Extract<RunEvent, { type: T }>;
@@ -28,6 +29,10 @@ export interface RunModel {
   paused?: Of<"run-paused">;
   /** The Step Output awaiting the Operator, while paused. */
   pending?: Of<"approval-requested">;
+  /** The question the Operator has yet to answer: a Step is waiting for it. Never set once the Run has finished. */
+  question?: Of<"question-asked">;
+  /** Whether the Operator is answering Operator Questions: the last switch in the events, on by default. */
+  answering: boolean;
   visits: Visit[];
   stepStatus: Record<string, StepStatus>;
 }
@@ -40,6 +45,7 @@ function deriveStepStatus(
   visits: Visit[],
   finishedStatus: string | undefined,
   pausedStep: string | undefined,
+  askingStep: string | undefined,
 ): Record<string, StepStatus> {
   const status: Record<string, StepStatus> = {};
   for (const v of visits) {
@@ -49,6 +55,7 @@ function deriveStepStatus(
     else status[v.id] = "running";
   }
   if (pausedStep) status[pausedStep] = "waiting";
+  if (askingStep) status[askingStep] = "waiting";
   return status;
 }
 
@@ -67,6 +74,10 @@ export function reduceRun(events: RunEvent[]): RunModel {
   // attempts) has nothing to approve, even if an earlier Step asked for approval.
   const beforePause = lastPause > 0 ? events[lastPause - 1] : undefined;
   const pending = paused && beforePause?.type === "approval-requested" ? beforePause : undefined;
+
+  // Questions are answered in the order they were asked, so the next one not yet closed is the one waited on.
+  const closed = events.filter((e) => e.type === "question-answered").length;
+  const question = finished ? undefined : events.filter((e) => e.type === "question-asked")[closed];
 
   // The path taken: one entry per visit, so a Step reached again by a loop appears again.
   const visits: Visit[] = [];
@@ -92,8 +103,12 @@ export function reduceRun(events: RunEvent[]): RunModel {
     finished,
     paused,
     pending,
+    question,
+    answering:
+      events.findLast((e): e is Of<"answering-changed"> => e.type === "answering-changed")?.answering ??
+      ANSWERING_BY_DEFAULT,
     visits,
-    stepStatus: deriveStepStatus(visits, finished?.status, paused?.step),
+    stepStatus: deriveStepStatus(visits, finished?.status, paused?.step, question?.step),
   };
 }
 
@@ -103,6 +118,8 @@ export interface RunDetails {
   /** The model's text, in order. */
   activity: string;
   approvals: Of<"approval-decided">[];
+  /** The Operator Questions closed so far, with their answers. */
+  questions: Of<"question-answered">[];
   failedAttempts: Of<"attempt-failed">[];
   measured: Of<"step-measured">[];
   /** The sum of `measured`. */
@@ -127,6 +144,7 @@ export function runDetails(model: RunModel, step: string | null): RunDetails {
       .map((e) => e.text)
       .join(""),
     approvals: ofType(shown, "approval-decided"),
+    questions: ofType(shown, "question-answered"),
     failedAttempts: ofType(shown, "attempt-failed"),
     measured,
     total: {
@@ -138,6 +156,8 @@ export function runDetails(model: RunModel, step: string | null): RunDetails {
       attempts: sum((m) => m.attempts),
       turns: sum((m) => m.turns),
       credits: sum((m) => m.credits),
+      questions: sum((m) => m.questions),
+      waitedMs: sum((m) => m.waitedMs),
     },
     scores: ofType(shown, "step-scored"),
     skillsLoaded: ofType(shown, "skill-loaded"),

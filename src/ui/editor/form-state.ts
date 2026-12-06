@@ -213,6 +213,15 @@ export function removeShell(wf: Workflow, stepId: string): Workflow {
   return { ...wf, steps: wf.steps.map((s) => (s.id === stepId ? rest : s)) };
 }
 
+/** Lets a Step ask Operator Questions, or stops it. Off is stored as no `questions` field, like Shell. */
+export function setQuestions(wf: Workflow, stepId: string, on: boolean): Workflow {
+  const step = wf.steps.find((s) => s.id === stepId);
+  if (!step || !!step.questions === on) return wf;
+  if (on) return patchStep(wf, stepId, { questions: true });
+  const { questions: _drop, ...rest } = step;
+  return { ...wf, steps: wf.steps.map((s) => (s.id === stepId ? rest : s)) };
+}
+
 /** Appends a Step with an unused id. It uses the model of the last Step, or a default one for the first. */
 export function addStep(wf: Workflow): Workflow {
   let n = wf.steps.length + 1;
@@ -258,6 +267,7 @@ export const PANEL_FIELDS = {
   step: [
     "files",
     "shell",
+    "questions",
     "id",
     "instruction",
     "mcpTools",

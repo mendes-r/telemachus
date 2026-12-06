@@ -4,7 +4,7 @@ import { ActionBar } from "./action-bar.js";
 import { api, ApiError, errorMessage } from "./api.js";
 import { withLayout, WorkflowCanvas } from "./editor/canvas.js";
 import type { Workflow } from "../engine/workflow-schema.js";
-import { cost } from "./format.js";
+import { cost, secs } from "./format.js";
 import { runDetails } from "./run-model.js";
 import { useRun, type RunActions } from "./use-run.js";
 import { VersionBadge } from "./version-badge.js";
@@ -69,6 +69,48 @@ function ApprovalControls({ actions }: { actions: RunActions }) {
   );
 }
 
+/** The action bar's answer field for the question a Step is waiting on. */
+function AnswerControls({ actions }: { actions: RunActions }) {
+  const [text, setText] = useState("");
+  return (
+    <>
+      <input
+        type="text"
+        aria-label="Answer"
+        placeholder="Your answer"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && text.trim() !== "") void actions.answer(text).then((ok) => ok && setText(""));
+        }}
+      />
+      <button
+        type="button"
+        className="action-pill"
+        onClick={() => void actions.answer(text).then((ok) => ok && setText(""))}
+        disabled={text.trim() === ""}
+      >
+        Send answer
+      </button>
+    </>
+  );
+}
+
+/** Beside Cancel: whether the Operator is answering this Run's Operator Questions, and the way to change it. */
+function AnsweringSwitch({ answering, actions }: { answering: boolean; actions: RunActions }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={answering}
+      className="action-pill"
+      onClick={() => void actions.setAnswering(!answering)}
+    >
+      {answering ? "Answering: on" : "Answering: off"}
+    </button>
+  );
+}
+
 const row = (label: string, m: Measure) => (
   <tr>
     <th scope="row">{label}</th>
@@ -78,6 +120,8 @@ const row = (label: string, m: Measure) => (
     <td>{m.latencyMs} ms</td>
     <td>{m.attempts}</td>
     <td>{m.turns}</td>
+    <td>{m.questions}</td>
+    <td>{m.waitedMs} ms</td>
   </tr>
 );
 
@@ -96,7 +140,7 @@ export function RunView({
   const { model, run, workflow, changedSince, actions, actionError } = useRun(runId);
   // The Step the details are filtered to, if any.
   const [filterStep, setFilterStep] = useState<string | null>(null);
-  const { finished, paused, pending } = model;
+  const { finished, paused, pending, question } = model;
   const details = runDetails(model, filterStep);
   const branch = useRunBranch(runId, finished !== undefined);
   return (
@@ -144,6 +188,22 @@ export function RunView({
           <pre aria-label={`Output awaiting approval from ${pending.step}`}>{pending.output}</pre>
         </section>
       )}
+      {question && (
+        <section aria-label="Waiting for the Operator">
+          <h3>Waiting for the Operator: {question.step}</h3>
+          <p>{question.question}</p>
+        </section>
+      )}
+      {details.questions.length > 0 && (
+        <ul aria-label="Operator Questions">
+          {details.questions.map((e, i) => (
+            <li key={i}>
+              {e.step}: {e.question} {e.outcome === "answered" ? `Answer: ${e.answer}` : `(${e.outcome})`} (waited{" "}
+              {secs(e.waitedMs)})
+            </li>
+          ))}
+        </ul>
+      )}
       {details.approvals.length > 0 && (
         <ul aria-label="Approvals">
           {details.approvals.map((e, i) => (
@@ -187,6 +247,8 @@ export function RunView({
               <th>Latency</th>
               <th>Attempts</th>
               <th>Turns</th>
+              <th>Questions</th>
+              <th>Waited</th>
             </tr>
           </thead>
           <tbody>
@@ -256,28 +318,35 @@ export function RunView({
         </section>
       )}
       <ActionBar label="Run actions">
-        {finished ? (
-          !branch.discarded && (
-            <button type="button" className="action-pill" onClick={() => void branch.discard()}>
-              Discard branch
-            </button>
-          )
-        ) : pending ? (
-          <ApprovalControls actions={actions} />
-        ) : model.phase === "live" || model.phase === "paused" ? (
-          // A pause with an Output pending is handled above. A subscription limit can be resumed; any other pause has
-          // nothing to approve. All of them can be cancelled.
-          <>
-            {paused?.limit && (
-              <button type="button" className="action-pill" onClick={() => void actions.resume()}>
-                Resume
+        {finished
+          ? !branch.discarded && (
+              <button type="button" className="action-pill" onClick={() => void branch.discard()}>
+                Discard branch
               </button>
+            )
+          : (pending || question || model.phase === "live" || model.phase === "paused") && (
+              <>
+                {pending ? (
+                  <ApprovalControls actions={actions} />
+                ) : question ? (
+                  <AnswerControls actions={actions} />
+                ) : (
+                  // A pause with an Output pending is handled above. A subscription limit can be resumed; any other
+                  // pause has nothing to approve. All of them can be cancelled.
+                  paused?.limit && (
+                    <button type="button" className="action-pill" onClick={() => void actions.resume()}>
+                      Resume
+                    </button>
+                  )
+                )}
+                <AnsweringSwitch answering={model.answering} actions={actions} />
+                {!pending && (
+                  <button type="button" className="action-pill" onClick={() => void actions.cancel()}>
+                    Cancel Run
+                  </button>
+                )}
+              </>
             )}
-            <button type="button" className="action-pill" onClick={() => void actions.cancel()}>
-              Cancel Run
-            </button>
-          </>
-        ) : null}
         {actionError && <span role="alert">{actionError}</span>}
       </ActionBar>
     </section>

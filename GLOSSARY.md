@@ -37,8 +37,17 @@ One model call within a **Step**, plus the tool calls it requested. Not a chat e
 _Avoid_: Iteration, cycle, loop
 
 **Provider**:
-The service a **Step** or **Eval** reaches its model through and is billed by: a model API with its own key, or a subscription the user already has through Claude Code or Copilot. A **Provider** only runs the model; the **Step** still decides which tools, skills and files it can reach.
-_Avoid_: Host, backend
+The service a **Step** or **Eval** reaches its model through and is billed by. It is one of two kinds: an **API Provider**, reached with its own key (or locally, for Ollama), or a **Subscription Provider**, reached through a subscription the user already has in Claude Code or Copilot. A **Provider** only runs the model; the **Step** still decides which tools, skills and files it can reach. The editor lists only what Telemachus supports, says which kind each is, and shows why one can't be used yet (no key, not signed in).
+_Avoid_: Backend. A **Provider** is not a host.
+
+**API Provider**:
+A **Provider** reached through its own API with a key from the **Workspace**, or locally. Its models are listed from its own model list when it has one.
+
+**Subscription Provider**:
+A **Provider** reached through the user's own login to a tool they already pay for, driven through that tool's SDK. It reports its own models and whether the user is signed in.
+
+**Host**:
+The runtime a **Subscription Provider** drives (Claude Code, the Copilot runtime). Internal vocabulary: a **Step** names a **Provider**, never a host.
 
 **Required Skill**:
 A skill a **Step** loads into context before it begins.
@@ -57,6 +66,14 @@ _Avoid_: Result, answer, artifact
 **Guard**:
 An optional, checkable fact that must be true before a **Transition** can be taken, such as an **Output** matching its schema or an **Operator** approving it. A model claiming that it is done is never a **Guard**.
 _Avoid_: Condition, rule, check
+
+**Operator Question**:
+What an active **Step** asks the **Operator**, waiting until the Operator answers. Only a **Step** its **Designer** allows to ask can ask one. The answers are read only by the **Step** that asked, during that visit to it (a later attempt of the same visit is given them too): they never reach later **Steps** or an **Eval**, except through the **Step**'s **Output**. An **Operator Question** takes no **Turn** of its own; the **Operator Questions** a **Step** asked and the time it waited for answers are measured.
+_Avoid_: Chat, conversation, message, prompt, interjection
+
+**Answer**:
+What the **Operator** replies to an **Operator Question**, given back to the **Step** as the result of its question. An **Answer** has no authority: it grants no tool, path or approval. Not an **Output**.
+_Avoid_: Response, reply, Output
 
 **Eval**:
 A score given to a **Step** for measuring quality, possibly by a model acting as judge. An **Eval** never decides which **Transition** a **Run** takes.
@@ -81,7 +98,7 @@ The person who creates and edits **Workflows**, typically a team lead or platfor
 _Avoid_: Author, admin
 
 **Operator**:
-The person who starts **Runs** of a **Workflow** someone else designed, and reviews their results.
+The person who starts **Runs** of a **Workflow** someone else designed, answers their **Operator Questions**, and reviews their results.
 _Avoid_: User, runner
 
 ### Modes
