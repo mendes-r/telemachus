@@ -114,7 +114,7 @@ export interface Engine {
   /** Checks a Workflow against the rules and the live Inventory. Undefined if there is no such Workflow. */
   validateWorkflow(workflowId: string): Promise<ValidationResult | undefined>;
   /** Validates Inputs and provider keys, then starts a Run in the background. Throws EngineError for fixable problems. */
-  startRun(workflowId: string, inputs: Record<string, unknown>): Promise<RunHandle>;
+  startRun(workflowId: string, inputs: Record<string, unknown>, options?: { answering?: boolean }): Promise<RunHandle>;
   getRun(id: string): Promise<RunRecord | undefined>;
   /** The Workflow a Run used, for drawing its graph. Undefined if there is no such Run. */
   runWorkflow(id: string): Promise<RunWorkflow | undefined>;
@@ -137,6 +137,8 @@ export interface Engine {
   rejectRun(id: string, comment: string): Promise<RunHandle>;
   /** Answers the Operator Question a running Run's Step is waiting on. Throws EngineError if it is not waiting for one. */
   answerRun(id: string, answer: string): Promise<void>;
+  /** Says whether the Operator is answering the Run's Operator Questions; off answers waiting ones at once. Throws EngineError if the Run is not running or paused. */
+  setRunAnswering(id: string, answering: boolean): Promise<void>;
   /** Re-runs the Step a subscription limit interrupted. Throws EngineError for any other pause or status. */
   resumeRun(id: string): Promise<RunHandle>;
   /** Run store figures for the Performance screen: per Run and Step, across Workflow Versions, and approval rejection rates. */
@@ -407,7 +409,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       return () => void wfListeners.delete(listener);
     },
     validateWorkflow: validate,
-    startRun: (id, inputs) => runs.start(id, inputs),
+    startRun: (id, inputs, options) => runs.start(id, inputs, options),
     getRun: (id) => runs.get(id),
     runWorkflow: async (id) => {
       const record = await runs.get(id);
@@ -445,6 +447,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     approveRun: (id) => runs.approve(id),
     resumeRun: (id) => runs.resume(id),
     answerRun: (id, answer) => runs.answer(id, answer),
+    setRunAnswering: (id, answering) => runs.setAnswering(id, answering),
     rejectRun: (id, comment) => runs.reject(id, comment),
     performance: async () => aggregatePerformance(await runs.list(), { langfuseBaseUrl: env.LANGFUSE_BASE_URL }),
     cancelRun: (id) => runs.cancel(id),

@@ -96,6 +96,21 @@ function AnswerControls({ actions }: { actions: RunActions }) {
   );
 }
 
+/** Beside Cancel: whether the Operator is answering this Run's Operator Questions, and the way to change it. */
+function AnsweringSwitch({ answering, actions }: { answering: boolean; actions: RunActions }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={answering}
+      className="action-pill"
+      onClick={() => void actions.setAnswering(!answering)}
+    >
+      {answering ? "Answering: on" : "Answering: off"}
+    </button>
+  );
+}
+
 const row = (label: string, m: Measure) => (
   <tr>
     <th scope="row">{label}</th>
@@ -310,10 +325,14 @@ export function RunView({
             </button>
           )
         ) : pending ? (
-          <ApprovalControls actions={actions} />
+          <>
+            <ApprovalControls actions={actions} />
+            <AnsweringSwitch answering={model.answering} actions={actions} />
+          </>
         ) : question ? (
           <>
             <AnswerControls actions={actions} />
+            <AnsweringSwitch answering={model.answering} actions={actions} />
             <button type="button" className="action-pill" onClick={() => void actions.cancel()}>
               Cancel Run
             </button>
@@ -327,6 +346,7 @@ export function RunView({
                 Resume
               </button>
             )}
+            <AnsweringSwitch answering={model.answering} actions={actions} />
             <button type="button" className="action-pill" onClick={() => void actions.cancel()}>
               Cancel Run
             </button>

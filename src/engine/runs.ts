@@ -4,7 +4,14 @@ import { emptyMeasurements, recordStep, type Measure, type Measurements, type Pr
 import { isSpanContextValid } from "@opentelemetry/api";
 import { Command } from "@langchain/langgraph";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
-import { buildGraph, type ApprovalDecision, type HostFor } from "./interpreter.js";
+import {
+  buildGraph,
+  NO_OPERATOR_TEXT,
+  NOT_ANSWERING_REFUSED_TEXT,
+  type ApprovalDecision,
+  type AskReply,
+  type HostFor,
+} from "./interpreter.js";
 import { McpUsageError, startMcpHost, type McpHost, type McpUsageErrorCode } from "./mcp-host.js";
 import { missingEnv, type Env } from "./providers.js";
 import { fail, type Telemetry } from "./telemetry.js";
@@ -35,9 +42,11 @@ export type RunEvent =
   | { type: "run-resumed"; step: string }
   | { type: "approval-requested"; step: string; output: string }
   | { type: "approval-decided"; step: string; decision: "approved" | "rejected"; comment?: string }
+  /** The Operator switched answering on or off, or started the Run with it off. */
+  | { type: "answering-changed"; answering: boolean }
   /** A Step put a question to the Operator and is waiting for the answer. */
   | { type: "question-asked"; step: string; attempt: number; question: string; askedAt: string }
-  /** The question is closed: answered by the Operator, or cancelled with the Run. */
+  /** The question is closed: answered, left unanswered because the Operator is not answering, refused, or cancelled with the Run. */
   | {
       type: "question-answered";
       step: string;
@@ -59,7 +68,7 @@ export type RunEvent =
   | { type: "step-scored"; step: string; result: EvalResult }
   | { type: "run-finished"; status: "succeeded" | "failed" | "cancelled"; error?: string };
 
-export type QuestionOutcome = "answered" | "cancelled" | "refused";
+export type QuestionOutcome = "answered" | "no-operator" | "cancelled" | "refused";
 
 /** One Operator Question as the Run record keeps it. */
 export interface OperatorQuestion {
@@ -114,6 +123,8 @@ export interface RunRecord {
   stepSpans?: Record<string, string>;
   /** The Operator's decisions at approval Guards, in order. */
   approvals: { step: string; decision: "approved" | "rejected"; comment?: string; at: string }[];
+  /** False while the Operator is not answering Operator Questions. Absent means answering. */
+  answering?: boolean;
   /** Every Operator Question the Run's Steps asked, closed ones only, in order. */
   questions: OperatorQuestion[];
   /** The Run's own git branch and worktree. */
@@ -141,6 +152,7 @@ export type EngineErrorCode =
   | "not-awaiting-approval"
   | "not-awaiting-answer"
   | "answer-required"
+  | "answering-required"
   | "not-resumable"
   | "run-not-active"
   | "comment-required"
@@ -183,7 +195,7 @@ type Listener = (event: RunEvent) => void;
 
 /** A question a Step is waiting on. Answered in the order asked. */
 interface PendingQuestion {
-  settle(outcome: "answered" | "cancelled", answer?: string): void;
+  settle(outcome: "answered" | "no-operator" | "cancelled", answer?: string): void;
 }
 
 interface LiveRun {
@@ -223,7 +235,11 @@ export class Runs {
     },
   ) {}
 
-  async start(workflowId: string, inputs: Record<string, unknown>): Promise<RunHandle> {
+  async start(
+    workflowId: string,
+    inputs: Record<string, unknown>,
+    options: { answering?: boolean } = {},
+  ): Promise<RunHandle> {
     const entry = await this.deps.workflow(workflowId);
     if (!entry) throw new EngineError("unknown-workflow", `No Workflow "${workflowId}" in this Workspace`);
     if (!entry.valid || !entry.workflow)
@@ -251,6 +267,7 @@ export class Runs {
         events: [],
         approvals: [],
         questions: [],
+        ...(options.answering === false ? { answering: false } : {}),
       },
       workflow,
       host,
@@ -349,6 +366,7 @@ export class Runs {
           : undefined;
       try {
         emit(resume?.event ?? { type: "run-started" });
+        if (!resume && record.answering === false) emit({ type: "answering-changed", answering: false });
         if (!wt) {
           wt = await this.deps.git.createWorktree(record.id);
           Object.assign(record, wt);
@@ -369,10 +387,28 @@ export class Runs {
           checkpointer: this.checkpointer(),
           signal: abort.signal,
           emit,
-          askOperator: ({ step, attempt, question }) =>
-            new Promise<string>((resolve, reject) => {
+          askOperator: ({ step, attempt, question, refuse }) =>
+            new Promise<AskReply>((resolve, reject) => {
               const askedAt = Date.now();
               const asked = new Date(askedAt).toISOString();
+              if (refuse || record.answering === false) {
+                // Nobody is answering: the Step is told at once, and no time is spent waiting.
+                const outcome = refuse ? "refused" : "no-operator";
+                const text = refuse ? NOT_ANSWERING_REFUSED_TEXT : NO_OPERATOR_TEXT;
+                emit({ type: "question-asked", step, attempt, question, askedAt: asked });
+                emit({
+                  type: "question-answered",
+                  step,
+                  attempt,
+                  question,
+                  answer: text,
+                  outcome,
+                  askedAt: asked,
+                  waitedMs: 0,
+                });
+                resolve({ text, outcome });
+                return;
+              }
               const pending: PendingQuestion = {
                 settle(outcome, answer) {
                   entry.pending.splice(entry.pending.indexOf(pending), 1);
@@ -386,7 +422,7 @@ export class Runs {
                     askedAt: asked,
                     waitedMs: Date.now() - askedAt,
                   });
-                  if (outcome === "answered") resolve(answer!);
+                  if (outcome !== "cancelled") resolve({ text: answer!, outcome });
                   else reject(new Error("Run cancelled by the Operator"));
                 },
               };
@@ -528,6 +564,32 @@ export class Runs {
     const pending = live.pending[0];
     if (!pending) throw new EngineError("not-awaiting-answer", `Run "${id}" is not waiting for an answer`);
     pending.settle("answered", answer);
+  }
+
+  /**
+   * Says whether the Operator is answering this Run's Operator Questions. Turning it off answers every waiting
+   * question at once. Works on a running or a paused Run; the setting is kept in the Run's record.
+   */
+  async setAnswering(id: string, answering: boolean): Promise<void> {
+    if (typeof answering !== "boolean")
+      throw new EngineError("answering-required", "Say whether the Operator is answering: true or false");
+    const live = this.live.get(id);
+    if (live) {
+      if ((live.record.answering ?? true) === answering) return;
+      live.record.answering = answering;
+      const event: RunEvent = { type: "answering-changed", answering };
+      live.record.events.push(event);
+      for (const l of live.listeners) l(event);
+      if (!answering) for (const pending of [...live.pending]) pending.settle("no-operator", NO_OPERATOR_TEXT);
+      return;
+    }
+    const record = await this.deps.store.get(id);
+    if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
+    if (record.status !== "paused") throw new EngineError("run-not-active", `Run "${id}" is not running or paused`);
+    record.answering = answering;
+    record.events.push({ type: "answering-changed", answering });
+    await this.deps.store.save(record);
+    this.deps.changed?.();
   }
 
   /** Sets a paused Run going again. `plan` is undefined when the Run is not in the kind of pause being answered. */

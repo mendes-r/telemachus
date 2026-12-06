@@ -70,8 +70,21 @@ export interface StepContext {
   /** Targets of the Step's outgoing Transitions when there is more than one; `next` must be one of them. */
   branches?: string[];
   /** Present only for a Step that may ask: puts a question to the Operator and resolves with the answer. */
-  askOperator?(question: string): Promise<string>;
+  askOperator?(question: string): Promise<AskReply>;
 }
+
+/** What an `ask_operator` call comes back with: the Operator's answer, or why there is none. */
+export interface AskReply {
+  text: string;
+  outcome: "answered" | "no-operator" | "refused";
+}
+
+/** The result of `ask_operator` while the Operator is not answering. */
+export const NO_OPERATOR_TEXT =
+  "No Operator is available right now. Decide for yourself, and state in your Output what you assumed.";
+/** The result of a further `ask_operator` call in an attempt that has already been told no Operator is available. */
+export const NOT_ANSWERING_REFUSED_TEXT =
+  "The Operator is not answering, so this question is refused. Decide for yourself, and state in your Output what you assumed.";
 
 /** The adapter that runs the model loop for a Step or an Eval judge. */
 export type HostFor = (spec: { provider: string; model: string }) => HostAdapter;
@@ -96,7 +109,7 @@ export interface InterpreterDeps {
   /** Aborted when the Run is cancelled. */
   signal?: AbortSignal;
   /** Puts a Step's question to the Operator, waiting for the answer. Without it no Step can ask. */
-  askOperator?(question: { step: string; attempt: number; question: string }): Promise<string>;
+  askOperator?(question: { step: string; attempt: number; question: string; refuse?: boolean }): Promise<AskReply>;
 }
 
 /** Validation errors of a JSON Output against the schema its Step declares; empty when valid. */
@@ -266,10 +279,18 @@ export async function runStep(
         let outcome = "cancelled";
         asking.questions++;
         try {
-          const answer = await ctx.askOperator!(question);
-          outcome = "answered";
-          emit({ type: "tool-call", step: step.id, tool: ASK_OPERATOR_TOOL, args, result: answer });
-          return { text: answer };
+          const reply = await ctx.askOperator!(question);
+          outcome = reply.outcome;
+          const refused = reply.outcome === "refused";
+          emit({
+            type: "tool-call",
+            step: step.id,
+            tool: ASK_OPERATOR_TOOL,
+            args,
+            result: reply.text,
+            ...(refused ? { refused: true } : {}),
+          });
+          return refused ? { text: reply.text, isError: true } : { text: reply.text };
         } finally {
           // Only the outcome and the time go to the trace, never the question or the answer.
           const waited = Math.round(performance.now() - waitStarted);
@@ -491,6 +512,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
     const branches = targets(step.id).length > 1 ? targets(step.id) : undefined;
     graph.addNode(step.id, async (state: typeof State.State) => {
       const attempt = (state.attempts[step.id] ?? 0) + 1;
+      let told = false; // this attempt has been told no Operator is available
       // An attempt the subscription limit interrupted is run again, not counted, and its Step already started.
       const resumed = state.limit?.step === step.id;
       if (attempt === 1 && !resumed) deps.emit({ type: "step-started", step: step.id });
@@ -524,10 +546,14 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             ...(branches ? { branches } : {}),
             ...(step.questions && deps.askOperator
               ? {
+                  // Once an attempt has been told no Operator is available, asking again is refused, so a Step with
+                  // unlimited Turns can't loop on instant replies. A new attempt starts afresh.
                   askOperator: async (question: string) => {
-                    const answer = await deps.askOperator!({ step: step.id, attempt, question });
-                    answers.push({ question, answer });
-                    return answer;
+                    const reply = await deps.askOperator!({ step: step.id, attempt, question, refuse: told });
+                    if (reply.outcome === "no-operator") told = true;
+                    // Only what the Operator really answered is handed on to later attempts.
+                    if (reply.outcome === "answered") answers.push({ question, answer: reply.text });
+                    return reply;
                   },
                 }
               : {}),
