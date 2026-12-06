@@ -47,7 +47,16 @@ export interface SessionRequest {
    * Runs one of `tools`. Refuses a tool that was not offered, and any call once the Step is over.
    * Rejects only when the Run is cancelled.
    */
-  callTool(name: string, args: unknown, callId?: string): Promise<ToolResult>;
+  callTool(name: string, args: unknown, callId?: string, replyId?: string): Promise<ToolResult>;
+  /**
+   * Announces the tool calls of a reply, once the adapter knows them and before any runs if its SDK allows. May be
+   * called again for the same `replyId` with more calls (Claude Code reports a reply block by block); the calls
+   * add up. The engine answers every other call of a reply that calls an `endsStep` tool with `NOT_RUN`, and records
+   * a refusal for a tool that was not offered, so the adapter never forwards a call it knows is refused. A call that
+   * has already started when its siblings are announced still runs. An adapter that never calls this still works:
+   * every call is judged on its own.
+   */
+  replyCalls(replyId: string, calls: { name: string; callId: string; args?: unknown }[]): void;
   /**
    * Call once per model call, as it starts. False means the model call must not happen (or, if the host only learns of
    * it afterwards, that the session must stop now): the Step has used its Turns, or already has its Output.
@@ -78,22 +87,32 @@ export interface HostModel {
   name: string;
 }
 
+/** What a host says about the user's login. */
+export interface HostStatus {
+  /** Why the login can't be used, naming how to sign in; absent when it can. */
+  problem?: string;
+  /** The models the signed-in user may pick; none when signed out. */
+  models: HostModel[];
+}
+
 /**
  * A host runs on the user's own login and environment. Nothing of the Workspace's `.env` is passed to it, so a
  * repository can't change who is billed, where requests go or which model answers.
  */
 export interface HostAdapter {
-  /** Why the user's login can't be used, naming how to sign in; undefined when it can. Never calls a model. The engine caches the answer. */
-  signInProblem?(): Promise<string | undefined>;
-  /** The models the signed-in user may pick. */
-  listModels?(): Promise<HostModel[]>;
+  /**
+   * Who is signed in and what they may pick, asked in one go and without calling a model. The engine caches the answer
+   * and owns the timeout and the wording for a check that fails, so this may simply reject.
+   */
+  status?(): Promise<HostStatus>;
   startSession(request: SessionRequest): Promise<HostSession>;
   /** Stops anything long-lived the adapter keeps. Called when the engine closes. */
   close?(): Promise<void>;
 }
 
 /**
- * What a host answers, without running anything, to the other calls of a reply that also calls an `endsStep` tool.
+ * What the engine answers, without running anything, to the other calls of a reply that also calls an `endsStep`
+ * tool.
  */
 export const NOT_RUN: ToolResult = { text: "Not run: this reply submits the Step's Output.", isError: true };
 

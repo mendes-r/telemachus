@@ -105,13 +105,15 @@ const claudeCode = Object.assign(limited, {
         : request.systemPrompt.includes("Handover")
           ? handover.startSession(request)
           : startLimited(request),
-  listModels: async () => [
-    { id: "fake-opus", name: "Fake Opus" },
-    { id: "fake-sonnet", name: "Fake Sonnet" },
-  ],
+  status: async () => ({
+    models: [
+      { id: "fake-opus", name: "Fake Opus" },
+      { id: "fake-sonnet", name: "Fake Sonnet" },
+    ],
+  }),
 });
 const copilot = Object.assign(new FakeHost([]), {
-  signInProblem: async () => "Copilot is not signed in. Run `gh auth login`.",
+  status: async () => ({ problem: "Copilot is not signed in. Run `gh auth login`.", models: [] }),
 });
 // The API Providers' model lists: Anthropic answers, Ollama is down.
 const lists = async (url: string | URL | Request) => {

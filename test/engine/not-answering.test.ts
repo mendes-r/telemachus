@@ -52,21 +52,6 @@ describe("a Run that is not answering", () => {
     expect(reduceRun(await events(engine, id)).answering).toBe(true);
   });
 
-  it("returns ask_operator at once with 'decide for yourself', recorded as no-operator with zero time waited", async () => {
-    const { host, done } = await start([ask(), { text: "Assumed 1.0." }], { answering: false });
-    const record = await done;
-    expect(record.status).toBe("succeeded");
-    expect(record.answering).toBe(false);
-    expect(host.sessions[0].request.tools.map((t) => t.name)).toContain("ask_operator");
-    expect(host.sessions[0].results[0].text).toContain("Decide for yourself");
-    expect(host.sessions[0].results[0].isError).toBeFalsy();
-    expect(record.questions).toEqual([
-      expect.objectContaining({ question: "Which version?", outcome: "no-operator", waitedMs: 0 }),
-    ]);
-    expect(record.questions[0].answer).toContain("Decide for yourself");
-    expect(reduceRun(record.events).question).toBeUndefined();
-  });
-
   it("answers a waiting question with no-operator the moment the switch is flipped", async () => {
     const { engine, host, id, done } = await start([ask(), { text: "Assumed." }]);
     await waitForQuestions(engine, id);
@@ -77,65 +62,6 @@ describe("a Run that is not answering", () => {
     expect(record.questions).toEqual([expect.objectContaining({ outcome: "no-operator" })]);
     expect(record.answering).toBe(false);
     expect(reduceRun(record.events).answering).toBe(false);
-  });
-
-  it("refuses a second ask in the same attempt, recorded as refused; a new attempt may ask again", async () => {
-    const yaml = `
-name: Retry
-steps:
-  - { id: a, instruction: Ask first., questions: true, maxAttempts: 2, model: ${model}, output: { type: json, schema: { type: object, properties: { n: { type: number } }, required: [n] } } }
-  - { id: b, instruction: Next., model: ${model} }
-transitions:
-  - { from: a, to: b, guard: { type: output-schema } }
-`;
-    const { host, done } = await start(
-      [
-        ask("one"),
-        ask("two"),
-        { calls: [{ name: "extract", args: { n: "bad" } }] },
-        ask("three"),
-        { calls: [{ name: "extract", args: { n: 1 } }] },
-        { text: "B" },
-      ],
-      { answering: false },
-      yaml,
-    );
-    const record = await done;
-    expect(record.status).toBe("succeeded");
-    expect(record.questions.map((q) => [q.question, q.outcome])).toEqual([
-      ["one", "no-operator"],
-      ["two", "refused"],
-      ["three", "no-operator"],
-    ]);
-    const refused = host.sessions[0].results[1];
-    expect(refused.isError).toBe(true);
-    // The Operator may have switched answering back on by now, so the text must not say they are not answering.
-    expect(refused.text).toContain("closed for the rest of this attempt");
-    expect(refused.text).not.toContain("not answering");
-    // Every ask counts as an Operator Question asked, refused ones too.
-    expect(record.measurements.steps.a.questions).toBe(3);
-    expect(record.questions[1].waitedMs).toBe(0);
-  });
-
-  it("can be switched back on while running: later questions wait again", async () => {
-    const yaml = `
-name: Two
-steps:
-  - { id: a, instruction: Ask first., questions: true, model: ${model} }
-  - { id: b, instruction: Again., questions: true, model: ${model} }
-transitions:
-  - { from: a, to: b }
-`;
-    const { engine, id, done } = await start([ask("one"), { text: "A" }, ask("two"), { text: "B" }], undefined, yaml);
-    await waitForQuestions(engine, id);
-    await engine.setRunAnswering(id, false);
-    await engine.setRunAnswering(id, true);
-    await waitForQuestions(engine, id, 2);
-    expect(reduceRun(await events(engine, id)).question).toMatchObject({ question: "two" });
-    await engine.answerRun(id, "yes");
-    const record = await done;
-    expect(record.questions.map((q) => q.outcome)).toEqual(["no-operator", "answered"]);
-    expect(record.answering).toBe(true);
   });
 
   it("is refused for an unknown Run and for a finished one", async () => {

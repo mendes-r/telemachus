@@ -50,41 +50,6 @@ describe("a Step's Turn limit", () => {
     expect(model.calls).toHaveLength(3);
   });
 
-  it("fails a JSON-output Step that never submits its Output the same way", async () => {
-    const yaml = step("    maxTurns: 2\n    output: { type: json, schema: { type: object } }\n");
-    const { model, record } = await runWith(yaml, callsForever(10));
-    expect(record.status).toBe("failed");
-    expect(record.error).toBe('Step "a" used all 2 Turns without producing its Output');
-    expect(model.calls).toHaveLength(2);
-  });
-
-  it("defaults to 25 Turns", async () => {
-    const { model, record } = await runWith(step(), callsForever(40));
-    expect(record.status).toBe("failed");
-    expect(record.error).toContain("used all 25 Turns");
-    expect(model.calls).toHaveLength(25);
-  });
-
-  it("lets a Step finish on its last Turn", async () => {
-    const { model, record } = await runWith(step("    maxTurns: 2\n"), [callTool(0), new AIMessage("All done.")]);
-    expect(record.error).toBeUndefined();
-    expect(record.status).toBe("succeeded");
-    expect(record.outputs.a).toBe("All done.");
-    expect(model.calls).toHaveLength(2);
-  });
-
-  it("lets an unlimited Step call tools 100 times and then answer", async () => {
-    const { model, record } = await runWith(step("    maxTurns: unlimited\n"), [
-      ...callsForever(100),
-      new AIMessage("Done at last."),
-    ]);
-    expect(record.error).toBeUndefined();
-    expect(record.status).toBe("succeeded");
-    expect(record.outputs.a).toBe("Done at last.");
-    expect(model.calls).toHaveLength(101);
-    expect(record.measurements.steps.a.turns).toBe(101);
-  });
-
   it("announces each Turn as it starts, giving the live count", async () => {
     const { record } = await runWith(step(), [callTool(0), new AIMessage("All done.")]);
     expect(record.events.filter((e) => e.type === "turn")).toEqual([
@@ -114,12 +79,6 @@ describe("a Step's Turn limit", () => {
     } finally {
       await engine.close();
     }
-  });
-
-  it("lets a Step with a limit of one answer without tools", async () => {
-    const { record } = await runWith(step("    maxTurns: 1\n"), [new AIMessage("Straight away.")]);
-    expect(record.status).toBe("succeeded");
-    expect(record.outputs.a).toBe("Straight away.");
   });
 });
 

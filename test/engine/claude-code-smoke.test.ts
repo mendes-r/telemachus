@@ -52,7 +52,7 @@ describe.skipIf(!enabled)("claude-code against the real Agent SDK", () => {
   afterAll(() => host.close?.());
 
   it("runs a text Step and a JSON Step end to end", { timeout: 300_000 }, async (context) => {
-    const problem = await host.signInProblem!();
+    const problem = (await host.status!()).problem;
     if (problem) context.skip(problem);
     const ws = createFixtureWorkspace({ "note.txt": "ithaca\n", ".telemachus/workflows/w.yaml": WORKFLOW });
     const engine = await openEngine({
@@ -84,7 +84,7 @@ describe.skipIf(!enabled)("claude-code against the real Agent SDK", () => {
     "holds an ask_operator call open for 5 minutes and finishes with the answer",
     { timeout: 900_000 },
     async (context) => {
-      const problem = await host.signInProblem!();
+      const problem = (await host.status!()).problem;
       if (problem) context.skip(problem);
       const ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": ASKING });
       const engine = await openEngine({

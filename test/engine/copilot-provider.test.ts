@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createCopilotHost, type CopilotHostOptions } from "../../src/engine/copilot-host.js";
 import { openEngine, type Engine } from "../../src/engine/index.js";
 import { fakeCopilot, reply, type Script } from "../support/fake-copilot.js";
+import { spyOnToolCalls } from "../support/spy-host.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 
 let ws: FixtureWorkspace;
@@ -27,9 +28,15 @@ interface Setup extends CopilotHostOptions {
   env?: Record<string, string>;
   hostEnv?: Record<string, string>;
   authenticated?: boolean;
+  /** Reports what the adapter asked of the engine about tool calls, as `reports`. */
+  spy?: boolean;
 }
 
-async function open(yaml: string, scripts: Script[], { env = {}, hostEnv, authenticated, ...options }: Setup = {}) {
+async function open(
+  yaml: string,
+  scripts: Script[],
+  { env = {}, hostEnv, authenticated, spy, ...options }: Setup = {},
+) {
   ws = createFixtureWorkspace({ "AGENTS.md": "Be kind.", ".telemachus/workflows/w.yaml": yaml });
   const copilot = fakeCopilot(scripts, { authenticated });
   const host = createCopilotHost({
@@ -39,15 +46,16 @@ async function open(yaml: string, scripts: Script[], { env = {}, hostEnv, authen
     baseDirectory: join(ws.dir, ".copilot-home"),
     ...options,
   });
+  const spied = spy ? spyOnToolCalls(host) : { host, reports: [] };
   engine = await openEngine({
     workspaceDir: ws.dir,
     env,
     chatModelFactory: () => {
       throw new Error("no chat model for a subscription Provider");
     },
-    hosts: { copilot: host },
+    hosts: { copilot: spied.host },
   });
-  return { engine, host, copilot };
+  return { engine, host, copilot, reports: spied.reports };
 }
 
 async function run(yaml: string, scripts: Script[], setup: Setup = {}) {
@@ -120,38 +128,31 @@ const toolRequests = (...names: string[]) => ({
 });
 
 describe("tools on Copilot", () => {
-  it("records a call to a tool or skill the Step was not offered", async () => {
-    const { record } = await run(step(), [
-      ({ emit }) => {
-        emit("assistant.turn_start", { turnId: "1" });
-        emit("assistant.message", toolRequests("bash", "load_skill"));
-        emit("session.idle");
-      },
-    ]);
-    expect(record.events.filter((e) => e.type === "tool-call")).toMatchObject([{ tool: "bash", refused: true }]);
-    expect(record.events.filter((e) => e.type === "skill-refused")).toMatchObject([{ skill: "secret" }]);
-  });
-
-  const yaml = step(
-    "    files: { write: true }\n    output: { type: json, schema: { type: object, properties: { n: { type: number } } } }\n",
-  );
-  for (const names of [
-    ["write_file", "extract"],
-    ["extract", "write_file"],
-  ])
-    it(`runs only extract of a reply that asks for ${names.join(" and ")}`, async () => {
-      const { record } = await run(yaml, [
+  it("announces a reply's tool calls under the reply's id, and forwards a call under it", async () => {
+    const { reports } = await run(
+      step("    files: { write: true }\n"),
+      [
         async ({ emit, call }) => {
           emit("assistant.turn_start", { turnId: "1" });
-          emit("assistant.message", toolRequests(...names));
-          for (const name of names) await call(name, name === "extract" ? { n: 1 } : { path: "f", content: "x" });
+          emit("assistant.message", toolRequests("write_file", "bash"));
+          await call("write_file", { path: "f", content: "x" });
           emit("session.idle");
         },
-      ]);
-      expect(record.error).toBeUndefined();
-      expect(JSON.parse(record.outputs.a)).toEqual({ n: 1 });
-      expect(record.events.filter((e) => e.type === "tool-call")).toEqual([]);
-    });
+      ],
+      { spy: true },
+    );
+    expect(reports).toEqual([
+      {
+        type: "replyCalls",
+        replyId: "m",
+        calls: [
+          { name: "write_file", callId: "c0" },
+          { name: "bash", callId: "c1" },
+        ],
+      },
+      { type: "callTool", name: "write_file", callId: "c0", replyId: "m" },
+    ]);
+  });
 });
 
 /** A model that keeps writing files until the session is aborted. */
@@ -269,7 +270,7 @@ describe("signing in to Copilot", () => {
     expect(entry.valid).toBe(false);
     expect(entry.issues).toEqual([
       {
-        rule: "provider-signed-out",
+        rule: "provider-unusable",
         step: "a",
         message:
           'Step "a" uses Provider "copilot": Copilot is not signed in. Run `gh auth login`, or sign in to Copilot with `copilot login`.',
@@ -292,10 +293,10 @@ describe("signing in to Copilot", () => {
       ghToken: async () => undefined,
       signInTimeoutMs: 20,
     });
-    expect(await host.signInProblem!()).toContain("Checking failed: timed out");
+    expect((await host.status!()).problem).toContain("Checking failed: timed out");
     await expect.poll(() => copilot.stopped).toBe(1);
     hang = false;
-    expect(await host.signInProblem!()).toBeUndefined();
+    expect((await host.status!()).problem).toBeUndefined();
   });
 
   it("lists Copilot's own model ids, leaving out disabled ones and auto", async () => {
@@ -305,15 +306,20 @@ describe("signing in to Copilot", () => {
       { id: "gpt-5", name: "GPT-5", policy: { state: "enabled" } },
       { id: "off", name: "Off", policy: { state: "disabled" } },
     ];
-    expect(await host.listModels!()).toEqual([{ id: "gpt-5", name: "GPT-5" }]);
+    expect((await host.status!()).models).toEqual([{ id: "gpt-5", name: "GPT-5" }]);
   });
 });
 
 describe("an Eval judged on Copilot", () => {
   it("records its score", async () => {
     const yaml = step(`    evals:\n      - { id: tidy, type: judge, rubric: Is it tidy?, model: ${model} }\n`);
-    const { copilot, record } = await run(yaml, [reply("Done."), reply('{"score": 0.5}')]);
-    expect(record.scores.a).toEqual([{ id: "tidy", score: 0.5 }]);
+    const usage = { inputTokens: 30, outputTokens: 5, copilotUsage: { totalNanoAiu: 2e9 } };
+    const { copilot, record } = await run(yaml, [reply("Done."), reply('{"score": 0.5}', usage)]);
+    expect(record.scores.a).toMatchObject([{ id: "tidy", score: 0.5 }]);
+    expect(record.scores.a[0]).toMatchObject({
+      usage: { inputTokens: 30, outputTokens: 5, credits: 2 },
+      cost: { costUsd: 0, estimatedCostUsd: 0, credits: 2 },
+    });
     expect(copilot.sessions[1].config.tools).toEqual([]);
     expect(copilot.sessions[1].prompts[0]).toContain("Is it tidy?");
   });

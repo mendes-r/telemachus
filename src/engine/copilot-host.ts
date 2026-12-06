@@ -7,7 +7,7 @@ import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { BEGIN_MESSAGE, LimitReachedError, NOT_RUN, type HostAdapter, type SessionRequest } from "./host.js";
+import { BEGIN_MESSAGE, LimitReachedError, type HostAdapter, type SessionRequest } from "./host.js";
 import { loadOptionalSdk, SdkMissingError } from "./optional-sdk.js";
 import type { Env } from "./providers.js";
 
@@ -115,8 +115,9 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
     await (await running?.catch(() => undefined))?.stop();
   };
 
-  return {
-    async signInProblem() {
+  /** Why the login can't be used, if it can't. */
+  const signInProblem = async (): Promise<string | undefined> => {
+    {
       let timer: NodeJS.Timeout | undefined;
       const timeout = new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error("timed out")), signInTimeoutMs);
@@ -135,24 +136,31 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
       } finally {
         clearTimeout(timer);
       }
-    },
+    }
+  };
 
-    async listModels() {
-      const models = await (await client()).listModels();
-      return models
-        .filter((m) => m.id !== "auto" && m.policy?.state !== "disabled")
-        .map(({ id, name }) => ({ id, name }));
+  return {
+    async status() {
+      const problem = await signInProblem();
+      if (problem) return { problem, models: [] };
+      // A list that can't be had leaves the name to be typed.
+      const models = await (await client()).listModels().catch(() => []);
+      return {
+        models: models
+          .filter((m) => m.id !== "auto" && m.policy?.state !== "disabled")
+          .map(({ id, name }) => ({ id, name })),
+      };
     },
 
     async startSession(request) {
       if (request.model === "auto")
         throw new Error('Copilot model "auto" would let Copilot choose the model: name one instead');
       const runtime = await client();
-      /** Calls of a reply that submits the Output, other than the one that does. */
-      const skipped = new Set<string>();
+      /** The reply each tool call was asked for in. */
+      const replyOf = new Map<string, string>();
       let session: CopilotSessionLike | undefined;
       const stopLoop = () => void session?.abort().catch(() => {});
-      session = await runtime.createSession(sessionConfig(request, skipped, stopLoop));
+      session = await runtime.createSession(sessionConfig(request, replyOf, stopLoop));
       const open = session;
       const close = async () => {
         await open.disconnect();
@@ -165,14 +173,14 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
         await close().catch(() => {});
         throw e;
       }
-      return { send: (messages) => send(open, request, skipped, messages), close };
+      return { send: (messages) => send(open, request, replyOf, messages), close };
     },
 
     close: stop,
   };
 }
 
-function sessionConfig(request: SessionRequest, skipped: Set<string>, stopLoop: () => void): SessionConfig {
+function sessionConfig(request: SessionRequest, replyOf: Map<string, string>, stopLoop: () => void): SessionConfig {
   return {
     clientName: "telemachus",
     model: request.model,
@@ -197,9 +205,7 @@ function sessionConfig(request: SessionRequest, skipped: Set<string>, stopLoop: 
       overridesBuiltInTool: true,
       isTerminal: t.endsStep ?? false,
       async handler(args, invocation) {
-        const result = skipped.has(invocation.toolCallId)
-          ? NOT_RUN
-          : await request.callTool(t.name, args, invocation.toolCallId);
+        const result = await request.callTool(t.name, args, invocation.toolCallId, replyOf.get(invocation.toolCallId));
         // A terminal tool stops the loop by itself; anything else that ends the Step has to be stopped.
         if (result.endsStep && !t.endsStep) stopLoop();
         return { textResultForLlm: result.text, resultType: result.isError ? "failure" : "success" };
@@ -212,11 +218,9 @@ function sessionConfig(request: SessionRequest, skipped: Set<string>, stopLoop: 
 function send(
   session: CopilotSessionLike,
   request: SessionRequest,
-  skipped: Set<string>,
+  replyOf: Map<string, string>,
   messages: string[],
 ): Promise<string> {
-  const offered = new Set(request.tools.map((t) => t.name));
-  const ending = new Set(request.tools.filter((t) => t.endsStep).map((t) => t.name));
   if (request.signal.aborted) return Promise.resolve("");
   return new Promise((resolve, reject) => {
     let text = "";
@@ -258,15 +262,13 @@ function send(
           request.replyEnded();
           // The reply names its tool calls before any of them runs.
           const calls = event.data.toolRequests ?? [];
-          const final = calls.find((c) => ending.has(c.name));
-          for (const call of calls) {
-            if (final) {
-              if (call !== final) skipped.add(call.toolCallId);
-            } else if (!offered.has(call.name)) {
-              // The runtime rejects a tool it was not given by itself; this records the refusal as on any Provider.
-              // It rejects only for a cancelled Run, which the abort signal already handles.
-              void request.callTool(call.name, call.arguments ?? {}, call.toolCallId).catch(() => {});
-            }
+          if (calls.length > 0) {
+            const replyId = event.data.messageId;
+            for (const call of calls) replyOf.set(call.toolCallId, replyId);
+            request.replyCalls(
+              replyId,
+              calls.map((c) => ({ name: c.name, callId: c.toolCallId, args: c.arguments ?? {} })),
+            );
           }
           break;
         }

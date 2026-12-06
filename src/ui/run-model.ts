@@ -75,9 +75,17 @@ export function reduceRun(events: RunEvent[]): RunModel {
   const beforePause = lastPause > 0 ? events[lastPause - 1] : undefined;
   const pending = paused && beforePause?.type === "approval-requested" ? beforePause : undefined;
 
-  // Questions are answered in the order they were asked, so the next one not yet closed is the one waited on.
-  const closed = events.filter((e) => e.type === "question-answered").length;
-  const question = finished ? undefined : events.filter((e) => e.type === "question-asked")[closed];
+  // The question waited on is the first one asked and not yet closed, found by id. A Run record saved before
+  // questions had ids pairs them by order instead: its Nth answer closes its Nth question.
+  const answered = events.filter((e) => e.type === "question-answered");
+  const closedIds = new Set(answered.flatMap((e) => (e.questionId ? [e.questionId] : [])));
+  const closedWithoutId = answered.filter((e) => !e.questionId).length;
+  const asked = events.filter((e) => e.type === "question-asked");
+  const open = [
+    ...asked.filter((e) => !e.questionId).slice(closedWithoutId),
+    ...asked.filter((e) => e.questionId && !closedIds.has(e.questionId)),
+  ];
+  const question = finished ? undefined : open[0];
 
   // The path taken: one entry per visit, so a Step reached again by a loop appears again.
   const visits: Visit[] = [];

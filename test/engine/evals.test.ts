@@ -51,7 +51,7 @@ it("scores a Step with an LLM judge and records the score with the Run", async (
   const record = await (await (await engine).startRun("summarise", {})).done;
 
   expect(record.status).toBe("succeeded");
-  expect(record.scores.write).toEqual([{ id: "concise", score: 0.8, reason: "Short and clear." }]);
+  expect(record.scores.write).toMatchObject([{ id: "concise", score: 0.8, reason: "Short and clear." }]);
   const prompt = judge.calls[0].messages.map((m) => String(m.content)).join("\n");
   expect(prompt).toContain("Is the summary concise?");
   expect(prompt).toContain("A summary.");
@@ -64,7 +64,8 @@ it("records an Eval that cannot run as an error and still completes the Run", as
 
   expect(record.status).toBe("succeeded");
   expect(record.outputs.polish).toBe("Polished.");
-  expect(record.scores.write).toEqual([{ id: "concise", error: "judge unavailable" }]);
+  expect(record.scores.write).toMatchObject([{ id: "concise", error: "judge unavailable" }]);
+  expect(record.scores.write[0].usage).toEqual({ inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, credits: 0 });
 });
 
 it("records an unparseable judge verdict as an error", async () => {
@@ -138,4 +139,62 @@ it("rejects a Workflow whose judge Eval has no rubric", async () => {
   const { engine } = setup([], bad);
   const entry = (await (await engine).workflows()).find((w) => w.id === "summarise");
   expect(entry).toMatchObject({ valid: false });
+});
+
+it("records an API judge's usage and its money cost, and counts them once in the Step's Measure", async () => {
+  ws = createFixtureWorkspace({ ".telemachus/workflows/summarise.yaml": WORKFLOW });
+  const usage = (i: number, o: number) => ({ input_tokens: i, output_tokens: o, total_tokens: i + o });
+  const writer = new ScriptedChatModel([
+    new AIMessage({ content: "A summary.", usage_metadata: usage(100, 10) }),
+    new AIMessage("Polished."),
+  ]);
+  const judge = new ScriptedChatModel([new AIMessage({ content: '{"score": 1}', usage_metadata: usage(2000, 500) })]);
+  const engine = await openEngine({
+    workspaceDir: ws.dir,
+    env: { ANTHROPIC_API_KEY: "k" },
+    chatModelFactory: (spec) => (spec.model === "judge" ? judge : writer),
+    pricing: {
+      judge: { inputPerMTok: 1_000_000, outputPerMTok: 2_000_000 },
+      writer: { inputPerMTok: 0, outputPerMTok: 0 },
+    },
+  });
+  try {
+    const record = await (await engine.startRun("summarise", {})).done;
+    expect(record.scores.write[0]).toMatchObject({
+      usage: { inputTokens: 2000, outputTokens: 500 },
+      turns: 1,
+      cost: { costUsd: 3000, estimatedCostUsd: 0, credits: 0 },
+    });
+    expect(record.measurements.steps.write).toMatchObject({ inputTokens: 2100, outputTokens: 510, turns: 2 });
+  } finally {
+    await engine.close();
+  }
+});
+
+it("gives a judge chat spans under its Step's span", async () => {
+  ws = createFixtureWorkspace({ ".telemachus/workflows/summarise.yaml": WORKFLOW });
+  const exporter = new InMemorySpanExporter();
+  const engine = await openEngine({
+    workspaceDir: ws.dir,
+    env: { ANTHROPIC_API_KEY: "k" },
+    chatModelFactory: (spec) =>
+      new ScriptedChatModel(
+        spec.model === "judge" ? [new AIMessage('{"score": 1}')] : [new AIMessage("x"), new AIMessage("y")],
+      ),
+    tracerProvider: new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] }),
+  });
+  try {
+    await (
+      await engine.startRun("summarise", {})
+    ).done;
+    const spans = exporter.getFinishedSpans();
+    const step = spans.find((s) => s.name === "invoke_agent write")!;
+    const chats = spans.filter((s) => s.name === "chat judge");
+    expect(chats).toHaveLength(1);
+    expect(chats[0].parentSpanContext?.spanId).toBe(step.spanContext().spanId);
+    // The judge's Turn is not the Step's Turn.
+    expect(step.attributes["telemachus.turns"]).toBe(1);
+  } finally {
+    await engine.close();
+  }
 });
