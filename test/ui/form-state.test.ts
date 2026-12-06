@@ -13,9 +13,13 @@ import {
   patchStep,
   removeEval,
   removeInput,
+  removeShell,
+  removeSkill,
   renameStep,
   setFiles,
   setGuard,
+  setQuestions,
+  setUnlimitedTurns,
   stepIdProblem,
   toggleMcpTool,
   toggleRead,
@@ -59,6 +63,23 @@ describe("Step panel state", () => {
     expect(stepA(w).files).toEqual({ write: false, paths: ["**"] });
     w = setFiles(w, "a", undefined);
     expect(stepA(w).files).toBeUndefined();
+  });
+
+  it("toggles a Step's Turn limit to unlimited and back to the default", () => {
+    let w = setUnlimitedTurns(wf(), "a", true);
+    expect(stepA(w).maxTurns).toBe("unlimited");
+    w = setUnlimitedTurns(w, "a", false);
+    expect(stepA(w).maxTurns).toBe(25);
+  });
+
+  it("turns Operator Questions on and off for a Step, leaving the rest of it unchanged", () => {
+    const before = stepA(wf());
+    let w = setQuestions(wf(), "a", true);
+    expect(stepA(w)).toEqual({ ...before, questions: true });
+    expect(w.steps[1]).toEqual(wf().steps[1]);
+    w = setQuestions(w, "a", false);
+    expect(stepA(w)).toEqual(before);
+    expect("questions" in stepA(w)).toBe(false);
   });
 
   it("parses a JSON schema text, reporting invalid JSON", () => {
@@ -174,5 +195,26 @@ describe("addResource", () => {
   it("grants a dropped tool", () => {
     const next = addResource(wf, "step-1", { kind: "tool", server: "a", tool: "b" });
     expect(next.steps[0]!.mcpTools).toEqual([{ server: "a", tool: "b" }]);
+  });
+
+  it("declares a dropped skill as Available when dropped there, moving it if it was Required", () => {
+    const required = addResource(wf, "step-1", { kind: "skill", name: "s" });
+    const moved = addResource(required, "step-1", { kind: "skill", name: "s" }, "available");
+    expect(moved.steps[0]!.skills).toEqual({ required: [], available: ["s"] });
+    expect(removeSkill(moved, "step-1", "s").steps[0]!.skills).toEqual({ required: [], available: [] });
+  });
+
+  it("grants dropped file tools with their access, keeping the path patterns", () => {
+    const read = addResource(wf, "step-1", { kind: "files", write: false });
+    expect(read.steps[0]!.files).toEqual({ write: false, paths: ["**"] });
+    const narrowed = setFiles(read, "step-1", { write: false, paths: ["docs/**"] });
+    const write = addResource(narrowed, "step-1", { kind: "files", write: true });
+    expect(write.steps[0]!.files).toEqual({ write: true, paths: ["docs/**"] });
+  });
+
+  it("grants and removes the Shell tool", () => {
+    const shell = addResource(wf, "step-1", { kind: "shell" });
+    expect(shell.steps[0]!.shell).toBe(true);
+    expect("shell" in removeShell(shell, "step-1").steps[0]!).toBe(false);
   });
 });

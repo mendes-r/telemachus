@@ -9,8 +9,13 @@ const measure = (n: number) => ({
   inputTokens: n,
   outputTokens: n * 2,
   costUsd: n / 100,
+  estimatedCostUsd: 0,
   latencyMs: n * 10,
   attempts: 1,
+  turns: n,
+  credits: 0,
+  questions: n,
+  waitedMs: n * 5,
 });
 const started = (step: string): RunEvent => ({ type: "step-started", step });
 const output = (step: string, text: string): RunEvent => ({ type: "step-output", step, output: text });
@@ -56,6 +61,35 @@ describe("reduceRun", () => {
       ["b", "done", "B"],
     ]);
     expect(model.stepStatus).toEqual({ a: "succeeded", b: "succeeded" });
+  });
+
+  it("shows the live Turn count of the active Step, starting over on its next attempt", () => {
+    const turn = (n: number): RunEvent => ({ type: "turn", step: "a", turn: n });
+    const events: RunEvent[] = [started("a"), turn(1), turn(2), turn(3)];
+    expect(reduceRun(events).visits).toEqual([{ id: "a", visit: 1, state: "active", turn: 3 }]);
+    expect(reduceRun([...events, turn(1)]).visits[0].turn).toBe(1);
+  });
+
+  it("shows a Step the Operator rejected as active again, with its Turn count", () => {
+    const model = reduceRun([
+      started("draft"),
+      output("draft", "v1"),
+      requested("draft", "v1"),
+      paused("draft"),
+      decided("draft", "rejected", "Too long"),
+      { type: "turn", step: "draft", turn: 1 },
+    ]);
+    expect(model.visits[0]).toMatchObject({ state: "active", turn: 1 });
+    expect(model.stepStatus).toEqual({ draft: "running" });
+  });
+
+  it("sums the Turns of the measured Steps", () => {
+    const measured = (step: string, n: number): RunEvent => ({ type: "step-measured", step, measure: measure(n) });
+    expect(runDetails(reduceRun([measured("a", 2), measured("b", 5)]), null).total.turns).toBe(7);
+    expect(runDetails(reduceRun([measured("a", 2), measured("b", 5)]), null).total).toMatchObject({
+      questions: 7,
+      waitedMs: 35,
+    });
   });
 
   it("counts a Step reached again by a loop as another visit", () => {
@@ -181,7 +215,17 @@ describe("runDetails", () => {
     { type: "activity", step: "b", text: "World" },
     { type: "attempt-failed", step: "b", attempt: 1, maxAttempts: 2, errors: ["bad"], output: "x" },
     { type: "step-measured", step: "b", measure: measure(2) },
-    { type: "step-scored", step: "b", result: { id: "tone", score: 0.5 } },
+    {
+      type: "step-scored",
+      step: "b",
+      result: {
+        id: "tone",
+        score: 0.5,
+        usage: { inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, credits: 0 },
+        turns: 0,
+        cost: { costUsd: 0, estimatedCostUsd: 0, credits: 0 },
+      },
+    },
     output("b", "B"),
     finished("succeeded"),
   ];
@@ -192,7 +236,18 @@ describe("runDetails", () => {
     expect(d.activity).toBe("HelloWorld");
     expect(d.visits.map((v) => v.id)).toEqual(["a", "b"]);
     expect(d.measured).toHaveLength(2);
-    expect(d.total).toEqual({ inputTokens: 3, outputTokens: 6, costUsd: 0.03, latencyMs: 30, attempts: 2 });
+    expect(d.total).toEqual({
+      inputTokens: 3,
+      outputTokens: 6,
+      costUsd: 0.03,
+      estimatedCostUsd: 0,
+      latencyMs: 30,
+      attempts: 2,
+      turns: 3,
+      credits: 0,
+      questions: 3,
+      waitedMs: 15,
+    });
     expect(d.failedAttempts).toHaveLength(1);
     expect(d.scores).toHaveLength(1);
     expect(d.skillsLoaded).toHaveLength(1);
@@ -297,5 +352,43 @@ transitions:
     const model = reduceRun((await engine.getRun(paused.id))!.events);
     expect(cancelled.status).toBe("cancelled");
     expect(model).toMatchObject({ phase: "finished", status: cancelled.status, paused: undefined, pending: undefined });
+  });
+});
+
+describe("the question a Step is waiting on", () => {
+  const asked = (question: string, questionId?: string): RunEvent => ({
+    type: "question-asked",
+    step: "a",
+    attempt: 1,
+    question,
+    askedAt: "2026-01-01T00:00:00.000Z",
+    ...(questionId ? { questionId } : {}),
+  });
+  const answered = (question: string, questionId?: string): RunEvent => ({
+    type: "question-answered",
+    step: "a",
+    attempt: 1,
+    question,
+    answer: "x",
+    outcome: "answered",
+    askedAt: "2026-01-01T00:00:00.000Z",
+    waitedMs: 1,
+    ...(questionId ? { questionId } : {}),
+  });
+
+  it("is found by id, whatever order the questions were closed in", () => {
+    const two = [started("a"), asked("One?", "q1"), asked("Two?", "q2")];
+    expect(reduceRun([...two, answered("One?", "q1")]).question).toMatchObject({ question: "Two?" });
+    expect(reduceRun([...two, answered("Two?", "q2")]).question).toMatchObject({ question: "One?" });
+  });
+
+  it("is none once every question is closed", () => {
+    expect(reduceRun([started("a"), asked("One?", "q1"), answered("One?", "q1")]).question).toBeUndefined();
+  });
+
+  it("is still paired by order in a Run record saved before questions had ids", () => {
+    const events = [started("a"), asked("One?"), answered("One?"), asked("Two?")];
+    expect(reduceRun(events).question).toMatchObject({ question: "Two?" });
+    expect(reduceRun([...events, answered("Two?")]).question).toBeUndefined();
   });
 });

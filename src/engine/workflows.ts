@@ -81,6 +81,7 @@ export function toFileForm(wf: Workflow): Record<string, unknown> {
     out.model = s.model.provider === "anthropic" ? { name: s.model.name } : s.model;
     if (s.files) out.files = s.files;
     if (s.shell) out.shell = true;
+    if (s.questions) out.questions = true;
     if (s.skills.required.length || s.skills.available.length) out.skills = s.skills;
     if (s.mcpTools.length) out.mcpTools = s.mcpTools;
     if (s.reads.length) out.reads = s.reads;

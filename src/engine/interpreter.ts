@@ -1,7 +1,5 @@
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { HumanMessage, SystemMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
-import { tool, type StructuredToolInterface } from "@langchain/core/tools";
-import { concat } from "@langchain/core/utils/stream";
+import type { StructuredToolInterface } from "@langchain/core/tools";
+import { toJsonSchema } from "@langchain/core/utils/json_schema";
 import { z } from "zod";
 import {
   Annotation,
@@ -13,13 +11,22 @@ import {
   type BaseCheckpointSaver,
 } from "@langchain/langgraph";
 import { isSpanContextValid, type Span } from "@opentelemetry/api";
-import { costUsd, type Pricing } from "./measurements.js";
+import type { Cost, Usage } from "./provider-catalog.js";
 import { createFileTools } from "./file-tools.js";
 import { createShellTool } from "./shell-tool.js";
+import type { HostAdapter, HostUsage, ToolResult } from "./host.js";
+import { runTurns, type TurnTool } from "./turn-loop.js";
+import {
+  ASKING_PARAGRAPH,
+  NO_OPERATOR_LINE,
+  type AttemptQuestions,
+  type OperatorAnswer,
+  type OperatorQuestions,
+} from "./operator-questions.js";
 import type { RunEvent } from "./runs.js";
 import { runEvals } from "./scoring.js";
-import { fail, setUsage, type Telemetry } from "./telemetry.js";
-import type { Step, Workflow } from "./workflow-schema.js";
+import { fail, setTurns, setUsage, type Telemetry } from "./telemetry.js";
+import { type Step, type Workflow } from "./workflow-schema.js";
 
 export interface SkillDef {
   name: string;
@@ -40,21 +47,32 @@ export interface StepContext {
   upstream?: { step: string; output: string }[];
   /** Why this Step's previous attempt was rejected by its Guard. */
   feedback?: { output: string; errors: string[]; operatorComment?: string };
+  /** Questions the Operator already answered in earlier attempts of this visit; told to the Step so it need not ask again. */
+  answers?: OperatorAnswer[];
   /** Span for the Step; model calls and tool calls become children of it. */
   trace?: { telemetry: Telemetry; span: Span };
   /** Built-in file tools the Step is granted; the only built-in tools it is offered. */
   fileTools?: StructuredToolInterface[];
+  /** Aborted when the Run is cancelled: the Step makes no further model or tool calls. */
+  signal?: AbortSignal;
+  /** Absolute path of the Run's worktree. */
+  cwd: string;
   /** Targets of the Step's outgoing Transitions when there is more than one; `next` must be one of them. */
   branches?: string[];
+  /** Present only for a Step that may ask: the attempt's `ask_operator` tool. */
+  questions?: AttemptQuestions;
 }
 
+/** The adapter that runs the model loop for a Step or an Eval judge. */
+export type HostFor = (spec: { provider: string; model: string }) => HostAdapter;
+
 export interface InterpreterDeps {
-  chatModelFactory: (spec: { provider: string; model: string }) => BaseChatModel;
+  hostFor: HostFor;
   workspaceContext: StepContext["workspaceContext"];
   skills: SkillDef[];
   runInputs: Record<string, string | number | boolean>;
   toolsFor?(step: Step): StructuredToolInterface[];
-  pricing: Pricing;
+  costOf(spec: { provider: string; model: string }, usage: Usage): Cost;
   telemetry: Telemetry;
   runSpan: Span;
   runId: string;
@@ -65,6 +83,10 @@ export interface InterpreterDeps {
   emit(event: RunEvent): void;
   /** Where graph state (including retry and pause state) is checkpointed. In memory for now. */
   checkpointer?: BaseCheckpointSaver;
+  /** Aborted when the Run is cancelled. */
+  signal?: AbortSignal;
+  /** The Run's Operator Questions. Without it no Step can ask. */
+  questions?: OperatorQuestions;
 }
 
 /** Validation errors of a JSON Output against the schema its Step declares; empty when valid. */
@@ -95,15 +117,29 @@ function outputSchema(step: Step, branches?: string[]) {
   };
 }
 
-const chunkText = (content: unknown): string => {
-  if (typeof content === "string") return content;
-  if (Array.isArray(content))
-    return content.map((p) => (typeof p === "string" ? p : ((p as { text?: string }).text ?? ""))).join("");
-  return "";
-};
+/** The subscription limit that interrupted a Step. */
+export interface LimitHit {
+  reason: string;
+  resetsAt?: string;
+}
 
-/** Step runner: builds the Step's context, runs the model (and its skill-loading tool calls), and returns the Step's Output. */
-export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel, emit: (e: RunEvent) => void) {
+const jsonSchemaOf = (schema: unknown) => toJsonSchema(schema as never) as Record<string, unknown>;
+
+/**
+ * Step runner: builds the Step's prompt and tools, has the host run the model loop, counts its Turns and returns the
+ * Step's Output. `limit` is set, and the Output empty, when the subscription limit interrupted the Step.
+ */
+export async function runStep(
+  step: Step,
+  ctx: StepContext,
+  host: HostAdapter,
+  emit: (e: RunEvent) => void,
+): Promise<{
+  output: string;
+  usage: Required<HostUsage>;
+  turns: number;
+  limit?: LimitHit;
+}> {
   const inventory = new Map<string, SkillDef>();
   for (const s of ctx.skills ?? []) if (!inventory.has(s.name)) inventory.set(s.name, s);
   const find = (names: string[]) => names.flatMap((n) => inventory.get(n) ?? []);
@@ -118,166 +154,145 @@ export async function runStep(step: Step, ctx: StepContext, model: BaseChatModel
     requiredText && `# Required Skills\n${requiredText}`,
     availableText &&
       `# Available Skills\nLoad one with the load_skill tool when it would help. No other skills can be loaded.\n${availableText}`,
+    ctx.questions && ASKING_PARAGRAPH,
     `# Your instruction\n${step.instruction}`,
+    !ctx.questions && NO_OPERATOR_LINE,
   ]
     .filter(Boolean)
     .join("\n\n");
   for (const k of required) emit({ type: "skill-loaded", step: step.id, skill: k.name, how: "required" });
 
-  const messages: BaseMessage[] = [new SystemMessage(system)];
+  const opening: string[] = [];
   if (ctx.runInputs && Object.keys(ctx.runInputs).length > 0) {
-    messages.push(
-      new HumanMessage(
-        `Run Inputs:\n${Object.entries(ctx.runInputs)
-          .map(([k, v]) => `${k}: ${v}`)
-          .join("\n")}`,
-      ),
+    opening.push(
+      `Run Inputs:\n${Object.entries(ctx.runInputs)
+        .map(([k, v]) => `${k}: ${v}`)
+        .join("\n")}`,
     );
   }
   if (ctx.upstream && ctx.upstream.length > 0) {
-    messages.push(new HumanMessage(ctx.upstream.map((u) => `Output of Step "${u.step}":\n${u.output}`).join("\n\n")));
+    opening.push(ctx.upstream.map((u) => `Output of Step "${u.step}":\n${u.output}`).join("\n\n"));
   }
-
-  const loadSkill = tool(async () => "", {
-    name: "load_skill",
-    description: "Load one of this Step's Available Skills by name.",
-    schema: z.object({ name: z.string() }),
-  });
-  const mcpTools = new Map((ctx.tools ?? []).map((t) => [t.name, t]));
-  const fileTools = new Map((ctx.fileTools ?? []).map((t) => [t.name, t]));
-  // A JSON-output Step answers by calling `extract`, a tool whose arguments are the Output schema,
-  // so it can use its declared tools first and its real token usage is reported like any other Step's.
-  const extractTool =
-    step.output.type === "json"
-      ? tool(async () => "", {
-          name: EXTRACT_TOOL,
-          description: "Submit this Step's final Output. Call it once, when you are done.",
-          schema: outputSchema(step, ctx.branches) as Parameters<typeof tool>[1]["schema"],
-        })
-      : undefined;
-  const offeredTools = [
-    ...(available.length > 0 ? [loadSkill] : []),
-    ...mcpTools.values(),
-    ...fileTools.values(),
-    ...(extractTool ? [extractTool] : []),
-  ];
-  const callable =
-    offeredTools.length > 0
-      ? (model as BaseChatModel & { bindTools: (t: unknown[]) => BaseChatModel }).bindTools(offeredTools)
-      : model;
+  if (ctx.answers && ctx.answers.length > 0)
+    opening.push(
+      `Earlier in this Step, you asked the Operator and were told:\n${ctx.answers.map((a) => `Question: ${a.question}\nAnswer: ${a.answer}`).join("\n\n")}`,
+    );
   if (ctx.feedback?.operatorComment !== undefined)
-    messages.push(
-      new HumanMessage(
-        `The Operator rejected your previous Output with this comment:\n${ctx.feedback.operatorComment}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a new Output that addresses the comment.`,
-      ),
+    opening.push(
+      `The Operator rejected your previous Output with this comment:\n${ctx.feedback.operatorComment}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a new Output that addresses the comment.`,
     );
   else if (ctx.feedback)
-    messages.push(
-      new HumanMessage(
-        `Your previous Output failed validation against this Step's Output schema:\n${ctx.feedback.errors.map((e) => `- ${e}`).join("\n")}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a corrected Output.`,
-      ),
+    opening.push(
+      `Your previous Output failed validation against this Step's Output schema:\n${ctx.feedback.errors.map((e) => `- ${e}`).join("\n")}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a corrected Output.`,
     );
+
+  const traced = <T>(name: string, id: string | undefined, fn: (span?: Span) => Promise<T>) =>
+    ctx.trace ? ctx.trace.telemetry.toolCall(ctx.trace.span, { name, id }, fn) : fn();
+
+  /** A declared MCP, file or shell tool: its call is traced and recorded. */
+  const declared = (t: StructuredToolInterface): TurnTool => ({
+    name: t.name,
+    description: t.description,
+    inputSchema: jsonSchemaOf(t.schema),
+    async run(args, callId) {
+      let isError = false;
+      const text = await traced(t.name, callId, async () => {
+        try {
+          return String(await t.invoke(args as never));
+        } catch (e) {
+          isError = true;
+          return `Tool error: ${e instanceof Error ? e.message : String(e)}`;
+        }
+      });
+      emit({ type: "tool-call", step: step.id, tool: t.name, args, result: text });
+      return { text, ...(isError ? { isError } : {}) };
+    },
+  });
+
   const loaded = new Set<string>();
-  let output = "";
-  let answered = false;
-  const usage = { inputTokens: 0, outputTokens: 0 };
-  // A Turn is one model call and the tool calls it asked for. The Step has `maxTurns` of them to produce its Output.
-  for (let turn = 0; turn < step.maxTurns; turn++) {
-    let reply: any;
-    let text = "";
-    const chat = ctx.trace?.telemetry.chatSpan(ctx.trace.span, step.model);
-    try {
-      for await (const chunk of await callable.stream(messages)) {
-        reply = reply === undefined ? chunk : concat(reply, chunk);
-        const delta = chunkText(chunk.content);
-        if (!delta) continue;
-        text += delta;
-        emit({ type: "activity", step: step.id, text: delta });
-      }
-    } catch (e) {
-      if (chat) fail(chat, e);
-      throw e;
-    } finally {
-      const turnUsage = {
-        inputTokens: reply?.usage_metadata?.input_tokens ?? 0,
-        outputTokens: reply?.usage_metadata?.output_tokens ?? 0,
-      };
-      usage.inputTokens += turnUsage.inputTokens;
-      usage.outputTokens += turnUsage.outputTokens;
-      if (chat) {
-        setUsage(chat, turnUsage);
-        chat.end();
-      }
-    }
-    const calls: { name: string; args: { name?: unknown }; id?: string }[] = reply?.tool_calls ?? [];
-    const extracted = extractTool ? calls.find((c) => c.name === EXTRACT_TOOL) : undefined;
-    if (extracted) {
-      output = JSON.stringify(extracted.args, null, 2);
-      emit({ type: "activity", step: step.id, text: output });
-      return { output, usage };
-    }
-    if (calls.length === 0) {
-      if (!extractTool) {
-        output = text;
-        answered = true;
-        break;
-      }
-      messages.push(
-        reply as BaseMessage,
-        new HumanMessage(`Submit your final Output by calling the ${EXTRACT_TOOL} tool.`),
-      );
-      continue;
-    }
-    messages.push(reply as BaseMessage);
-    for (const call of calls) {
-      const mcpTool = mcpTools.get(call.name) ?? fileTools.get(call.name);
-      if (mcpTool) {
-        const invoke = async () => {
-          try {
-            return String(await mcpTool.invoke(call.args));
-          } catch (e) {
-            return `Tool error: ${e instanceof Error ? e.message : String(e)}`;
-          }
-        };
-        const result = ctx.trace
-          ? await ctx.trace.telemetry.toolCall(ctx.trace.span, { name: call.name, id: call.id }, invoke)
-          : await invoke();
-        emit({ type: "tool-call", step: step.id, tool: call.name, args: call.args, result });
-        messages.push(new ToolMessage({ content: result, tool_call_id: call.id ?? call.name, name: call.name }));
-        continue;
-      }
-      if (call.name !== "load_skill") {
-        // Enforcement lives here, not in the prompt: a tool the Step did not declare is never run.
-        const result = `Tool "${call.name}" is not available to this Step. Available tools: ${offeredTools.map((t) => t.name).join(", ") || "none"}.`;
-        emit({ type: "tool-call", step: step.id, tool: call.name, args: call.args, result, refused: true });
-        messages.push(new ToolMessage({ content: result, tool_call_id: call.id ?? call.name, name: call.name }));
-        continue;
-      }
-      const wanted = String(call.args?.name ?? "");
+  const loadSkill: TurnTool = {
+    name: "load_skill",
+    description: "Load one of this Step's Available Skills by name.",
+    inputSchema: jsonSchemaOf(z.object({ name: z.string() })),
+    run(args, callId) {
+      const wanted = String((args as { name?: unknown } | undefined)?.name ?? "");
       const skill = available.find((k) => k.name === wanted);
-      const execute = async () => {
-        let result: string;
+      return traced("load_skill", callId, async (): Promise<ToolResult> => {
         if (!skill) {
           emit({ type: "skill-refused", step: step.id, skill: wanted });
-          result = `Skill "${wanted}" is not available in this Step.`;
-        } else {
-          if (!loaded.has(skill.name)) {
-            loaded.add(skill.name);
-            emit({ type: "skill-loaded", step: step.id, skill: skill.name, how: "on-demand" });
-          }
-          result = skill.content;
+          return { text: `Skill "${wanted}" is not available in this Step.`, isError: true };
         }
-        return result;
-      };
-      const result = ctx.trace
-        ? await ctx.trace.telemetry.toolCall(ctx.trace.span, { name: call.name, id: call.id }, execute)
-        : await execute();
-      messages.push(new ToolMessage({ content: result, tool_call_id: call.id ?? wanted, name: call.name }));
-    }
-  }
+        if (!loaded.has(skill.name)) {
+          loaded.add(skill.name);
+          emit({ type: "skill-loaded", step: step.id, skill: skill.name, how: "on-demand" });
+        }
+        return { text: skill.content };
+      });
+    },
+  };
+
+  // A JSON-output Step answers by calling `extract`, a tool whose arguments are the Output schema,
+  // so it can use its declared tools first and its real token usage is reported like any other Step's.
+  const extractTool: TurnTool | undefined =
+    step.output.type === "json"
+      ? {
+          name: EXTRACT_TOOL,
+          description: "Submit this Step's final Output. Call it once, when you are done.",
+          inputSchema: outputSchema(step, ctx.branches) as Record<string, unknown>,
+          endsStep: true,
+          async run(args) {
+            const output = JSON.stringify(args, null, 2);
+            emit({ type: "activity", step: step.id, text: output });
+            return { text: "Output received.", endsStep: true, output };
+          },
+        }
+      : undefined;
+
+  const offered = [
+    ...(available.length > 0 ? [loadSkill] : []),
+    ...[...(ctx.tools ?? []), ...(ctx.fileTools ?? [])].map(declared),
+    ...(ctx.questions ? [ctx.questions.tool] : []),
+    ...(extractTool ? [extractTool] : []),
+  ];
+  const byName = new Map(offered.map((t) => [t.name, t]));
+  // `load_skill` answers even when not offered, so asking for a skill is always recorded as a refused skill.
+  if (!byName.has(loadSkill.name)) byName.set(loadSkill.name, loadSkill);
+
+  // A Turn is one model call and the tool calls it asked for. The Step has `maxTurns` of them to produce its Output.
+  const run = await runTurns({
+    host,
+    model: step.model,
+    systemPrompt: system,
+    opening,
+    tools: offered,
+    // `load_skill` answers even when not offered, so asking for a skill is always recorded as a refused skill.
+    unoffered: [loadSkill],
+    turnLimit: step.maxTurns === "unlimited" ? Infinity : step.maxTurns,
+    cwd: ctx.cwd,
+    signal: ctx.signal,
+    trace: ctx.trace,
+    emit(event) {
+      if (event.type === "turn") {
+        emit({ type: "turn", step: step.id, turn: event.turn });
+        if (ctx.trace) setTurns(ctx.trace.span, event.turn);
+      } else if (event.type === "text") emit({ type: "activity", step: step.id, text: event.delta });
+      else
+        emit({
+          type: "tool-call",
+          step: step.id,
+          tool: event.tool,
+          args: event.args,
+          result: event.result,
+          refused: true,
+        });
+    },
+  });
+  const { usage, turns, limit } = run;
+  if (limit) return { output: "", usage, turns, limit };
   // Still calling tools on the last Turn: a text Step has no Output, and a JSON Step never submitted one.
-  if (!answered) throw new Error(`Step "${step.id}" used all ${step.maxTurns} Turns without producing its Output`);
-  return { output, usage };
+  if (run.output === undefined)
+    throw new Error(`Step "${step.id}" used all ${step.maxTurns} Turns without producing its Output`);
+  return { output: run.output, usage, turns };
 }
 
 /** What the Operator decides at an approval Guard; it is the value the paused Run resumes with. */
@@ -293,6 +308,26 @@ export interface ApprovalRequest {
   output: string;
 }
 
+const noSpend = () => ({
+  inputTokens: 0,
+  outputTokens: 0,
+  latencyMs: 0,
+  turns: 0,
+  estimatedCostUsd: 0,
+  credits: 0,
+  questions: 0,
+  waitedMs: 0,
+});
+
+/** What a Run paused by a subscription limit reports to whoever resumes it. */
+export interface LimitRequest extends LimitHit {
+  kind: "limit";
+  step: string;
+}
+
+/** The node a Step goes to when the subscription limit interrupts it. */
+const limitId = (step: string) => `${step}~limit`;
+
 const gateId = (from: string, to: string) => `${from}~approve~${to}`;
 
 /**
@@ -303,7 +338,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
   // Retry state lives in graph state, so a checkpointer carries it across a pause and restart.
   const State = Annotation.Root({
     outputs: Annotation<Record<string, string>>({ reducer: (a, b) => ({ ...a, ...b }), default: () => ({}) }),
-    spent: Annotation<Record<string, { inputTokens: number; outputTokens: number; latencyMs: number }>>({
+    spent: Annotation<Record<string, ReturnType<typeof noSpend>>>({
       reducer: (a, b) => ({ ...a, ...b }),
       default: () => ({}),
     }),
@@ -313,11 +348,18 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       reducer: (a, b) => ({ ...a, ...b }),
       default: () => ({}),
     }),
+    /** What the Operator answered a Step's questions during this visit; cleared when the visit ends. */
+    answers: Annotation<Record<string, OperatorAnswer[]>>({
+      reducer: (a, b) => ({ ...a, ...b }),
+      default: () => ({}),
+    }),
     /** The Step the Run is going back into after a failed Guard. */
     retry: Annotation<string | null>({ reducer: (_, b) => b, default: () => null }),
     /** The Step that ran last: the only direct predecessor of whichever Step runs next. */
     previous: Annotation<string | undefined>({ reducer: (_a, b) => b, default: () => undefined }),
     next: Annotation<string | undefined>({ reducer: (_a, b) => b, default: () => undefined }),
+    /** The subscription limit that interrupted a Step; it stays set until the resumed Step has run again. */
+    limit: Annotation<(LimitHit & { step: string }) | null>({ reducer: (_, b) => b, default: () => null }),
   });
   const graph = new StateGraph(State);
   const targets = (id: string) => workflow.transitions.filter((t) => t.from === id).map((t) => t.to);
@@ -328,13 +370,27 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
     const branches = targets(step.id).length > 1 ? targets(step.id) : undefined;
     graph.addNode(step.id, async (state: typeof State.State) => {
       const attempt = (state.attempts[step.id] ?? 0) + 1;
-      if (attempt === 1) deps.emit({ type: "step-started", step: step.id });
-      const model = deps.chatModelFactory({ provider: step.model.provider, model: step.model.name });
+      // An attempt the subscription limit interrupted is run again, not counted, and its Step already started.
+      const resumed = state.limit?.step === step.id;
+      if (attempt === 1 && !resumed) deps.emit({ type: "step-started", step: step.id });
+      const host = deps.hostFor({ provider: step.model.provider, model: step.model.name });
       const upstreamIds = [...new Set([...(state.previous ? [state.previous] : []), ...step.reads])].filter(
         (id) => state.outputs[id] !== undefined,
       );
       const started = performance.now();
       const span = deps.telemetry.stepSpan(deps.runSpan, { runId: deps.runId, id: step.id, attempt });
+      // The answers kept in state from earlier attempts of this visit. Those of this attempt join them when it ends,
+      // and are kept in state only when the attempt ends in a way that runs the Step again.
+      const earlier = state.answers?.[step.id] ?? [];
+      const asking =
+        step.questions && deps.questions
+          ? deps.questions.forAttempt({
+              step: step.id,
+              attempt,
+              earlier,
+              trace: { telemetry: deps.telemetry, span },
+            })
+          : undefined;
       let result: Awaited<ReturnType<typeof runStep>>;
       try {
         result = await runStep(
@@ -348,12 +404,16 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
               ...(step.shell && deps.shellPath ? [createShellTool(deps.worktreeDir, deps.shellPath)] : []),
             ],
             ...(i === 0 ? { runInputs: deps.runInputs } : {}),
+            ...(earlier.length > 0 ? { answers: [...earlier] } : {}),
             upstream: upstreamIds.map((id) => ({ step: id, output: state.outputs[id] })),
             ...(state.feedback[step.id] ? { feedback: state.feedback[step.id]! } : {}),
             trace: { telemetry: deps.telemetry, span },
+            signal: deps.signal,
+            cwd: deps.worktreeDir,
             ...(branches ? { branches } : {}),
+            ...(asking ? { questions: asking } : {}),
           },
-          model,
+          host,
           deps.emit,
         );
         setUsage(span, result.usage);
@@ -363,25 +423,46 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       } finally {
         span.end();
       }
-      const { output, usage } = result;
-      // Tokens and time add up across attempts; the Step's Measure is announced when its last attempt ends.
-      const before = state.spent[step.id] ?? { inputTokens: 0, outputTokens: 0, latencyMs: 0 };
+      const { output, usage, turns, limit } = result;
+      const { answers, questions, waitedMs } = asking?.finish() ?? { answers: earlier, questions: 0, waitedMs: 0 };
+      // Tokens, Turns and time add up across attempts; the Step's Measure is announced when its last attempt ends.
+      const before = state.spent[step.id] ?? noSpend();
       const spent = {
         inputTokens: before.inputTokens + usage.inputTokens,
         outputTokens: before.outputTokens + usage.outputTokens,
-        latencyMs: before.latencyMs + Math.round(performance.now() - started),
+        // Time spent waiting for the Operator is not the Step being slow.
+        latencyMs: before.latencyMs + Math.max(0, Math.round(performance.now() - started) - waitedMs),
+        // A Run paused before Turns were measured has none in its checkpoint.
+        turns: (before.turns ?? 0) + turns,
+        estimatedCostUsd: (before.estimatedCostUsd ?? 0) + usage.estimatedCostUsd,
+        credits: (before.credits ?? 0) + usage.credits,
+        questions: (before.questions ?? 0) + questions,
+        waitedMs: (before.waitedMs ?? 0) + waitedMs,
       };
-      const measure = () =>
+      const measure = (attempts = attempt) =>
         deps.emit({
           type: "step-measured",
           step: step.id,
           ...(isSpanContextValid(span.spanContext()) ? { spanId: span.spanContext().spanId } : {}),
           measure: {
             ...spent,
-            costUsd: costUsd(deps.pricing[step.model.name], spent.inputTokens, spent.outputTokens),
-            attempts: attempt,
+            // The Provider says which unit its spend counts in; the others are zero.
+            ...deps.costOf({ provider: step.model.provider, model: step.model.name }, spent),
+            attempts,
           },
+          ...(limit ? { partial: true } : {}),
         });
+      if (limit) {
+        // Measured now in case the Run is never resumed. Attempts and feedback stay as they were.
+        measure(attempt - 1);
+        // The pause is a node of its own: interrupting here would lose what this attempt spent.
+        return {
+          spent: { [step.id]: spent },
+          limit: { step: step.id, ...limit },
+          retry: null,
+          answers: { [step.id]: answers },
+        };
+      }
       const errors = guarded.has(step.id) ? validateOutput(step, output) : [];
       // A Step with several outgoing Transitions must name one of them; a bad `next` is retried like a failed Guard.
       if (branches) {
@@ -395,10 +476,26 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           );
       }
       if (errors.length === 0) {
-        measure();
         deps.emit({ type: "step-output", step: step.id, output });
         // Evals score the finished Step; their results are recorded but never read back by routing.
-        const scored = await runEvals(step.evals, { instruction: step.instruction, output }, deps.chatModelFactory);
+        // What their judges spend is part of the Step's Measure, so the Measure is announced after them.
+        const { results: scored, spend: judged } = await runEvals(
+          step.evals,
+          { instruction: step.instruction, output },
+          deps.hostFor,
+          {
+            cwd: deps.worktreeDir,
+            signal: deps.signal,
+            trace: { telemetry: deps.telemetry, span },
+            costOf: deps.costOf,
+          },
+        );
+        spent.inputTokens += judged.usage.inputTokens;
+        spent.outputTokens += judged.usage.outputTokens;
+        spent.estimatedCostUsd += judged.usage.estimatedCostUsd;
+        spent.credits += judged.usage.credits;
+        spent.turns += judged.turns;
+        measure();
         for (const result of scored) {
           deps.telemetry.evaluation(span, { runId: deps.runId, id: step.id }, result);
           deps.emit({ type: "step-scored", step: step.id, result });
@@ -409,11 +506,14 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           outputs: { [step.id]: output },
           // A loop can bring the Run back here, so the next visit starts with fresh attempts and totals.
           attempts: { [step.id]: keep ? attempt : 0 },
-          spent: { [step.id]: keep ? spent : { inputTokens: 0, outputTokens: 0, latencyMs: 0 } },
+          spent: { [step.id]: keep ? spent : noSpend() },
           previous: step.id,
           next: branches ? (JSON.parse(output) as { next: string }).next : undefined,
           feedback: { [step.id]: null },
+          // An approval rejection can still bring the Run back into this visit, so its answers stay until approval.
+          answers: { [step.id]: keep ? answers : [] },
           retry: null,
+          limit: null,
         };
       }
       deps.emit({ type: "attempt-failed", step: step.id, attempt, maxAttempts: step.maxAttempts, errors, output });
@@ -428,11 +528,21 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         attempts: { [step.id]: attempt },
         spent: { [step.id]: spent },
         feedback: { [step.id]: { output, errors } },
+        answers: { [step.id]: answers },
         retry: step.id,
+        limit: null,
       };
     });
   });
   const id = (s: string) => s as typeof START;
+  // Where a limit-interrupted Step waits for the Operator; resuming goes straight back into the Step.
+  for (const step of workflow.steps) {
+    graph.addNode(limitId(step.id), async (state: typeof State.State) => {
+      interrupt({ kind: "limit", ...state.limit! } satisfies LimitRequest);
+      return {};
+    });
+    graph.addEdge(id(limitId(step.id)), id(step.id));
+  }
   // An approval Guard is a node of its own on the Transition, so resuming it re-runs nothing but the decision.
   for (const t of approvals) {
     const source = workflow.steps.find((s) => s.id === t.from)!;
@@ -445,8 +555,9 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       if (decision.approved)
         return {
           attempts: { [t.from]: 0 },
-          spent: { [t.from]: { inputTokens: 0, outputTokens: 0, latencyMs: 0 } },
+          spent: { [t.from]: noSpend() },
           feedback: { [t.from]: null },
+          answers: { [t.from]: [] },
           retry: null,
         };
       // The rejected Output was an attempt; going back into the Step is another one, unless attempts ran out.
@@ -471,12 +582,18 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
   for (const step of workflow.steps) {
     const to = targets(step.id);
     const route = (state: typeof State.State) => {
+      if (state.limit?.step === step.id) return limitId(step.id);
       if (state.retry === step.id) return step.id;
       const target = to.length === 0 ? END : to.length === 1 ? to[0] : (state.next as string);
       return approvals.some((t) => t.from === step.id && t.to === target) ? gateId(step.id, target) : target;
     };
     const gates = approvals.filter((t) => t.from === step.id).map((t) => gateId(t.from, t.to));
-    graph.addConditionalEdges(id(step.id), route, [step.id, ...(to.length ? to : [END]), ...gates] as never);
+    graph.addConditionalEdges(id(step.id), route, [
+      step.id,
+      limitId(step.id),
+      ...(to.length ? to : [END]),
+      ...gates,
+    ] as never);
   }
   return graph.compile({ checkpointer: deps.checkpointer ?? new MemorySaver() });
 }

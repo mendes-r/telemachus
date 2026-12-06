@@ -55,6 +55,8 @@ it("an invalid Output is retried with the validation errors as feedback and neve
   expect(text(mb, 0)).toContain("Hello");
   expect(text(mb, 0)).not.toContain("42");
   expect(record.events.filter((e) => e.type === "attempt-failed")).toHaveLength(1);
+  // One Turn in each of the two attempts.
+  expect(record.measurements.steps.a).toMatchObject({ attempts: 2, turns: 2 });
 });
 
 it("a model that never succeeds fails the Run after the default 3 attempts, and the next Step never starts", async () => {

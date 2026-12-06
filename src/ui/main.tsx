@@ -24,7 +24,7 @@ function App() {
           <RunMode approvals={approvals} openWorkflowId={doc.id} openLayout={doc.draft?.layout} />
         )}
       </main>
-      <ModeToggle mode={mode} onChange={setMode} pendingApprovals={approvals.length} />
+      <ModeToggle mode={mode} onChange={setMode} pendingApprovals={approvals.length} runDisabled={!doc.id} />
     </>
   );
 }

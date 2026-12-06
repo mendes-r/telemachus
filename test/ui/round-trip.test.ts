@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -72,6 +72,10 @@ describe("panel edits round-trip through the Workflow file", () => {
     const saved = await saveWorkflow(dir, "full", w);
     expect(saved.valid).toBe(true);
     expect(saved.workflow).toEqual(w);
+
+    const unlimited = await saveWorkflow(dir, "full", form.setUnlimitedTurns(saved.workflow!, "b", true));
+    expect(unlimited.workflow?.steps[1]?.maxTurns).toBe("unlimited");
+    expect(readFileSync(join(dir, unlimited.file!), "utf8")).toContain("maxTurns: unlimited");
 
     // Removing optional pieces again reloads unchanged too.
     let plain = form.setGuard(saved.workflow!, "a", "b", undefined);

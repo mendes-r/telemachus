@@ -1,5 +1,5 @@
 import type { McpServerResource } from "./mcp.js";
-import type { Workflow } from "./workflow-schema.js";
+import { type Workflow } from "./workflow-schema.js";
 
 export type ProblemRule =
   | "duplicate-step"
@@ -16,6 +16,7 @@ export type ProblemRule =
   | "mcp-needs-setup"
   | "mcp-server-unavailable"
   | "unknown-mcp-tool"
+  | "provider-unusable"
   | "invalid-file";
 
 /** A problem with a Workflow, tied to the Step, Transition or Run Input it concerns. */
@@ -35,6 +36,8 @@ export interface ValidationResult {
 /** What a Workflow's references are checked against. Omit to check only the Workflow itself. */
 export interface ValidationInventory {
   skills: string[];
+  /** Why a Provider can't be used (no key, not signed in, not available), by Provider, from the catalog. */
+  providerProblems?: Record<string, string>;
   /** `tools` is undefined when the server was not started: its tools are then checked when a Run starts it. */
   mcpServers: (Omit<McpServerResource, "tools"> & { tools?: McpServerResource["tools"] })[];
 }
@@ -142,6 +145,24 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
     const skills = new Set(inventory.skills);
     const servers = new Map(inventory.mcpServers.map((s) => [s.name, s]));
     for (const step of wf.steps) {
+      const stepProblem = inventory.providerProblems?.[step.model.provider];
+      if (stepProblem)
+        add({
+          rule: "provider-unusable",
+          step: step.id,
+          message: `Step "${step.id}" uses Provider "${step.model.provider}": ${stepProblem}`,
+        });
+      for (const e of step.evals) {
+        // The Step's own message already says it for the same Provider.
+        if (e.model.provider === step.model.provider) continue;
+        const problem = inventory.providerProblems?.[e.model.provider];
+        if (problem)
+          add({
+            rule: "provider-unusable",
+            step: step.id,
+            message: `Eval "${e.id}" of Step "${step.id}" uses Provider "${e.model.provider}": ${problem}`,
+          });
+      }
       for (const name of [...step.skills.required, ...step.skills.available])
         if (!skills.has(name))
           add({

@@ -1,7 +1,14 @@
 import { z } from "zod";
 
-export const PROVIDERS = ["anthropic", "openai", "azure-openai", "ollama"] as const;
+/** Providers billed through a subscription; their host runs the model loop (see host.ts). */
+export const SUBSCRIPTION_PROVIDERS = ["claude-code", "copilot"] as const;
+export type SubscriptionProvider = (typeof SUBSCRIPTION_PROVIDERS)[number];
+
+export const PROVIDERS = ["anthropic", "openai", "azure-openai", "ollama", ...SUBSCRIPTION_PROVIDERS] as const;
 export type Provider = (typeof PROVIDERS)[number];
+
+export const isSubscription = (provider: string): provider is SubscriptionProvider =>
+  (SUBSCRIPTION_PROVIDERS as readonly string[]).includes(provider);
 
 export const RunInputSchema = z.object({
   name: z.string().min(1),
@@ -64,6 +71,8 @@ export const StepSchema = z.object({
   files: FileAccessSchema.optional(),
   /** Grants the shell tool: commands run in the Run's worktree. Absent means no shell. */
   shell: z.boolean().optional(),
+  /** Offers the ask_operator tool: the Step may ask the Operator a question and wait for the answer. Absent means it can't ask. */
+  questions: z.boolean().optional(),
   id: z.string().min(1),
   instruction: z.string().min(1),
   /** The MCP tools this Step may call; nothing else is offered. */
@@ -74,8 +83,8 @@ export const StepSchema = z.object({
   evals: z.array(EvalSchema).default([]),
   /** How many times the Step may run before a failed Guard exhausts it. */
   maxAttempts: z.number().int().min(1).default(3),
-  /** How many Turns the Step may take to produce its Output before the Run fails. */
-  maxTurns: z.number().int().min(1).default(DEFAULT_MAX_TURNS),
+  /** How many Turns the Step may take to produce its Output before the Run fails, or `unlimited`. */
+  maxTurns: z.union([z.number().int().min(1), z.literal("unlimited")]).default(DEFAULT_MAX_TURNS),
   /** What happens when attempts run out: the Run fails, or pauses for the Operator. */
   onExhausted: z.enum(["fail", "pause"]).default("fail"),
   model: z.object({
@@ -106,3 +115,6 @@ export type Workflow = z.infer<typeof WorkflowSchema>;
 export type RunInputDecl = z.infer<typeof RunInputSchema>;
 export type Eval = z.infer<typeof EvalSchema>;
 export type Step = z.infer<typeof StepSchema>;
+
+/** Whether the Operator is answering Operator Questions in a Run that says nothing about it. */
+export const ANSWERING_BY_DEFAULT = true;

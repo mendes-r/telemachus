@@ -1,6 +1,7 @@
 import { watch, type FSWatcher } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { createProviderCatalog, type ProviderInfo } from "./provider-catalog.js";
 import { readMcpServers, type McpServerResource, type ToolListCache } from "./mcp.js";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { ModelSpec } from "./providers.js";
@@ -23,7 +24,24 @@ import {
   WORKFLOWS_DIR,
   type WorkflowEntry,
 } from "./workflows.js";
-import type { Workflow } from "./workflow-schema.js";
+import { type SubscriptionProvider, type Workflow } from "./workflow-schema.js";
+import type { HostAdapter } from "./host.js";
+
+export type { ProviderInfo } from "./provider-catalog.js";
+
+export { BEGIN_MESSAGE, LimitReachedError } from "./host.js";
+export { claudeCodeHost } from "./claude-code-host.js";
+export { createCopilotHost, type CopilotHostOptions } from "./copilot-host.js";
+export type {
+  HostAdapter,
+  HostModel,
+  HostSession,
+  HostStatus,
+  HostTool,
+  HostUsage,
+  SessionRequest,
+  ToolResult,
+} from "./host.js";
 
 export type { ModelSpec } from "./providers.js";
 export { createTracerProvider, langfuseExporterConfig } from "./telemetry.js";
@@ -31,7 +49,8 @@ export { loadWorkspaceEnv, createChatModel } from "./providers.js";
 export { EngineError, type EngineErrorCode } from "./runs.js";
 export type { Measure, Measurements, ModelPrice, Pricing } from "./measurements.js";
 export type { Performance, RunPerformance, StepPerformance } from "./performance.js";
-export type { RunEvent, RunHandle, RunRecord } from "./runs.js";
+export { questionsOf } from "./runs.js";
+export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunRecord } from "./runs.js";
 export type { WorkflowEntry } from "./workflows.js";
 export type { ProblemRule, ValidationResult, WorkflowProblem } from "./validation.js";
 
@@ -86,6 +105,11 @@ export interface Engine {
   /** Stops watching the Workspace. */
   close(): Promise<void>;
   workflows(): Promise<WorkflowEntry[]>;
+  /**
+   * Every supported Provider's label, kind, state and models, cached for about 30 seconds unless `fresh` is asked for.
+   * Never calls a model.
+   */
+  providers(options?: { fresh?: boolean }): Promise<ProviderInfo[]>;
   /** Creates a starter Workflow named `name` and returns it. */
   createWorkflow(name: string): Promise<WorkflowEntry>;
   /** Writes a Workflow file. Invalid Workflows are saved too; the returned entry carries their problems. */
@@ -97,7 +121,7 @@ export interface Engine {
   /** Checks a Workflow against the rules and the live Inventory. Undefined if there is no such Workflow. */
   validateWorkflow(workflowId: string): Promise<ValidationResult | undefined>;
   /** Validates Inputs and provider keys, then starts a Run in the background. Throws EngineError for fixable problems. */
-  startRun(workflowId: string, inputs: Record<string, unknown>): Promise<RunHandle>;
+  startRun(workflowId: string, inputs: Record<string, unknown>, options?: { answering?: boolean }): Promise<RunHandle>;
   getRun(id: string): Promise<RunRecord | undefined>;
   /** The Workflow a Run used, for drawing its graph. Undefined if there is no such Run. */
   runWorkflow(id: string): Promise<RunWorkflow | undefined>;
@@ -118,6 +142,12 @@ export interface Engine {
   approveRun(id: string): Promise<RunHandle>;
   /** Rejects the Output with a comment; the Run goes back into the Step with the comment as feedback. */
   rejectRun(id: string, comment: string): Promise<RunHandle>;
+  /** Answers the Operator Question a running Run's Step is waiting on. Throws EngineError if it is not waiting for one. */
+  answerRun(id: string, answer: string): Promise<void>;
+  /** Says whether the Operator is answering the Run's Operator Questions; off answers waiting ones at once. Throws EngineError if the Run is not running or paused. */
+  setRunAnswering(id: string, answering: boolean): Promise<void>;
+  /** Re-runs the Step a subscription limit interrupted. Throws EngineError for any other pause or status. */
+  resumeRun(id: string): Promise<RunHandle>;
   /** Run store figures for the Performance screen: per Run and Step, across Workflow Versions, and approval rejection rates. */
   performance(): Promise<Performance>;
   /** Cancels a running or paused Run and stops its MCP servers. Returns the Run as it ended. */
@@ -131,6 +161,12 @@ export interface Engine {
 export interface EngineOptions {
   workspaceDir: string;
   chatModelFactory: ChatModelFactory;
+  /** Host adapters for the subscription Providers. A Provider without one can't be used. */
+  hosts?: Partial<Record<SubscriptionProvider, HostAdapter>>;
+  /** Used for the API Providers' model lists. Defaults to the global fetch. */
+  fetch?: typeof fetch;
+  /** How long an API Provider's model list may take. Defaults to 5 seconds. */
+  modelListTimeoutMs?: number;
   /** Environment used to find model provider keys. Defaults to process.env. */
   env?: Record<string, string | undefined>;
   /** USD per million tokens by model name, used to compute cost. Unlisted models cost 0. */
@@ -256,6 +292,24 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
   }
 
   const inventory = computeInventory;
+  const catalog = createProviderCatalog({
+    env,
+    hosts: options.hosts,
+    chatModelFactory: options.chatModelFactory,
+    pricing: options.pricing,
+    fetch: options.fetch,
+    modelListTimeoutMs: options.modelListTimeoutMs,
+  });
+  /** Why each Provider a Workflow uses can't be used, by Provider. */
+  const providerProblems = async (wf: Workflow) => {
+    const used = new Set(wf.steps.flatMap((s) => [s.model.provider, ...s.evals.map((e) => e.model.provider)]));
+    const problems: Record<string, string> = {};
+    for (const provider of used) {
+      const { usable, problem } = await catalog.usability(provider);
+      if (!usable && problem) problems[provider] = problem;
+    }
+    return problems;
+  };
   /** Applies the Inventory-aware rules to an entry: the one validation that the list, the editor and Runs all share. */
   const withInventory = async (entry: WorkflowEntry, configOnly = false): Promise<WorkflowEntry> => {
     const wf = entry.workflow;
@@ -265,7 +319,11 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       ? (await readMcpServers(workspaceDir, env, { only: servers, cache: mcpCache, configOnly })).mcpServers
       : [];
     const skills = (await readSkills()).map((s) => s.name);
-    const issues = validateWorkflow(wf, { skills, mcpServers });
+    const issues = validateWorkflow(wf, {
+      skills,
+      mcpServers,
+      providerProblems: await providerProblems(wf),
+    });
     const { problems: _p, issues: _i, ...rest } = entry;
     return issues.length === 0
       ? { ...rest, valid: true }
@@ -315,8 +373,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     store: new RunStore(workspaceDir),
     git,
     env,
-    chatModelFactory: options.chatModelFactory,
-    pricing: options.pricing,
+    catalog,
     telemetry: new Telemetry(options.tracerProvider),
     // A Run starts the servers itself and checks their tools then, so validation here does not start them too.
     workflow: (id) => workflowEntry(id, true),
@@ -331,6 +388,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     workspaceDir,
     inventory,
     workflows,
+    providers: (opts) => catalog.list(opts),
     createWorkflow: async (name) => withInventory(await createWorkflow(workspaceDir, name)),
     saveWorkflow: async (id, doc) => withInventory(await saveWorkflow(workspaceDir, id, doc)),
     deleteWorkflow: (id) => deleteWorkflow(workspaceDir, id),
@@ -340,7 +398,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       return () => void wfListeners.delete(listener);
     },
     validateWorkflow: validate,
-    startRun: (id, inputs) => runs.start(id, inputs),
+    startRun: (id, inputs, options) => runs.start(id, inputs, options),
     getRun: (id) => runs.get(id),
     runWorkflow: async (id) => {
       const record = await runs.get(id);
@@ -376,6 +434,9 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
           : [],
       ),
     approveRun: (id) => runs.approve(id),
+    resumeRun: (id) => runs.resume(id),
+    answerRun: (id, answer) => runs.answer(id, answer),
+    setRunAnswering: (id, answering) => runs.setAnswering(id, answering),
     rejectRun: (id, comment) => runs.reject(id, comment),
     performance: async () => aggregatePerformance(await runs.list(), { langfuseBaseUrl: env.LANGFUSE_BASE_URL }),
     cancelRun: (id) => runs.cancel(id),
@@ -396,6 +457,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       wfListeners.clear();
       runListeners.clear();
       runs.close();
+      await Promise.all(Object.values(options.hosts ?? {}).map((h) => h.close?.()));
     },
   };
 }

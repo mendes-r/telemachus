@@ -3,6 +3,7 @@ import type {
   Inventory,
   PendingApproval,
   Performance,
+  ProviderInfo,
   RunEvent,
   RunRecord,
   RunWorkflow,
@@ -77,6 +78,11 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
   }
 
   return {
+    providers: {
+      /** Every supported Provider's label, kind, state and models. `fresh` skips the server's 30 second cache. */
+      list: (options: { fresh?: boolean } = {}) =>
+        request<ProviderInfo[]>("GET", options.fresh ? "/api/providers?fresh=1" : "/api/providers"),
+    },
     inventory: {
       get: () => request<Inventory>("GET", "/api/inventory"),
       /** Calls `listener` with a fresh Inventory whenever Resource files change. */
@@ -120,6 +126,14 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Rejects the Output with a comment, which the Step receives as feedback. */
       reject: async (id: string, comment: string) =>
         void (await request("POST", `/api/runs/${enc(id)}/reject`, { comment })),
+      /** Answers the Operator Question a running Run's Step is waiting on. */
+      answer: async (id: string, answer: string) =>
+        void (await request("POST", `/api/runs/${enc(id)}/answer`, { answer })),
+      /** Says whether the Operator is answering the Run's Operator Questions. */
+      setAnswering: async (id: string, answering: boolean) =>
+        void (await request("POST", `/api/runs/${enc(id)}/answering`, { answering })),
+      /** Runs the Step a subscription limit interrupted again. */
+      resume: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/resume`)),
       cancel: (id: string) => request<RunRecord>("POST", `/api/runs/${enc(id)}/cancel`),
       /** Replays the Run's events, then streams new ones. */
       events: (id: string, listener: (event: RunEvent) => void) =>

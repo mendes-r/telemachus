@@ -4,3 +4,4 @@ dist
 .telemachus/runs/
 test-results
 playwright-report
+.claude/worktrees

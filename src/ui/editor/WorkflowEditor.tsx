@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { ActionBar, ActionCircle } from "../action-bar.js";
-import { BuilderIllustration, EmptyState } from "../empty-state.js";
 import { Dock } from "../dock.js";
 import { InventoryScreen } from "../inventory.js";
-import { useInventory } from "../use-live-data.js";
+import { useInventory, useLoadedWorkflows } from "../use-live-data.js";
 import { edgeId, WorkflowCanvas } from "./canvas.js";
+import { ProvidersProvider } from "./providers.js";
 import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
 import type { useWorkflowDocument } from "./use-workflow-document.js";
 import { WorkflowList } from "./workflow-list.js";
@@ -34,8 +34,11 @@ type Selection = { step?: string; transition?: string };
 export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocument> }) {
   const { draft } = doc;
   const inventory = useInventory() ?? null;
-  const [band, setBand] = useState<string | null>(null);
-  const [newNameRequest, setNewNameRequest] = useState(0);
+  // With no Workflow open, the Workflows band starts open so one can be chosen or created.
+  const [band, setBand] = useState<string | null>(doc.id ? null : "workflows");
+  // With no Workflows at all, the name field for a new one has focus.
+  const loaded = useLoadedWorkflows();
+  const focusNewName = loaded !== undefined && loaded.length === 0 && !doc.id ? 1 : 0;
 
   // Selection and the delete confirmation belong to one draft: when the draft is replaced by the file's content,
   // or the Workflow is deleted, they start again.
@@ -51,8 +54,9 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
   const setConfirmingDelete = (next: boolean) => setView({ loads: doc.loads, selection, confirmingDelete: next });
   const select = (next: Selection | null) => {
     setSelection(next);
-    // Selecting a Step or Transition opens Details; clicking empty canvas leaves the dock as it is.
-    if (next) setBand("details");
+    // Selecting a Step or Transition opens Details, unless the Inventory is open: it stays open while Resources are
+    // dragged onto Steps. Clicking empty canvas leaves the dock as it is.
+    if (next && band !== "inventory") setBand("details");
   };
 
   // Cmd+S / Ctrl+S saves the open Workflow. The listener always calls the latest save.
@@ -127,105 +131,96 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
   );
 
   return (
-    <div className="dock-layout">
-      <section aria-label="Workflow editor" className="dock-content">
-        <h2>Workflow editor</h2>
-        {!openId && (
-          <EmptyState
-            illustration={<BuilderIllustration />}
-            title="No Workflow open"
-            action="New Workflow"
-            onAction={() => {
-              setBand("workflows");
-              setNewNameRequest((n) => n + 1);
-            }}
-          />
-        )}
-        {openId && !draft && <p role="alert">This file cannot be shown on the canvas: {fileProblems.join("; ")}</p>}
-        {openId && draft && (
-          <WorkflowCanvas
-            key={openId}
-            workflow={draft}
-            problems={doc.problems}
-            selectedStep={selection?.step}
-            selectedTransition={selection?.transition}
-            onChange={doc.edit}
-            onSelect={select}
-          />
-        )}
-        <ActionBar label="Workflow actions" title={openName}>
-          {draft && <ActionCircle label="Save" icon={SaveIcon} onClick={() => void doc.save()} />}
-          {openId &&
-            (confirmingDelete ? (
-              <div
-                className="delete-confirm"
-                role="group"
-                aria-label="Confirm delete"
-                onKeyDown={(e) => {
-                  if (e.key !== "Escape") return;
-                  e.preventDefault();
-                  setConfirmingDelete(false);
-                }}
-              >
-                <span>Delete {openName}?</span>
-                <button type="button" onClick={() => void doc.remove()}>
-                  Delete
-                </button>
-                <button type="button" autoFocus onClick={() => setConfirmingDelete(false)}>
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <ActionCircle label="Delete Workflow" icon={DeleteIcon} onClick={() => setConfirmingDelete(true)} />
-            ))}
-          {doc.status && (
-            <span className="status-pill" role="status">
-              {doc.status}
-            </span>
+    <ProvidersProvider>
+      <div className="dock-layout">
+        <section aria-label="Workflow editor" className="dock-content">
+          <h2>Workflow editor</h2>
+          {openId && !draft && <p role="alert">This file cannot be shown on the canvas: {fileProblems.join("; ")}</p>}
+          {openId && draft && (
+            <WorkflowCanvas
+              key={openId}
+              workflow={draft}
+              problems={doc.problems}
+              selectedStep={selection?.step}
+              selectedTransition={selection?.transition}
+              onChange={doc.edit}
+              onSelect={select}
+            />
           )}
-          {doc.fileChanged && (
-            <span className="status-pill" role="alert">
-              The file changed on disk.{" "}
-              <button type="button" onClick={doc.reload}>
-                Reload from file
-              </button>
-            </span>
-          )}
-        </ActionBar>
-      </section>
-      <Dock
-        bands={[
-          {
-            id: "workflows",
-            label: "Workflows",
-            icon: WorkflowsIcon,
-            panel: (
-              <WorkflowList
-                entries={doc.entries.map((w) => ({ id: w.id, name: w.workflow?.name ?? w.id, valid: w.valid }))}
-                openId={openId}
-                onOpen={(id) => {
-                  doc.open(id);
-                  setBand(null);
-                }}
-                onCreate={async (name) => {
-                  await doc.create(name);
-                  setBand(null);
-                }}
-                focusNewName={newNameRequest}
-              />
-            ),
-          },
-          {
-            id: "inventory",
-            label: "Inventory",
-            icon: InventoryIcon,
-            panel: <InventoryScreen onAddStep={draft ? doc.addStep : undefined} />,
-          },
-          { id: "details", label: "Details", icon: DetailsIcon, panel: details },
-        ]}
-        openId={band}
-        onChange={setBand}
-      />
-    </div>
+          <ActionBar label="Workflow actions" title={openName}>
+            {draft && <ActionCircle label="Save" icon={SaveIcon} onClick={() => void doc.save()} />}
+            {openId &&
+              (confirmingDelete ? (
+                <div
+                  className="delete-confirm"
+                  role="group"
+                  aria-label="Confirm delete"
+                  onKeyDown={(e) => {
+                    if (e.key !== "Escape") return;
+                    e.preventDefault();
+                    setConfirmingDelete(false);
+                  }}
+                >
+                  <span>Delete {openName}?</span>
+                  <button type="button" onClick={() => void doc.remove()}>
+                    Delete
+                  </button>
+                  <button type="button" autoFocus onClick={() => setConfirmingDelete(false)}>
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <ActionCircle label="Delete Workflow" icon={DeleteIcon} onClick={() => setConfirmingDelete(true)} />
+              ))}
+            {doc.status && (
+              <span className="status-pill" role="status">
+                {doc.status}
+              </span>
+            )}
+            {doc.fileChanged && (
+              <span className="status-pill" role="alert">
+                The file changed on disk.{" "}
+                <button type="button" onClick={doc.reload}>
+                  Reload from file
+                </button>
+              </span>
+            )}
+          </ActionBar>
+        </section>
+        <Dock
+          bands={[
+            {
+              id: "workflows",
+              label: "Workflows",
+              icon: WorkflowsIcon,
+              panel: (
+                <WorkflowList
+                  entries={doc.entries.map((w) => ({ id: w.id, name: w.workflow?.name ?? w.id, valid: w.valid }))}
+                  openId={openId}
+                  onOpen={(id) => {
+                    doc.open(id);
+                    setBand(null);
+                  }}
+                  onCreate={async (name) => {
+                    await doc.create(name);
+                    setBand(null);
+                  }}
+                  focusNewName={focusNewName}
+                />
+              ),
+            },
+            {
+              id: "inventory",
+              label: "Inventory",
+              icon: InventoryIcon,
+              panel: <InventoryScreen onAddStep={draft ? doc.addStep : undefined} />,
+            },
+            { id: "details", label: "Details", icon: DetailsIcon, panel: details },
+          ]}
+          openId={band}
+          onChange={setBand}
+        />
+      </div>
+    </ProvidersProvider>
   );
 }

@@ -46,9 +46,10 @@ it("lists Workflows, starts a Run, streams its events over SSE and lists history
   expect(events.map((e) => e.type)).toEqual([
     "run-started",
     "step-started",
+    "turn",
     "activity",
-    "step-measured",
     "step-output",
+    "step-measured",
     "run-finished",
   ]);
 
@@ -150,9 +151,12 @@ it("answers 400 with the message and problems when a Run cannot start, 404 for u
     error: expect.stringContaining("ANTHROPIC_API_KEY"),
   });
 
+  expect((await app.request("/api/runs/nope")).status).toBe(404);
+});
+
+it("answers 400 invalid-inputs for an Input of the wrong type", async () => {
+  const { app } = await appWith({ ANTHROPIC_API_KEY: "k" });
   const badInputs = await post(app, { workflowId: "hello", inputs: { who: 3 } });
   expect(badInputs.status).toBe(400);
   expect(await badInputs.json()).toMatchObject({ code: "invalid-inputs" });
-
-  expect((await app.request("/api/runs/nope")).status).toBe(404);
 });

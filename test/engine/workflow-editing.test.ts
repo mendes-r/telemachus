@@ -5,6 +5,7 @@ import { openEngine, type Engine, type WorkflowEntry } from "../../src/engine/in
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
+const KEY = { ANTHROPIC_API_KEY: "k" };
 let ws: FixtureWorkspace;
 let engine: Engine | undefined;
 afterEach(async () => {
@@ -15,7 +16,7 @@ afterEach(async () => {
 
 const start = async (files: Record<string, string> = {}) => {
   ws = createFixtureWorkspace(files);
-  engine = await openEngine({ workspaceDir: ws.dir, chatModelFactory: () => new ScriptedChatModel([]), env: {} });
+  engine = await openEngine({ workspaceDir: ws.dir, chatModelFactory: () => new ScriptedChatModel([]), env: KEY });
   return engine;
 };
 const file = (id: string) => join(ws.dir, `.telemachus/workflows/${id}.yaml`);

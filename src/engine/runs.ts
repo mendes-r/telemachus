@@ -1,19 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { MISSING_SHELL_MESSAGE } from "./shell-tool.js";
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { emptyMeasurements, recordStep, type Measure, type Measurements, type Pricing } from "./measurements.js";
+import { emptyMeasurements, recordStep, type Measure, type Measurements } from "./measurements.js";
 import { isSpanContextValid } from "@opentelemetry/api";
 import { Command } from "@langchain/langgraph";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
 import { buildGraph, type ApprovalDecision } from "./interpreter.js";
+import { OperatorQuestions } from "./operator-questions.js";
 import { McpUsageError, startMcpHost, type McpHost, type McpUsageErrorCode } from "./mcp-host.js";
-import { missingEnv, type Env } from "./providers.js";
+import type { ProviderCatalog } from "./provider-catalog.js";
+import type { Env } from "./providers.js";
 import { fail, type Telemetry } from "./telemetry.js";
 import type { EvalResult } from "./scoring.js";
 import type { SkillDef } from "./interpreter.js";
 import type { RunStore } from "./run-store.js";
 import type { RunWorktree, WorkspaceGit } from "./workspace-git.js";
-import type { RunInputDecl, Workflow } from "./workflow-schema.js";
+import { ANSWERING_BY_DEFAULT, type RunInputDecl, type Workflow } from "./workflow-schema.js";
 import type { WorkflowEntry } from "./workflows.js";
 
 export type RunInputValue = string | number | boolean;
@@ -22,23 +23,79 @@ export type RunStatus = "running" | "paused" | "succeeded" | "failed" | "cancell
 export type RunEvent =
   | { type: "run-started" }
   | { type: "step-started"; step: string }
+  /** A Turn of the Step's current attempt has started; `turn` counts from 1. */
+  | { type: "turn"; step: string; turn: number }
   | { type: "skill-loaded"; step: string; skill: string; how: "required" | "on-demand" }
   | { type: "skill-refused"; step: string; skill: string }
   | { type: "activity"; step: string; text: string }
   | { type: "tool-call"; step: string; tool: string; args: unknown; result: string; refused?: boolean }
   | { type: "step-output"; step: string; output: string }
   | { type: "attempt-failed"; step: string; attempt: number; maxAttempts: number; errors: string[]; output: string }
-  | { type: "run-paused"; step: string; reason: string }
+  /** `limit` marks a pause for a subscription limit, the only pause that can be resumed. */
+  | { type: "run-paused"; step: string; reason: string; limit?: boolean; resetsAt?: string }
+  /** The Operator resumed a limit pause; the Step runs again from its start. */
+  | { type: "run-resumed"; step: string }
   | { type: "approval-requested"; step: string; output: string }
   | { type: "approval-decided"; step: string; decision: "approved" | "rejected"; comment?: string }
+  /** The Operator switched answering on or off, or started the Run with it off. */
+  | { type: "answering-changed"; answering: boolean }
+  /** A Step put a question to the Operator and is waiting for the answer. */
+  | {
+      type: "question-asked";
+      step: string;
+      attempt: number;
+      question: string;
+      askedAt: string;
+      /** Absent in Run records saved before questions had ids. */
+      questionId?: string;
+    }
+  /** The question is closed: answered, left unanswered because the Operator is not answering, refused, or cancelled with the Run. */
+  | {
+      type: "question-answered";
+      step: string;
+      attempt: number;
+      question: string;
+      answer?: string;
+      outcome: QuestionOutcome;
+      askedAt: string;
+      waitedMs: number;
+      /** The `questionId` of the `question-asked` it closes. Absent in Run records saved before questions had ids. */
+      questionId?: string;
+    }
   | {
       type: "step-measured";
       step: string;
       measure: Measure;
       /** OpenTelemetry span of the Step's last attempt. */ spanId?: string;
+      /** The Step was interrupted by a subscription limit; a later measurement of it includes this one. */
+      partial?: boolean;
     }
   | { type: "step-scored"; step: string; result: EvalResult }
   | { type: "run-finished"; status: "succeeded" | "failed" | "cancelled"; error?: string };
+
+export type QuestionOutcome = "answered" | "no-operator" | "cancelled" | "refused";
+
+/** One Operator Question as the Run record keeps it. */
+export interface OperatorQuestion {
+  step: string;
+  attempt: number;
+  question: string;
+  answer?: string;
+  outcome: QuestionOutcome;
+  askedAt: string;
+  /** How long the Step waited, in milliseconds. */
+  waitedMs: number;
+  questionId?: string;
+}
+
+/** The Operator Questions the events close, in order: what the Run record's `questions` holds. */
+export function questionsOf(events: RunEvent[]): OperatorQuestion[] {
+  return events.flatMap((e) => {
+    if (e.type !== "question-answered") return [];
+    const { type: _type, ...question } = e;
+    return [question];
+  });
+}
 
 export interface RunRecord {
   id: string;
@@ -64,12 +121,18 @@ export interface RunRecord {
   events: RunEvent[];
   /** The Step Output a paused Run is waiting for the Operator to approve or reject. */
   pendingApproval?: { step: string; output: string };
+  /** The subscription limit a paused Run is waiting out before the Operator resumes it. */
+  pendingResume?: { step: string; reason: string; resetsAt?: string };
   /** OpenTelemetry trace of the Run, when tracing was on. */
   traceId?: string;
   /** OpenTelemetry span id of each Step's last attempt, by Step id. */
   stepSpans?: Record<string, string>;
   /** The Operator's decisions at approval Guards, in order. */
   approvals: { step: string; decision: "approved" | "rejected"; comment?: string; at: string }[];
+  /** False while the Operator is not answering Operator Questions. Absent means answering (`ANSWERING_BY_DEFAULT`). */
+  answering?: boolean;
+  /** Every Operator Question the Run's Steps asked, closed ones only, in order. */
+  questions: OperatorQuestion[];
   /** The Run's own git branch and worktree. */
   branch?: string;
   worktree?: string;
@@ -93,6 +156,10 @@ export type EngineErrorCode =
   | "run-discarded"
   | "missing-shell"
   | "not-awaiting-approval"
+  | "not-awaiting-answer"
+  | "answer-required"
+  | "answering-required"
+  | "not-resumable"
   | "run-not-active"
   | "comment-required"
   | McpUsageErrorCode;
@@ -124,12 +191,27 @@ export function validateInputs(decls: RunInputDecl[], inputs: Record<string, unk
   return problems;
 }
 
+/** A Run that is no longer paused waits for nothing. */
+function clearPause(record: RunRecord): void {
+  delete record.pendingApproval;
+  delete record.pendingResume;
+}
+
 type Listener = (event: RunEvent) => void;
 
+/** Whether the Operator is answering a Run's Operator Questions. A record that says nothing is answering. */
+export function answeringOf(record: { answering?: boolean }): boolean {
+  return record.answering ?? ANSWERING_BY_DEFAULT;
+}
+
+/** A question a Step is waiting on. Answered in the order asked. */
 interface LiveRun {
   record: RunRecord;
+  questions: OperatorQuestions;
   listeners: Set<Listener>;
   abort: AbortController;
+  /** Records an event on the Run and tells its listeners. */
+  emit: Listener;
   done?: Promise<RunRecord>;
 }
 
@@ -137,7 +219,7 @@ type Checkpointer = BaseCheckpointSaver & { deleteThread(threadId: string): Prom
 
 export class Runs {
   private live = new Map<string, LiveRun>();
-  /** Runs whose approval or rejection is being applied, so a second decision is refused. */
+  /** Runs whose approval, rejection or resume is being applied, so a second one is refused. */
   private deciding = new Set<string>();
   private saver?: Checkpointer;
 
@@ -147,8 +229,7 @@ export class Runs {
       git: WorkspaceGit;
       env: Env;
       workspaceDir: string;
-      chatModelFactory: (spec: { provider: string; model: string }) => BaseChatModel;
-      pricing?: Pricing;
+      catalog: ProviderCatalog;
       telemetry: Telemetry;
       workflow(id: string): Promise<WorkflowEntry | undefined>;
       workspaceContext(): Promise<{ path: string; content: string }[]>;
@@ -162,11 +243,18 @@ export class Runs {
     },
   ) {}
 
-  async start(workflowId: string, inputs: Record<string, unknown>): Promise<RunHandle> {
+  async start(
+    workflowId: string,
+    inputs: Record<string, unknown>,
+    options: { answering?: boolean } = {},
+  ): Promise<RunHandle> {
     const entry = await this.deps.workflow(workflowId);
     if (!entry) throw new EngineError("unknown-workflow", `No Workflow "${workflowId}" in this Workspace`);
-    if (!entry.valid || !entry.workflow)
+    if (!entry.valid || !entry.workflow) {
+      // A missing key is reported as such, ahead of the general "not valid" it also causes.
+      if (entry.workflow) this.checkKeys(entry.workflow);
       throw new EngineError("invalid-workflow", `Workflow "${workflowId}" is not valid`, entry.problems);
+    }
     const workflow = entry.workflow;
 
     const problems = validateInputs(workflow.inputs, inputs);
@@ -189,6 +277,8 @@ export class Runs {
         scores: {},
         events: [],
         approvals: [],
+        questions: [],
+        ...(options.answering === false ? { answering: false } : {}),
       },
       workflow,
       host,
@@ -204,18 +294,32 @@ export class Runs {
       : { draft: false, workflowVersion: version.version };
   }
 
+  /**
+   * Throws `missing-key` naming the Step, or the Eval and its own Provider, that lacks an API key. A Subscription
+   * Provider that is signed out is reported by validation, not here.
+   */
+  private checkKeys(workflow: Workflow): void {
+    for (const step of workflow.steps) {
+      const users = [
+        { who: `Step "${step.id}"`, provider: step.model.provider },
+        ...step.evals.map((e) => ({ who: `Eval "${e.id}" of Step "${step.id}"`, provider: e.model.provider })),
+      ];
+      for (const { who, provider } of users) {
+        // Keys only: asking a Subscription Provider's host may start it, and validation has already done that.
+        const missing = this.deps.catalog.missingKeys(provider);
+        if (missing.length)
+          throw new EngineError(
+            "missing-key",
+            `${who} uses ${provider}, but ${missing.join(", ")} is not set. Add it to your environment or the Workspace .env file.`,
+            missing,
+          );
+      }
+    }
+  }
+
   /** Checks everything a Run needs from the Workspace before it starts or resumes. Returns the shell path, if any Step needs one. */
   private async preflight(workflowId: string, workflow: Workflow): Promise<string | undefined> {
-    for (const step of workflow.steps) {
-      const providers = new Set([step.model.provider, ...step.evals.map((e) => e.model.provider)]);
-      const missing = [...providers].flatMap((p) => missingEnv(p, this.deps.env));
-      if (missing.length > 0)
-        throw new EngineError(
-          "missing-key",
-          `Step "${step.id}" uses ${step.model.provider}, but ${missing.join(", ")} is not set. Add it to your environment or the Workspace .env file.`,
-          missing,
-        );
-    }
+    this.checkKeys(workflow);
 
     const needsShell = workflow.steps.some((s) => s.shell);
     const shellPath = needsShell ? this.deps.findShell() : undefined;
@@ -237,7 +341,7 @@ export class Runs {
   }
 
   /**
-   * Runs the Run's graph from its start, or, when `decision` is given, resumes it from the approval it paused at.
+   * Runs the Run's graph from its start, or, when `resume` is given, from the pause it is in.
    * The MCP host is stopped whenever the Run stops, whether it finished, paused or was cancelled.
    */
   private drive(
@@ -245,11 +349,17 @@ export class Runs {
     workflow: Workflow,
     host: McpHost,
     shellPath: string | undefined,
-    decision?: ApprovalDecision & { step: string },
+    /** The event announcing what the Operator did, and the value the paused graph resumes with. */
+    resume?: { event: RunEvent; value: unknown },
   ): RunHandle {
     const listeners = new Set<Listener>();
     const abort = new AbortController();
-    const entry: LiveRun = { record, listeners, abort };
+    const questions = new OperatorQuestions({
+      emit: (event) => emit(event),
+      answering: answeringOf(record),
+      signal: abort.signal,
+    });
+    const entry: LiveRun = { record, questions, listeners, abort, emit: (event) => emit(event) };
     this.live.set(record.id, entry);
     this.deps.changed?.();
     const emit: Listener = (event) => {
@@ -261,6 +371,7 @@ export class Runs {
         if (event.spanId) (record.stepSpans ??= {})[event.step] = event.spanId;
       }
       if (event.type === "step-scored") (record.scores[event.step] ??= []).push(event.result);
+      if (event.type === "question-answered") record.questions.push(questionsOf([event])[0]);
       if (event.type === "approval-decided")
         record.approvals.push({
           step: event.step,
@@ -284,33 +395,29 @@ export class Runs {
           ? { branch: record.branch, worktree: record.worktree, baseCommit: record.baseCommit }
           : undefined;
       try {
-        if (decision) {
-          emit({
-            type: "approval-decided",
-            step: decision.step,
-            decision: decision.approved ? "approved" : "rejected",
-            ...(decision.comment !== undefined ? { comment: decision.comment } : {}),
-          });
-        } else emit({ type: "run-started" });
+        emit(resume?.event ?? { type: "run-started" });
+        if (!resume && !answeringOf(record)) emit({ type: "answering-changed", answering: false });
         if (!wt) {
           wt = await this.deps.git.createWorktree(record.id);
           Object.assign(record, wt);
         }
         await this.deps.store.save(record);
         const graph = buildGraph(workflow, {
-          chatModelFactory: this.deps.chatModelFactory,
+          hostFor: (spec) => this.deps.catalog.adapterFor(spec),
           workspaceContext: await this.deps.workspaceContext(),
           skills: await this.deps.skills(),
           runInputs: record.inputs,
           toolsFor: (step) => host.toolsFor(step),
-          pricing: this.deps.pricing ?? {},
+          costOf: (spec, usage) => this.deps.catalog.costOf(spec, usage),
           telemetry: this.deps.telemetry,
           runSpan,
           runId: record.id,
           worktreeDir: this.deps.git.absolute(wt.worktree),
           shellPath,
           checkpointer: this.checkpointer(),
+          signal: abort.signal,
           emit,
+          questions,
         });
         const cancelled = new Promise<never>((_, reject) =>
           abort.signal.addEventListener("abort", () => reject(new Error("Run cancelled by the Operator")), {
@@ -318,13 +425,15 @@ export class Runs {
           }),
         );
         cancelled.catch(() => {});
-        const invoking = graph.invoke(
-          decision ? new Command({ resume: { approved: decision.approved, comment: decision.comment } }) : {},
-          { configurable: { thread_id: record.id }, signal: abort.signal },
-        );
+        const invoking = graph.invoke(resume ? new Command({ resume: resume.value }) : {}, {
+          configurable: { thread_id: record.id },
+          signal: abort.signal,
+        });
         invoking.catch(() => {});
         const result = (await Promise.race([invoking, cancelled])) as {
-          __interrupt__?: { value: { kind?: "approval"; step: string; reason?: string; output?: string } }[];
+          __interrupt__?: {
+            value: { kind?: "approval" | "limit"; step: string; reason?: string; output?: string; resetsAt?: string };
+          }[];
         };
         const paused = result.__interrupt__?.[0]?.value;
         if (paused?.kind === "approval") {
@@ -336,6 +445,16 @@ export class Runs {
             step: paused.step,
             reason: `Waiting for the Operator to approve Step "${paused.step}"`,
           });
+        } else if (paused?.kind === "limit") {
+          const hit = {
+            step: paused.step,
+            reason: paused.reason ?? "",
+            ...(paused.resetsAt ? { resetsAt: paused.resetsAt } : {}),
+          };
+          record.status = "paused";
+          record.pendingResume = hit;
+          record.error = hit.reason;
+          emit({ type: "run-paused", limit: true, ...hit });
         } else if (paused) {
           record.status = "paused";
           record.error = paused.reason;
@@ -357,7 +476,7 @@ export class Runs {
       if (record.status === "paused" && abort.signal.aborted) {
         // Cancelled in the instant between pausing and being saved.
         record.status = "cancelled";
-        delete record.pendingApproval;
+        clearPause(record);
       }
       if (record.status === "paused") {
         // Not finished: the pause is already announced by "run-paused"; the checkpoint keeps the Run's state.
@@ -396,14 +515,81 @@ export class Runs {
     return this.decide(id, { approved: false, comment: trimmed });
   }
 
-  private async decide(id: string, decision: ApprovalDecision): Promise<RunHandle> {
-    const notWaiting = () => new EngineError("not-awaiting-approval", `Run "${id}" is not waiting for approval`);
-    if (this.deciding.has(id)) throw notWaiting();
+  private decide(id: string, decision: ApprovalDecision): Promise<RunHandle> {
+    return this.continuePaused(id, "not-awaiting-approval", `Run "${id}" is not waiting for approval`, (record) => {
+      if (!record.pendingApproval) return undefined;
+      const { step } = record.pendingApproval;
+      const event: RunEvent = {
+        type: "approval-decided",
+        step,
+        decision: decision.approved ? "approved" : "rejected",
+        ...(decision.comment !== undefined ? { comment: decision.comment } : {}),
+      };
+      return { event, value: { approved: decision.approved, comment: decision.comment } };
+    });
+  }
+
+  /** Runs the Step a subscription limit interrupted again, then carries on with the Run. */
+  resume(id: string): Promise<RunHandle> {
+    return this.continuePaused(id, "not-resumable", `Run "${id}" is not paused for a subscription limit`, (record) =>
+      record.pendingResume
+        ? { event: { type: "run-resumed", step: record.pendingResume.step }, value: true }
+        : undefined,
+    );
+  }
+
+  /** Gives the Operator's answer to the question a Step is waiting on, the oldest first. */
+  async answer(id: string, text: string): Promise<void> {
+    const live = this.live.get(id);
+    if (!live) {
+      if (!(await this.deps.store.get(id))) throw new EngineError("unknown-run", `No Run "${id}"`);
+      throw new EngineError("run-not-active", `Run "${id}" is not running`);
+    }
+    const answer = text.trim();
+    if (!answer) throw new EngineError("answer-required", "An answer can't be empty");
+    if (!live.questions.answer(answer))
+      throw new EngineError("not-awaiting-answer", `Run "${id}" is not waiting for an answer`);
+  }
+
+  /**
+   * Says whether the Operator is answering this Run's Operator Questions. Turning it off answers every waiting
+   * question at once. Works on a running or a paused Run; the setting is kept in the Run's record.
+   */
+  async setAnswering(id: string, answering: boolean): Promise<void> {
+    if (typeof answering !== "boolean")
+      throw new EngineError("answering-required", "Say whether the Operator is answering: true or false");
+    const live = this.live.get(id);
+    if (live) {
+      await live.questions.setAnswering(answering, () => {
+        live.record.answering = answering;
+        return this.deps.store.save(live.record);
+      });
+      return;
+    }
+    const record = await this.deps.store.get(id);
+    if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
+    if (record.status !== "paused") throw new EngineError("run-not-active", `Run "${id}" is not running or paused`);
+    record.answering = answering;
+    record.events.push({ type: "answering-changed", answering });
+    await this.deps.store.save(record);
+    this.deps.changed?.();
+  }
+
+  /** Sets a paused Run going again. `plan` is undefined when the Run is not in the kind of pause being answered. */
+  private async continuePaused(
+    id: string,
+    code: EngineErrorCode,
+    refusal: string,
+    plan: (record: RunRecord) => { event: RunEvent; value: unknown } | undefined,
+  ): Promise<RunHandle> {
+    const refused = () => new EngineError(code, refusal);
+    if (this.deciding.has(id)) throw refused();
     this.deciding.add(id);
     try {
       const record = await this.get(id);
       if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
-      if (record.status !== "paused" || !record.pendingApproval) throw notWaiting();
+      const resume = record.status === "paused" ? plan(record) : undefined;
+      if (!resume) throw refused();
       const entry = await this.deps.workflow(record.workflowId);
       if (!entry?.valid || !entry.workflow)
         throw new EngineError(
@@ -413,11 +599,10 @@ export class Runs {
         );
       const shellPath = await this.preflight(record.workflowId, entry.workflow);
       const host = await this.startHost(entry.workflow);
-      const { step } = record.pendingApproval;
       record.status = "running";
-      delete record.pendingApproval;
+      clearPause(record);
       delete record.error;
-      return this.drive(record, entry.workflow, host, shellPath, { ...decision, step });
+      return this.drive(record, entry.workflow, host, shellPath, resume);
     } finally {
       this.deciding.delete(id);
     }
@@ -427,6 +612,8 @@ export class Runs {
   async cancel(id: string): Promise<RunRecord> {
     const live = this.live.get(id);
     if (live?.done) {
+      // The Run's lingering work says nothing once aborted, so the open questions are closed first.
+      live.questions.cancel();
       live.abort.abort();
       return live.done;
     }
@@ -434,7 +621,7 @@ export class Runs {
     if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
     if (record.status !== "paused") throw new EngineError("run-not-active", `Run "${id}" is not running or paused`);
     record.status = "cancelled";
-    delete record.pendingApproval;
+    clearPause(record);
     record.finishedAt = new Date().toISOString();
     record.events.push({ type: "run-finished", status: "cancelled" });
     await this.deps.store.save(record);

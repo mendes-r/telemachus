@@ -6,7 +6,8 @@ import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 let ws: FixtureWorkspace;
 afterEach(() => ws?.cleanup());
 
-const open = () => openEngine({ workspaceDir: ws.dir, chatModelFactory: () => new ScriptedChatModel([]), env: {} });
+const KEY = { ANTHROPIC_API_KEY: "k" };
+const open = () => openEngine({ workspaceDir: ws.dir, chatModelFactory: () => new ScriptedChatModel([]), env: KEY });
 
 const GOOD = `
 name: Summarise

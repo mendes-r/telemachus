@@ -2,10 +2,10 @@ import { useState } from "react";
 import type { Inventory } from "../../engine/index.js";
 import { PROVIDERS, type Workflow } from "../../engine/workflow-schema.js";
 import * as form from "./form-state.js";
-import { mcpToolOptions, skillOptions } from "./pickers.js";
+import { useProviders } from "./providers.js";
+import { mcpToolOptions, modelOnProviderSwitch, modelWarning, providerOptions, skillOptions } from "./pickers.js";
 
 type Props = { workflow: Workflow; inventory: Inventory | null; onChange: (next: Workflow) => void };
-const providers = [...PROVIDERS];
 
 /**
  * A field for a whole number of 1 or more. It keeps what is typed, applies the number once it is valid, says why while it
@@ -19,13 +19,16 @@ function WholeNumberField({
   onChange,
 }: {
   label: string;
-  value: number;
+  /** `unlimited` shows as an empty, disabled field. */
+  value: number | "unlimited";
   scope: string;
   onChange: (n: number) => void;
 }) {
   const [typed, setTyped] = useState<{ scope: string; text: string } | null>(null);
   const isValid = (text: string) => text.trim() !== "" && Number.isInteger(Number(text)) && Number(text) >= 1;
-  const text = typed?.scope === scope ? typed.text : String(value);
+  const unlimited = value === "unlimited";
+  const text = unlimited ? "" : typed?.scope === scope ? typed.text : String(value);
+  const invalid = !unlimited && !isValid(text);
   return (
     <>
       <label>
@@ -33,7 +36,9 @@ function WholeNumberField({
         <input
           inputMode="numeric"
           value={text}
-          aria-invalid={!isValid(text)}
+          disabled={unlimited}
+          placeholder={unlimited ? "Unlimited" : undefined}
+          aria-invalid={invalid}
           onChange={(e) => {
             setTyped({ scope, text: e.target.value });
             if (isValid(e.target.value)) onChange(Number(e.target.value));
@@ -41,11 +46,19 @@ function WholeNumberField({
           onBlur={() => setTyped(null)}
         />
       </label>
-      {!isValid(text) && <span role="alert"> Enter a whole number, 1 or more.</span>}
+      {invalid && <span role="alert"> Enter a whole number, 1 or more.</span>}
     </>
   );
 }
 
+/** The value of the model select that opens free text, for a model the list doesn't have. */
+const OTHER = "\u0000other";
+
+/**
+ * A model's Provider and name. A Provider that reports its models gets a select as the main control, with "Other…"
+ * opening free text for a model the list doesn't have yet. Without a list (Azure, or the call failed) the name is
+ * free text. Switching Provider never leaves another Provider's model name behind.
+ */
 function ModelFields({
   value,
   onChange,
@@ -55,27 +68,80 @@ function ModelFields({
   onChange: (v: { provider: (typeof PROVIDERS)[number]; name: string }) => void;
   label: string;
 }) {
+  const { list, error, refresh } = useProviders();
+  const [typing, setTyping] = useState<string>();
+  const offer = list?.find((p) => p.id === value.provider);
+  const provider = value.provider as (typeof PROVIDERS)[number];
+  const models = offer?.models ?? [];
+  const warning = modelWarning(list, value.provider, value.name);
+  const listed = models.some((m) => m.id === value.name);
+  // Free text when there is no list, when "Other…" was chosen for this Provider, or when the name isn't in the list.
+  const freeText = models.length === 0 || typing === value.provider || !listed;
   return (
     <>
       <label>
         {label} provider{" "}
         <select
           value={value.provider}
-          onChange={(e) => onChange({ provider: e.target.value as (typeof PROVIDERS)[number], name: value.name })}
+          onChange={(e) => {
+            const next = e.target.value as (typeof PROVIDERS)[number];
+            setTyping(undefined);
+            onChange({ provider: next, name: modelOnProviderSwitch(list, next, value.name) });
+          }}
         >
-          {providers.map((p) => (
-            <option key={p}>{p}</option>
+          {providerOptions(list, value.provider).map((o) => (
+            <option key={o.value} value={o.value} disabled={o.disabled}>
+              {o.label}
+            </option>
           ))}
         </select>
       </label>{" "}
-      <label>
-        {label} name{" "}
-        <input
-          value={value.name}
-          onChange={(e) => onChange({ provider: value.provider as (typeof PROVIDERS)[number], name: e.target.value })}
-        />
-      </label>
+      <button type="button" aria-label={`Reload the list for ${label}`} onClick={refresh}>
+        Refresh
+      </button>{" "}
+      {models.length > 0 && (
+        <label>
+          {label} choices{" "}
+          <select
+            value={freeText ? OTHER : value.name}
+            onChange={(e) => {
+              if (e.target.value === OTHER) setTyping(value.provider);
+              else {
+                setTyping(undefined);
+                onChange({ provider, name: e.target.value });
+              }
+            }}
+          >
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+            <option value={OTHER}>Other…</option>
+          </select>
+        </label>
+      )}
+      {freeText && (
+        <>
+          {" "}
+          <label>
+            {label} name <input value={value.name} onChange={(e) => onChange({ provider, name: e.target.value })} />
+          </label>
+        </>
+      )}
+      {warning && <span role="status"> {warning}</span>}
+      {offer?.modelsProblem && <span role="status"> {offer.modelsProblem}</span>}
+      {error && <span role="status"> Could not load the Providers: {error}</span>}
     </>
+  );
+}
+
+/** A small x that takes one thing off a Step. */
+function RemoveButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" className="remove" aria-label={label} title={label} onClick={onClick}>
+      ×
+    </button>
   );
 }
 
@@ -104,40 +170,17 @@ export function StepPanel({
   const tools = inventory ? mcpToolOptions(inventory) : [];
   const patch = (p: Partial<typeof step>) => onChange(form.patchStep(workflow, step.id, p));
   const others = workflow.steps.filter((s) => s.id !== step.id);
-  const unknownSkills = (kind: "required" | "available") =>
-    step.skills[kind].filter((n) => !skills.some((s) => s.name === n));
-  const unknownTools = step.mcpTools.filter((t) => !tools.some((o) => o.server === t.server && o.tool === t.tool));
+  const declaredSkills = [
+    ...step.skills.required.map((name) => ({ name, kind: "required" as const })),
+    ...step.skills.available
+      .filter((n) => !step.skills.required.includes(n))
+      .map((name) => ({ name, kind: "available" as const })),
+  ];
+  const hasTools = step.mcpTools.length > 0 || !!step.files || !!step.shell;
+  const unread = others.filter((o) => !step.reads.includes(o.id));
   const jsonText =
     schemaText ??
     (step.output.type === "json" ? JSON.stringify(step.output.schema, null, 2) : '{\n  "type": "object"\n}');
-
-  const skillList = (kind: "required" | "available", title: string) => (
-    <fieldset aria-label={`${title} Skills`}>
-      <legend>{title} Skills</legend>
-      {inventory && skills.length === 0 && <p>No Skills in the Inventory.</p>}
-      {skills.map((s) => (
-        <label key={s.name} className="block" title={s.description}>
-          <input
-            type="checkbox"
-            checked={step.skills[kind].includes(s.name)}
-            onChange={(e) => onChange(form.toggleSkill(workflow, step.id, kind, s.name, e.target.checked))}
-          />{" "}
-          {s.name}
-          {s.conflict && <strong> (conflict: defined differently in more than one place)</strong>}
-        </label>
-      ))}
-      {unknownSkills(kind).map((n) => (
-        <label key={n} className="block">
-          <input
-            type="checkbox"
-            checked
-            onChange={() => onChange(form.toggleSkill(workflow, step.id, kind, n, false))}
-          />{" "}
-          {n} <strong>(not in the Inventory)</strong>
-        </label>
-      ))}
-    </fieldset>
-  );
 
   return (
     <fieldset aria-label="Step settings">
@@ -176,95 +219,95 @@ export function StepPanel({
         <ModelFields label="Model" value={step.model} onChange={(model) => patch({ model })} />
       </p>
 
-      {skillList("required", "Required")}
-      {skillList("available", "Available")}
+      <section aria-label="Skills" className="step-resources">
+        <h4>Skills</h4>
+        {declaredSkills.length === 0 && <p className="none">None. Drag a skill from the Inventory onto the Step.</p>}
+        <ul>
+          {declaredSkills.map(({ name, kind }) => {
+            const known = skills.find((o) => o.name === name);
+            return (
+              <li key={name} title={known?.description}>
+                <span>{name}</span> <small className="tag">{kind === "required" ? "Required" : "Available"}</small>
+                {inventory && !known && <strong> (not in the Inventory)</strong>}
+                {known?.conflict && <strong> (defined differently in more than one place)</strong>}
+                <RemoveButton
+                  label={`Remove skill ${name}`}
+                  onClick={() => onChange(form.removeSkill(workflow, step.id, name))}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      </section>
 
-      <fieldset aria-label="MCP tools">
-        <legend>MCP tools</legend>
-        {inventory && tools.length === 0 && <p>No MCP servers in the Inventory.</p>}
-        {tools.map((o) =>
-          o.tool === null ? (
-            <p key={o.server}>
-              {o.server}: <strong>{o.status === "needs-setup" ? "needs setup" : o.status}</strong>
-              {o.note ? ` (${o.note})` : ""}
-            </p>
-          ) : (
-            <label key={`${o.server}/${o.tool}`} className="block">
-              <input
-                type="checkbox"
-                checked={step.mcpTools.some((t) => t.server === o.server && t.tool === o.tool)}
-                onChange={(e) =>
-                  onChange(form.toggleMcpTool(workflow, step.id, { server: o.server, tool: o.tool! }, e.target.checked))
-                }
-              />{" "}
-              {o.server} / {o.tool}
-            </label>
-          ),
-        )}
-        {unknownTools.map((t) => (
-          <label key={`${t.server}/${t.tool}`} className="block">
-            <input type="checkbox" checked onChange={() => onChange(form.toggleMcpTool(workflow, step.id, t, false))} />{" "}
-            {t.server} / {t.tool} <strong>(not available in the Inventory)</strong>
-          </label>
-        ))}
-      </fieldset>
-
-      <fieldset aria-label="File tools">
-        <legend>Tools</legend>
-        <label>
-          <input
-            type="checkbox"
-            checked={!!step.files}
-            onChange={(e) =>
-              onChange(form.setFiles(workflow, step.id, e.target.checked ? { write: false, paths: [] } : undefined))
-            }
-          />{" "}
-          File tools (read and search)
-        </label>
-        {step.files && (
-          <>
-            <br />
-            <label>
-              <input
-                type="checkbox"
-                checked={step.files.write}
-                onChange={(e) =>
-                  onChange(form.setFiles(workflow, step.id, { write: e.target.checked, paths: step.files!.paths }))
-                }
-              />{" "}
-              Allow writing and editing files
-            </label>
-            <br />
-            <label>
-              Path patterns (one per line)
-              <br />
-              <textarea
-                rows={3}
-                cols={40}
-                defaultValue={step.files.paths.join("\n")}
-                key={step.id}
-                onChange={(e) =>
-                  onChange(
-                    form.setFiles(workflow, step.id, {
-                      write: step.files!.write,
-                      paths: form.parsePaths(e.target.value),
-                    }),
-                  )
-                }
+      <section aria-label="Tools" className="step-resources">
+        <h4>Tools</h4>
+        {!hasTools && <p className="none">None. Drag a tool from the Inventory onto the Step.</p>}
+        <ul>
+          {step.mcpTools.map((t) => (
+            <li key={`${t.server}/${t.tool}`}>
+              <span>
+                {t.server}: {t.tool}
+              </span>
+              {inventory && !tools.some((o) => o.server === t.server && o.tool === t.tool) && (
+                <strong> (not available in the Inventory)</strong>
+              )}
+              <RemoveButton
+                label={`Remove tool ${t.server}: ${t.tool}`}
+                onClick={() => onChange(form.toggleMcpTool(workflow, step.id, t, false))}
               />
-            </label>
-          </>
+            </li>
+          ))}
+          {step.files && (
+            <li>
+              <span>{step.files.write ? "Files: read & write" : "Files: read"}</span>
+              <RemoveButton
+                label="Remove tool Files"
+                onClick={() => onChange(form.setFiles(workflow, step.id, undefined))}
+              />
+            </li>
+          )}
+          {step.shell && (
+            <li>
+              <span>Shell</span>
+              <RemoveButton label="Remove tool Shell" onClick={() => onChange(form.removeShell(workflow, step.id))} />
+            </li>
+          )}
+        </ul>
+        <p>
+          <button
+            type="button"
+            aria-pressed={!!step.questions}
+            onClick={() => onChange(form.setQuestions(workflow, step.id, !step.questions))}
+          >
+            Operator Questions
+          </button>
+          <br />
+          <small>
+            Lets this Step ask the Operator and wait for the answer. Each answer costs a Turn, so a Step that asks a lot
+            needs a higher or unlimited Turn limit.
+          </small>
+        </p>
+        {step.files && (
+          <label>
+            File path patterns (one per line)
+            <textarea
+              rows={3}
+              cols={40}
+              defaultValue={step.files.paths.join("\n")}
+              key={step.id}
+              onChange={(e) =>
+                onChange(
+                  form.setFiles(workflow, step.id, {
+                    write: step.files!.write,
+                    paths: form.parsePaths(e.target.value),
+                  }),
+                )
+              }
+            />
+          </label>
         )}
-        <br />
-        <label>
-          <input
-            type="checkbox"
-            checked={!!step.shell}
-            onChange={(e) => patch({ shell: e.target.checked || undefined })}
-          />{" "}
-          Shell tool (commands run in the Run's worktree)
-        </label>
-      </fieldset>
+      </section>
 
       <fieldset aria-label="Output">
         <legend>Output</legend>
@@ -305,28 +348,36 @@ export function StepPanel({
         )}
       </fieldset>
 
-      <fieldset aria-label="Outputs read">
-        <legend>Outputs read by name</legend>
-        {others.length === 0 && <p>No other Steps.</p>}
-        {others.map((o) => (
-          <label key={o.id} className="block">
-            <input
-              type="checkbox"
-              checked={step.reads.includes(o.id)}
-              onChange={(e) => onChange(form.toggleRead(workflow, step.id, o.id, e.target.checked))}
-            />{" "}
-            {o.id}
-          </label>
-        ))}
-        {step.reads
-          .filter((r) => !others.some((o) => o.id === r))
-          .map((r) => (
-            <label key={r} className="block">
-              <input type="checkbox" checked onChange={() => onChange(form.toggleRead(workflow, step.id, r, false))} />{" "}
-              {r} <strong>(no such Step)</strong>
-            </label>
+      <section aria-label="Outputs read" className="step-resources">
+        <h4>Outputs read by name</h4>
+        {step.reads.length === 0 && <p className="none">None.</p>}
+        <ul>
+          {step.reads.map((r) => (
+            <li key={r}>
+              <span>{r}</span>
+              {!others.some((o) => o.id === r) && <strong> (no such Step)</strong>}
+              <RemoveButton
+                label={`Stop reading ${r}`}
+                onClick={() => onChange(form.toggleRead(workflow, step.id, r, false))}
+              />
+            </li>
           ))}
-      </fieldset>
+        </ul>
+        {unread.length > 0 && (
+          <select
+            aria-label="Read the Output of"
+            value=""
+            onChange={(e) => e.target.value && onChange(form.toggleRead(workflow, step.id, e.target.value, true))}
+          >
+            <option value="">+ Read another Step's Output</option>
+            {unread.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.id}
+              </option>
+            ))}
+          </select>
+        )}
+      </section>
 
       <p>
         <WholeNumberField
@@ -341,6 +392,13 @@ export function StepPanel({
           scope={step.id}
           onChange={(n) => patch({ maxTurns: n })}
         />{" "}
+        <button
+          type="button"
+          aria-pressed={step.maxTurns === "unlimited"}
+          onClick={() => onChange(form.setUnlimitedTurns(workflow, step.id, step.maxTurns !== "unlimited"))}
+        >
+          Unlimited
+        </button>{" "}
         <label>
           When attempts run out{" "}
           <select value={step.onExhausted} onChange={(e) => patch({ onExhausted: e.target.value as "fail" | "pause" })}>

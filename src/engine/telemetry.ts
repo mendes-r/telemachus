@@ -94,7 +94,7 @@ export class Telemetry {
   async toolCall<T>(
     parent: Span,
     tool: { name: string; id?: string; type?: "function" | "extension" },
-    fn: () => Promise<T>,
+    fn: (span: Span) => Promise<T>,
   ): Promise<T> {
     const span = this.start(
       `execute_tool ${tool.name}`,
@@ -108,7 +108,7 @@ export class Telemetry {
       parent,
     );
     try {
-      return await fn();
+      return await fn(span);
     } catch (e) {
       fail(span, e);
       throw e;
@@ -121,6 +121,11 @@ export class Telemetry {
 export function fail(span: Span, e: unknown) {
   span.setAttribute("error.type", e instanceof Error ? e.name : "Error");
   span.setStatus({ code: SpanStatusCode.ERROR, message: e instanceof Error ? e.message : String(e) });
+}
+
+/** The Turns the Step's attempt has taken so far. Not a GenAI semconv attribute, so it is ours. */
+export function setTurns(span: Span, turns: number) {
+  span.setAttribute("telemachus.turns", turns);
 }
 
 export function setUsage(span: Span, usage: { inputTokens: number; outputTokens: number }) {
