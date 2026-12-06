@@ -4,9 +4,9 @@
 
 **Blocked by:** 02
 
-**Status:** open
+**Status:** resolved
 
-- [ ] An "Operator Questions" control in the Step details sets and clears `questions`, and saving keeps the rest of the **Step** unchanged.
-- [ ] The Step details note that each answer costs a Turn, so a **Step** that asks a lot needs a higher or unlimited Turn limit.
-- [ ] The Run view shows a list of **Operator Questions** (question, answer, outcome, time waited) for finished and live **Runs**, filtered by the selected **Step**.
-- [ ] e2e tests cover the toggle and the list.
+- [x] An "Operator Questions" control in the Step details sets and clears `questions`, and saving keeps the rest of the **Step** unchanged.
+- [x] The Step details note that each answer costs a Turn, so a **Step** that asks a lot needs a higher or unlimited Turn limit.
+- [x] The Run view shows a list of **Operator Questions** (question, answer, outcome, time waited) for finished and live **Runs**, filtered by the selected **Step**.
+- [x] e2e tests cover the toggle and the list.
