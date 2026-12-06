@@ -2,14 +2,14 @@
  * The claude-code Provider: the Claude Agent SDK runs only the model loop, on the user's Claude Code login. Every
  * built-in tool, setting, skill and MCP server of Claude Code is switched off (ADR 0006).
  */
-import {
+import type {
   createSdkMcpServer,
   query as sdkQuery,
-  type AccountInfo,
-  type Options,
-  type SDKMessage,
-  type SDKRateLimitInfo,
-  type SDKUserMessage,
+  AccountInfo,
+  Options,
+  SDKMessage,
+  SDKRateLimitInfo,
+  SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import {
@@ -21,9 +21,16 @@ import {
   type HostSession,
   type SessionRequest,
 } from "./host.js";
+import { loadOptionalSdk, SdkMissingError } from "./optional-sdk.js";
 import type { Env } from "./providers.js";
 
 export type ClaudeQuery = typeof sdkQuery;
+
+/** The parts of the Agent SDK this adapter uses. */
+interface Sdk {
+  query: ClaudeQuery;
+  createSdkMcpServer: typeof createSdkMcpServer;
+}
 
 /** The name of the in-process MCP server that offers Telemachus's tools; the model sees `mcp__tm__<tool>`. */
 const SERVER = "tm";
@@ -56,8 +63,8 @@ const lockdown = (env: Env): Options => ({
 });
 
 /** Telemachus's tools as an in-process MCP server. Their JSON Schemas are passed on as they are. */
-function toolServer(request: SessionRequest, skipped: (callId: string) => boolean, ended: () => void) {
-  const server = createSdkMcpServer({ name: SERVER, tools: [] });
+function toolServer(sdk: Sdk, request: SessionRequest, skipped: (callId: string) => boolean, ended: () => void) {
+  const server = sdk.createSdkMcpServer({ name: SERVER, tools: [] });
   server.instance.server.setRequestHandler(ListToolsRequestSchema, () => ({
     tools: request.tools.map((t) => ({
       name: t.name,
@@ -115,7 +122,7 @@ function resetTime(resetsAt: number | undefined): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
-function startSession(query: ClaudeQuery, env: Env, request: SessionRequest): HostSession {
+function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession {
   const abort = new AbortController();
   const aborted = new Promise<undefined>((resolve) => abort.signal.addEventListener("abort", () => resolve(undefined)));
   const stop = () => abort.abort();
@@ -141,7 +148,7 @@ function startSession(query: ClaudeQuery, env: Env, request: SessionRequest): Ho
     model: request.model,
     systemPrompt: request.systemPrompt,
     cwd: request.cwd,
-    mcpServers: offered.size > 0 ? { [SERVER]: toolServer(request, skipped, () => (stepEnded = true)) } : {},
+    mcpServers: offered.size > 0 ? { [SERVER]: toolServer(sdk, request, skipped, () => (stepEnded = true)) } : {},
     allowedTools: [...offered].map((name) => PREFIX + name),
     hooks: {
       PostToolUse: [
@@ -178,7 +185,7 @@ function startSession(query: ClaudeQuery, env: Env, request: SessionRequest): Ho
     async send(prompts) {
       if (abort.signal.aborted) return "";
       input.push(prompts.length > 0 ? prompts : [BEGIN_MESSAGE]);
-      running ??= query({ prompt: input, options });
+      running ??= sdk.query({ prompt: input, options });
       messages ??= running[Symbol.asyncIterator]();
       /** Text of the latest reply. */
       let last = { id: "", text: "" };
@@ -268,6 +275,8 @@ function startSession(query: ClaudeQuery, env: Env, request: SessionRequest): Ho
 
 const NOT_SIGNED_IN =
   "Claude Code is not signed in with a Claude subscription. Run `claude` in a terminal and sign in with it.";
+const MISSING_SDK =
+  "The Claude Agent SDK is not installed. Run `npm install @anthropic-ai/claude-agent-sdk` to use claude-code.";
 const PROBE_TIMEOUT_MS = 20_000;
 
 /** Tokens made by `claude setup-token`, which are a subscription's although the account doesn't say so. */
@@ -285,12 +294,12 @@ const isSignedIn = (account: AccountInfo | undefined) =>
     SUBSCRIPTION_TOKENS.includes(account.tokenSource ?? ""));
 
 /** Asks Claude Code who is signed in and what it offers. No user message is ever sent, so no model is called. */
-async function probe(query: ClaudeQuery, env: Env): Promise<{ problem?: string; models: HostModel[] }> {
+async function probe(load: () => Promise<Sdk>, env: Env): Promise<{ problem?: string; models: HostModel[] }> {
   const input = userInput();
   let running: ReturnType<ClaudeQuery> | undefined;
   let timer: NodeJS.Timeout | undefined;
   try {
-    running = query({ prompt: input, options: lockdown(env) });
+    running = (await load()).query({ prompt: input, options: lockdown(env) });
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error("timed out")), PROBE_TIMEOUT_MS);
     });
@@ -298,6 +307,7 @@ async function probe(query: ClaudeQuery, env: Env): Promise<{ problem?: string; 
     if (!isSignedIn(account)) return { problem: NOT_SIGNED_IN, models: [] };
     return { models: models.map((m) => ({ id: m.value, name: m.displayName })) };
   } catch (e) {
+    if (e instanceof SdkMissingError) return { problem: e.message, models: [] };
     const why = e instanceof Error ? e.message : String(e);
     return { problem: `${NOT_SIGNED_IN} (Checking failed: ${why})`, models: [] };
   } finally {
@@ -312,13 +322,18 @@ async function probe(query: ClaudeQuery, env: Env): Promise<{ problem?: string; 
  * replaced in tests.
  */
 export function claudeCodeHost({
-  query = sdkQuery,
+  query,
   env = process.env,
-}: { query?: ClaudeQuery; env?: Env } = {}): HostAdapter {
+  importSdk = () => import("@anthropic-ai/claude-agent-sdk"),
+}: { query?: ClaudeQuery; env?: Env; importSdk?: () => Promise<Sdk> } = {}): HostAdapter {
   const open = new Set<HostSession>();
+  const load = async (): Promise<Sdk> => {
+    const sdk = await loadOptionalSdk(importSdk, MISSING_SDK);
+    return query ? { ...sdk, query } : sdk;
+  };
   return {
     async startSession(request) {
-      const session = startSession(query, env, request);
+      const session = startSession(await load(), env, request);
       open.add(session);
       return {
         send: (messages) => session.send(messages),
@@ -328,8 +343,8 @@ export function claudeCodeHost({
         },
       };
     },
-    signInProblem: async () => (await probe(query, env)).problem,
-    listModels: async () => (await probe(query, env)).models,
+    signInProblem: async () => (await probe(load, env)).problem,
+    listModels: async () => (await probe(load, env)).models,
     async close() {
       await Promise.all([...open].map((s) => s.close()));
     },
