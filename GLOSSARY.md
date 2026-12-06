@@ -58,6 +58,10 @@ _Avoid_: Result, answer, artifact
 An optional, checkable fact that must be true before a **Transition** can be taken, such as an **Output** matching its schema or an **Operator** approving it. A model claiming that it is done is never a **Guard**.
 _Avoid_: Condition, rule, check
 
+**Operator Question**:
+What an active **Step** asks the **Operator**, waiting until the Operator answers. Only a **Step** its **Designer** allows to ask can ask one. The answers are read only by the **Step** that asked, during that visit to it (a later attempt of the same visit is given them too): they never reach later **Steps** or an **Eval**, except through the **Step**'s **Output**. An **Operator Question** takes no **Turn** of its own; the **Operator Questions** a **Step** asked and the time it waited for answers are measured.
+_Avoid_: Chat, conversation, message, prompt, interjection
+
 **Eval**:
 A score given to a **Step** for measuring quality, possibly by a model acting as judge. An **Eval** never decides which **Transition** a **Run** takes.
 _Avoid_: Guard, test, check
@@ -81,7 +85,7 @@ The person who creates and edits **Workflows**, typically a team lead or platfor
 _Avoid_: Author, admin
 
 **Operator**:
-The person who starts **Runs** of a **Workflow** someone else designed, and reviews their results.
+The person who starts **Runs** of a **Workflow** someone else designed, answers their **Operator Questions**, and reviews their results.
 _Avoid_: User, runner
 
 ### Modes
