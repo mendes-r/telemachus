@@ -252,7 +252,7 @@ export class Runs {
     if (!entry) throw new EngineError("unknown-workflow", `No Workflow "${workflowId}" in this Workspace`);
     if (!entry.valid || !entry.workflow) {
       // A missing key is reported as such, ahead of the general "not valid" it also causes.
-      if (entry.workflow) await this.checkKeys(entry.workflow);
+      if (entry.workflow) this.checkKeys(entry.workflow);
       throw new EngineError("invalid-workflow", `Workflow "${workflowId}" is not valid`, entry.problems);
     }
     const workflow = entry.workflow;
@@ -298,15 +298,16 @@ export class Runs {
    * Throws `missing-key` naming the Step, or the Eval and its own Provider, that lacks an API key. A Subscription
    * Provider that is signed out is reported by validation, not here.
    */
-  private async checkKeys(workflow: Workflow): Promise<void> {
+  private checkKeys(workflow: Workflow): void {
     for (const step of workflow.steps) {
       const users = [
         { who: `Step "${step.id}"`, provider: step.model.provider },
         ...step.evals.map((e) => ({ who: `Eval "${e.id}" of Step "${step.id}"`, provider: e.model.provider })),
       ];
       for (const { who, provider } of users) {
-        const { missing } = await this.deps.catalog.usability(provider);
-        if (missing?.length)
+        // Keys only: asking a Subscription Provider's host may start it, and validation has already done that.
+        const missing = this.deps.catalog.missingKeys(provider);
+        if (missing.length)
           throw new EngineError(
             "missing-key",
             `${who} uses ${provider}, but ${missing.join(", ")} is not set. Add it to your environment or the Workspace .env file.`,
@@ -318,7 +319,7 @@ export class Runs {
 
   /** Checks everything a Run needs from the Workspace before it starts or resumes. Returns the shell path, if any Step needs one. */
   private async preflight(workflowId: string, workflow: Workflow): Promise<string | undefined> {
-    await this.checkKeys(workflow);
+    this.checkKeys(workflow);
 
     const needsShell = workflow.steps.some((s) => s.shell);
     const shellPath = needsShell ? this.deps.findShell() : undefined;

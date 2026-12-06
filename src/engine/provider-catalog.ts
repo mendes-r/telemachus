@@ -58,6 +58,8 @@ export interface ProviderCatalog {
   list(options?: { fresh?: boolean }): Promise<ProviderInfo[]>;
   /** Whether a Step may use the Provider now, and why not. The one answer for both kinds. */
   usability(provider: string, options?: { fresh?: boolean }): Promise<Usability>;
+  /** The environment variables an API Provider lacks. Reads the environment only: never asks a host. */
+  missingKeys(provider: string): string[];
   /** What runs a Step or Eval judge on the Provider. Throws when the Provider has no host. */
   adapterFor(spec: ModelSpec): HostAdapter;
   costOf(spec: ModelSpec, usage: Usage): Cost;
@@ -172,9 +174,10 @@ export function createProviderCatalog(options: ProviderCatalogOptions): Provider
           }
         : { usable: true };
     }
-    const host = hosts[provider as SubscriptionProvider];
+    const sub = provider as SubscriptionProvider; // the entry says it is a subscription Provider
+    const host = hosts[sub];
     if (!host) return { usable: false, problem: `Provider "${provider}" is not available yet` };
-    const { problem } = await hostStatus(provider as SubscriptionProvider, host, fresh);
+    const { problem } = await hostStatus(sub, host, fresh);
     return problem ? { usable: false, problem } : { usable: true };
   };
 
@@ -202,9 +205,9 @@ export function createProviderCatalog(options: ProviderCatalogOptions): Provider
     const usability = await usabilityOf(id, fresh);
     if (!usability.usable) return { ...base, usable: false, problem: usability.problem, models: [] };
     if (entry.kind === "subscription") {
-      const host = hosts[id as SubscriptionProvider]!;
+      const sub = id as SubscriptionProvider; // the entry says it is a subscription Provider
       // Already asked, for the usability above.
-      return { ...base, usable: true, models: (await hostStatus(id as SubscriptionProvider, host, false)).models };
+      return { ...base, usable: true, models: (await hostStatus(sub, hosts[sub]!, false)).models };
     }
     if (!entry.lister) return { ...base, usable: true, models: [] };
     try {
@@ -222,6 +225,10 @@ export function createProviderCatalog(options: ProviderCatalogOptions): Provider
       return listCache("all", fresh, () => Promise.all(PROVIDERS.map((id) => infoOf(id, fresh))));
     },
     usability: (provider, opts = {}) => usabilityOf(provider, opts.fresh ?? false),
+    missingKeys(provider) {
+      const entry = entryOf(provider);
+      return entry?.kind === "api" ? missingEnv(entry) : [];
+    },
     adapterFor(spec) {
       const entry = entryOf(spec.provider);
       if (entry?.kind === "api") return chatModelHost(options.chatModelFactory(spec));

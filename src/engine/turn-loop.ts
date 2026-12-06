@@ -11,6 +11,9 @@ import {
 } from "./host.js";
 import { fail, setUsage, type Telemetry } from "./telemetry.js";
 
+/** Where a unit's spans go: children of `span`. */
+export type Trace = { telemetry: Telemetry; span: Span };
+
 /** A tool the loop offers: what the host is told about it, and Telemachus's code that runs it. */
 export interface TurnTool extends HostTool {
   /** A tool with `endsStep` returns the Output it ends the loop with. It is never passed on to the host. */
@@ -40,7 +43,7 @@ export interface TurnsRequest {
   /** Aborted when the Run is cancelled: no further model or tool calls. */
   signal?: AbortSignal;
   /** Chat spans are opened under `span`. */
-  trace?: { telemetry: Telemetry; span: Span };
+  trace?: Trace;
   emit?(event: TurnEvent): void;
 }
 
@@ -64,7 +67,11 @@ const OVER: ToolResult = { text: "This Step is over; no more tools can be run.",
  */
 export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
   const { turnLimit, signal, trace, emit } = req;
-  const byName = new Map([...(req.unoffered ?? []), ...req.tools].map((t) => [t.name, t]));
+  /** Every tool that can be called, with whether the model was offered it. Offered tools win a name clash. */
+  const known = new Map<string, { tool: TurnTool; offered: boolean }>([
+    ...(req.unoffered ?? []).map((tool) => [tool.name, { tool, offered: false }] as const),
+    ...req.tools.map((tool) => [tool.name, { tool, offered: true }] as const),
+  ]);
   const ender = req.tools.find((t) => t.endsStep);
   const usage: Required<HostUsage> = { inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, credits: 0 };
   let turns = 0;
@@ -88,10 +95,9 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
   const submitting = new Map<string, string>();
   /** Calls the engine started when a reply was announced (refusals, unoffered tools), by call id. */
   const settled = new Map<string, Promise<ToolResult>>();
-  const offered = new Set(req.tools.map((t) => t.name));
   const dispatch = async (name: string, args: unknown, callId?: string): Promise<ToolResult> => {
     if (ended !== undefined || exhausted) return OVER;
-    const found = byName.get(name);
+    const found = known.get(name)?.tool;
     if (found) {
       const { output, ...result } = await found.run(args, callId);
       if (result.endsStep && !result.isError && output !== undefined) ended = output;
@@ -102,7 +108,7 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
     emit?.({ type: "refused", tool: name, args, result: text });
     return { text, isError: true };
   };
-  const endsStep = (name: string) => req.tools.some((t) => t.name === name && t.endsStep);
+  const endsStep = (name: string) => known.get(name)?.offered === true && known.get(name)!.tool.endsStep === true;
 
   const request: SessionRequest = {
     model: req.model.name,
@@ -121,7 +127,7 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
       if (submit !== undefined) submitting.set(replyId, submit);
       // A call to a tool that was not offered is answered here: some SDKs reject it themselves and never forward it.
       for (const call of calls) {
-        if (submit !== undefined || offered.has(call.name) || settled.has(call.callId)) continue;
+        if (submit !== undefined || known.get(call.name)?.offered || settled.has(call.callId)) continue;
         const answer = dispatch(call.name, call.args ?? {}, call.callId);
         answer.catch(() => {});
         settled.set(call.callId, answer);

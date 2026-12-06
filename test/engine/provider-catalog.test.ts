@@ -42,6 +42,18 @@ const fetchOf = (lists: Record<string, unknown>, calls: { url: string; key?: str
     return body ? Response.json(body) : new Response("no", { status: 500 });
   }) as unknown as typeof fetch;
 
+describe("missingKeys", () => {
+  it("names the keys an API Provider lacks and never asks a host", () => {
+    let asked = 0;
+    const host = hostWith(async () => (asked++, { models: [] }));
+    const catalog = catalogWith({ hosts: { "claude-code": host }, env: { OPENAI_API_KEY: "k" } });
+    expect(catalog.missingKeys("anthropic")).toEqual(["ANTHROPIC_API_KEY"]);
+    expect(catalog.missingKeys("openai")).toEqual([]);
+    expect(catalog.missingKeys("claude-code")).toEqual([]);
+    expect(asked).toBe(0);
+  });
+});
+
 describe("usability", () => {
   it("names the missing key of an API Provider, and every missing key", async () => {
     const catalog = catalogWith({ env: {} });

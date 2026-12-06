@@ -280,3 +280,41 @@ describe("tracing", () => {
     expect(done.attributes["telemachus.question.outcome"]).toBe("cancelled");
   });
 });
+
+describe("clocks", () => {
+  const run = async (options: { now?: () => number; wallClock?: () => Date }) => {
+    const events: RunEvent[] = [];
+    const questions = new OperatorQuestions({
+      emit: (e) => events.push(e),
+      answering: true,
+      signal: new AbortController().signal,
+      ...options,
+    });
+    const { tool, finish } = questions.forAttempt({ step: "a", attempt: 1, earlier: [] });
+    const result = ask(tool);
+    questions.answer("x");
+    await result;
+    return { events, finish };
+  };
+
+  it("takes askedAt from the wall clock, not from the monotonic clock that measures waits", async () => {
+    const { events } = await run({ now: () => 0, wallClock: () => new Date("2026-03-04T05:06:07.000Z") });
+    expect(closed(events)).toEqual([expect.objectContaining({ askedAt: "2026-03-04T05:06:07.000Z", waitedMs: 0 })]);
+  });
+
+  it("reads the clock once at the start and once at the end, so the question's wait and the Step's wait agree", async () => {
+    let readings = 0;
+    // Each reading is 7 ms after the last: a second reading for the same event would show as a different wait.
+    const { events, finish } = await run({ now: () => 7 * readings++ });
+    expect(readings).toBe(2);
+    expect(closed(events)[0].waitedMs).toBe(7);
+    expect(finish().waitedMs).toBe(7);
+  });
+
+  it("measures with a monotonic clock and stamps with the system time by default", async () => {
+    const { events } = await run({});
+    const [q] = closed(events);
+    expect(q.waitedMs).toBeGreaterThanOrEqual(0);
+    expect(new Date(q.askedAt).getFullYear()).toBeGreaterThanOrEqual(2026);
+  });
+});

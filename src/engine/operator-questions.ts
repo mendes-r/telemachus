@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { toJsonSchema } from "@langchain/core/utils/json_schema";
 import type { Span } from "@opentelemetry/api";
+import { performance } from "node:perf_hooks";
 import { z } from "zod";
 import type { QuestionOutcome, RunEvent } from "./runs.js";
-import type { Telemetry } from "./telemetry.js";
-import type { TurnTool } from "./turn-loop.js";
+import type { Trace, TurnTool } from "./turn-loop.js";
 
 /** Operator Questions (ADR 0007): a blocking tool with no authority. Everything about them lives here. */
 
@@ -36,7 +36,10 @@ export interface AskReply {
   outcome: Exclude<QuestionOutcome, "cancelled">;
 }
 
-/** The one clock both wait measures come from: milliseconds, from any fixed origin. */
+/** What putting a question settles with. `endedMs` is the one clock reading the wait was measured to. */
+type Settled = { text?: string; outcome: QuestionOutcome; endedMs: number };
+
+/** The monotonic clock every wait is measured on: milliseconds from an arbitrary origin, never going back. */
 export type Clock = () => number;
 
 /** What an attempt hands back when it ends. */
@@ -59,7 +62,10 @@ export interface OperatorQuestionsOptions {
   answering: boolean;
   /** Aborted when the Run is: every open question closes as cancelled. */
   signal: AbortSignal;
+  /** Measures waits. Monotonic; its origin means nothing, so it is never shown as a date. Defaults to `performance.now`. */
   now?: Clock;
+  /** The wall-clock time a question was asked, for `askedAt`. Defaults to the system time. */
+  wallClock?: () => Date;
   newId?: () => string;
 }
 
@@ -68,11 +74,13 @@ export class OperatorQuestions {
   private readonly pending: Pending[] = [];
   private answeringNow: boolean;
   private readonly now: Clock;
+  private readonly wallClock: () => Date;
   private readonly newId: () => string;
 
   constructor(private readonly options: OperatorQuestionsOptions) {
     this.answeringNow = options.answering;
-    this.now = options.now ?? Date.now;
+    this.now = options.now ?? (() => performance.now());
+    this.wallClock = options.wallClock ?? (() => new Date());
     this.newId = options.newId ?? randomUUID;
     // Any abort closes the questions, so a later answer is refused rather than given to a dead call.
     options.signal.addEventListener("abort", () => this.cancel(), { once: true });
@@ -117,7 +125,7 @@ export class OperatorQuestions {
     attempt: number;
     earlier: OperatorAnswer[];
     /** The Step's span: each question becomes a child of it carrying only the outcome and the time waited. */
-    trace?: { telemetry: Telemetry; span: Span };
+    trace?: Trace;
   }): AttemptQuestions {
     const { step, attempt, trace } = args;
     const answers = [...args.earlier];
@@ -125,13 +133,13 @@ export class OperatorQuestions {
     // Every ask counts, refused ones too. Waits that overlap (parallel tool calls) count once.
     const asking = { questions: 0, waitedMs: 0, waiting: 0, since: 0 };
 
-    const ask = async (question: string): Promise<AskReply> => {
+    const ask = async (question: string, startedMs: number): Promise<Settled> => {
       // Once an attempt has been told no Operator is available, asking again is refused, so a Step with
       // unlimited Turns can't loop on instant replies. A new attempt starts afresh.
-      const reply = await this.put({ step, attempt, question, refuse: told });
+      const reply = await this.put({ step, attempt, question, refuse: told, startedMs });
       if (reply.outcome === "no-operator") told = true;
       // Only what the Operator really answered is handed on to later attempts.
-      if (reply.outcome === "answered") answers.push({ question, answer: reply.text });
+      if (reply.outcome === "answered") answers.push({ question, answer: reply.text! });
       return reply;
     };
 
@@ -155,13 +163,19 @@ export class OperatorQuestions {
             });
             return { text, isError: true as const };
           }
-          const waitStarted = this.now();
-          if (asking.waiting++ === 0) asking.since = waitStarted;
+          // The start is read once and the end comes back from the one reading that settled the question, so the
+          // question's wait and the Step's union of waits are measured between the same two instants.
+          const startedMs = this.now();
+          if (asking.waiting++ === 0) asking.since = startedMs;
           asking.questions++;
-          let outcome = "cancelled";
+          let outcome: QuestionOutcome = "cancelled";
+          let endedMs = startedMs;
           try {
-            const reply = await ask(question);
-            outcome = reply.outcome;
+            const settled = await ask(question, startedMs);
+            outcome = settled.outcome;
+            endedMs = settled.endedMs;
+            if (settled.outcome === "cancelled") throw new Error("Run cancelled by the Operator");
+            const reply = { text: settled.text!, outcome: settled.outcome };
             const refused = reply.outcome === "refused";
             this.options.emit({
               type: "tool-call",
@@ -173,11 +187,10 @@ export class OperatorQuestions {
             });
             return refused ? { text: reply.text, isError: true as const } : { text: reply.text };
           } finally {
-            const ended = this.now();
-            if (--asking.waiting === 0) asking.waitedMs += ended - asking.since;
+            if (--asking.waiting === 0) asking.waitedMs += endedMs - asking.since;
             // Only the outcome and the time go to the trace, never the question or the answer.
             span?.setAttribute("telemachus.question.outcome", outcome);
-            span?.setAttribute("telemachus.question.wait_ms", Math.round(ended - waitStarted));
+            span?.setAttribute("telemachus.question.wait_ms", Math.round(endedMs - startedMs));
           }
         };
         return trace ? trace.telemetry.toolCall(trace.span, { name: ASK_OPERATOR_TOOL, id: callId }, body) : body();
@@ -191,12 +204,17 @@ export class OperatorQuestions {
   }
 
   /** Puts one question to the Operator: answered at once when nobody is answering, otherwise when the Operator replies. */
-  private put(q: { step: string; attempt: number; question: string; refuse: boolean }): Promise<AskReply> {
-    const { step, attempt, question } = q;
+  private put(q: {
+    step: string;
+    attempt: number;
+    question: string;
+    refuse: boolean;
+    startedMs: number;
+  }): Promise<Settled> {
+    const { step, attempt, question, startedMs } = q;
     const { emit } = this.options;
-    return new Promise<AskReply>((resolve, reject) => {
-      const askedAtMs = this.now();
-      const askedAt = new Date(askedAtMs).toISOString();
+    return new Promise<Settled>((resolve) => {
+      const askedAt = this.wallClock().toISOString();
       const questionId = this.newId();
       const asked = () => emit({ type: "question-asked", step, attempt, question, askedAt, questionId });
       if (q.refuse || !this.answeringNow) {
@@ -215,7 +233,7 @@ export class OperatorQuestions {
           waitedMs: 0,
           questionId,
         });
-        resolve({ text, outcome });
+        resolve({ text, outcome, endedMs: startedMs });
         return;
       }
       const pending: Pending = {
@@ -224,6 +242,7 @@ export class OperatorQuestions {
           const at = this.pending.indexOf(pending);
           if (at < 0) return; // already closed
           this.pending.splice(at, 1);
+          const endedMs = this.now();
           emit({
             type: "question-answered",
             step,
@@ -232,11 +251,10 @@ export class OperatorQuestions {
             ...(answer !== undefined ? { answer } : {}),
             outcome,
             askedAt,
-            waitedMs: Math.round(this.now() - askedAtMs),
+            waitedMs: Math.round(endedMs - startedMs),
             questionId,
           });
-          if (outcome !== "cancelled") resolve({ text: answer!, outcome });
-          else reject(new Error("Run cancelled by the Operator"));
+          resolve({ ...(answer !== undefined ? { text: answer } : {}), outcome, endedMs });
         },
       };
       this.pending.push(pending);
