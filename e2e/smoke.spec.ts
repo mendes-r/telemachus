@@ -48,10 +48,10 @@ test("a skill dropped on a Step's Available half is declared Available, shown in
     .dragTo(page.getByTestId("step-step-1"));
   await expect(page.getByTestId("step-step-1").getByRole("group", { name: "Tools" })).toContainText("Shell");
 
-  // The Inventory stays open when the Step is selected.
+  // Selecting the Step opens Details and collapses the Inventory.
   await page.getByTestId("step-step-1").click();
-  await expect(page.getByRole("region", { name: "Inventory panel" })).toBeVisible();
-  await page.getByRole("button", { name: "Details" }).click();
+  await expect(page.getByRole("region", { name: "Details panel" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Inventory panel" })).toHaveCount(0);
   const details = page.getByRole("region", { name: "Details panel" });
   await expect(details.getByRole("checkbox")).toHaveCount(0);
   await expect(details.getByRole("region", { name: "Skills" })).toContainText(/house-style\s*Available/);

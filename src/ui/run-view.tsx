@@ -162,6 +162,7 @@ export function RunView({
           stepStatus={Object.fromEntries(
             workflow.steps.map((st) => [st.id, model.stepStatus[st.id] ?? ("not-started" as const)]),
           )}
+          askingStep={question?.step}
           selectedStep={filterStep}
           onSelect={(sel) => setFilterStep(sel?.step && sel.step !== filterStep ? sel.step : null)}
         />

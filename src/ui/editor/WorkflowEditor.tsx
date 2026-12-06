@@ -54,9 +54,9 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
   const setConfirmingDelete = (next: boolean) => setView({ loads: doc.loads, selection, confirmingDelete: next });
   const select = (next: Selection | null) => {
     setSelection(next);
-    // Selecting a Step or Transition opens Details, unless the Inventory is open: it stays open while Resources are
-    // dragged onto Steps. Clicking empty canvas leaves the dock as it is.
-    if (next && band !== "inventory") setBand("details");
+    // Selecting a Step or Transition always opens Details, whichever band was open. Clicking empty canvas leaves the
+    // dock as it is.
+    if (next) setBand("details");
   };
 
   // Cmd+S / Ctrl+S saves the open Workflow. The listener always calls the latest save.
@@ -133,6 +133,39 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
   return (
     <ProvidersProvider>
       <div className="dock-layout">
+        <Dock
+          bands={[
+            {
+              id: "workflows",
+              label: "Workflows",
+              icon: WorkflowsIcon,
+              panel: (
+                <WorkflowList
+                  entries={doc.entries.map((w) => ({ id: w.id, name: w.workflow?.name ?? w.id, valid: w.valid }))}
+                  openId={openId}
+                  onOpen={(id) => {
+                    doc.open(id);
+                    setBand(null);
+                  }}
+                  onCreate={async (name) => {
+                    await doc.create(name);
+                    setBand(null);
+                  }}
+                  focusNewName={focusNewName}
+                />
+              ),
+            },
+            {
+              id: "inventory",
+              label: "Inventory",
+              icon: InventoryIcon,
+              panel: <InventoryScreen onAddStep={draft ? doc.addStep : undefined} />,
+            },
+            { id: "details", label: "Details", icon: DetailsIcon, panel: details },
+          ]}
+          openId={band}
+          onChange={setBand}
+        />
         <section aria-label="Workflow editor" className="dock-content">
           <h2>Workflow editor</h2>
           {openId && !draft && <p role="alert">This file cannot be shown on the canvas: {fileProblems.join("; ")}</p>}
@@ -187,39 +220,6 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
             )}
           </ActionBar>
         </section>
-        <Dock
-          bands={[
-            {
-              id: "workflows",
-              label: "Workflows",
-              icon: WorkflowsIcon,
-              panel: (
-                <WorkflowList
-                  entries={doc.entries.map((w) => ({ id: w.id, name: w.workflow?.name ?? w.id, valid: w.valid }))}
-                  openId={openId}
-                  onOpen={(id) => {
-                    doc.open(id);
-                    setBand(null);
-                  }}
-                  onCreate={async (name) => {
-                    await doc.create(name);
-                    setBand(null);
-                  }}
-                  focusNewName={focusNewName}
-                />
-              ),
-            },
-            {
-              id: "inventory",
-              label: "Inventory",
-              icon: InventoryIcon,
-              panel: <InventoryScreen onAddStep={draft ? doc.addStep : undefined} />,
-            },
-            { id: "details", label: "Details", icon: DetailsIcon, panel: details },
-          ]}
-          openId={band}
-          onChange={setBand}
-        />
       </div>
     </ProvidersProvider>
   );

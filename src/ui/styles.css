@@ -244,6 +244,14 @@ code {
   font-weight: 600;
   color: var(--text-secondary);
 }
+.inventory details.block-group > summary {
+  cursor: pointer;
+  list-style-position: inside;
+  margin-bottom: 0.4rem;
+}
+.inventory details.block-group > summary h3 {
+  display: inline;
+}
 .inventory .block-group.unavailable h3 {
   opacity: 0.6;
 }
@@ -363,12 +371,18 @@ code {
 }
 button.remove {
   min-height: 0;
-  height: 20px;
-  width: 20px;
+  height: 22px;
+  width: 22px;
   padding: 0;
   border: 0;
   background: transparent;
+  font-size: 16px;
   line-height: 1;
+}
+button.remove:hover,
+button.remove:focus-visible {
+  background: var(--status-failed);
+  color: var(--work-area);
 }
 .react-flow__edge-path {
   stroke: var(--edge);
@@ -413,7 +427,7 @@ button.remove {
   flex-direction: column;
   width: 36px;
   overflow: hidden;
-  border-left: 1px solid var(--frame-muted);
+  border-right: 1px solid var(--frame-muted);
 }
 .dock-band-button {
   display: flex;
@@ -657,6 +671,65 @@ button.remove {
 }
 .step-node.selected[class*="step-status-"] {
   outline: 3px solid var(--accent);
+}
+
+/* Operator Questions: a round tag with a mouth on the Step's corner; lit while the Run waits for an answer. */
+.step-node {
+  position: relative;
+}
+.question-tag {
+  position: absolute;
+  top: -13px;
+  right: -13px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  background: var(--frame);
+  color: var(--text);
+}
+.question-tag.asking {
+  border-color: var(--status-waiting);
+  background: var(--status-waiting);
+  color: var(--work-area);
+  animation: question-pulse 1.2s ease-in-out infinite;
+}
+@keyframes question-pulse {
+  50% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+  0% {
+    box-shadow: 0 0 0 0 var(--status-waiting);
+  }
+}
+
+/* Run mode: fluorescent green marks the Start button and where the flow is. */
+:root[data-mode="run"] {
+  --neon: #39ff14;
+}
+:root[data-mode="run"] .action-bar .action-circle,
+:root[data-mode="run"] .dock-panel form[aria-label="Run Inputs"] button[type="submit"] {
+  background: var(--neon);
+  border-color: var(--neon);
+  color: #04200a;
+  box-shadow: 0 0 10px var(--neon);
+}
+:root[data-mode="run"] .step-node.step-status-running {
+  border-color: var(--neon);
+  box-shadow:
+    0 0 0 1px var(--neon),
+    0 0 18px var(--neon);
+}
+:root[data-mode="run"] .step-node-status.status-running {
+  color: var(--neon);
+}
+@media (prefers-reduced-motion: reduce) {
+  .question-tag.asking {
+    animation: none;
+  }
 }
 
 /* Form alignment: label above field, every field the full width of its container. */
@@ -914,7 +987,7 @@ input[type="radio"] {
 .mode-toggle {
   position: fixed;
   bottom: 16px;
-  left: calc(50% - 54px);
+  left: calc(50% + 54px);
   translate: -50% 0;
   z-index: 10;
   display: grid;

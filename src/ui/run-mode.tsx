@@ -156,20 +156,6 @@ export function RunMode({
 
   return (
     <div className="dock-layout">
-      <div className="dock-content">
-        {runId ? (
-          <RunView key={runId} runId={runId} openWorkflowId={openWorkflowId} openLayout={openLayout} />
-        ) : (
-          <section aria-label="Run view">
-            {entry && shown && <WorkflowCanvas key={entry.id} workflow={shown} readOnly />}
-            <ActionBar label="Run actions" title={shown?.name}>
-              {entry?.workflow ? (
-                <ActionCircle label="Run inputs" icon={StartIcon} onClick={() => setBand("start")} />
-              ) : null}
-            </ActionBar>
-          </section>
-        )}
-      </div>
       <Dock
         bands={[
           { id: "start", label: "Start Run", icon: StartIcon, panel: startPanel },
@@ -192,6 +178,20 @@ export function RunMode({
         openId={band}
         onChange={setBand}
       />
+      <div className="dock-content">
+        {runId ? (
+          <RunView key={runId} runId={runId} openWorkflowId={openWorkflowId} openLayout={openLayout} />
+        ) : (
+          <section aria-label="Run view">
+            {entry && shown && <WorkflowCanvas key={entry.id} workflow={shown} readOnly />}
+            <ActionBar label="Run actions" title={shown?.name}>
+              {entry?.workflow ? (
+                <ActionCircle label="Run inputs" icon={StartIcon} onClick={() => setBand("start")} />
+              ) : null}
+            </ActionBar>
+          </section>
+        )}
+      </div>
     </div>
   );
 }

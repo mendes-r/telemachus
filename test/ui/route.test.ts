@@ -82,3 +82,25 @@ describe("roundedPath and labelPoint", () => {
     expect(labelPoint(line)).toEqual({ x: 50, y: 0 });
   });
 });
+
+describe("a Transition dragged past a Step", () => {
+  it("stays on the side it was on while the other side is not much shorter", () => {
+    const a = box(0, 0);
+    const c = box(680, 0);
+    const below = routeTransition(a, c, [a, box(340, -80), c]);
+    expect(Math.max(...below.map((p) => p.y))).toBeGreaterThan(75);
+    const b = box(340, 25);
+    const fresh = routeTransition(a, c, [a, b, c]);
+    expect(Math.min(...fresh.map((p) => p.y))).toBeLessThan(75);
+    const kept = routeTransition(a, c, [a, b, c], below);
+    expect(Math.max(...kept.map((p) => p.y))).toBeGreaterThan(150);
+    expect(passesThrough(kept, b)).toBe(false);
+  });
+  it("gives the side up when the other is much shorter", () => {
+    const a = box(0, 0);
+    const c = box(680, 0);
+    const below = routeTransition(a, c, [a, box(340, -80), c]);
+    const moved = routeTransition(a, c, [a, box(340, 400), c], below);
+    expect(Math.max(...moved.map((p) => p.y))).toBeLessThan(150);
+  });
+});
