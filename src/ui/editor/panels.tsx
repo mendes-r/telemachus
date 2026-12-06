@@ -3,7 +3,7 @@ import type { Inventory, ProviderInfo } from "../../engine/index.js";
 import { PROVIDERS, type Workflow } from "../../engine/workflow-schema.js";
 import { api, errorMessage } from "../api.js";
 import * as form from "./form-state.js";
-import { mcpToolOptions, providerOptions, skillOptions } from "./pickers.js";
+import { mcpToolOptions, modelOnProviderSwitch, providerOptions, skillOptions } from "./pickers.js";
 
 type Props = { workflow: Workflow; inventory: Inventory | null; onChange: (next: Workflow) => void };
 
@@ -53,30 +53,36 @@ function WholeNumberField({
 
 /**
  * The Providers Telemachus supports and their state, loaded when the editor opens and when the window regains focus
- * (so signing in or adding a key elsewhere shows up), and again on `refresh`. Undefined until the first answer.
+ * (so signing in or adding a key elsewhere shows up), and again on `refresh`, which also skips the server's 30 second
+ * cache so the answer is never old. Undefined until the first answer.
  */
 function useProviders(): { list?: ProviderInfo[]; error?: string; refresh: () => void } {
   const [state, setState] = useState<{ list?: ProviderInfo[]; error?: string }>({});
-  const [tick, setTick] = useState(0);
-  const refresh = () => setTick((n) => n + 1);
+  const [request, setRequest] = useState({ tick: 0, fresh: false });
+  const refresh = () => setRequest((r) => ({ tick: r.tick + 1, fresh: true }));
+  const refocus = () => setRequest((r) => ({ tick: r.tick + 1, fresh: false }));
   useEffect(() => {
     let stale = false;
-    api.providers.list().then(
+    api.providers.list({ fresh: request.fresh }).then(
       (list) => void (stale || setState({ list })),
       (e) => void (stale || setState((s) => ({ ...s, error: errorMessage(e) }))),
     );
     return () => void (stale = true);
-  }, [tick]);
+  }, [request]);
   useEffect(() => {
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
+    window.addEventListener("focus", refocus);
+    return () => window.removeEventListener("focus", refocus);
   }, []);
   return { ...state, refresh };
 }
 
+/** The value of the model select that opens free text, for a model the list doesn't have. */
+const OTHER = "\u0000other";
+
 /**
- * A model's Provider and name. A subscription Provider's models can be picked from the list it reports; the name can
- * always be typed, for a model the list doesn't have yet.
+ * A model's Provider and name. A Provider that reports its models gets a select as the main control, with "Other…"
+ * opening free text for a model the list doesn't have yet. Without a list (Azure, or the call failed) the name is
+ * free text. Switching Provider never leaves another Provider's model name behind.
  */
 function ModelFields({
   value,
@@ -88,15 +94,24 @@ function ModelFields({
   label: string;
 }) {
   const { list, error, refresh } = useProviders();
+  const [typing, setTyping] = useState<string>();
   const offer = list?.find((p) => p.id === value.provider);
   const provider = value.provider as (typeof PROVIDERS)[number];
+  const models = offer?.models ?? [];
+  const listed = models.some((m) => m.id === value.name);
+  // Free text when there is no list, when "Other…" was chosen for this Provider, or when the name isn't in the list.
+  const freeText = models.length === 0 || typing === value.provider || !listed;
   return (
     <>
       <label>
         {label} provider{" "}
         <select
           value={value.provider}
-          onChange={(e) => onChange({ provider: e.target.value as (typeof PROVIDERS)[number], name: value.name })}
+          onChange={(e) => {
+            const next = e.target.value as (typeof PROVIDERS)[number];
+            setTyping(undefined);
+            onChange({ provider: next, name: modelOnProviderSwitch(list, next, value.name) });
+          }}
         >
           {providerOptions(list, value.provider).map((o) => (
             <option key={o.value} value={o.value} disabled={o.disabled}>
@@ -108,31 +123,38 @@ function ModelFields({
       <button type="button" aria-label={`Reload the list for ${label}`} onClick={refresh}>
         Refresh
       </button>{" "}
-      <label>
-        {label} name <input value={value.name} onChange={(e) => onChange({ provider, name: e.target.value })} />
-      </label>
-      {offer && offer.kind === "subscription" && offer.models.length > 0 && (
+      {models.length > 0 && (
+        <label>
+          {label} choices{" "}
+          <select
+            value={freeText ? OTHER : value.name}
+            onChange={(e) => {
+              if (e.target.value === OTHER) setTyping(value.provider);
+              else {
+                setTyping(undefined);
+                onChange({ provider, name: e.target.value });
+              }
+            }}
+          >
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+            <option value={OTHER}>Other…</option>
+          </select>
+        </label>
+      )}
+      {freeText && (
         <>
           {" "}
           <label>
-            {label} choices{" "}
-            <select
-              value={offer.models.some((m) => m.id === value.name) ? value.name : ""}
-              onChange={(e) => onChange({ provider, name: e.target.value })}
-            >
-              <option value="" disabled>
-                Choose from {value.provider}
-              </option>
-              {offer.models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
+            {label} name <input value={value.name} onChange={(e) => onChange({ provider, name: e.target.value })} />
           </label>
         </>
       )}
       {offer?.problem && <span role="status"> {offer.problem}</span>}
+      {offer?.modelsProblem && <span role="status"> {offer.modelsProblem}</span>}
       {error && <span role="status"> Could not load the Providers: {error}</span>}
     </>
   );

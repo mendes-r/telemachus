@@ -113,10 +113,17 @@ const claudeCode = Object.assign(limited, {
 const copilot = Object.assign(new FakeHost([]), {
   signInProblem: async () => "Copilot is not signed in. Run `gh auth login`.",
 });
+// The API Providers' model lists: Anthropic answers, Ollama is down.
+const lists = async (url: string | URL | Request) => {
+  if (String(url).includes("api.anthropic.com"))
+    return Response.json({ data: [{ id: "fake-haiku", display_name: "Fake Haiku" }, { id: "fake-claude" }] });
+  throw new Error("connection refused");
+};
 const engine = await openEngine({
+  fetch: lists as typeof fetch,
   hosts: { "claude-code": claudeCode, copilot },
   workspaceDir: ws.dir,
-  env: { ANTHROPIC_API_KEY: "k" },
+  env: { ANTHROPIC_API_KEY: "k", AZURE_OPENAI_API_KEY: "k" },
   chatModelFactory: (spec) => (spec.model === "m-stuck" ? stuck : model),
 });
 const app = createApp(engine);

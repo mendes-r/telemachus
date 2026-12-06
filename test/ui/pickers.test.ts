@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mcpToolOptions, providerOptions, skillOptions } from "../../src/ui/editor/pickers.js";
+import { mcpToolOptions, modelOnProviderSwitch, providerOptions, skillOptions } from "../../src/ui/editor/pickers.js";
 import type { Inventory, ProviderInfo } from "../../src/engine/index.js";
 
 const skill = (name: string) => ({
@@ -80,5 +80,24 @@ describe("providerOptions", () => {
 
   it("shows only the current Provider until the list has loaded", () => {
     expect(providerOptions(undefined, "openai")).toEqual([{ value: "openai", label: "openai", disabled: false }]);
+  });
+});
+
+describe("modelOnProviderSwitch", () => {
+  const withModels = (id: string, ids: string[]) =>
+    ({ id, models: ids.map((m) => ({ id: m, name: m })) }) as unknown as ProviderInfo;
+  const list = [withModels("anthropic", ["claude-a", "claude-b"]), withModels("azure-openai", [])];
+
+  it("picks the new Provider's first model when the current name is not in its list", () => {
+    expect(modelOnProviderSwitch(list, "anthropic", "gpt-4o")).toBe("claude-a");
+  });
+
+  it("keeps the current name when the new list has it", () => {
+    expect(modelOnProviderSwitch(list, "anthropic", "claude-b")).toBe("claude-b");
+  });
+
+  it("keeps the name for a Provider without a list, or before the lists have loaded", () => {
+    expect(modelOnProviderSwitch(list, "azure-openai", "my-deployment")).toBe("my-deployment");
+    expect(modelOnProviderSwitch(undefined, "anthropic", "x")).toBe("x");
   });
 });

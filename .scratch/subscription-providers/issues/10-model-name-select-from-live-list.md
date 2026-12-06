@@ -4,11 +4,11 @@
 
 **Blocked by:** 09
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Anthropic, OpenAI and Ollama report their models through the endpoint from 09; Azure reports none and stays free text.
-- [ ] The model select is primary for any **Provider** with a list, with "Other…" opening free text.
-- [ ] Switching **Provider** pre-selects a valid model, or keeps the current name if the new list has it.
-- [ ] A failed or slow list call falls back to free text and a status line; the editor still works.
-- [ ] No key reaches the browser. Tests use a fake list for each API **Provider**, including the failure case.
-- [ ] README says which **Providers** list their models.
+- [x] Anthropic, OpenAI and Ollama report their models through the endpoint from 09; Azure reports none and stays free text.
+- [x] The model select is primary for any **Provider** with a list, with "Other…" opening free text.
+- [x] Switching **Provider** pre-selects a valid model, or keeps the current name if the new list has it.
+- [x] A failed or slow list call falls back to free text and a status line; the editor still works.
+- [x] No key reaches the browser. Tests use a fake list for each API **Provider**, including the failure case.
+- [x] README says which **Providers** list their models.

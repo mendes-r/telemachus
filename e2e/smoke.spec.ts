@@ -427,12 +427,14 @@ test("a subscription Provider's model is picked from its list or typed, and a si
 
   await page.getByLabel("Model provider").selectOption("claude-code");
   await page.getByLabel("Model choices").selectOption({ label: "Fake Sonnet" });
-  await expect(page.getByLabel("Model name")).toHaveValue("fake-sonnet");
+  await expect(page.getByLabel("Model choices")).toHaveValue("fake-sonnet");
+  await expect(page.getByLabel("Model name")).toHaveCount(0);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   const file = () => readFileSync(join(workspaceDir(), ".telemachus/workflows/subscribed.yaml"), "utf8");
   expect(file()).toContain("name: fake-sonnet");
 
+  await page.getByLabel("Model choices").selectOption({ label: "Other…" });
   await page.getByLabel("Model name").fill("newer-model");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(file).toContain("name: newer-model");
@@ -441,7 +443,7 @@ test("a subscription Provider's model is picked from its list or typed, and a si
   await page.getByRole("button", { name: "Add Eval" }).click();
   await page.getByLabel("Judge model provider").selectOption("claude-code");
   await page.getByLabel("Judge model choices").selectOption("fake-opus");
-  await expect(page.getByLabel("Judge model name")).toHaveValue("fake-opus");
+  await expect(page.getByLabel("Judge model choices")).toHaveValue("fake-opus");
 
   // Each Provider is labelled with its kind. A signed-out one is listed, greyed out with its reason, and can't be chosen.
   const picker = page.getByLabel(/^Model provider/);
@@ -452,6 +454,39 @@ test("a subscription Provider's model is picked from its list or typed, and a si
   await expect(copilot).toContainText("gh auth login");
   await page.getByRole("button", { name: "Reload the list for Model" }).click();
   await expect(picker.locator("option")).toHaveCount(6);
+});
+
+test("an API Provider's models are picked from its list, switching Provider keeps the name valid, and a failed list falls back to typing", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("New Workflow name").fill("Listed");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByTestId("step-step-1").click();
+
+  // Anthropic lists its models; the saved name is not among them, so free text shows until one is picked.
+  await expect(page.getByLabel("Model provider")).toHaveValue("anthropic");
+  await page.getByLabel("Model choices").selectOption({ label: "Fake Haiku" });
+  await expect(page.getByLabel("Model choices")).toHaveValue("fake-haiku");
+  await expect(page.getByLabel("Model name")).toHaveCount(0);
+
+  // Switching to claude-code replaces the name with that Provider's first model.
+  await page.getByLabel("Model provider").selectOption("claude-code");
+  await expect(page.getByLabel("Model choices")).toHaveValue("fake-opus");
+
+  // Azure has no list, so the name is free text; switching there keeps the name.
+  await page.getByLabel("Model provider").selectOption("azure-openai");
+  await expect(page.getByLabel("Model choices")).toHaveCount(0);
+  await expect(page.getByLabel("Model name")).toHaveValue("fake-opus");
+
+  // Ollama's list can't be fetched: free text and a status line, and the editor still works.
+  await page.getByLabel("Model provider").selectOption("ollama");
+  await expect(
+    page.getByRole("status").filter({ hasText: "The ollama model list could not be fetched" }),
+  ).toBeVisible();
+  await page.getByLabel("Model name").fill("llama3");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
 });
 
 test("the Operator answers a Step's question from the Run view and the Run finishes", async ({ page }) => {

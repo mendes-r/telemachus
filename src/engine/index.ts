@@ -1,4 +1,5 @@
 import { watch, type FSWatcher } from "node:fs";
+import { listApiModels, MODEL_LIST_TIMEOUT_MS } from "./api-models.js";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { readMcpServers, type McpServerResource, type ToolListCache } from "./mcp.js";
@@ -101,8 +102,10 @@ export interface ProviderInfo {
   usable: boolean;
   /** Why it can't be used, naming the fix. */
   problem?: string;
-  /** A subscription Provider's models; empty for an API Provider and when the list can't be had. */
+  /** The Provider's models; empty for one with no list (Azure) and when the list can't be had. */
   models: HostModel[];
+  /** Why the list of models is empty though the Provider is usable: the call failed or ran out of time. */
+  modelsProblem?: string;
 }
 
 export interface Engine {
@@ -114,8 +117,11 @@ export interface Engine {
   /** Stops watching the Workspace. */
   close(): Promise<void>;
   workflows(): Promise<WorkflowEntry[]>;
-  /** Every supported Provider's label, kind, state and models, cached for about 30 seconds. Never calls a model. */
-  providers(): Promise<ProviderInfo[]>;
+  /**
+   * Every supported Provider's label, kind, state and models, cached for about 30 seconds unless `fresh` is asked for.
+   * Never calls a model.
+   */
+  providers(options?: { fresh?: boolean }): Promise<ProviderInfo[]>;
   /** Creates a starter Workflow named `name` and returns it. */
   createWorkflow(name: string): Promise<WorkflowEntry>;
   /** Writes a Workflow file. Invalid Workflows are saved too; the returned entry carries their problems. */
@@ -169,6 +175,10 @@ export interface EngineOptions {
   chatModelFactory: ChatModelFactory;
   /** Host adapters for the subscription Providers. A Provider without one can't be used. */
   hosts?: Partial<Record<SubscriptionProvider, HostAdapter>>;
+  /** Used for the API Providers' model lists. Defaults to the global fetch. */
+  fetch?: typeof fetch;
+  /** How long an API Provider's model list may take. Defaults to 5 seconds. */
+  modelListTimeoutMs?: number;
   /** Environment used to find model provider keys. Defaults to process.env. */
   env?: Record<string, string | undefined>;
   /** USD per million tokens by model name, used to compute cost. Unlisted models cost 0. */
@@ -300,11 +310,11 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
   const inventory = computeInventory;
   const signIns = new Map<SubscriptionProvider, { at: number; problem: Promise<string | undefined> }>();
   /** Why a subscription Provider's login can't be used, if its host can say. Asking may start the host's runtime. */
-  const signInProblem = async (provider: SubscriptionProvider) => {
+  const signInProblem = async (provider: SubscriptionProvider, fresh = false) => {
     const host = options.hosts?.[provider];
     if (!host?.signInProblem) return undefined;
     let cached = signIns.get(provider);
-    if (!cached || Date.now() - cached.at > SIGN_IN_TTL_MS) {
+    if (fresh || !cached || Date.now() - cached.at > SIGN_IN_TTL_MS) {
       const problem = host.signInProblem().catch((e) => `its sign-in could not be checked: ${e.message}`);
       signIns.set(provider, (cached = { at: Date.now(), problem }));
     }
@@ -320,27 +330,41 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     }
     return problems;
   };
-  const subscriptionInfo = async (id: SubscriptionProvider): Promise<ProviderInfo> => {
+  const subscriptionInfo = async (id: SubscriptionProvider, fresh: boolean): Promise<ProviderInfo> => {
     const base = { id, label: `${id} · subscription (SDK)`, kind: "subscription" as const };
     const host = options.hosts?.[id];
     if (!host) return { ...base, usable: false, problem: `Provider "${id}" is not available yet`, models: [] };
-    const problem = await signInProblem(id);
+    const problem = await signInProblem(id, fresh);
     if (problem) return { ...base, usable: false, problem, models: [] };
     // A list that can't be had leaves the name to be typed.
-    return { ...base, usable: true, models: (await host.listModels?.().catch(() => [])) ?? [] };
+    try {
+      return { ...base, usable: true, models: (await host.listModels?.()) ?? [] };
+    } catch {
+      return { ...base, usable: true, models: [], modelsProblem: `The ${id} model list could not be fetched.` };
+    }
   };
-  const providerInfo = async (id: Provider): Promise<ProviderInfo> => {
-    if (isSubscription(id)) return subscriptionInfo(id);
+  const providerInfo = async (id: Provider, fresh: boolean): Promise<ProviderInfo> => {
+    if (isSubscription(id)) return subscriptionInfo(id, fresh);
     const missing = missingEnv(id, env);
     const base = { id, label: `${id} · API`, kind: "api" as const, models: [] };
-    return missing.length
-      ? { ...base, usable: false, problem: `Set ${missing.join(", ")} in the environment or the Workspace's .env file` }
-      : { ...base, usable: true };
+    if (missing.length)
+      return {
+        ...base,
+        usable: false,
+        problem: `Set ${missing.join(", ")} in the environment or the Workspace's .env file`,
+      };
+    try {
+      const timeout = options.modelListTimeoutMs ?? MODEL_LIST_TIMEOUT_MS;
+      return { ...base, usable: true, models: await listApiModels(id, env, options.fetch ?? fetch, timeout) };
+    } catch (e) {
+      return { ...base, usable: true, models: [], modelsProblem: `${(e as Error).message}.` };
+    }
   };
   let providersCache: { at: number; list: Promise<ProviderInfo[]> } | undefined;
-  const providers = () => {
-    if (!providersCache || Date.now() - providersCache.at > PROVIDERS_TTL_MS)
-      providersCache = { at: Date.now(), list: Promise.all(PROVIDERS.map(providerInfo)) };
+  const providers = (opts: { fresh?: boolean } = {}) => {
+    const fresh = opts.fresh ?? false;
+    if (fresh || !providersCache || Date.now() - providersCache.at > PROVIDERS_TTL_MS)
+      providersCache = { at: Date.now(), list: Promise.all(PROVIDERS.map((id) => providerInfo(id, fresh))) };
     return providersCache.list;
   };
   /** Applies the Inventory-aware rules to an entry: the one validation that the list, the editor and Runs all share. */

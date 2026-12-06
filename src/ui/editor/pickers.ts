@@ -39,6 +39,15 @@ export function mcpToolOptions(inv: Inventory): McpToolOption[] {
   return out;
 }
 
+/**
+ * The model name after switching to `provider`: the current name if that Provider's list has it, else the list's first
+ * model, so a name that belongs to another Provider is never left behind. A Provider with no list keeps the name.
+ */
+export function modelOnProviderSwitch(list: ProviderInfo[] | undefined, provider: string, name: string): string {
+  const models = list?.find((p) => p.id === provider)?.models ?? [];
+  return models.length === 0 || models.some((m) => m.id === name) ? name : models[0].id;
+}
+
 export interface ProviderOption {
   value: string;
   label: string;

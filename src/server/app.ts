@@ -53,7 +53,8 @@ export function createApp(engine: Engine): Hono {
   // One `inventory` event per change of Resource files on disk.
   app.get("/api/inventory/events", (c) => sse(c, "inventory", (listener) => engine.onInventoryChange(listener)));
   // Every supported Provider's label, kind, state and models, for the Provider and model pickers.
-  app.get("/api/providers", async (c) => c.json(await engine.providers()));
+  // `?fresh=1` skips the cache, for the Refresh button.
+  app.get("/api/providers", async (c) => c.json(await engine.providers({ fresh: c.req.query("fresh") === "1" })));
   app.get("/api/workflows", async (c) => c.json(await engine.workflows()));
   // One `workflows` event per change of Workflow files on disk, hand edits included.
   app.get("/api/workflows/events", (c) => sse(c, "workflows", (listener) => engine.onWorkflowsChange(listener)));
