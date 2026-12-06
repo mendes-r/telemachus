@@ -136,9 +136,45 @@ steps:
     evals:
       - { id: e, type: judge, rubric: r, model: ${model} }
 `;
-    const { record } = await start([{ text: "Done." }, { limit }], yaml);
+    const { record } = await start(
+      [
+        { text: "Done.", usage },
+        { usage: { inputTokens: 5, outputTokens: 2 }, limit },
+      ],
+      yaml,
+    );
     expect(record.status).toBe("succeeded");
-    expect(record.scores.a).toEqual([{ id: "e", error: limit.reason }]);
+    expect(record.scores.a).toEqual([{ id: "e", error: limit.reason, limited: true }]);
+    expect(record.events).toContainEqual({
+      type: "step-scored",
+      step: "a",
+      result: { id: "e", error: limit.reason, limited: true },
+    });
+    // The judge's tokens and Turn count towards the Step's Measure, even when it hit the limit.
+    expect(record.measurements.steps.a).toMatchObject({ inputTokens: 15, outputTokens: 3, turns: 2 });
+  });
+
+  it("measures a judge that scores, on a subscription Provider", async () => {
+    const yaml = `
+name: Judged
+steps:
+  - id: a
+    instruction: Work.
+    model: ${model}
+    evals:
+      - { id: e, type: judge, rubric: r, model: ${model} }
+`;
+    const verdict = '{"score": 0.5, "reason": "ok"}';
+    const { record } = await start(
+      [
+        { text: "Done.", usage },
+        { text: verdict, usage: { inputTokens: 7, outputTokens: 4 } },
+      ],
+      yaml,
+    );
+    expect(record.scores.a).toEqual([{ id: "e", score: 0.5, reason: "ok" }]);
+    expect(record.measurements.steps.a).toMatchObject({ inputTokens: 17, outputTokens: 5, turns: 2 });
+    expect(record.measurements.total).toMatchObject({ inputTokens: 17, turns: 2 });
   });
 });
 
