@@ -460,6 +460,7 @@ test("the Operator answers a Step's question from the Run view and the Run finis
   await expect(waiting).toContainText("Which version should the notes name?");
   const actions = page.getByRole("toolbar", { name: "Run actions" });
   await expect(actions.getByRole("button", { name: "Cancel Run" })).toBeVisible();
+  await expect(actions.getByRole("switch", { name: "Answering: on" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("running");
 
   await actions.getByLabel("Answer").fill("2.4.0");
@@ -469,4 +470,26 @@ test("the Operator answers a Step's question from the Run view and the Run finis
   await expect(page.getByLabel("Output of only")).toHaveText("Notes name the answer.");
   await expect(waiting).toHaveCount(0);
   await expect(page.getByRole("list", { name: "Operator Questions" })).toContainText("Answer: 2.4.0");
+});
+
+test("the Operator stops answering while a Step waits: the question is closed as no-operator and the Run finishes", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Approved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Start Run", exact: true }).click();
+  await page.getByRole("button", { name: "Unattended" }).click();
+  await page.getByRole("form", { name: "Run Inputs" }).getByRole("button", { name: "Start Run" }).click();
+
+  const waiting = page.getByRole("region", { name: "Waiting for the Operator" });
+  await expect(waiting).toContainText("Which colour?");
+  const actions = page.getByRole("toolbar", { name: "Run actions" });
+  await actions.getByRole("switch", { name: "Answering: on" }).click();
+
+  await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
+  await expect(page.getByLabel("Output of only")).toHaveText("Assumed blue.");
+  await expect(waiting).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Operator Questions" })).toContainText("(no-operator)");
+  await expect(actions.getByRole("switch")).toHaveCount(0);
 });

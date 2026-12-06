@@ -13,6 +13,7 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409> = {
   "missing-shell": 400,
   "comment-required": 400,
   "answer-required": 400,
+  "answering-required": 400,
   "unknown-mcp-server": 400,
   "mcp-server-conflict": 400,
   "mcp-needs-setup": 400,
@@ -81,9 +82,15 @@ export function createApp(engine: Engine): Hono {
   });
 
   app.post("/api/runs", async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { workflowId?: string; inputs?: Record<string, unknown> };
+    const body = (await c.req.json().catch(() => ({}))) as {
+      workflowId?: string;
+      inputs?: Record<string, unknown>;
+      answering?: unknown;
+    };
     return guarded(c, async () => {
-      const run = await engine.startRun(String(body.workflowId ?? ""), body.inputs ?? {});
+      const run = await engine.startRun(String(body.workflowId ?? ""), body.inputs ?? {}, {
+        ...(typeof body.answering === "boolean" ? { answering: body.answering } : {}),
+      });
       return c.json({ id: run.id }, 202);
     });
   });
@@ -124,6 +131,13 @@ export function createApp(engine: Engine): Hono {
     return guarded(c, async () => {
       await engine.answerRun(c.req.param("id"), answer);
       return c.json({ ok: true }, 202);
+    });
+  });
+  app.post("/api/runs/:id/answering", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { answering?: unknown };
+    return guarded(c, async () => {
+      await engine.setRunAnswering(c.req.param("id"), body.answering as boolean);
+      return c.json({ ok: true });
     });
   });
   app.post("/api/runs/:id/resume", (c) =>

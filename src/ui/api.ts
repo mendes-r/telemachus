@@ -129,6 +129,9 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Answers the Operator Question a running Run's Step is waiting on. */
       answer: async (id: string, answer: string) =>
         void (await request("POST", `/api/runs/${enc(id)}/answer`, { answer })),
+      /** Says whether the Operator is answering the Run's Operator Questions. */
+      setAnswering: async (id: string, answering: boolean) =>
+        void (await request("POST", `/api/runs/${enc(id)}/answering`, { answering })),
       /** Runs the Step a subscription limit interrupted again. */
       resume: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/resume`)),
       cancel: (id: string) => request<RunRecord>("POST", `/api/runs/${enc(id)}/cancel`),

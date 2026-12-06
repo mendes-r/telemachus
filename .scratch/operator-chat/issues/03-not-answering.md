@@ -10,12 +10,12 @@ The **Operator** can switch answering back on; later **Operator Questions** wait
 
 **Blocked by:** 02
 
-**Status:** open
+**Status:** resolved
 
-- [ ] `Runs.setAnswering(id, boolean)` and an endpoint for it; the state is part of the Run record and survives a pause.
-- [ ] A **Run** can be started not answering, and switched either way while running or paused.
-- [ ] While not answering, `ask_operator` returns the "decide for yourself" text immediately, recorded with outcome `no-operator` and zero time waited.
-- [ ] Switching to not answering while a **Step** waits answers that **Operator Question** with outcome `no-operator`.
-- [ ] A second `ask_operator` call in the same attempt after a `no-operator` reply is refused and recorded as `refused`. A new attempt may ask again.
-- [ ] The Run view shows the switch beside Cancel, and which way it is set.
-- [ ] Engine and e2e tests cover each case.
+- [x] `Runs.setAnswering(id, boolean)` and an endpoint for it; the state is part of the Run record and survives a pause.
+- [x] A **Run** can be started not answering, and switched either way while running or paused.
+- [x] While not answering, `ask_operator` returns the "decide for yourself" text immediately, recorded with outcome `no-operator` and zero time waited.
+- [x] Switching to not answering while a **Step** waits answers that **Operator Question** with outcome `no-operator`.
+- [x] A second `ask_operator` call in the same attempt after a `no-operator` reply is refused and recorded as `refused`. A new attempt may ask again.
+- [x] The Run view shows the switch beside Cancel, and which way it is set.
+- [x] Engine and e2e tests cover each case.

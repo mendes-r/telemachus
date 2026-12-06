@@ -47,6 +47,12 @@ name: Asking
 steps:
   - { id: only, instruction: Ask first., questions: true, model: { provider: claude-code, name: m } }
 `,
+  // Its Step asks too, but the Operator stops answering while it waits.
+  ".telemachus/workflows/unattended.yaml": `
+name: Unattended
+steps:
+  - { id: only, instruction: Ask later., questions: true, model: { provider: claude-code, name: m } }
+`,
   // Its subscription Provider reaches its limit once.
   ".telemachus/workflows/limited.yaml": `
 name: Limited
@@ -68,11 +74,19 @@ const asking = new FakeHost([
   { calls: [{ name: "ask_operator", args: { question: "Which version should the notes name?" } }] },
   { text: "Notes name the answer." },
 ]);
+const unattended = new FakeHost([
+  { calls: [{ name: "ask_operator", args: { question: "Which colour?" } }] },
+  { text: "Assumed blue." },
+]);
 const startLimited = limited.startSession.bind(limited);
 const claudeCode = Object.assign(limited, {
   // The Asking Workflow gets its own script; every other Workflow runs on the limit script.
   startSession: (request: SessionRequest) =>
-    request.systemPrompt.includes("Ask first.") ? asking.startSession(request) : startLimited(request),
+    request.systemPrompt.includes("Ask first.")
+      ? asking.startSession(request)
+      : request.systemPrompt.includes("Ask later.")
+        ? unattended.startSession(request)
+        : startLimited(request),
   listModels: async () => [
     { id: "fake-opus", name: "Fake Opus" },
     { id: "fake-sonnet", name: "Fake Sonnet" },

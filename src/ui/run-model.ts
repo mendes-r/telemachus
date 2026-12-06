@@ -30,6 +30,8 @@ export interface RunModel {
   pending?: Of<"approval-requested">;
   /** The question the Operator has yet to answer: a Step is waiting for it. Never set once the Run has finished. */
   question?: Of<"question-asked">;
+  /** Whether the Operator is answering Operator Questions: the last switch in the events, on by default. */
+  answering: boolean;
   visits: Visit[];
   stepStatus: Record<string, StepStatus>;
 }
@@ -101,6 +103,7 @@ export function reduceRun(events: RunEvent[]): RunModel {
     paused,
     pending,
     question,
+    answering: events.findLast((e): e is Of<"answering-changed"> => e.type === "answering-changed")?.answering ?? true,
     visits,
     stepStatus: deriveStepStatus(visits, finished?.status, paused?.step, question?.step),
   };
