@@ -32,7 +32,12 @@ export function useRun(runId: string) {
   const [stream, setStream] = useState<{ key: string; events: RunEvent[] }>({ key: streamKey, events: NO_EVENTS });
   useEffect(() => {
     const stop = api.runs.events(runId, (event) => {
-      setStream((s) => ({ key: streamKey, events: s.key === streamKey ? [...s.events, event] : [event] }));
+      setStream((s) => {
+        let before = s.key === streamKey ? s.events : NO_EVENTS;
+        // Reasoning is only shown until something else happens, so it is not held on to after that.
+        if (event.type !== "reasoning" || !event.text) before = before.filter((e) => e.type !== "reasoning");
+        return { key: streamKey, events: [...before, event] };
+      });
       // Not on run-paused: a replayed pause may be followed by a decision. The server ends the stream itself.
       if (event.type === "run-finished") stop();
     });

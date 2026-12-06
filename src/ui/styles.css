@@ -631,8 +631,14 @@ button.remove:focus-visible {
 }
 
 /* Run action bar */
-.dock-content > .run-view {
+.run-with-panel {
   flex: 1;
+  display: flex;
+  align-items: stretch;
+}
+.run-with-panel > .run-view {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
 }
@@ -809,12 +815,12 @@ button.remove:focus-visible {
   margin: 0;
 }
 /* :where() keeps the popup's exclusion from raising the specificity, so later rules (Run view) still win. */
-.dock-content > :not(.canvas):not(.action-bar-anchor):not(h2):not(:where(.problems-popup)) {
+.dock-content > :not(.canvas):not(.action-bar-anchor):not(h2):not(:where(.problems-popup, .run-with-panel)) {
   margin-left: 1.5rem;
   margin-right: 1.5rem;
 }
-.dock-content > .run-view {
-  margin-top: 1rem;
+.run-with-panel > .run-view {
+  margin: 1rem 1.5rem 0;
 }
 .canvas[data-readonly="false"] {
   flex: 1;
@@ -1115,6 +1121,133 @@ input[type="radio"] {
 .action-bar-anchor {
   bottom: 56px;
 }
-.dock-content > .run-view {
+.run-with-panel > .run-view {
   padding-bottom: 6.5rem;
+}
+/* The mode switch is centred on the window, panel or not: shift the Run's buttons by half the panel to stay above it. */
+.run-with-panel:has(> .run-panel) .action-bar-anchor {
+  translate: 120px;
+}
+.run-with-panel:has(> .run-panel.hidden) .action-bar-anchor {
+  translate: 16px;
+}
+
+/* Run panel: a narrow live feed down the right side, as tall as the window while the Run view scrolls. */
+.run-panel {
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 240px;
+  height: 100vh;
+  border-left: 1px solid var(--line);
+  background: var(--frame);
+  color: var(--on-frame);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.run-panel.hidden {
+  width: 32px;
+}
+.run-panel.hidden > button {
+  flex: 1;
+  padding: 0;
+  border: 0;
+}
+.run-panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.25rem 0.5rem;
+  border-bottom: 1px solid var(--frame-muted);
+}
+.run-panel h3 {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.run-panel p {
+  margin: 0.35rem 0;
+}
+.run-panel-feed {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.run-panel-feed ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.run-panel .feed-step {
+  width: 100%;
+  text-align: left;
+  font-weight: 700;
+  border: 0;
+  border-bottom: 1px solid var(--frame-muted);
+}
+.feed-body {
+  padding: 0 0.5rem;
+}
+.feed-reply {
+  white-space: pre-wrap;
+}
+.feed-call {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--text-secondary);
+}
+.feed-call svg {
+  flex-shrink: 0;
+}
+.feed-call[data-failed] {
+  color: var(--status-failed);
+}
+.feed-note,
+.feed-question {
+  color: var(--text-secondary);
+}
+.feed-answer {
+  padding-left: 0.5rem;
+  border-left: 2px solid var(--accent);
+}
+/* Only the newest three lines of reasoning: the text hangs from the bottom of the box and its top is cut off. */
+.feed-reasoning {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 4.2em;
+  overflow: hidden;
+  line-height: 1.4;
+  font-style: italic;
+  opacity: 0.6;
+}
+.feed-reasoning p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.run-panel-latest {
+  margin: 0.25rem 0.5rem;
+}
+.run-panel-waiting {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 60%;
+  overflow-y: auto;
+  padding: 0.5rem;
+  border-top: 2px solid var(--status-waiting);
+}
+.run-panel-waiting pre {
+  max-height: 12rem;
+  overflow: auto;
+  margin: 0;
+  white-space: pre-wrap;
+}
+.run-panel-waiting input {
+  min-width: 0;
 }

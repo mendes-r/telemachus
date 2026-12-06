@@ -14,6 +14,9 @@ export interface Visit {
   turn?: number;
 }
 
+/** A visit as it is named to the Operator. */
+export const visitLabel = (v: { id: string; visit: number }) => (v.visit > 1 ? `${v.id} (visit ${v.visit})` : v.id);
+
 /**
  * Everything the Run view shows about a Run, derived from its events alone. The event stream replays on connect,
  * so the same events always give the same model, whenever and however often they arrive.

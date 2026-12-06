@@ -28,7 +28,17 @@ export type RunEvent =
   | { type: "skill-loaded"; step: string; skill: string; how: "required" | "on-demand" }
   | { type: "skill-refused"; step: string; skill: string }
   | { type: "activity"; step: string; text: string }
-  | { type: "tool-call"; step: string; tool: string; args: unknown; result: string; refused?: boolean }
+  /** The model's reasoning as it streams, for those watching: never saved. An empty `text` says it is over. */
+  | { type: "reasoning"; step: string; text: string }
+  | {
+      type: "tool-call";
+      step: string;
+      tool: string;
+      args: unknown;
+      result: string;
+      refused?: boolean;
+      failed?: boolean;
+    }
   | { type: "step-output"; step: string; output: string }
   | { type: "attempt-failed"; step: string; attempt: number; maxAttempts: number; errors: string[]; output: string }
   /** `limit` marks a pause for a subscription limit, the only pause that can be resumed. */
@@ -364,7 +374,7 @@ export class Runs {
     this.deps.changed?.();
     const emit: Listener = (event) => {
       if (abort.signal.aborted) return; // a cancelled Run's lingering work says nothing more
-      record.events.push(event);
+      if (event.type !== "reasoning") record.events.push(event);
       if (event.type === "step-output") record.outputs[event.step] = event.output;
       if (event.type === "step-measured") {
         recordStep(record.measurements, event.step, event.measure);

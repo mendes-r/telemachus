@@ -56,7 +56,7 @@ Open <http://localhost:4300> (`PORT=... make demo` to change it). Pick the _Rele
 
 5. **Design a Workflow** in Builder mode. It is saved as `.telemachus/workflows/<name>.yaml`, next to your resources, and versioned with git like the rest. The [sample Workflow](demo/workspace/.telemachus/workflows/release-notes.yaml) shows the format.
 
-6. **Run it** in Run mode: fill in the Run Inputs and start. The Run works on a branch named `telemachus/run-<id>` in its own worktree under `.telemachus/worktrees`. When it finishes, review the diff and merge the branch yourself with your usual git workflow.
+6. **Run it** in Run mode: fill in the Run Inputs and start. A panel on the right follows each Step as it works; answer its questions and approve Outputs there. The Run works on a branch named `telemachus/run-<id>` in its own worktree under `.telemachus/worktrees`. When it finishes, review the diff and merge the branch yourself with your usual git workflow.
 
 Optional: set `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` to send traces to Langfuse over OpenTelemetry.
 

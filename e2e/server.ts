@@ -62,6 +62,15 @@ steps:
 transitions:
   - { from: first, to: second, guard: { type: operator-approval } }
 `,
+  // Two Steps: the first loads a skill and finishes, the second asks a question, for the Run panel.
+  ".telemachus/workflows/panelled.yaml": `
+name: Panelled
+steps:
+  - { id: outline, instruction: Panel outline., skills: { required: [house-style] }, model: { provider: claude-code, name: m } }
+  - { id: write, instruction: Panel write., questions: true, model: { provider: claude-code, name: m } }
+transitions:
+  - { from: outline, to: write }
+`,
   // Its subscription Provider reaches its limit once.
   ".telemachus/workflows/limited.yaml": `
 name: Limited
@@ -94,6 +103,11 @@ const handover = new FakeHost([
   { calls: [{ name: "ask_operator", args: { question: "Which font?" } }] },
   { text: "Font answered." },
 ]);
+const panelled = new FakeHost([
+  { text: "The outline." },
+  { calls: [{ name: "ask_operator", args: { question: "Which tone?" } }] },
+  { text: "Written plainly." },
+]);
 const startLimited = limited.startSession.bind(limited);
 const claudeCode = Object.assign(limited, {
   // The Asking Workflow gets its own script; every other Workflow runs on the limit script.
@@ -102,9 +116,11 @@ const claudeCode = Object.assign(limited, {
       ? asking.startSession(request)
       : request.systemPrompt.includes("Ask later.")
         ? unattended.startSession(request)
-        : request.systemPrompt.includes("Handover")
-          ? handover.startSession(request)
-          : startLimited(request),
+        : request.systemPrompt.includes("Panel ")
+          ? panelled.startSession(request)
+          : request.systemPrompt.includes("Handover")
+            ? handover.startSession(request)
+            : startLimited(request),
   status: async () => ({
     models: [
       { id: "fake-opus", name: "Fake Opus" },

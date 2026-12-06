@@ -86,7 +86,8 @@ export function RunMode({
   const workflows = useWorkflows();
   const history = useRuns();
   const [selected, setSelected] = useState<string | null>(openWorkflowId);
-  const [runId, setRunId] = useState<string | null>(null);
+  const [opened, setOpened] = useState<{ id: string; started: boolean } | null>(null);
+  const setRunId = (id: string) => setOpened({ id, started: false });
   const [band, setBand] = useState<RunBand | null>(null);
   const entry = workflows.find((w) => w.id === selected);
   const shown = entry?.workflow && withLayout(entry.workflow, entry.id === openWorkflowId ? openLayout : undefined);
@@ -110,7 +111,7 @@ export function RunMode({
           key={entry.id}
           entry={entry}
           onStarted={(id) => {
-            setRunId(id);
+            setOpened({ id, started: true });
             setBand(null);
           }}
         />
@@ -175,8 +176,14 @@ export function RunMode({
         onChange={setBand}
       />
       <div className="dock-content">
-        {runId ? (
-          <RunView key={runId} runId={runId} openWorkflowId={openWorkflowId} openLayout={openLayout} />
+        {opened ? (
+          <RunView
+            key={opened.id}
+            runId={opened.id}
+            started={opened.started}
+            openWorkflowId={openWorkflowId}
+            openLayout={openLayout}
+          />
         ) : (
           <section aria-label="Run view">
             {entry && shown && <WorkflowCanvas key={entry.id} workflow={shown} readOnly />}

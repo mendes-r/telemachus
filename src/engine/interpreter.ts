@@ -204,7 +204,14 @@ export async function runStep(
           return `Tool error: ${e instanceof Error ? e.message : String(e)}`;
         }
       });
-      emit({ type: "tool-call", step: step.id, tool: t.name, args, result: text });
+      emit({
+        type: "tool-call",
+        step: step.id,
+        tool: t.name,
+        args,
+        result: text,
+        ...(isError ? { failed: true } : {}),
+      });
       return { text, ...(isError ? { isError } : {}) };
     },
   });
@@ -276,6 +283,7 @@ export async function runStep(
         emit({ type: "turn", step: step.id, turn: event.turn });
         if (ctx.trace) setTurns(ctx.trace.span, event.turn);
       } else if (event.type === "text") emit({ type: "activity", step: step.id, text: event.delta });
+      else if (event.type === "reasoning") emit({ type: "reasoning", step: step.id, text: event.delta });
       else
         emit({
           type: "tool-call",
