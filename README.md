@@ -14,7 +14,7 @@ Telemachus adds **enforced Workflows** to an AI Workspace: a git repository that
 
 ## Try the demo
 
-The demo needs no API keys. It uses a rule-based stand-in for the model over a throwaway copy of a sample Workspace.
+The demo needs no API keys. It uses a rule-based stand-in for the model over a throwaway copy of a sample Workspace. The Provider picker also offers `claude-code`; a Step that names it runs on your own Claude Code login, not on the stand-in model.
 
 ```
 make demo
@@ -51,6 +51,8 @@ Open <http://localhost:4300> (`PORT=... make demo` to change it). Pick the _Rele
    ```
 
    It serves the UI on a free local port and opens your browser. Set `PORT` to fix the port, or `TELEMACHUS_NO_OPEN=1` to stop it opening the browser.
+
+   From a checkout of Telemachus, `make run /path/to/your/workspace` builds and does the same (`make run REPO=...` if the path has spaces). Checked by running it on a Telemachus checkout, and on a path that is not a git repo for its error message.
 
 5. **Design a Workflow** in Builder mode. It is saved as `.telemachus/workflows/<name>.yaml`, next to your resources, and versioned with git like the rest. The [sample Workflow](demo/workspace/.telemachus/workflows/release-notes.yaml) shows the format.
 

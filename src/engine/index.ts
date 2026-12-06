@@ -356,7 +356,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       return {
         ...base,
         usable: false,
-        problem: `Set ${missing.join(", ")} in the environment or the Workspace's .env file`,
+        problem: `Set ${missing.join(", ")} in the environment or the Workspace's .env file${id === "anthropic" ? ", or use claude-code to run on a Claude subscription" : ""}`,
       };
     try {
       const timeout = options.modelListTimeoutMs ?? MODEL_LIST_TIMEOUT_MS;
