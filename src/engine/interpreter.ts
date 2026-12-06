@@ -204,14 +204,9 @@ export async function runStep(
           return `Tool error: ${e instanceof Error ? e.message : String(e)}`;
         }
       });
-      emit({
-        type: "tool-call",
-        step: step.id,
-        tool: t.name,
-        args,
-        result: text,
-        ...(isError ? { failed: true } : {}),
-      });
+      // The file and shell tools answer a refusal or an error as text; only the record calls those failed.
+      const failed = isError || saysItFailed(t.name, text);
+      emit({ type: "tool-call", step: step.id, tool: t.name, args, result: text, ...(failed ? { failed } : {}) });
       return { text, ...(isError ? { isError } : {}) };
     },
   });
@@ -302,6 +297,10 @@ export async function runStep(
     throw new Error(`Step "${step.id}" used all ${step.maxTurns} Turns without producing its Output`);
   return { output: run.output, usage, turns };
 }
+
+/** Whether the answer of a built-in file or shell tool says the call did not work. MCP tools throw instead. */
+const saysItFailed = (tool: string, text: string) =>
+  tool === "run_command" ? !/(^|\n)Exit code: 0$/.test(text) : !tool.includes("__") && /^(Refused|Error): /.test(text);
 
 /** What the Operator decides at an approval Guard; it is the value the paused Run resumes with. */
 export interface ApprovalDecision {

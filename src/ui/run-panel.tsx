@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { runFeed, type FeedItem, type FeedSection } from "./run-feed.js";
+import { runFeed, type CallType, type FeedItem, type FeedSection } from "./run-feed.js";
 import type { RunModel } from "./run-model.js";
 import type { RunActions } from "./use-run.js";
 
@@ -9,7 +9,7 @@ const ICONS = {
   mcp: "M9 2v6M15 2v6M6 8h12v3a6 6 0 01-12 0zM12 17v5",
   failed: "M12 3a9 9 0 100 18 9 9 0 000-18zM8.5 8.5l7 7M15.5 8.5l-7 7",
 };
-const TYPES = { skill: "Skill", tool: "Tool", mcp: "MCP tool" };
+const TYPES: Record<CallType, string> = { skill: "Skill", tool: "Tool", mcp: "MCP tool" };
 
 function Item({ item }: { item: FeedItem }) {
   if (item.kind === "reply") return <p className="feed-reply">{item.text}</p>;
@@ -100,12 +100,12 @@ function Approval({ step, output, actions }: { step: string; output: string; act
  */
 export function RunPanel({
   model,
-  focusStep,
+  picked,
   actions,
 }: {
   model: RunModel;
-  /** The Step picked on the graph: its latest section is opened and scrolled to. */
-  focusStep: string | null;
+  /** The latest click on a Step of the graph: its latest section is opened and scrolled to. */
+  picked: { step: string } | null;
   actions: RunActions;
 }) {
   const sections = runFeed(model);
@@ -125,11 +125,11 @@ export function RunPanel({
     : pending
       ? `approval:${pending.step}:${model.events.indexOf(pending)}`
       : null;
-  const [seen, setSeen] = useState<{ waiting: string | null; focus: string | null }>({ waiting: null, focus: null });
-  if (waiting !== seen.waiting || focusStep !== seen.focus) {
-    setSeen({ waiting, focus: focusStep });
+  const [seen, setSeen] = useState<{ waiting: string | null; picked: typeof picked }>({ waiting: null, picked: null });
+  if (waiting !== seen.waiting || picked !== seen.picked) {
+    setSeen({ waiting, picked });
     if (waiting && waiting !== seen.waiting) setHidden(false);
-    const key = focusStep !== seen.focus ? sections.findLast((x) => x.step === focusStep)?.key : undefined;
+    const key = picked !== seen.picked ? sections.findLast((x) => x.step === picked?.step)?.key : undefined;
     if (key) {
       setHidden(false);
       setFollowing(false);
@@ -145,7 +145,7 @@ export function RunPanel({
   });
   useLayoutEffect(() => {
     if (jumpTo) feed.current?.querySelector(`[data-key="${CSS.escape(jumpTo)}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [jumpTo, seen.focus]);
+  }, [jumpTo, seen.picked]);
 
   if (hidden)
     return (

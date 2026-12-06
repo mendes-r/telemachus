@@ -87,7 +87,7 @@ export function RunMode({
   const history = useRuns();
   const [selected, setSelected] = useState<string | null>(openWorkflowId);
   const [opened, setOpened] = useState<{ id: string; started: boolean } | null>(null);
-  const setRunId = (id: string) => setOpened({ id, started: false });
+  const openExisting = (id: string) => setOpened({ id, started: false });
   const [band, setBand] = useState<RunBand | null>(null);
   const entry = workflows.find((w) => w.id === selected);
   const shown = entry?.workflow && withLayout(entry.workflow, entry.id === openWorkflowId ? openLayout : undefined);
@@ -127,7 +127,7 @@ export function RunMode({
         <ul>
           {approvals.map((a) => (
             <li key={a.runId}>
-              <button onClick={() => setRunId(a.runId)}>
+              <button onClick={() => openExisting(a.runId)}>
                 {a.workflowName}: approve Step {a.step}
               </button>
             </li>
@@ -140,7 +140,7 @@ export function RunMode({
         <ul>
           {history.map((r) => (
             <li key={r.id}>
-              <button onClick={() => setRunId(r.id)}>
+              <button onClick={() => openExisting(r.id)}>
                 {r.workflowName} {r.startedAt} {r.status}
               </button>{" "}
               <VersionBadge run={r} /> <code>{JSON.stringify(r.inputs)}</code>

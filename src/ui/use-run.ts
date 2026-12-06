@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { RunEvent, RunRecord, RunWorkflow } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { api, errorMessage } from "./api.js";
-import { reduceRun } from "./run-model.js";
+import { followStream, reduceRun, type RunStream } from "./run-model.js";
 import { useLoadedWorkflows } from "./use-live-data.js";
 
 /** What the Operator can do to a Run. Each resolves true when it worked; on failure the reason is `actionError`. */
@@ -28,22 +28,17 @@ export function useRun(runId: string) {
   const [generation, setGeneration] = useState(0);
   const streamKey = `${runId}:${generation}`;
 
-  // State belongs to the stream or Run it was loaded for; a change of key reads as empty until the replay arrives.
-  const [stream, setStream] = useState<{ key: string; events: RunEvent[] }>({ key: streamKey, events: NO_EVENTS });
+  // Events belong to the Run they were loaded for; another Run reads as empty until its replay arrives.
+  const [stream, setStream] = useState<RunStream & { runId: string }>();
   useEffect(() => {
     const stop = api.runs.events(runId, (event) => {
-      setStream((s) => {
-        let before = s.key === streamKey ? s.events : NO_EVENTS;
-        // Reasoning is only shown until something else happens, so it is not held on to after that.
-        if (event.type !== "reasoning" || !event.text) before = before.filter((e) => e.type !== "reasoning");
-        return { key: streamKey, events: [...before, event] };
-      });
+      setStream((s) => ({ runId, ...followStream(s?.runId === runId ? s : undefined, streamKey, event) }));
       // Not on run-paused: a replayed pause may be followed by a decision. The server ends the stream itself.
       if (event.type === "run-finished") stop();
     });
     return stop;
   }, [runId, streamKey]);
-  const events = stream.key === streamKey ? stream.events : NO_EVENTS;
+  const events = stream?.runId === runId ? stream.events : NO_EVENTS;
 
   const [header, setHeader] = useState<{ runId: string; run: RunRecord }>();
   useEffect(() => {

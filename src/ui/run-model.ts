@@ -62,6 +62,31 @@ function deriveStepStatus(
   return status;
 }
 
+/** What has arrived of a Run's events. `replay` is what a reopened stream has sent while it is still catching up. */
+export interface RunStream {
+  key: string;
+  events: RunEvent[];
+  replay?: RunEvent[];
+}
+
+const isKept = (e: RunEvent) => e.type !== "reasoning";
+
+/**
+ * Adds one event of the stream `key`. A Run's stream is reopened after the Operator acts, and replays from the start:
+ * what is shown stays until the replay has caught up with it, so the view never blanks.
+ */
+export function followStream(stream: RunStream | undefined, key: string, event: RunEvent): RunStream {
+  const shown = stream?.events ?? [];
+  const reopened = stream !== undefined && (stream.key !== key || stream.replay !== undefined);
+  let before = reopened ? (stream.key === key ? stream.replay! : []) : shown;
+  // Reasoning is only shown until something else happens, so it is not held on to after that.
+  if (event.type !== "reasoning" || !event.text) before = before.filter(isKept);
+  const events = [...before, event];
+  return reopened && events.length < shown.filter(isKept).length
+    ? { key, events: shown, replay: events }
+    : { key, events };
+}
+
 export function reduceRun(events: RunEvent[]): RunModel {
   const finished = events.find((e) => e.type === "run-finished");
   // Paused now: the latest pause is not followed by a decision or a resume, and the Run has not been cancelled out of it.
@@ -100,6 +125,10 @@ export function reduceRun(events: RunEvent[]): RunModel {
     } else if (e.type === "step-output") {
       const v = visits[visits.length - 1];
       if (v && v.id === e.step) Object.assign(v, { state: "done", output: e.output });
+    } else if (e.type === "approval-decided" && e.decision === "rejected") {
+      // The rejected Output is not the Step's last word: it works again, or the Run ends there.
+      const v = visits.findLast((x) => x.id === e.step);
+      if (v) v.state = finished || paused ? "stopped" : "active";
     } else if (e.type === "turn") {
       // A Turn after the Step's Output means the Operator rejected it and the Step is at work again.
       const v = visits[visits.length - 1];

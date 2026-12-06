@@ -84,12 +84,14 @@ export function RunView({
   const { model, run, workflow, changedSince, actions, actionError } = useRun(runId);
   // The Step the details are filtered to, if any.
   const [filterStep, setFilterStep] = useState<string | null>(null);
+  // The latest click on a Step of the graph: a new object each time, so clicking the same Step again jumps again.
+  const [picked, setPicked] = useState<{ step: string } | null>(null);
   const { finished, paused, pending, question } = model;
   const details = runDetails(model, filterStep);
   const branch = useRunBranch(runId, finished !== undefined);
   // The panel follows a Run that was still going when it was opened, and stays once that Run finishes. `run` is read
   // once, on opening. Without it, a Run that waits on the Operator still needs the panel's controls.
-  const watched = started || (run ? run.status === "running" || run.status === "paused" : !!(pending || question));
+  const showPanel = started || (run ? run.status === "running" || run.status === "paused" : !!(pending || question));
   return (
     <div className="run-with-panel">
       <section aria-label="Run view" className="run-view">
@@ -112,7 +114,10 @@ export function RunView({
             )}
             askingStep={question?.step}
             selectedStep={filterStep}
-            onSelect={(sel) => setFilterStep(sel?.step && sel.step !== filterStep ? sel.step : null)}
+            onSelect={(sel) => {
+              setFilterStep(sel?.step && sel.step !== filterStep ? sel.step : null);
+              if (sel?.step) setPicked({ step: sel.step });
+            }}
           />
         )}
         {changedSince && (
@@ -163,7 +168,7 @@ export function RunView({
             </ul>
           </>
         )}
-        {!watched && (
+        {!showPanel && (
           <>
             <ol aria-label="Steps">
               {details.visits.map((st, i) => (
@@ -284,7 +289,7 @@ export function RunView({
           {actionError && <span role="alert">{actionError}</span>}
         </ActionBar>
       </section>
-      {watched && <RunPanel model={model} focusStep={filterStep} actions={actions} />}
+      {showPanel && <RunPanel model={model} picked={picked} actions={actions} />}
     </div>
   );
 }

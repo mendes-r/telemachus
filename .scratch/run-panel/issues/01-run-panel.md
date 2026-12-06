@@ -1,6 +1,6 @@
 # 01: A panel beside the graph that follows a Run Step by Step
 
-**What to build:** In Run mode, a 240px panel on the right follows a running or paused **Run** like a live chat: one section per visit to a **Step** with the model's reply, a short preview of its reasoning, one line per skill, tool or MCP call, and what the Run is waiting on from the **Operator**.
+**What to build:** In Run mode, a 240px panel on the right follows a running or paused **Run** like a live feed: one section per visit to a **Step** with the model's reply, a short preview of its reasoning, one line per skill, tool or MCP call, and what the Run is waiting on from the **Operator**.
 
 **Blocked by:** None
 

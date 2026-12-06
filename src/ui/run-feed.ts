@@ -1,11 +1,13 @@
 import type { QuestionOutcome } from "../engine/index.js";
 import { visitLabel, type RunModel } from "./run-model.js";
 
+export type CallType = "skill" | "tool" | "mcp";
+
 export type FeedItem =
   /** What the model said in one Turn. */
   | { kind: "reply"; text: string }
   /** A skill load or a tool call; `failed` also covers a refused one. */
-  | { kind: "call"; type: "skill" | "tool" | "mcp"; name: string; failed: boolean }
+  | { kind: "call"; type: CallType; name: string; failed: boolean }
   /** An Operator Question, with no `outcome` while it waits. */
   | { kind: "question"; id?: string; question: string; answer?: string; outcome?: QuestionOutcome }
   | { kind: "note"; text: string };
@@ -22,7 +24,7 @@ export interface FeedSection {
   reasoning: string;
 }
 
-const callItem = (type: "skill" | "tool" | "mcp", name: string, failed: boolean): FeedItem => ({
+const callItem = (type: CallType, name: string, failed: boolean): FeedItem => ({
   kind: "call",
   type,
   name,
