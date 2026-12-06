@@ -150,6 +150,8 @@ export function runDetails(model: RunModel, step: string | null): RunDetails {
       attempts: sum((m) => m.attempts),
       turns: sum((m) => m.turns),
       credits: sum((m) => m.credits),
+      questions: sum((m) => m.questions),
+      waitedMs: sum((m) => m.waitedMs),
     },
     scores: ofType(shown, "step-scored"),
     skillsLoaded: ofType(shown, "skill-loaded"),

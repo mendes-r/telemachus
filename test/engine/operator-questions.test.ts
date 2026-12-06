@@ -1,4 +1,5 @@
 import { AIMessage } from "@langchain/core/messages";
+import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { afterEach, describe, expect, it } from "vitest";
 import { openEngine, questionsOf, type Engine, type RunEvent, type RunRecord } from "../../src/engine/index.js";
 import { StepSchema } from "../../src/engine/workflow-schema.js";
@@ -401,5 +402,91 @@ transitions:
       expect(everything).not.toContain("Which version?");
     }
     expect(JSON.stringify(host.sessions[2].sent)).toContain("A out");
+  });
+});
+
+describe("measuring Operator Questions", () => {
+  it("counts the questions and the time waited, takes the wait out of latency, and sums into the Run total", async () => {
+    const { engine, id, done } = await start([ask("One?"), ask("Two?"), { text: "ok" }]);
+    await waitForQuestions(engine, id);
+    await new Promise((r) => setTimeout(r, 300));
+    await engine.answerRun(id, "1");
+    await waitForQuestions(engine, id, 2);
+    await new Promise((r) => setTimeout(r, 300));
+    await engine.answerRun(id, "2");
+    const record = await done;
+    const step = record.measurements.steps.a;
+    expect(step).toMatchObject({ questions: 2, turns: 3, attempts: 1 });
+    expect(step.waitedMs).toBeGreaterThanOrEqual(580);
+    expect(step.latencyMs).toBeLessThan(250);
+    expect(record.measurements.total).toMatchObject({ questions: 2, waitedMs: step.waitedMs });
+    expect((await engine.getRun(id))?.measurements.steps.a.questions).toBe(2);
+  });
+
+  it("measures a Step that never asks as 0 questions and 0 ms waited", async () => {
+    const { done } = await start([{ text: "ok" }]);
+    expect((await done).measurements.steps.a).toMatchObject({ questions: 0, waitedMs: 0 });
+  });
+
+  it("keeps a Run where a Step asked in the version comparison, with the new figures in the means", async () => {
+    const { engine, id, done } = await start([ask(), { text: "ok" }]);
+    await waitForQuestions(engine, id);
+    await engine.answerRun(id, "x");
+    await done;
+    const { runs, workflows } = await engine.performance();
+    expect(runs[0]).toMatchObject({ draft: false, status: "succeeded" });
+    expect(runs[0].total.questions).toBe(1);
+    const [version] = workflows[0].versions;
+    expect(version.runCount).toBe(1);
+    expect(version.mean.questions).toBe(1);
+    expect(version.mean.waitedMs).toBe(runs[0].total.waitedMs);
+    expect(version.steps.a.questions).toBe(1);
+  });
+
+  it("traces one ask_operator span per question with outcome and time waited, and no question or answer text", async () => {
+    const exporter = new InMemorySpanExporter();
+    ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": ASKING });
+    engine = await openEngine({
+      workspaceDir: ws.dir,
+      env: {},
+      chatModelFactory: () => {
+        throw new Error("unused");
+      },
+      hosts: { "claude-code": new FakeHost([ask("Secret question?"), ask("Again?"), { text: "ok" }]) },
+      tracerProvider: new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] }),
+    });
+    const handle = await engine.startRun("w", {});
+    await waitForQuestions(engine, handle.id);
+    await new Promise((r) => setTimeout(r, 50));
+    await engine.answerRun(handle.id, "Secret answer");
+    await waitForQuestions(engine, handle.id, 2);
+    await engine.answerRun(handle.id, "fine");
+    await handle.done;
+    const spans = exporter.getFinishedSpans().filter((s) => s.name === "execute_tool ask_operator");
+    expect(spans).toHaveLength(2);
+    expect(spans[0].attributes["telemachus.question.outcome"]).toBe("answered");
+    expect(Number(spans[0].attributes["telemachus.question.wait_ms"])).toBeGreaterThanOrEqual(45);
+    expect(JSON.stringify(exporter.getFinishedSpans().map((s) => s.attributes))).not.toMatch(/Secret|Again/);
+  });
+
+  it("traces a cancelled question with outcome cancelled", async () => {
+    const exporter = new InMemorySpanExporter();
+    ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": ASKING });
+    engine = await openEngine({
+      workspaceDir: ws.dir,
+      env: {},
+      chatModelFactory: () => {
+        throw new Error("unused");
+      },
+      hosts: { "claude-code": new FakeHost([ask(), { text: "never" }]) },
+      tracerProvider: new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] }),
+    });
+    const handle = await engine.startRun("w", {});
+    await waitForQuestions(engine, handle.id);
+    await engine.cancelRun(handle.id);
+    await handle.done;
+    await waitUntil(() => exporter.getFinishedSpans().some((s) => s.name === "execute_tool ask_operator"));
+    const span = exporter.getFinishedSpans().find((s) => s.name === "execute_tool ask_operator")!;
+    expect(span.attributes["telemachus.question.outcome"]).toBe("cancelled");
   });
 });

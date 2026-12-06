@@ -150,7 +150,14 @@ export async function runStep(
   ctx: StepContext,
   host: HostAdapter,
   emit: (e: RunEvent) => void,
-): Promise<{ output: string; usage: Required<HostUsage>; turns: number; limit?: LimitHit }> {
+): Promise<{
+  output: string;
+  usage: Required<HostUsage>;
+  turns: number;
+  questions: number;
+  waitedMs: number;
+  limit?: LimitHit;
+}> {
   const inventory = new Map<string, SkillDef>();
   for (const s of ctx.skills ?? []) if (!inventory.has(s.name)) inventory.set(s.name, s);
   const find = (names: string[]) => names.flatMap((n) => inventory.get(n) ?? []);
@@ -198,8 +205,11 @@ export async function runStep(
       `Your previous Output failed validation against this Step's Output schema:\n${ctx.feedback.errors.map((e) => `- ${e}`).join("\n")}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a corrected Output.`,
     );
 
-  const traced = <T>(name: string, id: string | undefined, fn: () => Promise<T>) =>
+  const traced = <T>(name: string, id: string | undefined, fn: (span?: Span) => Promise<T>) =>
     ctx.trace ? ctx.trace.telemetry.toolCall(ctx.trace.span, { name, id }, fn) : fn();
+
+  /** Operator Questions asked, and the time spent waiting for their answers. */
+  const asking = { questions: 0, waitedMs: 0 };
 
   /** A declared MCP, file or shell tool: its call is traced and recorded. */
   const declared = (t: StructuredToolInterface): StepTool => ({
@@ -250,11 +260,23 @@ export async function runStep(
     inputSchema: jsonSchemaOf(z.object({ question: z.string() })),
     run(args, callId) {
       const question = String((args as { question?: unknown } | undefined)?.question ?? "").trim();
-      return traced(ASK_OPERATOR_TOOL, callId, async (): Promise<ToolResult> => {
+      return traced(ASK_OPERATOR_TOOL, callId, async (span): Promise<ToolResult> => {
         if (!question) return { text: "Say what you want to ask the Operator in `question`.", isError: true };
-        const answer = await ctx.askOperator!(question);
-        emit({ type: "tool-call", step: step.id, tool: ASK_OPERATOR_TOOL, args, result: answer });
-        return { text: answer };
+        const waitStarted = performance.now();
+        let outcome = "cancelled";
+        asking.questions++;
+        try {
+          const answer = await ctx.askOperator!(question);
+          outcome = "answered";
+          emit({ type: "tool-call", step: step.id, tool: ASK_OPERATOR_TOOL, args, result: answer });
+          return { text: answer };
+        } finally {
+          // Only the outcome and the time go to the trace, never the question or the answer.
+          const waited = Math.round(performance.now() - waitStarted);
+          asking.waitedMs += waited;
+          span?.setAttribute("telemachus.question.outcome", outcome);
+          span?.setAttribute("telemachus.question.wait_ms", waited);
+        }
       });
     },
   };
@@ -383,7 +405,7 @@ export async function runStep(
     // A host may fail its own session when told to stop; the Step's fate is already decided then.
     if (extracted !== undefined) output = extracted;
     else if (e instanceof LimitReachedError)
-      return { output: "", usage, turns, limit: { reason: e.message, resetsAt: e.resetsAt } };
+      return { output: "", usage, turns, ...asking, limit: { reason: e.message, resetsAt: e.resetsAt } };
     else if (!exhausted) throw e;
   } finally {
     await session?.close().catch(() => {});
@@ -391,7 +413,7 @@ export async function runStep(
   // Still calling tools on the last Turn: a text Step has no Output, and a JSON Step never submitted one.
   if (output === undefined)
     throw new Error(`Step "${step.id}" used all ${step.maxTurns} Turns without producing its Output`);
-  return { output, usage, turns };
+  return { output, usage, turns, ...asking };
 }
 
 /** What the Operator decides at an approval Guard; it is the value the paused Run resumes with. */
@@ -407,7 +429,16 @@ export interface ApprovalRequest {
   output: string;
 }
 
-const noSpend = () => ({ inputTokens: 0, outputTokens: 0, latencyMs: 0, turns: 0, estimatedCostUsd: 0, credits: 0 });
+const noSpend = () => ({
+  inputTokens: 0,
+  outputTokens: 0,
+  latencyMs: 0,
+  turns: 0,
+  estimatedCostUsd: 0,
+  credits: 0,
+  questions: 0,
+  waitedMs: 0,
+});
 
 /** What a Run paused by a subscription limit reports to whoever resumes it. */
 export interface LimitRequest extends LimitHit {
@@ -511,17 +542,20 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       } finally {
         span.end();
       }
-      const { output, usage, turns, limit } = result;
+      const { output, usage, turns, limit, questions, waitedMs } = result;
       // Tokens, Turns and time add up across attempts; the Step's Measure is announced when its last attempt ends.
       const before = state.spent[step.id] ?? noSpend();
       const spent = {
         inputTokens: before.inputTokens + usage.inputTokens,
         outputTokens: before.outputTokens + usage.outputTokens,
-        latencyMs: before.latencyMs + Math.round(performance.now() - started),
+        // Time spent waiting for the Operator is not the Step being slow.
+        latencyMs: before.latencyMs + Math.max(0, Math.round(performance.now() - started) - waitedMs),
         // A Run paused before Turns were measured has none in its checkpoint.
         turns: (before.turns ?? 0) + turns,
         estimatedCostUsd: (before.estimatedCostUsd ?? 0) + usage.estimatedCostUsd,
         credits: (before.credits ?? 0) + usage.credits,
+        questions: (before.questions ?? 0) + questions,
+        waitedMs: (before.waitedMs ?? 0) + waitedMs,
       };
       const measure = (attempts = attempt) =>
         deps.emit({
