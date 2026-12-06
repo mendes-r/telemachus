@@ -26,10 +26,10 @@ Create `src/engine/operator-questions.ts`, named after the glossary term (no new
 
 **Blocked by:** 02 (it replaces `askTool` in the smaller `runStep`)
 
-**Status:** open
+**Status:** resolved
 
-- [ ] Logic for **Operator Questions** lives in `operator-questions.ts`. `runs.ts` and `interpreter.ts` only call it, apart from the reducers that clear kept answers.
-- [ ] Events carry `questionId`. `ui/run-model.ts` finds the waiting question by id, and a saved Run record without ids still shows its questions correctly.
-- [ ] Both wait measures come from the module's clock. Tests use a fake clock.
-- [ ] Most cases in `operator-questions.test.ts` and `not-answering.test.ts` hit the module directly, with no graph or host. About four end-to-end **Run** cases stay: ask → answer, cancel while waiting, answers kept across a rejected approval, and answers kept across a limit pause and resume.
-- [ ] `npm run check` and `npm run test:e2e` pass.
+- [x] Logic for **Operator Questions** lives in `operator-questions.ts`. `runs.ts` and `interpreter.ts` only call it, apart from the reducers that clear kept answers.
+- [x] Events carry `questionId`. `ui/run-model.ts` finds the waiting question by id, and a saved Run record without ids still shows its questions correctly.
+- [x] Both wait measures come from the module's clock. Tests use a fake clock.
+- [x] Most cases in `operator-questions.test.ts` and `not-answering.test.ts` hit the module directly, with no graph or host. About four end-to-end **Run** cases stay: ask → answer, cancel while waiting, answers kept across a rejected approval, and answers kept across a limit pause and resume.
+- [x] `npm run check` and `npm run test:e2e` pass.

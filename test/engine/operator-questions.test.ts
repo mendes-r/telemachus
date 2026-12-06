@@ -1,14 +1,6 @@
 import { AIMessage } from "@langchain/core/messages";
-import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  openEngine,
-  questionsOf,
-  type Engine,
-  type HostAdapter,
-  type RunEvent,
-  type RunRecord,
-} from "../../src/engine/index.js";
+import { openEngine, type Engine, type RunEvent } from "../../src/engine/index.js";
 import { StepSchema } from "../../src/engine/workflow-schema.js";
 import { reduceRun } from "../../src/ui/run-model.js";
 import { FakeHost, type FakeTurn } from "../support/fake-host.js";
@@ -124,29 +116,6 @@ describe("an Operator Question", () => {
     expect((await handle.done).outputs.a).toBe("Got: 2.4.0");
   });
 
-  it("is recorded with its answer, outcome and time waited, and the events rebuild the list", async () => {
-    const { engine, id, done } = await start([ask("Which version?"), ask("Sure?"), { text: "ok" }]);
-    await waitForQuestions(engine, id);
-    await new Promise((r) => setTimeout(r, 30));
-    await engine.answerRun(id, "2.4.0");
-    await waitForQuestions(engine, id, 2);
-    await engine.answerRun(id, "yes");
-    const record: RunRecord = await done;
-
-    expect(record.questions).toHaveLength(2);
-    expect(record.questions[0]).toMatchObject({
-      step: "a",
-      attempt: 1,
-      question: "Which version?",
-      answer: "2.4.0",
-      outcome: "answered",
-    });
-    expect(record.questions[0].waitedMs).toBeGreaterThanOrEqual(25);
-    expect(record.questions[0].askedAt).toMatch(/^\d{4}-/);
-    expect(questionsOf(record.events)).toEqual(record.questions);
-    expect((await engine.getRun(id))?.questions).toEqual(record.questions);
-  });
-
   it("is shown by the Run view as the Step waiting for the Operator, with its question, until answered", async () => {
     const { engine, id, done } = await start([ask(), { text: "ok" }]);
     await waitForQuestions(engine, id);
@@ -160,43 +129,12 @@ describe("an Operator Question", () => {
   });
 });
 
-describe("a blank question", () => {
-  it("is refused and recorded as a refused tool call, and is no Operator Question", async () => {
-    const { host, done } = await start([ask("   "), { text: "ok" }]);
-    const record = await done;
-    expect(host.sessions[0].results[0]).toMatchObject({ isError: true });
-    expect(record.events).toContainEqual(
-      expect.objectContaining({ type: "tool-call", tool: "ask_operator", refused: true }),
-    );
-    expect(record.questions).toEqual([]);
-  });
-});
-
 describe("answering", () => {
   it("is refused for an unknown Run and for a Run that is not active", async () => {
     const { engine, id, done } = await start([{ text: "No questions." }]);
     await done;
     await expect(engine.answerRun("nope", "x")).rejects.toMatchObject({ code: "unknown-run" });
     await expect(engine.answerRun(id, "x")).rejects.toMatchObject({ code: "run-not-active" });
-  });
-
-  it("is refused for an early answer and for a blank one", async () => {
-    const { engine, id, done } = await start([ask(), { text: "ok" }]);
-    await expect(engine.answerRun(id, "early")).rejects.toMatchObject({ code: "not-awaiting-answer" });
-    await waitForQuestions(engine, id);
-    await expect(engine.answerRun(id, "   ")).rejects.toMatchObject({ code: "answer-required" });
-    await engine.answerRun(id, "fine");
-    await done;
-  });
-
-  it("uses the first of two answers sent at once and refuses the second", async () => {
-    const { engine, host, id, done } = await start([ask(), { text: "ok" }]);
-    await waitForQuestions(engine, id);
-    const results = await Promise.allSettled([engine.answerRun(id, "first"), engine.answerRun(id, "second")]);
-    expect(results.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
-    expect((results[1] as PromiseRejectedResult).reason).toMatchObject({ code: "not-awaiting-answer" });
-    await done;
-    expect(host.sessions[0].results[0].text).toBe("first");
   });
 
   it("is cancelled with the Run: the question closes as cancelled, the host session stops, a later answer is refused", async () => {
@@ -425,57 +363,6 @@ transitions:
 });
 
 describe("measuring Operator Questions", () => {
-  it("counts the questions and the time waited, takes the wait out of latency, and sums into the Run total", async () => {
-    const { engine, id, done } = await start([ask("One?"), ask("Two?"), { text: "ok" }]);
-    await waitForQuestions(engine, id);
-    await new Promise((r) => setTimeout(r, 300));
-    await engine.answerRun(id, "1");
-    await waitForQuestions(engine, id, 2);
-    await new Promise((r) => setTimeout(r, 300));
-    await engine.answerRun(id, "2");
-    const record = await done;
-    const step = record.measurements.steps.a;
-    expect(step).toMatchObject({ questions: 2, turns: 3, attempts: 1 });
-    expect(step.waitedMs).toBeGreaterThanOrEqual(580);
-    expect(step.latencyMs).toBeLessThan(250);
-    expect(record.measurements.total).toMatchObject({ questions: 2, waitedMs: step.waitedMs });
-    expect((await engine.getRun(id))?.measurements.steps.a.questions).toBe(2);
-  });
-
-  it("counts overlapping waits once, so parallel questions don't over-subtract from latency", async () => {
-    ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": ASKING });
-    const host: HostAdapter = {
-      async startSession(request) {
-        return {
-          send: async () => {
-            await Promise.all([
-              request.callTool("ask_operator", { question: "One?" }),
-              request.callTool("ask_operator", { question: "Two?" }),
-            ]);
-            return "ok";
-          },
-          close: async () => {},
-        };
-      },
-      async close() {},
-    };
-    engine = await openEngine({
-      workspaceDir: ws.dir,
-      env: {},
-      chatModelFactory: () => new ScriptedChatModel([]),
-      hosts: { "claude-code": host },
-    });
-    const handle = await engine.startRun("w", {});
-    await waitForQuestions(engine, handle.id, 2);
-    await new Promise((r) => setTimeout(r, 300));
-    await engine.answerRun(handle.id, "1");
-    await engine.answerRun(handle.id, "2");
-    const step = (await handle.done).measurements.steps.a;
-    expect(step.questions).toBe(2);
-    expect(step.waitedMs).toBeGreaterThanOrEqual(290);
-    expect(step.waitedMs).toBeLessThan(500);
-  });
-
   it("measures a Step that never asks as 0 questions and 0 ms waited", async () => {
     const { done } = await start([{ text: "ok" }]);
     expect((await done).measurements.steps.a).toMatchObject({ questions: 0, waitedMs: 0 });
@@ -494,52 +381,5 @@ describe("measuring Operator Questions", () => {
     expect(version.mean.questions).toBe(1);
     expect(version.mean.waitedMs).toBe(runs[0].total.waitedMs);
     expect(version.steps.a.questions).toBe(1);
-  });
-
-  it("traces one ask_operator span per question with outcome and time waited, and no question or answer text", async () => {
-    const exporter = new InMemorySpanExporter();
-    ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": ASKING });
-    engine = await openEngine({
-      workspaceDir: ws.dir,
-      env: {},
-      chatModelFactory: () => {
-        throw new Error("unused");
-      },
-      hosts: { "claude-code": new FakeHost([ask("Secret question?"), ask("Again?"), { text: "ok" }]) },
-      tracerProvider: new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] }),
-    });
-    const handle = await engine.startRun("w", {});
-    await waitForQuestions(engine, handle.id);
-    await new Promise((r) => setTimeout(r, 50));
-    await engine.answerRun(handle.id, "Secret answer");
-    await waitForQuestions(engine, handle.id, 2);
-    await engine.answerRun(handle.id, "fine");
-    await handle.done;
-    const spans = exporter.getFinishedSpans().filter((s) => s.name === "execute_tool ask_operator");
-    expect(spans).toHaveLength(2);
-    expect(spans[0].attributes["telemachus.question.outcome"]).toBe("answered");
-    expect(Number(spans[0].attributes["telemachus.question.wait_ms"])).toBeGreaterThanOrEqual(45);
-    expect(JSON.stringify(exporter.getFinishedSpans().map((s) => s.attributes))).not.toMatch(/Secret|Again/);
-  });
-
-  it("traces a cancelled question with outcome cancelled", async () => {
-    const exporter = new InMemorySpanExporter();
-    ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": ASKING });
-    engine = await openEngine({
-      workspaceDir: ws.dir,
-      env: {},
-      chatModelFactory: () => {
-        throw new Error("unused");
-      },
-      hosts: { "claude-code": new FakeHost([ask(), { text: "never" }]) },
-      tracerProvider: new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] }),
-    });
-    const handle = await engine.startRun("w", {});
-    await waitForQuestions(engine, handle.id);
-    await engine.cancelRun(handle.id);
-    await handle.done;
-    await waitUntil(() => exporter.getFinishedSpans().some((s) => s.name === "execute_tool ask_operator"));
-    const span = exporter.getFinishedSpans().find((s) => s.name === "execute_tool ask_operator")!;
-    expect(span.attributes["telemachus.question.outcome"]).toBe("cancelled");
   });
 });

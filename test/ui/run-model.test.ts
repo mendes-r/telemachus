@@ -354,3 +354,41 @@ transitions:
     expect(model).toMatchObject({ phase: "finished", status: cancelled.status, paused: undefined, pending: undefined });
   });
 });
+
+describe("the question a Step is waiting on", () => {
+  const asked = (question: string, questionId?: string): RunEvent => ({
+    type: "question-asked",
+    step: "a",
+    attempt: 1,
+    question,
+    askedAt: "2026-01-01T00:00:00.000Z",
+    ...(questionId ? { questionId } : {}),
+  });
+  const answered = (question: string, questionId?: string): RunEvent => ({
+    type: "question-answered",
+    step: "a",
+    attempt: 1,
+    question,
+    answer: "x",
+    outcome: "answered",
+    askedAt: "2026-01-01T00:00:00.000Z",
+    waitedMs: 1,
+    ...(questionId ? { questionId } : {}),
+  });
+
+  it("is found by id, whatever order the questions were closed in", () => {
+    const two = [started("a"), asked("One?", "q1"), asked("Two?", "q2")];
+    expect(reduceRun([...two, answered("One?", "q1")]).question).toMatchObject({ question: "Two?" });
+    expect(reduceRun([...two, answered("Two?", "q2")]).question).toMatchObject({ question: "One?" });
+  });
+
+  it("is none once every question is closed", () => {
+    expect(reduceRun([started("a"), asked("One?", "q1"), answered("One?", "q1")]).question).toBeUndefined();
+  });
+
+  it("is still paired by order in a Run record saved before questions had ids", () => {
+    const events = [started("a"), asked("One?"), answered("One?"), asked("Two?")];
+    expect(reduceRun(events).question).toMatchObject({ question: "Two?" });
+    expect(reduceRun([...events, answered("Two?")]).question).toBeUndefined();
+  });
+});

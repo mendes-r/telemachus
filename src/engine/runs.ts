@@ -4,13 +4,8 @@ import { emptyMeasurements, recordStep, type Measure, type Measurements } from "
 import { isSpanContextValid } from "@opentelemetry/api";
 import { Command } from "@langchain/langgraph";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
-import {
-  buildGraph,
-  NO_OPERATOR_TEXT,
-  NOT_ANSWERING_REFUSED_TEXT,
-  type ApprovalDecision,
-  type AskReply,
-} from "./interpreter.js";
+import { buildGraph, type ApprovalDecision } from "./interpreter.js";
+import { OperatorQuestions } from "./operator-questions.js";
 import { McpUsageError, startMcpHost, type McpHost, type McpUsageErrorCode } from "./mcp-host.js";
 import type { ProviderCatalog } from "./provider-catalog.js";
 import type { Env } from "./providers.js";
@@ -45,7 +40,15 @@ export type RunEvent =
   /** The Operator switched answering on or off, or started the Run with it off. */
   | { type: "answering-changed"; answering: boolean }
   /** A Step put a question to the Operator and is waiting for the answer. */
-  | { type: "question-asked"; step: string; attempt: number; question: string; askedAt: string }
+  | {
+      type: "question-asked";
+      step: string;
+      attempt: number;
+      question: string;
+      askedAt: string;
+      /** Absent in Run records saved before questions had ids. */
+      questionId?: string;
+    }
   /** The question is closed: answered, left unanswered because the Operator is not answering, refused, or cancelled with the Run. */
   | {
       type: "question-answered";
@@ -56,6 +59,8 @@ export type RunEvent =
       outcome: QuestionOutcome;
       askedAt: string;
       waitedMs: number;
+      /** The `questionId` of the `question-asked` it closes. Absent in Run records saved before questions had ids. */
+      questionId?: string;
     }
   | {
       type: "step-measured";
@@ -80,6 +85,7 @@ export interface OperatorQuestion {
   askedAt: string;
   /** How long the Step waited, in milliseconds. */
   waitedMs: number;
+  questionId?: string;
 }
 
 /** The Operator Questions the events close, in order: what the Run record's `questions` holds. */
@@ -199,13 +205,9 @@ export function answeringOf(record: { answering?: boolean }): boolean {
 }
 
 /** A question a Step is waiting on. Answered in the order asked. */
-interface PendingQuestion {
-  settle(outcome: Exclude<QuestionOutcome, "refused">, answer?: string): void;
-}
-
 interface LiveRun {
   record: RunRecord;
-  pending: PendingQuestion[];
+  questions: OperatorQuestions;
   listeners: Set<Listener>;
   abort: AbortController;
   /** Records an event on the Run and tells its listeners. */
@@ -351,7 +353,12 @@ export class Runs {
   ): RunHandle {
     const listeners = new Set<Listener>();
     const abort = new AbortController();
-    const entry: LiveRun = { record, pending: [], listeners, abort, emit: (event) => emit(event) };
+    const questions = new OperatorQuestions({
+      emit: (event) => emit(event),
+      answering: answeringOf(record),
+      signal: abort.signal,
+    });
+    const entry: LiveRun = { record, questions, listeners, abort, emit: (event) => emit(event) };
     this.live.set(record.id, entry);
     this.deps.changed?.();
     const emit: Listener = (event) => {
@@ -409,52 +416,7 @@ export class Runs {
           checkpointer: this.checkpointer(),
           signal: abort.signal,
           emit,
-          askOperator: ({ step, attempt, question, refuse }) =>
-            new Promise<AskReply>((resolve, reject) => {
-              const askedAt = Date.now();
-              const asked = new Date(askedAt).toISOString();
-              if (refuse || !answeringOf(record)) {
-                // Nobody is answering: the Step is told at once, and no time is spent waiting.
-                const outcome = refuse ? "refused" : "no-operator";
-                const text = refuse ? NOT_ANSWERING_REFUSED_TEXT : NO_OPERATOR_TEXT;
-                emit({ type: "question-asked", step, attempt, question, askedAt: asked });
-                emit({
-                  type: "question-answered",
-                  step,
-                  attempt,
-                  question,
-                  answer: text,
-                  outcome,
-                  askedAt: asked,
-                  waitedMs: 0,
-                });
-                resolve({ text, outcome });
-                return;
-              }
-              const pending: PendingQuestion = {
-                settle(outcome, answer) {
-                  const at = entry.pending.indexOf(pending);
-                  if (at < 0) return; // already closed
-                  entry.pending.splice(at, 1);
-                  emit({
-                    type: "question-answered",
-                    step,
-                    attempt,
-                    question,
-                    ...(answer !== undefined ? { answer } : {}),
-                    outcome,
-                    askedAt: asked,
-                    waitedMs: Date.now() - askedAt,
-                  });
-                  if (outcome !== "cancelled") resolve({ text: answer!, outcome });
-                  else reject(new Error("Run cancelled by the Operator"));
-                },
-              };
-              entry.pending.push(pending);
-              emit({ type: "question-asked", step, attempt, question, askedAt: asked });
-              // Any abort closes the question, so a later answer is refused rather than given to a dead call.
-              abort.signal.addEventListener("abort", () => pending.settle("cancelled"), { once: true });
-            }),
+          questions,
         });
         const cancelled = new Promise<never>((_, reject) =>
           abort.signal.addEventListener("abort", () => reject(new Error("Run cancelled by the Operator")), {
@@ -584,10 +546,8 @@ export class Runs {
     }
     const answer = text.trim();
     if (!answer) throw new EngineError("answer-required", "An answer can't be empty");
-    // Taking the question off the list is what makes a second answer sent at once find nothing to answer.
-    const pending = live.pending[0];
-    if (!pending) throw new EngineError("not-awaiting-answer", `Run "${id}" is not waiting for an answer`);
-    pending.settle("answered", answer);
+    if (!live.questions.answer(answer))
+      throw new EngineError("not-awaiting-answer", `Run "${id}" is not waiting for an answer`);
   }
 
   /**
@@ -599,12 +559,10 @@ export class Runs {
       throw new EngineError("answering-required", "Say whether the Operator is answering: true or false");
     const live = this.live.get(id);
     if (live) {
-      if (answeringOf(live.record) === answering) return;
-      live.record.answering = answering;
-      live.emit({ type: "answering-changed", answering });
-      // Saved before the waiting questions are answered, so the change is kept whatever the Step does next.
-      await this.deps.store.save(live.record);
-      if (!answering) for (const pending of [...live.pending]) pending.settle("no-operator", NO_OPERATOR_TEXT);
+      await live.questions.setAnswering(answering, () => {
+        live.record.answering = answering;
+        return this.deps.store.save(live.record);
+      });
       return;
     }
     const record = await this.deps.store.get(id);
@@ -654,7 +612,7 @@ export class Runs {
     const live = this.live.get(id);
     if (live?.done) {
       // The Run's lingering work says nothing once aborted, so the open questions are closed first.
-      for (const pending of [...live.pending]) pending.settle("cancelled");
+      live.questions.cancel();
       live.abort.abort();
       return live.done;
     }
