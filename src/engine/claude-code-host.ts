@@ -15,7 +15,6 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import {
   BEGIN_MESSAGE,
   LimitReachedError,
-  NOT_RUN,
   type HostAdapter,
   type HostModel,
   type HostSession,
@@ -63,7 +62,7 @@ const lockdown = (env: Env): Options => ({
 });
 
 /** Telemachus's tools as an in-process MCP server. Their JSON Schemas are passed on as they are. */
-function toolServer(sdk: Sdk, request: SessionRequest, skipped: (callId: string) => boolean, ended: () => void) {
+function toolServer(sdk: Sdk, request: SessionRequest, replyOf: Map<string, string>, ended: () => void) {
   const server = sdk.createSdkMcpServer({ name: SERVER, tools: [] });
   server.instance.server.setRequestHandler(ListToolsRequestSchema, () => ({
     tools: request.tools.map((t) => ({
@@ -77,10 +76,12 @@ function toolServer(sdk: Sdk, request: SessionRequest, skipped: (callId: string)
   server.instance.server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     const id = params._meta?.["claudecode/toolUseId"];
     const callId = typeof id === "string" ? id : undefined;
-    const result =
-      callId !== undefined && skipped(callId)
-        ? NOT_RUN
-        : await request.callTool(params.name, params.arguments ?? {}, callId);
+    const result = await request.callTool(
+      params.name,
+      params.arguments ?? {},
+      callId,
+      callId === undefined ? undefined : replyOf.get(callId),
+    );
     if (result.endsStep) ended();
     return { content: [{ type: "text" as const, text: result.text }], ...(result.isError ? { isError: true } : {}) };
   });
@@ -137,22 +138,14 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
   let stepEnded = false;
   const input = userInput();
   const offered = new Set(request.tools.map((t) => t.name));
-  const ending = new Set(request.tools.filter((t) => t.endsStep).map((t) => t.name));
-  /** The reply each tool call was asked for in, and the replies that submit the Output. */
+  /** The reply (model call) each tool call was asked for in. */
   const replyOf = new Map<string, string>();
-  const submitting = new Set<string>();
-  const endingCalls = new Set<string>();
-  /**
-   * A reply that submits the Output has nothing else run. Best effort: Claude Code reports a reply block by block, so a
-   * call it runs before the `extract` block has arrived can't be held back.
-   */
-  const skipped = (callId: string) => !endingCalls.has(callId) && submitting.has(replyOf.get(callId) ?? "");
   const options: Options = {
     ...lockdown(env),
     model: request.model,
     systemPrompt: request.systemPrompt,
     cwd: request.cwd,
-    mcpServers: offered.size > 0 ? { [SERVER]: toolServer(sdk, request, skipped, () => (stepEnded = true)) } : {},
+    mcpServers: offered.size > 0 ? { [SERVER]: toolServer(sdk, request, replyOf, () => (stepEnded = true)) } : {},
     allowedTools: [...offered].map((name) => PREFIX + name),
     hooks: {
       PostToolUse: [
@@ -234,17 +227,19 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
           if (!turn(id)) return "";
           if (last.id !== id) last = { id, text: "" };
           last.text += text;
-          for (const block of content) {
-            if (block.type !== "tool_use") continue;
-            const name = block.name.startsWith(PREFIX) ? block.name.slice(PREFIX.length) : block.name;
+          // Announced block by block: a call that has already started when the extract block arrives still runs.
+          const calls = content.flatMap((block) => {
+            if (block.type !== "tool_use") return [];
             replyOf.set(block.id, id);
-            if (ending.has(name)) {
-              endingCalls.add(block.id);
-              submitting.add(id);
-            }
-            // Claude Code rejects a tool it was not given by itself; this records the refusal as on any Provider.
-            if (!offered.has(name) && !skipped(block.id)) await request.callTool(name, block.input, block.id);
-          }
+            return [
+              {
+                name: block.name.startsWith(PREFIX) ? block.name.slice(PREFIX.length) : block.name,
+                callId: block.id,
+                args: block.input,
+              },
+            ];
+          });
+          if (calls.length > 0) request.replyCalls(id, calls);
         } else if (message.type === "rate_limit_event") {
           // The rejected window is the one to wait for; later events may describe other windows.
           if (message.rate_limit_info.status === "rejected" || limit?.status !== "rejected")

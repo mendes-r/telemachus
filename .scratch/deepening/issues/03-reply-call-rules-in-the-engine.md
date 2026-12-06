@@ -15,10 +15,10 @@ Claude Code stays best effort for a call that starts before the `extract` block 
 
 **Blocked by:** 02
 
-**Status:** open
+**Status:** resolved
 
-- [ ] No adapter decides whether a call runs or records a refusal. `skipped`, `submitting`, `endingCalls` and their Copilot and chat-model counterparts are gone.
-- [ ] `turn-loop.test.ts` covers, with `FakeHost`: a reply with `extract` and siblings, where the siblings get `NOT_RUN`; a call to a tool that wasn't offered, recorded as refused; and an adapter that never calls `replyCalls`.
-- [ ] `claude-code-provider.test.ts` and `copilot-provider.test.ts` keep only event-mapping cases: each SDK event maps onto the right `SessionRequest` call, with the right `replyId`. Their sibling-skip and refusal cases are deleted.
-- [ ] `docs/subscription-providers.md` checked; updated if it describes the old split.
-- [ ] `npm run check` passes. The smoke tests are not run unless asked.
+- [x] No adapter decides whether a call runs or records a refusal. `skipped`, `submitting`, `endingCalls` and their Copilot and chat-model counterparts are gone.
+- [x] `turn-loop.test.ts` covers, with `FakeHost`: a reply with `extract` and siblings, where the siblings get `NOT_RUN`; a call to a tool that wasn't offered, recorded as refused; and an adapter that never calls `replyCalls`.
+- [x] `claude-code-provider.test.ts` and `copilot-provider.test.ts` keep only event-mapping cases: each SDK event maps onto the right `SessionRequest` call, with the right `replyId`. Their sibling-skip and refusal cases are deleted.
+- [x] `docs/subscription-providers.md` checked; updated if it describes the old split.
+- [x] `npm run check` passes. The smoke tests are not run unless asked.

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { claudeCodeHost } from "../../src/engine/claude-code-host.js";
 import { openEngine, type Engine } from "../../src/engine/index.js";
 import { fakeClaudeQuery, reply, result, SIGNED_IN, type FakeScript } from "../support/fake-claude-query.js";
+import { spyOnToolCalls } from "../support/spy-host.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 
 let ws: FixtureWorkspace;
@@ -30,19 +31,21 @@ async function open(
     env = {},
     hostEnv,
     account,
-  }: { env?: Record<string, string>; hostEnv?: Record<string, string>; account?: object } = {},
+    spy,
+  }: { env?: Record<string, string>; hostEnv?: Record<string, string>; account?: object; spy?: boolean } = {},
 ) {
   ws = createFixtureWorkspace({ "docs/a.txt": "inside", ".telemachus/workflows/w.yaml": yaml });
   const claude = fakeClaudeQuery(scripts, account);
+  const spied = spyOnToolCalls(claudeCodeHost({ query: claude.query, env: hostEnv }));
   engine = await openEngine({
     workspaceDir: ws.dir,
     env,
     chatModelFactory: () => {
       throw new Error("no chat model for a subscription Provider");
     },
-    hosts: { "claude-code": claudeCodeHost({ query: claude.query, env: hostEnv }) },
+    hosts: { "claude-code": spy ? spied.host : spied.inner },
   });
-  return { engine, ...claude };
+  return { engine, reports: spied.reports, ...claude };
 }
 
 async function run(yaml: string, scripts: FakeScript[], options: Parameters<typeof open>[2] = {}) {
@@ -269,30 +272,34 @@ const seconds = Date.parse("2030-01-01T10:00:00.000Z") / 1000;
 const JSON_STEP =
   "    files: { write: true }\n    output: { type: json, schema: { type: object, properties: { n: { type: number } } } }\n";
 const write = { name: "write_file", input: { path: "f.txt", content: "x" } };
-const extract = { name: "extract", input: { n: 1 } };
 
-describe("a claude-code reply that submits the Output", () => {
-  it.each([
-    ["before", [write, extract]],
-    ["after", [extract, write]],
-  ])("runs no other tool asked for %s extract", async (_, calls) => {
-    const { record } = await run(step(JSON_STEP), [
-      async function* (claude) {
-        await claude.nextUser();
-        const ids: string[] = [];
-        for (const message of reply({ toolUses: calls.map((t) => ({ ...t, name: `mcp__tm__${t.name}` })) })) {
-          const block = (message as any).message?.content[0];
-          if (block?.type === "tool_use") ids.push(block.id);
-          yield message;
-        }
-        // The calls run in order, once the reply is complete.
-        for (const [i, t] of calls.entries()) await claude.call(t.name, t.input, ids[i]);
-        yield result();
-      },
+describe("a claude-code reply with several tool calls", () => {
+  it("announces each block's calls under the reply's id, and forwards a call under it", async () => {
+    const { reports } = await run(
+      step(JSON_STEP),
+      [
+        async function* (claude) {
+          await claude.nextUser();
+          const ids: string[] = [];
+          const calls = [write, { name: "Bash", input: {} }];
+          for (const message of reply({ toolUses: calls.map((t) => ({ ...t, name: `mcp__tm__${t.name}` })) })) {
+            const block = (message as any).message?.content[0];
+            if (block?.type === "tool_use") ids.push(block.id);
+            yield message;
+          }
+          await claude.call("write_file", write.input, ids[0]);
+          yield result();
+        },
+      ],
+      { spy: true },
+    );
+    const replyIds = reports.map((r) => r.replyId);
+    expect(new Set(replyIds).size).toBe(1);
+    expect(reports.map((r) => (r.type === "replyCalls" ? r.calls.map((c) => c.name) : r.name))).toEqual([
+      ["write_file"],
+      ["Bash"],
+      "write_file",
     ]);
-    expect(record.error).toBeUndefined();
-    expect(JSON.parse(record.outputs.a)).toEqual({ n: 1 });
-    expect(record.events.filter((e) => e.type === "tool-call")).toEqual([]);
   });
 });
 

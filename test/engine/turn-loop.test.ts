@@ -1,6 +1,7 @@
 import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { describe, expect, it } from "vitest";
 import type { HostAdapter, SessionRequest } from "../../src/engine/index.js";
+import { NOT_RUN } from "../../src/engine/host.js";
 import { runTurns, type TurnEvent, type TurnTool } from "../../src/engine/turn-loop.js";
 import { Telemetry } from "../../src/engine/telemetry.js";
 import { FakeHost, type FakeTurn } from "../support/fake-host.js";
@@ -113,6 +114,59 @@ describe("runTurns", () => {
     expect(host.sessions[0].results[0]).toEqual({ text, isError: true });
     expect(events).toContainEqual({ type: "refused", tool: "rm", args: { x: 1 }, result: text });
     expect(calls).toEqual([]);
+  });
+
+  it("runs only extract of a reply that also calls other tools, answering the others NOT_RUN", async () => {
+    for (const calls of [
+      [{ name: "work" }, { name: "extract", args: { a: 1 } }],
+      [{ name: "extract", args: { a: 1 } }, { name: "work" }],
+    ]) {
+      const { tool, calls: ran } = work();
+      const host = new FakeHost([{ calls }]);
+      const { promise } = loop(host, { tools: [tool, extract] });
+      expect((await promise).output).toBe('{"a":1}');
+      expect(ran).toEqual([]);
+      expect(host.sessions[0].results).toContainEqual(NOT_RUN);
+      expect(host.sessions[0].results).toHaveLength(2);
+    }
+  });
+
+  it("records a call to a tool that was not offered as refused once, forwarded by the adapter or not", async () => {
+    const host = new FakeHost([{ calls: [{ name: "rm", args: { x: 1 } }] }, { text: "Fine." }]);
+    const { promise, events } = loop(host, { tools: [work().tool] });
+    await promise;
+    expect(events.filter((e) => e.type === "refused")).toHaveLength(1);
+    // An adapter whose SDK rejects the call itself announces it and never forwards it.
+    const silent: HostAdapter = {
+      async startSession(request: SessionRequest) {
+        return {
+          async send() {
+            request.turnStarted();
+            request.replyCalls("r1", [{ name: "rm", callId: "c1" }]);
+            return "done";
+          },
+          async close() {},
+        };
+      },
+    };
+    const again = loop(silent, { tools: [work().tool] });
+    await again.promise;
+    expect(again.events.filter((e) => e.type === "refused")).toHaveLength(1);
+  });
+
+  it("records no refusal for the other calls of a reply that submits the Output", async () => {
+    const host = new FakeHost([{ calls: [{ name: "rm" }, { name: "extract", args: { a: 1 } }] }]);
+    const { promise, events } = loop(host, { tools: [extract] });
+    await promise;
+    expect(events.filter((e) => e.type === "refused")).toEqual([]);
+  });
+
+  it("judges each call on its own when the adapter never announces a reply's calls", async () => {
+    const { tool, calls: ran } = work();
+    const host = new FakeHost([{ unannounced: true, calls: [{ name: "work" }, { name: "extract", args: { a: 1 } }] }]);
+    const { promise } = loop(host, { tools: [tool, extract] });
+    expect((await promise).output).toBe('{"a":1}');
+    expect(ran).toHaveLength(1);
   });
 
   it("lets a tool that is not offered answer when it is listed as unoffered", async () => {
