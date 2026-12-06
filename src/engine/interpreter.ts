@@ -32,6 +32,12 @@ import { isSubscription, type Step, type Workflow } from "./workflow-schema.js";
 export const NO_OPERATOR_LINE =
   "No Operator is available during this Step. Don't ask questions: decide, and state your assumptions in your Output.";
 
+/** A question a Step put to the Operator and the answer it got. */
+export interface OperatorAnswer {
+  question: string;
+  answer: string;
+}
+
 export interface SkillDef {
   name: string;
   description: string;
@@ -51,6 +57,8 @@ export interface StepContext {
   upstream?: { step: string; output: string }[];
   /** Why this Step's previous attempt was rejected by its Guard. */
   feedback?: { output: string; errors: string[]; operatorComment?: string };
+  /** Questions the Operator already answered in earlier attempts of this visit; told to the Step so it need not ask again. */
+  answers?: OperatorAnswer[];
   /** Span for the Step; model calls and tool calls become children of it. */
   trace?: { telemetry: Telemetry; span: Span };
   /** Built-in file tools the Step is granted; the only built-in tools it is offered. */
@@ -177,6 +185,10 @@ export async function runStep(
   if (ctx.upstream && ctx.upstream.length > 0) {
     opening.push(ctx.upstream.map((u) => `Output of Step "${u.step}":\n${u.output}`).join("\n\n"));
   }
+  if (ctx.answers && ctx.answers.length > 0)
+    opening.push(
+      `Earlier in this Step, you asked the Operator and were told:\n${ctx.answers.map((a) => `Question: ${a.question}\nAnswer: ${a.answer}`).join("\n\n")}`,
+    );
   if (ctx.feedback?.operatorComment !== undefined)
     opening.push(
       `The Operator rejected your previous Output with this comment:\n${ctx.feedback.operatorComment}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a new Output that addresses the comment.`,
@@ -426,6 +438,11 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       reducer: (a, b) => ({ ...a, ...b }),
       default: () => ({}),
     }),
+    /** What the Operator answered a Step's questions during this visit; cleared when the visit ends. */
+    answers: Annotation<Record<string, OperatorAnswer[]>>({
+      reducer: (a, b) => ({ ...a, ...b }),
+      default: () => ({}),
+    }),
     /** The Step the Run is going back into after a failed Guard. */
     retry: Annotation<string | null>({ reducer: (_, b) => b, default: () => null }),
     /** The Step that ran last: the only direct predecessor of whichever Step runs next. */
@@ -450,6 +467,8 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       const upstreamIds = [...new Set([...(state.previous ? [state.previous] : []), ...step.reads])].filter(
         (id) => state.outputs[id] !== undefined,
       );
+      // Answers given in this attempt are kept in state only when the attempt ends in a way that runs the Step again.
+      const answers = [...(state.answers?.[step.id] ?? [])];
       const started = performance.now();
       const span = deps.telemetry.stepSpan(deps.runSpan, { runId: deps.runId, id: step.id, attempt });
       let result: Awaited<ReturnType<typeof runStep>>;
@@ -465,6 +484,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
               ...(step.shell && deps.shellPath ? [createShellTool(deps.worktreeDir, deps.shellPath)] : []),
             ],
             ...(i === 0 ? { runInputs: deps.runInputs } : {}),
+            ...(answers.length > 0 ? { answers: [...answers] } : {}),
             upstream: upstreamIds.map((id) => ({ step: id, output: state.outputs[id] })),
             ...(state.feedback[step.id] ? { feedback: state.feedback[step.id]! } : {}),
             trace: { telemetry: deps.telemetry, span },
@@ -472,7 +492,13 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             cwd: deps.worktreeDir,
             ...(branches ? { branches } : {}),
             ...(step.questions && deps.askOperator
-              ? { askOperator: (question: string) => deps.askOperator!({ step: step.id, attempt, question }) }
+              ? {
+                  askOperator: async (question: string) => {
+                    const answer = await deps.askOperator!({ step: step.id, attempt, question });
+                    answers.push({ question, answer });
+                    return answer;
+                  },
+                }
               : {}),
           },
           host,
@@ -516,7 +542,12 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         // Measured now in case the Run is never resumed. Attempts and feedback stay as they were.
         measure(attempt - 1);
         // The pause is a node of its own: interrupting here would lose what this attempt spent.
-        return { spent: { [step.id]: spent }, limit: { step: step.id, ...limit }, retry: null };
+        return {
+          spent: { [step.id]: spent },
+          limit: { step: step.id, ...limit },
+          retry: null,
+          answers: { [step.id]: answers },
+        };
       }
       const errors = guarded.has(step.id) ? validateOutput(step, output) : [];
       // A Step with several outgoing Transitions must name one of them; a bad `next` is retried like a failed Guard.
@@ -552,6 +583,8 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           previous: step.id,
           next: branches ? (JSON.parse(output) as { next: string }).next : undefined,
           feedback: { [step.id]: null },
+          // An approval rejection can still bring the Run back into this visit, so its answers stay until approval.
+          answers: { [step.id]: keep ? answers : [] },
           retry: null,
           limit: null,
         };
@@ -568,6 +601,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         attempts: { [step.id]: attempt },
         spent: { [step.id]: spent },
         feedback: { [step.id]: { output, errors } },
+        answers: { [step.id]: answers },
         retry: step.id,
         limit: null,
       };
@@ -596,6 +630,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           attempts: { [t.from]: 0 },
           spent: { [t.from]: noSpend() },
           feedback: { [t.from]: null },
+          answers: { [t.from]: [] },
           retry: null,
         };
       // The rejected Output was an attempt; going back into the Step is another one, unless attempts ran out.
