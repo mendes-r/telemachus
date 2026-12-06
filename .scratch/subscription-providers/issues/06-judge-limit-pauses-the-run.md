@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** needs decision
+**Status:** resolved
 
 ## Options
 
@@ -14,10 +14,12 @@
 
 Whichever is chosen:
 
-- [ ] A judge on a subscription **Provider** has its tokens, Turns and cost measured, so the **Step**'s Measure and the per-unit cost from ticket 05 count it. Today they don't, on any **Provider**.
-- [ ] The event stream and the Run view say what happened to the **Eval**.
-- [ ] An engine test through the fake host covers a judge that reports "limit reached".
+- [x] A judge on a subscription **Provider** has its tokens, Turns and cost measured, so the **Step**'s Measure and the per-unit cost from ticket 05 count it. Today they don't, on any **Provider**.
+- [x] The event stream and the Run view say what happened to the **Eval**.
+- [x] An engine test through the fake host covers a judge that reports "limit reached".
 
 ## Comments
 
 Ticket 02 says "An **Eval** whose judge uses the fake host records its score" and that a limit pauses the **Run**. It doesn't say which wins for a judge. The code review found the gap; the current behaviour was chosen by the implementer, not decided.
+
+**Decision:** keep recording an Eval error (the first option). A judge that reaches its limit leaves the Eval unscored, flagged `limited`, and the Run carries on. The Run view shows "limit reached". A judge tokens, Turns and cost count towards its Step Measure, which is now announced after the Evals, so `step-measured` follows `step-output`.

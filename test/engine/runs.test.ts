@@ -83,8 +83,8 @@ it("emits live events: step start, model activity, Output, finish; late subscrib
     "step-started",
     "turn",
     "activity",
-    "step-measured",
     "step-output",
+    "step-measured",
     "run-finished",
   ]);
   expect(live.find((e) => e.type === "activity")).toMatchObject({ step: "write", text: "The summary." });

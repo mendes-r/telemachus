@@ -630,13 +630,21 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           );
       }
       if (errors.length === 0) {
-        measure();
         deps.emit({ type: "step-output", step: step.id, output });
         // Evals score the finished Step; their results are recorded but never read back by routing.
-        const scored = await runEvals(step.evals, { instruction: step.instruction, output }, deps.hostFor, {
-          cwd: deps.worktreeDir,
-          signal: deps.signal,
-        });
+        // What their judges spend is part of the Step's Measure, so the Measure is announced after them.
+        const { results: scored, spend: judged } = await runEvals(
+          step.evals,
+          { instruction: step.instruction, output },
+          deps.hostFor,
+          { cwd: deps.worktreeDir, signal: deps.signal },
+        );
+        spent.inputTokens += judged.usage.inputTokens;
+        spent.outputTokens += judged.usage.outputTokens;
+        spent.estimatedCostUsd += judged.usage.estimatedCostUsd;
+        spent.credits += judged.usage.credits;
+        spent.turns += judged.turns;
+        measure();
         for (const result of scored) {
           deps.telemetry.evaluation(span, { runId: deps.runId, id: step.id }, result);
           deps.emit({ type: "step-scored", step: step.id, result });
