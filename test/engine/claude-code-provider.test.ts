@@ -90,6 +90,9 @@ describe("a Step on the claude-code Provider", () => {
     });
     expect(options.systemPrompt).toContain("# Your instruction\nDo the work.");
     expect(Object.keys(options.mcpServers)).toEqual(["tm"]);
+    // A tool call that waits for the Operator is never moved to the background, nor timed out by Telemachus.
+    expect(options.mcpServers.tm).toMatchObject({ disableAutoBackground: true });
+    expect(options.mcpServers.tm).not.toHaveProperty("timeout");
     expect(options.env.PATH).toBe(process.env.PATH);
     // One above the default limit of 25 Turns.
     expect(options.maxTurns).toBe(26);
