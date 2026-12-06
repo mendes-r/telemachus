@@ -6,11 +6,11 @@ Every **Step** that can't ask an **Operator Question** gets one line in its syst
 
 **Blocked by:** none
 
-**Status:** open
+**Status:** resolved
 
-- [ ] The system prompt of every **Step** ends with the "no Operator is available" line. The wording lives in one constant.
-- [ ] The line is the same on every **Provider**: an engine test through the scripted model and one through the fake host (`test/support/fake-host.ts`) both see it.
-- [ ] Existing prompt assertions are updated, not loosened.
+- [x] The system prompt of every **Step** ends with the "no Operator is available" line. The wording lives in one constant.
+- [x] The line is the same on every **Provider**: an engine test through the scripted model and one through the fake host (`test/support/fake-host.ts`) both see it.
+- [x] Existing prompt assertions are updated, not loosened.
 
 ## Comments
 

@@ -28,6 +28,10 @@ import { runEvals } from "./scoring.js";
 import { fail, setTurns, setUsage, type Telemetry } from "./telemetry.js";
 import { isSubscription, type Step, type Workflow } from "./workflow-schema.js";
 
+/** Told to every Step that cannot ask an Operator Question (ADR 0007), so "ask the user" yields stated assumptions. */
+export const NO_OPERATOR_LINE =
+  "No Operator is available during this Step. Don't ask questions: decide, and state your assumptions in your Output.";
+
 export interface SkillDef {
   name: string;
   description: string;
@@ -149,6 +153,7 @@ export async function runStep(
     availableText &&
       `# Available Skills\nLoad one with the load_skill tool when it would help. No other skills can be loaded.\n${availableText}`,
     `# Your instruction\n${step.instruction}`,
+    NO_OPERATOR_LINE,
   ]
     .filter(Boolean)
     .join("\n\n");

@@ -23,6 +23,9 @@ steps:
     model: ${model}
 ${extra}`;
 
+const NO_OPERATOR =
+  "No Operator is available during this Step. Don't ask questions: decide, and state your assumptions in your Output.";
+
 const skill = (name: string) => `---\nname: ${name}\ndescription: About ${name}\n---\n\n${name} body.\n`;
 
 async function open(yaml: string, script: FakeTurn[], options: Partial<EngineOptions> = {}) {
@@ -70,6 +73,7 @@ describe("a Step on a subscription Provider", () => {
     expect(request.systemPrompt).toContain("# Required Skills\n## Skill: house");
     expect(request.systemPrompt).toContain("- extra: About extra");
     expect(request.systemPrompt).toContain("# Your instruction\nDo the work.");
+    expect(request.systemPrompt.endsWith(NO_OPERATOR)).toBe(true);
     expect(request.systemPrompt).not.toContain("secret");
     expect(request.cwd).toBe(join(ws.dir, record.worktree!));
     expect(sent).toEqual([[]]);
