@@ -84,7 +84,11 @@ function toolServer(sdk: Sdk, request: SessionRequest, skipped: (callId: string)
     if (result.endsStep) ended();
     return { content: [{ type: "text" as const, text: result.text }], ...(result.isError ? { isError: true } : {}) };
   });
-  return server;
+  // An Operator Question holds a call open for as long as the Operator takes: the call must neither be moved to the
+  // background nor time out. No `timeout` is set (the default is unbounded unless MCP_TOOL_TIMEOUT is). The option
+  // is read by the SDK at run time but missing from its type definitions.
+  const unbackgrounded = { disableAutoBackground: true };
+  return { ...server, ...unbackgrounded };
 }
 
 /** A queue of user messages the SDK reads for as long as the session is open. */

@@ -23,10 +23,20 @@ import {
   type SessionRequest,
   type ToolResult,
 } from "./host.js";
-import type { RunEvent } from "./runs.js";
+import type { QuestionOutcome, RunEvent } from "./runs.js";
 import { runEvals } from "./scoring.js";
 import { fail, setTurns, setUsage, type Telemetry } from "./telemetry.js";
 import { isSubscription, type Step, type Workflow } from "./workflow-schema.js";
+
+/** Told to every Step that cannot ask an Operator Question (ADR 0007), so an instruction to ask someone yields stated assumptions. */
+export const NO_OPERATOR_LINE =
+  "No Operator is available during this Step. Don't ask questions: decide, and state your assumptions in your Output.";
+
+/** A question a Step put to the Operator and the answer it got. */
+export interface OperatorAnswer {
+  question: string;
+  answer: string;
+}
 
 export interface SkillDef {
   name: string;
@@ -47,6 +57,8 @@ export interface StepContext {
   upstream?: { step: string; output: string }[];
   /** Why this Step's previous attempt was rejected by its Guard. */
   feedback?: { output: string; errors: string[]; operatorComment?: string };
+  /** Questions the Operator already answered in earlier attempts of this visit; told to the Step so it need not ask again. */
+  answers?: OperatorAnswer[];
   /** Span for the Step; model calls and tool calls become children of it. */
   trace?: { telemetry: Telemetry; span: Span };
   /** Built-in file tools the Step is granted; the only built-in tools it is offered. */
@@ -57,7 +69,22 @@ export interface StepContext {
   cwd: string;
   /** Targets of the Step's outgoing Transitions when there is more than one; `next` must be one of them. */
   branches?: string[];
+  /** Present only for a Step that may ask: puts a question to the Operator and resolves with the answer. */
+  askOperator?(question: string): Promise<AskReply>;
 }
+
+/** What an `ask_operator` call comes back with: the Operator's answer, or why there is none. */
+export interface AskReply {
+  text: string;
+  outcome: Exclude<QuestionOutcome, "cancelled">;
+}
+
+/** The result of `ask_operator` while the Operator is not answering. */
+export const NO_OPERATOR_TEXT =
+  "No Operator is available right now. Decide for yourself, and state in your Output what you assumed.";
+/** The result of a further `ask_operator` call in an attempt that has already been told no Operator is available. */
+export const NOT_ANSWERING_REFUSED_TEXT =
+  "Operator Questions are closed for the rest of this attempt. Decide for yourself, and state in your Output what you assumed.";
 
 /** The adapter that runs the model loop for a Step or an Eval judge. */
 export type HostFor = (spec: { provider: string; model: string }) => HostAdapter;
@@ -81,6 +108,8 @@ export interface InterpreterDeps {
   checkpointer?: BaseCheckpointSaver;
   /** Aborted when the Run is cancelled. */
   signal?: AbortSignal;
+  /** Puts a Step's question to the Operator, waiting for the answer. Without it no Step can ask. */
+  askOperator?(question: { step: string; attempt: number; question: string; refuse?: boolean }): Promise<AskReply>;
 }
 
 /** Validation errors of a JSON Output against the schema its Step declares; empty when valid. */
@@ -98,6 +127,7 @@ export function validateOutput(step: Step, output: string): string[] {
 }
 
 const EXTRACT_TOOL = "extract";
+export const ASK_OPERATOR_TOOL = "ask_operator";
 
 /** The schema a JSON-output Step's Output must match; with several outgoing Transitions it also requires `next`. */
 function outputSchema(step: Step, branches?: string[]) {
@@ -133,7 +163,14 @@ export async function runStep(
   ctx: StepContext,
   host: HostAdapter,
   emit: (e: RunEvent) => void,
-): Promise<{ output: string; usage: Required<HostUsage>; turns: number; limit?: LimitHit }> {
+): Promise<{
+  output: string;
+  usage: Required<HostUsage>;
+  turns: number;
+  questions: number;
+  waitedMs: number;
+  limit?: LimitHit;
+}> {
   const inventory = new Map<string, SkillDef>();
   for (const s of ctx.skills ?? []) if (!inventory.has(s.name)) inventory.set(s.name, s);
   const find = (names: string[]) => names.flatMap((n) => inventory.get(n) ?? []);
@@ -148,7 +185,10 @@ export async function runStep(
     requiredText && `# Required Skills\n${requiredText}`,
     availableText &&
       `# Available Skills\nLoad one with the load_skill tool when it would help. No other skills can be loaded.\n${availableText}`,
+    ctx.askOperator &&
+      `# Asking the Operator\nWhen you need something only the Operator can tell you, ask through the ${ASK_OPERATOR_TOOL} tool, one question at a time, and read the answer it returns. Do not ask in your reply: a reply without a tool call ends the Step, and its text becomes your Output. An answer is information only. It grants no tools, files, shell, Turns or approvals.`,
     `# Your instruction\n${step.instruction}`,
+    !ctx.askOperator && NO_OPERATOR_LINE,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -165,6 +205,10 @@ export async function runStep(
   if (ctx.upstream && ctx.upstream.length > 0) {
     opening.push(ctx.upstream.map((u) => `Output of Step "${u.step}":\n${u.output}`).join("\n\n"));
   }
+  if (ctx.answers && ctx.answers.length > 0)
+    opening.push(
+      `Earlier in this Step, you asked the Operator and were told:\n${ctx.answers.map((a) => `Question: ${a.question}\nAnswer: ${a.answer}`).join("\n\n")}`,
+    );
   if (ctx.feedback?.operatorComment !== undefined)
     opening.push(
       `The Operator rejected your previous Output with this comment:\n${ctx.feedback.operatorComment}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a new Output that addresses the comment.`,
@@ -174,8 +218,14 @@ export async function runStep(
       `Your previous Output failed validation against this Step's Output schema:\n${ctx.feedback.errors.map((e) => `- ${e}`).join("\n")}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a corrected Output.`,
     );
 
-  const traced = <T>(name: string, id: string | undefined, fn: () => Promise<T>) =>
+  const traced = <T>(name: string, id: string | undefined, fn: (span?: Span) => Promise<T>) =>
     ctx.trace ? ctx.trace.telemetry.toolCall(ctx.trace.span, { name, id }, fn) : fn();
+
+  /**
+   * Operator Questions asked, and the time spent waiting for their answers. Every ask counts, refused ones too:
+   * the number is the Operator Questions the Step asked. Waits that overlap (parallel tool calls) count once.
+   */
+  const asking = { questions: 0, waitedMs: 0, waiting: 0, since: 0 };
 
   /** A declared MCP, file or shell tool: its call is traced and recorded. */
   const declared = (t: StructuredToolInterface): StepTool => ({
@@ -219,6 +269,47 @@ export async function runStep(
     },
   };
 
+  const askTool: StepTool | undefined = ctx.askOperator && {
+    name: ASK_OPERATOR_TOOL,
+    description:
+      "Ask the Operator a question and wait for the answer, which is returned as this tool's result. Takes no Turn while waiting.",
+    inputSchema: jsonSchemaOf(z.object({ question: z.string() })),
+    run(args, callId) {
+      const question = String((args as { question?: unknown } | undefined)?.question ?? "").trim();
+      return traced(ASK_OPERATOR_TOOL, callId, async (span): Promise<ToolResult> => {
+        if (!question) {
+          const text = "Say what you want to ask the Operator in `question`.";
+          emit({ type: "tool-call", step: step.id, tool: ASK_OPERATOR_TOOL, args, result: text, refused: true });
+          return { text, isError: true };
+        }
+        const waitStarted = performance.now();
+        if (asking.waiting++ === 0) asking.since = waitStarted;
+        let outcome = "cancelled";
+        asking.questions++;
+        try {
+          const reply = await ctx.askOperator!(question);
+          outcome = reply.outcome;
+          const refused = reply.outcome === "refused";
+          emit({
+            type: "tool-call",
+            step: step.id,
+            tool: ASK_OPERATOR_TOOL,
+            args,
+            result: reply.text,
+            ...(refused ? { refused: true } : {}),
+          });
+          return refused ? { text: reply.text, isError: true } : { text: reply.text };
+        } finally {
+          // Only the outcome and the time go to the trace, never the question or the answer.
+          const waited = Math.round(performance.now() - waitStarted);
+          if (--asking.waiting === 0) asking.waitedMs += Math.round(performance.now() - asking.since);
+          span?.setAttribute("telemachus.question.outcome", outcome);
+          span?.setAttribute("telemachus.question.wait_ms", waited);
+        }
+      });
+    },
+  };
+
   let extracted: string | undefined;
   // A JSON-output Step answers by calling `extract`, a tool whose arguments are the Output schema,
   // so it can use its declared tools first and its real token usage is reported like any other Step's.
@@ -240,6 +331,7 @@ export async function runStep(
   const offered = [
     ...(available.length > 0 ? [loadSkill] : []),
     ...[...(ctx.tools ?? []), ...(ctx.fileTools ?? [])].map(declared),
+    ...(askTool ? [askTool] : []),
     ...(extractTool ? [extractTool] : []),
   ];
   const byName = new Map(offered.map((t) => [t.name, t]));
@@ -342,7 +434,7 @@ export async function runStep(
     // A host may fail its own session when told to stop; the Step's fate is already decided then.
     if (extracted !== undefined) output = extracted;
     else if (e instanceof LimitReachedError)
-      return { output: "", usage, turns, limit: { reason: e.message, resetsAt: e.resetsAt } };
+      return { output: "", usage, turns, ...asking, limit: { reason: e.message, resetsAt: e.resetsAt } };
     else if (!exhausted) throw e;
   } finally {
     await session?.close().catch(() => {});
@@ -350,7 +442,7 @@ export async function runStep(
   // Still calling tools on the last Turn: a text Step has no Output, and a JSON Step never submitted one.
   if (output === undefined)
     throw new Error(`Step "${step.id}" used all ${step.maxTurns} Turns without producing its Output`);
-  return { output, usage, turns };
+  return { output, usage, turns, ...asking };
 }
 
 /** What the Operator decides at an approval Guard; it is the value the paused Run resumes with. */
@@ -366,7 +458,16 @@ export interface ApprovalRequest {
   output: string;
 }
 
-const noSpend = () => ({ inputTokens: 0, outputTokens: 0, latencyMs: 0, turns: 0, estimatedCostUsd: 0, credits: 0 });
+const noSpend = () => ({
+  inputTokens: 0,
+  outputTokens: 0,
+  latencyMs: 0,
+  turns: 0,
+  estimatedCostUsd: 0,
+  credits: 0,
+  questions: 0,
+  waitedMs: 0,
+});
 
 /** What a Run paused by a subscription limit reports to whoever resumes it. */
 export interface LimitRequest extends LimitHit {
@@ -397,6 +498,11 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       reducer: (a, b) => ({ ...a, ...b }),
       default: () => ({}),
     }),
+    /** What the Operator answered a Step's questions during this visit; cleared when the visit ends. */
+    answers: Annotation<Record<string, OperatorAnswer[]>>({
+      reducer: (a, b) => ({ ...a, ...b }),
+      default: () => ({}),
+    }),
     /** The Step the Run is going back into after a failed Guard. */
     retry: Annotation<string | null>({ reducer: (_, b) => b, default: () => null }),
     /** The Step that ran last: the only direct predecessor of whichever Step runs next. */
@@ -414,6 +520,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
     const branches = targets(step.id).length > 1 ? targets(step.id) : undefined;
     graph.addNode(step.id, async (state: typeof State.State) => {
       const attempt = (state.attempts[step.id] ?? 0) + 1;
+      let told = false; // this attempt has been told no Operator is available
       // An attempt the subscription limit interrupted is run again, not counted, and its Step already started.
       const resumed = state.limit?.step === step.id;
       if (attempt === 1 && !resumed) deps.emit({ type: "step-started", step: step.id });
@@ -421,6 +528,8 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       const upstreamIds = [...new Set([...(state.previous ? [state.previous] : []), ...step.reads])].filter(
         (id) => state.outputs[id] !== undefined,
       );
+      // Answers given in this attempt are kept in state only when the attempt ends in a way that runs the Step again.
+      const answers = [...(state.answers?.[step.id] ?? [])];
       const started = performance.now();
       const span = deps.telemetry.stepSpan(deps.runSpan, { runId: deps.runId, id: step.id, attempt });
       let result: Awaited<ReturnType<typeof runStep>>;
@@ -436,12 +545,26 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
               ...(step.shell && deps.shellPath ? [createShellTool(deps.worktreeDir, deps.shellPath)] : []),
             ],
             ...(i === 0 ? { runInputs: deps.runInputs } : {}),
+            ...(answers.length > 0 ? { answers: [...answers] } : {}),
             upstream: upstreamIds.map((id) => ({ step: id, output: state.outputs[id] })),
             ...(state.feedback[step.id] ? { feedback: state.feedback[step.id]! } : {}),
             trace: { telemetry: deps.telemetry, span },
             signal: deps.signal,
             cwd: deps.worktreeDir,
             ...(branches ? { branches } : {}),
+            ...(step.questions && deps.askOperator
+              ? {
+                  // Once an attempt has been told no Operator is available, asking again is refused, so a Step with
+                  // unlimited Turns can't loop on instant replies. A new attempt starts afresh.
+                  askOperator: async (question: string) => {
+                    const reply = await deps.askOperator!({ step: step.id, attempt, question, refuse: told });
+                    if (reply.outcome === "no-operator") told = true;
+                    // Only what the Operator really answered is handed on to later attempts.
+                    if (reply.outcome === "answered") answers.push({ question, answer: reply.text });
+                    return reply;
+                  },
+                }
+              : {}),
           },
           host,
           deps.emit,
@@ -453,17 +576,20 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       } finally {
         span.end();
       }
-      const { output, usage, turns, limit } = result;
+      const { output, usage, turns, limit, questions, waitedMs } = result;
       // Tokens, Turns and time add up across attempts; the Step's Measure is announced when its last attempt ends.
       const before = state.spent[step.id] ?? noSpend();
       const spent = {
         inputTokens: before.inputTokens + usage.inputTokens,
         outputTokens: before.outputTokens + usage.outputTokens,
-        latencyMs: before.latencyMs + Math.round(performance.now() - started),
+        // Time spent waiting for the Operator is not the Step being slow.
+        latencyMs: before.latencyMs + Math.max(0, Math.round(performance.now() - started) - waitedMs),
         // A Run paused before Turns were measured has none in its checkpoint.
         turns: (before.turns ?? 0) + turns,
         estimatedCostUsd: (before.estimatedCostUsd ?? 0) + usage.estimatedCostUsd,
         credits: (before.credits ?? 0) + usage.credits,
+        questions: (before.questions ?? 0) + questions,
+        waitedMs: (before.waitedMs ?? 0) + waitedMs,
       };
       const measure = (attempts = attempt) =>
         deps.emit({
@@ -484,7 +610,12 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         // Measured now in case the Run is never resumed. Attempts and feedback stay as they were.
         measure(attempt - 1);
         // The pause is a node of its own: interrupting here would lose what this attempt spent.
-        return { spent: { [step.id]: spent }, limit: { step: step.id, ...limit }, retry: null };
+        return {
+          spent: { [step.id]: spent },
+          limit: { step: step.id, ...limit },
+          retry: null,
+          answers: { [step.id]: answers },
+        };
       }
       const errors = guarded.has(step.id) ? validateOutput(step, output) : [];
       // A Step with several outgoing Transitions must name one of them; a bad `next` is retried like a failed Guard.
@@ -520,6 +651,8 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           previous: step.id,
           next: branches ? (JSON.parse(output) as { next: string }).next : undefined,
           feedback: { [step.id]: null },
+          // An approval rejection can still bring the Run back into this visit, so its answers stay until approval.
+          answers: { [step.id]: keep ? answers : [] },
           retry: null,
           limit: null,
         };
@@ -536,6 +669,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         attempts: { [step.id]: attempt },
         spent: { [step.id]: spent },
         feedback: { [step.id]: { output, errors } },
+        answers: { [step.id]: answers },
         retry: step.id,
         limit: null,
       };
@@ -564,6 +698,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           attempts: { [t.from]: 0 },
           spent: { [t.from]: noSpend() },
           feedback: { [t.from]: null },
+          answers: { [t.from]: [] },
           retry: null,
         };
       // The rejected Output was an attempt; going back into the Step is another one, unless attempts ran out.

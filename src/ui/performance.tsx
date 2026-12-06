@@ -27,6 +27,8 @@ function RunDetail({ run }: { run: RunPerformance }) {
           <th>Latency</th>
           <th>Attempts</th>
           <th>Turns</th>
+          <th>Questions</th>
+          <th>Waited</th>
           <th>Eval score</th>
           <th />
         </tr>
@@ -42,6 +44,8 @@ function RunDetail({ run }: { run: RunPerformance }) {
             <td>{secs(s.latencyMs)}</td>
             <td>{s.attempts}</td>
             <td>{s.turns}</td>
+            <td>{s.questions}</td>
+            <td>{secs(s.waitedMs)}</td>
             <td>{mean(s.scores)}</td>
             <td>
               <TraceLink href={s.traceUrl} />
@@ -78,6 +82,8 @@ export function PerformanceScreen() {
               <th>Latency</th>
               <th>Attempts</th>
               <th>Turns</th>
+              <th>Questions</th>
+              <th>Waited</th>
               <th />
             </tr>
           </thead>
@@ -95,6 +101,8 @@ export function PerformanceScreen() {
                 <td>{secs(r.total.latencyMs)}</td>
                 <td>{r.total.attempts}</td>
                 <td>{r.total.turns}</td>
+                <td>{r.total.questions}</td>
+                <td>{secs(r.total.waitedMs)}</td>
                 <td>
                   <button aria-expanded={open === r.runId} onClick={() => setOpen(open === r.runId ? null : r.runId)}>
                     Steps
@@ -157,6 +165,18 @@ export function PerformanceScreen() {
                 <th>Turns</th>
                 {wf.versions.map((v) => (
                   <td key={v.version}>{num(v.mean.turns)}</td>
+                ))}
+              </tr>
+              <tr>
+                <th>Questions</th>
+                {wf.versions.map((v) => (
+                  <td key={v.version}>{num(v.mean.questions)}</td>
+                ))}
+              </tr>
+              <tr>
+                <th>Waited</th>
+                {wf.versions.map((v) => (
+                  <td key={v.version}>{secs(v.mean.waitedMs)}</td>
                 ))}
               </tr>
               {stepIds.flatMap((id) => [

@@ -60,6 +60,11 @@ it("runs a one-Step Workflow: Step sees Workspace Context and Run Inputs, Output
   expect(sent[0]).toBeInstanceOf(SystemMessage);
   expect(text(sent[0])).toContain("Always be concise.");
   expect(text(sent[0])).toContain("Write a short summary.");
+  expect(
+    text(sent[0]).endsWith(
+      "No Operator is available during this Step. Don't ask questions: decide, and state your assumptions in your Output.",
+    ),
+  ).toBe(true);
   expect(sent[1]).toBeInstanceOf(HumanMessage);
   expect(text(sent[1])).toContain("topic: tides");
   expect(text(sent[1])).toContain("words: 50");

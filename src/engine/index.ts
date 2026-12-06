@@ -1,9 +1,10 @@
 import { watch, type FSWatcher } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { listApiModels, MODEL_LIST_TIMEOUT_MS } from "./api-models.js";
 import { readMcpServers, type McpServerResource, type ToolListCache } from "./mcp.js";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import type { ModelSpec } from "./providers.js";
+import { missingEnv, type ModelSpec } from "./providers.js";
 import type { Pricing } from "./measurements.js";
 import type { TracerProvider } from "@opentelemetry/api";
 import { findPosixShell } from "./shell-tool.js";
@@ -23,7 +24,13 @@ import {
   WORKFLOWS_DIR,
   type WorkflowEntry,
 } from "./workflows.js";
-import { isSubscription, type SubscriptionProvider, type Workflow } from "./workflow-schema.js";
+import {
+  isSubscription,
+  PROVIDERS,
+  type Provider,
+  type SubscriptionProvider,
+  type Workflow,
+} from "./workflow-schema.js";
 import { chatModelHost } from "./chat-model-host.js";
 import type { HostAdapter, HostModel } from "./host.js";
 
@@ -38,7 +45,8 @@ export { loadWorkspaceEnv, createChatModel } from "./providers.js";
 export { EngineError, type EngineErrorCode } from "./runs.js";
 export type { Measure, Measurements, ModelPrice, Pricing } from "./measurements.js";
 export type { Performance, RunPerformance, StepPerformance } from "./performance.js";
-export type { RunEvent, RunHandle, RunRecord } from "./runs.js";
+export { questionsOf } from "./runs.js";
+export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunRecord } from "./runs.js";
 export type { WorkflowEntry } from "./workflows.js";
 export type { ProblemRule, ValidationResult, WorkflowProblem } from "./validation.js";
 
@@ -84,11 +92,20 @@ export interface PendingApproval {
   output: string;
 }
 
-/** What a subscription Provider offers the signed-in user. */
-export interface ProviderModels {
-  /** Why the Provider can't be used, naming how to sign in. The list is then empty. */
+/** One Provider Telemachus supports, as the editor's picker shows it. */
+export interface ProviderInfo {
+  id: Provider;
+  /** The picker's text, e.g. `openai · API`. It comes from here so a new Provider needs no UI change. */
+  label: string;
+  kind: "api" | "subscription";
+  /** False when the Provider can't be used yet: no key in the Workspace, not signed in. */
+  usable: boolean;
+  /** Why it can't be used, naming the fix. */
   problem?: string;
+  /** The Provider's models; empty for one with no list (Azure) and when the list can't be had. */
   models: HostModel[];
+  /** Why the list of models is empty though the Provider is usable: the call failed or ran out of time. */
+  modelsProblem?: string;
 }
 
 export interface Engine {
@@ -100,8 +117,11 @@ export interface Engine {
   /** Stops watching the Workspace. */
   close(): Promise<void>;
   workflows(): Promise<WorkflowEntry[]>;
-  /** A subscription Provider's sign-in state and model list. Never calls a model. */
-  providerModels(provider: SubscriptionProvider): Promise<ProviderModels>;
+  /**
+   * Every supported Provider's label, kind, state and models, cached for about 30 seconds unless `fresh` is asked for.
+   * Never calls a model.
+   */
+  providers(options?: { fresh?: boolean }): Promise<ProviderInfo[]>;
   /** Creates a starter Workflow named `name` and returns it. */
   createWorkflow(name: string): Promise<WorkflowEntry>;
   /** Writes a Workflow file. Invalid Workflows are saved too; the returned entry carries their problems. */
@@ -113,7 +133,7 @@ export interface Engine {
   /** Checks a Workflow against the rules and the live Inventory. Undefined if there is no such Workflow. */
   validateWorkflow(workflowId: string): Promise<ValidationResult | undefined>;
   /** Validates Inputs and provider keys, then starts a Run in the background. Throws EngineError for fixable problems. */
-  startRun(workflowId: string, inputs: Record<string, unknown>): Promise<RunHandle>;
+  startRun(workflowId: string, inputs: Record<string, unknown>, options?: { answering?: boolean }): Promise<RunHandle>;
   getRun(id: string): Promise<RunRecord | undefined>;
   /** The Workflow a Run used, for drawing its graph. Undefined if there is no such Run. */
   runWorkflow(id: string): Promise<RunWorkflow | undefined>;
@@ -134,6 +154,10 @@ export interface Engine {
   approveRun(id: string): Promise<RunHandle>;
   /** Rejects the Output with a comment; the Run goes back into the Step with the comment as feedback. */
   rejectRun(id: string, comment: string): Promise<RunHandle>;
+  /** Answers the Operator Question a running Run's Step is waiting on. Throws EngineError if it is not waiting for one. */
+  answerRun(id: string, answer: string): Promise<void>;
+  /** Says whether the Operator is answering the Run's Operator Questions; off answers waiting ones at once. Throws EngineError if the Run is not running or paused. */
+  setRunAnswering(id: string, answering: boolean): Promise<void>;
   /** Re-runs the Step a subscription limit interrupted. Throws EngineError for any other pause or status. */
   resumeRun(id: string): Promise<RunHandle>;
   /** Run store figures for the Performance screen: per Run and Step, across Workflow Versions, and approval rejection rates. */
@@ -151,6 +175,10 @@ export interface EngineOptions {
   chatModelFactory: ChatModelFactory;
   /** Host adapters for the subscription Providers. A Provider without one can't be used. */
   hosts?: Partial<Record<SubscriptionProvider, HostAdapter>>;
+  /** Used for the API Providers' model lists. Defaults to the global fetch. */
+  fetch?: typeof fetch;
+  /** How long an API Provider's model list may take. Defaults to 5 seconds. */
+  modelListTimeoutMs?: number;
   /** Environment used to find model provider keys. Defaults to process.env. */
   env?: Record<string, string | undefined>;
   /** USD per million tokens by model name, used to compute cost. Unlisted models cost 0. */
@@ -161,8 +189,19 @@ export interface EngineOptions {
   findShell?: () => string | undefined;
 }
 
-/** How long a sign-in check is trusted: Workflows are validated on every list, save and start. */
-const SIGN_IN_TTL_MS = 30_000;
+/** How long a sign-in check or the Provider list is trusted: Workflows are validated on every list, save and start. */
+const CACHE_TTL_MS = 30_000;
+
+/** Remembers `make()` per key for `CACHE_TTL_MS`; `fresh` always recomputes. */
+function ttlCache<T>() {
+  const entries = new Map<string, { at: number; value: T }>();
+  return (key: string, fresh: boolean, make: () => T): T => {
+    let entry = entries.get(key);
+    if (fresh || !entry || Date.now() - entry.at > CACHE_TTL_MS)
+      entries.set(key, (entry = { at: Date.now(), value: make() }));
+    return entry.value;
+  };
+}
 
 const SKIPPED_DIRS = new Set([".git", "node_modules", ".telemachus"]);
 
@@ -279,17 +318,12 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
   }
 
   const inventory = computeInventory;
-  const signIns = new Map<SubscriptionProvider, { at: number; problem: Promise<string | undefined> }>();
+  const signIns = ttlCache<Promise<string | undefined>>();
   /** Why a subscription Provider's login can't be used, if its host can say. Asking may start the host's runtime. */
-  const signInProblem = async (provider: SubscriptionProvider) => {
+  const signInProblem = async (provider: SubscriptionProvider, fresh = false) => {
     const host = options.hosts?.[provider];
     if (!host?.signInProblem) return undefined;
-    let cached = signIns.get(provider);
-    if (!cached || Date.now() - cached.at > SIGN_IN_TTL_MS) {
-      const problem = host.signInProblem().catch((e) => `its sign-in could not be checked: ${e.message}`);
-      signIns.set(provider, (cached = { at: Date.now(), problem }));
-    }
-    return cached.problem;
+    return signIns(provider, fresh, () => host.signInProblem!().catch(() => "its sign-in could not be checked"));
   };
   /** The sign-in problems of the subscription Providers a Workflow uses. */
   const signInProblems = async (wf: Workflow) => {
@@ -301,13 +335,40 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     }
     return problems;
   };
-  const providerModels = async (provider: SubscriptionProvider): Promise<ProviderModels> => {
-    const host = options.hosts?.[provider];
-    if (!host) return { problem: `Provider "${provider}" is not available yet`, models: [] };
-    const problem = await signInProblem(provider);
-    if (problem) return { problem, models: [] };
+  const subscriptionInfo = async (id: SubscriptionProvider, fresh: boolean): Promise<ProviderInfo> => {
+    const base = { id, label: `${id} · subscription (SDK)`, kind: "subscription" as const };
+    const host = options.hosts?.[id];
+    if (!host) return { ...base, usable: false, problem: `Provider "${id}" is not available yet`, models: [] };
+    const problem = await signInProblem(id, fresh);
+    if (problem) return { ...base, usable: false, problem, models: [] };
     // A list that can't be had leaves the name to be typed.
-    return { models: (await host.listModels?.().catch(() => [])) ?? [] };
+    try {
+      return { ...base, usable: true, models: (await host.listModels?.()) ?? [] };
+    } catch {
+      return { ...base, usable: true, models: [], modelsProblem: `The ${id} model list could not be fetched.` };
+    }
+  };
+  const providerInfo = async (id: Provider, fresh: boolean): Promise<ProviderInfo> => {
+    if (isSubscription(id)) return subscriptionInfo(id, fresh);
+    const missing = missingEnv(id, env);
+    const base = { id, label: `${id} · API`, kind: "api" as const, models: [] };
+    if (missing.length)
+      return {
+        ...base,
+        usable: false,
+        problem: `Set ${missing.join(", ")} in the environment or the Workspace's .env file`,
+      };
+    try {
+      const timeout = options.modelListTimeoutMs ?? MODEL_LIST_TIMEOUT_MS;
+      return { ...base, usable: true, models: await listApiModels(id, env, options.fetch ?? fetch, timeout) };
+    } catch (e) {
+      return { ...base, usable: true, models: [], modelsProblem: `${(e as Error).message}.` };
+    }
+  };
+  const providersCache = ttlCache<Promise<ProviderInfo[]>>();
+  const providers = (opts: { fresh?: boolean } = {}) => {
+    const fresh = opts.fresh ?? false;
+    return providersCache("all", fresh, () => Promise.all(PROVIDERS.map((id) => providerInfo(id, fresh))));
   };
   /** Applies the Inventory-aware rules to an entry: the one validation that the list, the editor and Runs all share. */
   const withInventory = async (entry: WorkflowEntry, configOnly = false): Promise<WorkflowEntry> => {
@@ -394,7 +455,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     workspaceDir,
     inventory,
     workflows,
-    providerModels,
+    providers,
     createWorkflow: async (name) => withInventory(await createWorkflow(workspaceDir, name)),
     saveWorkflow: async (id, doc) => withInventory(await saveWorkflow(workspaceDir, id, doc)),
     deleteWorkflow: (id) => deleteWorkflow(workspaceDir, id),
@@ -404,7 +465,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       return () => void wfListeners.delete(listener);
     },
     validateWorkflow: validate,
-    startRun: (id, inputs) => runs.start(id, inputs),
+    startRun: (id, inputs, options) => runs.start(id, inputs, options),
     getRun: (id) => runs.get(id),
     runWorkflow: async (id) => {
       const record = await runs.get(id);
@@ -441,6 +502,8 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       ),
     approveRun: (id) => runs.approve(id),
     resumeRun: (id) => runs.resume(id),
+    answerRun: (id, answer) => runs.answer(id, answer),
+    setRunAnswering: (id, answering) => runs.setAnswering(id, answering),
     rejectRun: (id, comment) => runs.reject(id, comment),
     performance: async () => aggregatePerformance(await runs.list(), { langfuseBaseUrl: env.LANGFUSE_BASE_URL }),
     cancelRun: (id) => runs.cancel(id),

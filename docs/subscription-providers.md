@@ -13,7 +13,7 @@ TELEMACHUS_CLAUDE_SMOKE=1 npx vitest run claude-code-smoke
 TELEMACHUS_COPILOT_SMOKE=1 npx vitest run copilot-smoke
 ```
 
-Each runs a text **Step** and a JSON **Step**. A pass is not enough; these are the things the fakes cannot tell us, and each one is a place the adapter may be wrong.
+Each runs a text **Step** and a JSON **Step**, and a **Step** that asks the **Operator** and is answered after 5 minutes (so the whole Run takes over 5 minutes). A pass is not enough; these are the things the fakes cannot tell us, and each one is a place the adapter may be wrong.
 
 ### Claude Code
 
@@ -27,16 +27,19 @@ Each runs a text **Step** and a JSON **Step**. A pass is not enough; these are t
 | The rate-limit reset time is right           | `resetsAt` is taken as epoch seconds; the SDK doesn't document the unit.                                                                                                                                                                                                | A pause that says it resets in 1970 or in 50,000 years. |
 | Nothing leaks in from your machine           | Your Claude Code settings, CLAUDE.md, hooks and MCP servers should not load. Run once with a CLAUDE.md that says something odd and confirm the Step never mentions it.                                                                                                  | `lockdown()` in the same file.                          |
 
+| A long wait for an **Operator** answer survives | A **Step** that asks (`ask_operator`) holds a tool call open for as long as the **Operator** takes. The adapter sets `disableAutoBackground` on its in-process server and no timeout, but the option is missing from the SDK's type definitions, and `MCP_TOOL_TIMEOUT` in your environment would still apply. | A **Step** that fails or carries on without the answer. `toolServer` in `src/engine/claude-code-host.ts`. |
+
 ### Copilot
 
-| Watch for                                                                 | Why it might fail                                                                                                                                                      | If it does                                                                                         |
-| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| A stored `copilot login` is picked up                                     | Empty mode disables the keychain, so only `COPILOT_GITHUB_TOKEN`, `gh auth token` or the runtime's own stored login are used. A plain `copilot login` may not be seen. | Sign-in reports "not signed in" while you are. Try `gh auth login`.                                |
-| `extract` ends the Step                                                   | The terminal-tool flag is meant to end in `session.idle`.                                                                                                              | A JSON Step that hangs or runs on.                                                                 |
-| `continueOnAutoMode: false` is accepted                                   | Auto-mode must be off so Copilot never switches model on a rate limit.                                                                                                 | A session error at start, or a Step that reports a model you did not choose.                       |
-| Tokens look plausible                                                     | Whether `inputTokens` includes cache tokens is unconfirmed.                                                                                                            | Tokens off by the cache amount.                                                                    |
-| Credits are recorded, and the count of premium requests matches the Turns | The Turn past the limit is aborted when its `assistant.turn_start` arrives, so that call may already be billed.                                                        | More premium requests than Turns.                                                                  |
-| `npm install` reports the `koffi` install script                          | The SDK's native dependency has an install script that npm didn't approve.                                                                                             | A runtime that fails to start. Run `npm install-scripts ls`, then approve `koffi` if you trust it. |
+| Watch for                                                                 | Why it might fail                                                                                                                                                      | If it does                                                                                                                                         |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A stored `copilot login` is picked up                                     | Empty mode disables the keychain, so only `COPILOT_GITHUB_TOKEN`, `gh auth token` or the runtime's own stored login are used. A plain `copilot login` may not be seen. | Sign-in reports "not signed in" while you are. Try `gh auth login`.                                                                                |
+| `extract` ends the Step                                                   | The terminal-tool flag is meant to end in `session.idle`.                                                                                                              | A JSON Step that hangs or runs on.                                                                                                                 |
+| `continueOnAutoMode: false` is accepted                                   | Auto-mode must be off so Copilot never switches model on a rate limit.                                                                                                 | A session error at start, or a Step that reports a model you did not choose.                                                                       |
+| Tokens look plausible                                                     | Whether `inputTokens` includes cache tokens is unconfirmed.                                                                                                            | Tokens off by the cache amount.                                                                                                                    |
+| Credits are recorded, and the count of premium requests matches the Turns | The Turn past the limit is aborted when its `assistant.turn_start` arrives, so that call may already be billed.                                                        | More premium requests than Turns.                                                                                                                  |
+| A long wait for an **Operator** answer survives                           | No limit is documented for tools Telemachus defines, and the session idle timeout is off unless set. A tool call open for 5 minutes might still be dropped.            | A **Step** that errors or continues without the answer. Look at the session options in `src/engine/copilot-host.ts` for a timeout or idle setting. |
+| `npm install` reports the `koffi` install script                          | The SDK's native dependency has an install script that npm didn't approve.                                                                                             | A runtime that fails to start. Run `npm install-scripts ls`, then approve `koffi` if you trust it.                                                 |
 
 ### Both
 
@@ -76,3 +79,12 @@ npm install --omit=optional
 That flag also skips the native binaries of the build tools (esbuild, for one), so in a development checkout remove just the two SDKs instead: `npm uninstall @anthropic-ai/claude-agent-sdk @github/copilot-sdk`, and keep that change out of the commit.
 
 A **Workflow** that uses `claude-code` or `copilot` then fails validation with the exact `npm install` command to run. **Workflows** that use only API Providers are unaffected. The SDKs are loaded the first time a subscription Provider is used, and never bundled into `dist`.
+
+## The Provider and model pickers
+
+- The editor reads the Provider list once when it opens and again when the window regains focus, so signing in or adding a key elsewhere shows up. One list is shared by every Step and Judge field.
+- The server caches the list (and each subscription sign-in check) for about 30 seconds. The Refresh button asks for `/api/providers?fresh=1`, which skips that cache, and updates every field.
+- A model list that can't be fetched within 5 seconds leaves the name as free text, with a short status line. The Provider stays usable.
+- Switching to a Provider with no list (`azure-openai`, or a failed call) clears the name, and validation flags it until one is typed.
+- A Provider a Step already names but that can't be used stays selectable, labelled "current, unavailable" with the reason.
+- Not verified: the real Anthropic, OpenAI and Ollama list calls (tests use fakes; no keys were used).

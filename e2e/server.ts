@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { openEngine } from "../src/engine/index.js";
+import { openEngine, type SessionRequest } from "../src/engine/index.js";
 import { createApp } from "../src/server/app.js";
 import { FakeHost } from "../test/support/fake-host.js";
 import { createFixtureWorkspace } from "../test/support/fixture-workspace.js";
@@ -41,6 +41,27 @@ steps:
 transitions:
   - { from: a, to: b, guard: { type: output-schema } }
 `,
+  // Its Step asks the Operator a question and waits for the answer.
+  ".telemachus/workflows/asking.yaml": `
+name: Asking
+steps:
+  - { id: only, instruction: Ask first., questions: true, model: { provider: claude-code, name: m } }
+`,
+  // Its Step asks too, but the Operator stops answering while it waits.
+  ".telemachus/workflows/unattended.yaml": `
+name: Unattended
+steps:
+  - { id: only, instruction: Ask later., questions: true, model: { provider: claude-code, name: m } }
+`,
+  // Its Operator is away for the first Step, comes back while the Run waits for approval, and answers the second.
+  ".telemachus/workflows/handover.yaml": `
+name: Handover
+steps:
+  - { id: first, instruction: Handover one., questions: true, model: { provider: claude-code, name: m } }
+  - { id: second, instruction: Handover two., questions: true, model: { provider: claude-code, name: m } }
+transitions:
+  - { from: first, to: second, guard: { type: operator-approval } }
+`,
   // Its subscription Provider reaches its limit once.
   ".telemachus/workflows/limited.yaml": `
 name: Limited
@@ -58,7 +79,32 @@ const limited = new FakeHost([
   { limit: { reason: "Five-hour limit reached", resetsAt: "2030-01-01T10:00:00.000Z" } },
   { text: "Done after the reset." },
 ]);
+const asking = new FakeHost([
+  { calls: [{ name: "ask_operator", args: { question: "Which version should the notes name?" } }] },
+  { text: "Notes name the answer." },
+]);
+const unattended = new FakeHost([
+  { calls: [{ name: "ask_operator", args: { question: "Which colour?" } }] },
+  { calls: [{ name: "ask_operator", args: { question: "And which size?" } }] },
+  { text: "Assumed blue." },
+]);
+const handover = new FakeHost([
+  { calls: [{ name: "ask_operator", args: { question: "Which shade?" } }] },
+  { text: "Assumed teal." },
+  { calls: [{ name: "ask_operator", args: { question: "Which font?" } }] },
+  { text: "Font answered." },
+]);
+const startLimited = limited.startSession.bind(limited);
 const claudeCode = Object.assign(limited, {
+  // The Asking Workflow gets its own script; every other Workflow runs on the limit script.
+  startSession: (request: SessionRequest) =>
+    request.systemPrompt.includes("Ask first.")
+      ? asking.startSession(request)
+      : request.systemPrompt.includes("Ask later.")
+        ? unattended.startSession(request)
+        : request.systemPrompt.includes("Handover")
+          ? handover.startSession(request)
+          : startLimited(request),
   listModels: async () => [
     { id: "fake-opus", name: "Fake Opus" },
     { id: "fake-sonnet", name: "Fake Sonnet" },
@@ -67,10 +113,17 @@ const claudeCode = Object.assign(limited, {
 const copilot = Object.assign(new FakeHost([]), {
   signInProblem: async () => "Copilot is not signed in. Run `gh auth login`.",
 });
+// The API Providers' model lists: Anthropic answers, Ollama is down.
+const lists = async (url: string | URL | Request) => {
+  if (String(url).includes("api.anthropic.com"))
+    return Response.json({ data: [{ id: "fake-haiku", display_name: "Fake Haiku" }, { id: "fake-claude" }] });
+  throw new Error("connection refused");
+};
 const engine = await openEngine({
+  fetch: lists as typeof fetch,
   hosts: { "claude-code": claudeCode, copilot },
   workspaceDir: ws.dir,
-  env: { ANTHROPIC_API_KEY: "k" },
+  env: { ANTHROPIC_API_KEY: "k", AZURE_OPENAI_API_KEY: "k" },
   chatModelFactory: (spec) => (spec.model === "m-stuck" ? stuck : model),
 });
 const app = createApp(engine);

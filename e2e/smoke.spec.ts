@@ -427,12 +427,14 @@ test("a subscription Provider's model is picked from its list or typed, and a si
 
   await page.getByLabel("Model provider").selectOption("claude-code");
   await page.getByLabel("Model choices").selectOption({ label: "Fake Sonnet" });
-  await expect(page.getByLabel("Model name")).toHaveValue("fake-sonnet");
+  await expect(page.getByLabel("Model choices")).toHaveValue("fake-sonnet");
+  await expect(page.getByLabel("Model name")).toHaveCount(0);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   const file = () => readFileSync(join(workspaceDir(), ".telemachus/workflows/subscribed.yaml"), "utf8");
   expect(file()).toContain("name: fake-sonnet");
 
+  await page.getByLabel("Model choices").selectOption({ label: "Other…" });
   await page.getByLabel("Model name").fill("newer-model");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(file).toContain("name: newer-model");
@@ -441,9 +443,172 @@ test("a subscription Provider's model is picked from its list or typed, and a si
   await page.getByRole("button", { name: "Add Eval" }).click();
   await page.getByLabel("Judge model provider").selectOption("claude-code");
   await page.getByLabel("Judge model choices").selectOption("fake-opus");
-  await expect(page.getByLabel("Judge model name")).toHaveValue("fake-opus");
+  await expect(page.getByLabel("Judge model choices")).toHaveValue("fake-opus");
 
-  await page.getByLabel(/^Model provider/).selectOption("copilot");
-  await expect(page.getByRole("status").filter({ hasText: "gh auth login" })).toBeVisible();
-  await expect(page.getByLabel(/^Model choices/)).toHaveCount(0);
+  // Each Provider is labelled with its kind. A signed-out one is listed, greyed out with its reason, and can't be chosen.
+  const picker = page.getByLabel(/^Model provider/);
+  await expect(picker.locator("option", { hasText: "claude-code · subscription (SDK)" })).toBeEnabled();
+  await expect(picker.locator("option", { hasText: "openai · API (unavailable: Set OPENAI_API_KEY" })).toBeDisabled();
+  const copilot = picker.locator("option", { hasText: "copilot · subscription (SDK)" });
+  await expect(copilot).toBeDisabled();
+  await expect(copilot).toContainText("gh auth login");
+  await page.getByRole("button", { name: "Reload the list for Model" }).click();
+  await expect(picker.locator("option")).toHaveCount(6);
+});
+
+test("an API Provider's models are picked from its list, switching Provider keeps the name valid, and a failed list falls back to typing", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("New Workflow name").fill("Listed");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByTestId("step-step-1").click();
+
+  // Anthropic lists its models; the saved name is not among them, so free text shows until one is picked.
+  await expect(page.getByLabel("Model provider")).toHaveValue("anthropic");
+  const warning = page.getByRole("status").filter({ hasText: "is not offered by anthropic" });
+  await expect(warning).toBeVisible();
+  await page.getByLabel("Model choices").selectOption({ label: "Fake Haiku" });
+  await expect(warning).toHaveCount(0);
+  await expect(page.getByLabel("Model choices")).toHaveValue("fake-haiku");
+  await expect(page.getByLabel("Model name")).toHaveCount(0);
+
+  // Switching to claude-code replaces the name with that Provider's first model.
+  await page.getByLabel("Model provider").selectOption("claude-code");
+  await expect(page.getByLabel("Model choices")).toHaveValue("fake-opus");
+
+  // Azure has no list, so the name is free text; switching there clears another Provider's name.
+  await page.getByLabel("Model provider").selectOption("azure-openai");
+  await expect(page.getByLabel("Model choices")).toHaveCount(0);
+  await expect(page.getByLabel("Model name")).toHaveValue("");
+
+  // Ollama's list can't be fetched: free text and a status line, and the editor still works.
+  await page.getByLabel("Model provider").selectOption("ollama");
+  await expect(
+    page.getByRole("status").filter({ hasText: "The ollama model list could not be fetched" }),
+  ).toBeVisible();
+  await page.getByLabel("Model name").fill("llama3");
+  await expect(page.getByText("is not offered by ollama")).toHaveCount(0);
+
+  // A name the live list lacks warns on a Judge model too, and never blocks saving.
+  await page.getByRole("button", { name: "Add Eval" }).click();
+  await page.getByLabel("Judge model provider").selectOption("claude-code");
+  await page.getByLabel("Judge model choices").selectOption({ label: "Other…" });
+  await page.getByLabel("Judge model name").fill("retired-model");
+  await expect(page.getByText("retired-model is not offered by claude-code.")).toBeVisible();
+  await page.getByLabel("Judge model name").fill("fake-opus");
+  await expect(page.getByText("is not offered by claude-code")).toHaveCount(0);
+  await page.getByLabel("Judge model name").fill("retired-model");
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+});
+
+test("the Operator answers a Step's question from the Run view and the Run finishes", async ({ page }) => {
+  await page.goto("/");
+  await openWorkflow(page, "Approved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Start Run", exact: true }).click();
+  await page.getByRole("button", { name: "Asking" }).click();
+  await page.getByRole("form", { name: "Run Inputs" }).getByRole("button", { name: "Start Run" }).click();
+
+  const waiting = page.getByRole("region", { name: "Waiting for the Operator" });
+  await expect(waiting).toContainText("Which version should the notes name?");
+  const actions = page.getByRole("toolbar", { name: "Run actions" });
+  await expect(actions.getByRole("button", { name: "Cancel Run" })).toBeVisible();
+  await expect(actions.getByRole("switch", { name: "Answering: on" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("running");
+
+  await actions.getByLabel("Answer").fill("2.4.0");
+  await actions.getByRole("button", { name: "Send answer" }).click();
+
+  await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
+  await expect(page.getByLabel("Output of only")).toHaveText("Notes name the answer.");
+  await expect(waiting).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Operator Questions" })).toContainText("Answer: 2.4.0");
+  const list = page.getByRole("list", { name: "Operator Questions" });
+  await expect(list).toContainText("Which version should the notes name?");
+  await expect(list).toContainText("waited");
+  // Selecting the Step keeps its questions, and the list follows the selected Step.
+  await page.getByTestId("step-only").click();
+  await expect(list).toContainText("Answer: 2.4.0");
+});
+
+test("Operator Questions are turned on and off in a Step's details and saved to the file", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("New Workflow name").fill("Questioner");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByTestId("step-step-1").click();
+  await expect(page.getByText(/Each answer costs a Turn/)).toBeVisible();
+
+  const toggle = page.getByRole("button", { name: "Operator Questions" });
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  const path = join(workspaceDir(), ".telemachus/workflows/questioner.yaml");
+  expect(readFileSync(path, "utf8")).toContain("questions: true");
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await page.getByLabel("Instruction").fill("Still the same Step.");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  const file = readFileSync(path, "utf8");
+  expect(file).not.toContain("questions");
+  expect(file).toContain("Still the same Step.");
+});
+
+test("the Operator stops answering while a Step waits: the question is closed as no-operator and the Run finishes", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Approved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Start Run", exact: true }).click();
+  await page.getByRole("button", { name: "Unattended" }).click();
+  await page.getByRole("form", { name: "Run Inputs" }).getByRole("button", { name: "Start Run" }).click();
+
+  const waiting = page.getByRole("region", { name: "Waiting for the Operator" });
+  await expect(waiting).toContainText("Which colour?");
+  const actions = page.getByRole("toolbar", { name: "Run actions" });
+  await actions.getByRole("switch", { name: "Answering: on" }).click();
+
+  await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
+  await expect(page.getByLabel("Output of only")).toHaveText("Assumed blue.");
+  await expect(waiting).toHaveCount(0);
+  const list = page.getByRole("list", { name: "Operator Questions" });
+  await expect(list).toContainText("(no-operator)");
+  // The Step asked again in the same attempt: that one is refused.
+  await expect(list).toContainText("And which size? (refused)");
+  await expect(actions.getByRole("switch")).toHaveCount(0);
+});
+
+test("the Operator is away for one Step, switches answering back on, and answers the next Step's question", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Approved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Start Run", exact: true }).click();
+  await page.getByRole("button", { name: "Handover" }).click();
+  await page.getByRole("form", { name: "Run Inputs" }).getByRole("button", { name: "Start Run" }).click();
+
+  const actions = page.getByRole("toolbar", { name: "Run actions" });
+  await expect(page.getByRole("region", { name: "Waiting for the Operator" })).toContainText("Which shade?");
+  await actions.getByRole("switch", { name: "Answering: on" }).click();
+
+  await expect(page.getByRole("region", { name: "Pending approval" })).toBeVisible();
+  const list = page.getByRole("list", { name: "Operator Questions" });
+  await expect(list).toContainText("Which shade? (no-operator)");
+  await actions.getByRole("switch", { name: "Answering: off" }).click();
+  await expect(actions.getByRole("switch", { name: "Answering: on" })).toBeVisible();
+  await actions.getByRole("button", { name: "Approve" }).click();
+
+  await expect(page.getByRole("region", { name: "Waiting for the Operator" })).toContainText("Which font?");
+  await actions.getByLabel("Answer").fill("Serif");
+  await actions.getByRole("button", { name: "Send answer" }).click();
+  await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
+  await expect(list).toContainText("Answer: Serif");
 });

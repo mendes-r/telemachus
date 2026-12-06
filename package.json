@@ -1,12 +1,14 @@
 {
   "name": "telemachus",
   "version": "0.0.0",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "telemachus": "dist/cli.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=22.12"
