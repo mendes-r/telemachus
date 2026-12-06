@@ -73,7 +73,7 @@ describe("a subscription limit", () => {
     expect(record.pendingResume).toBeUndefined();
     expect(record.outputs).toEqual({ a: "A done.", b: "B done." });
     // Step a was not run again.
-    expect(host.sessions.map((s) => s.request.systemPrompt.split("\n").at(-1))).toEqual([
+    expect(host.sessions.map((s) => s.request.systemPrompt.split("\n").at(-3))).toEqual([
       "First.",
       "Second.",
       "Second.",
