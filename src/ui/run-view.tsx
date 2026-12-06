@@ -276,7 +276,7 @@ export function RunView({
                 <tr key={i}>
                   <th scope="row">{e.step}</th>
                   <td>{e.result.id}</td>
-                  <td>{e.result.error ? "error" : e.result.score}</td>
+                  <td>{e.result.limited ? "limit reached" : e.result.error ? "error" : e.result.score}</td>
                   <td>{e.result.error ?? e.result.reason}</td>
                 </tr>
               ))}
