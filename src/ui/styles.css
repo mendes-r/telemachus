@@ -808,7 +808,8 @@ button.remove:focus-visible {
   clip-path: inset(50%);
   margin: 0;
 }
-.dock-content > :not(.canvas):not(.action-bar-anchor):not(h2) {
+/* :where() keeps the popup's exclusion from raising the specificity, so later rules (Run view) still win. */
+.dock-content > :not(.canvas):not(.action-bar-anchor):not(h2):not(:where(.problems-popup)) {
   margin-left: 1.5rem;
   margin-right: 1.5rem;
 }
@@ -969,6 +970,65 @@ input[type="radio"] {
   font-size: 15px;
   font-weight: 600;
   white-space: nowrap;
+}
+/*
+ * The open Workflow's problems: top left, under its name, in fluorescent red over a see-through tint so the canvas
+ * still shows behind it. Builder mode's white background needs a deeper red for the text to stay readable.
+ */
+.problems-popup {
+  --problem-glow: #ff1744;
+  --problem-text: #d5002f;
+  position: absolute;
+  top: calc(var(--dock-head) + 8px);
+  left: 15px;
+  z-index: 6;
+  max-width: min(480px, calc(100% - 30px));
+  max-height: 45vh;
+  overflow: auto;
+  padding: 10px 14px;
+  margin: 0;
+  color: var(--problem-text);
+  background: rgb(255 23 68 / 0.08);
+  backdrop-filter: blur(2px);
+  border: 2px solid var(--problem-glow);
+  box-shadow:
+    0 0 10px rgb(255 23 68 / 0.6),
+    inset 0 0 8px rgb(255 23 68 / 0.25);
+  font-size: 14px;
+}
+:root[data-mode="run"] .problems-popup {
+  --problem-text: #ff4d6d;
+}
+.problems-popup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.problems-popup ul {
+  margin: 8px 0 0;
+  padding-left: 1.2rem;
+}
+.problems-popup li + li {
+  margin-top: 4px;
+}
+.dock-content .problems-popup button {
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--problem-glow);
+  border-radius: 0;
+  font: inherit;
+}
+.dock-content .problems-popup-fold {
+  padding: 1px 8px;
+  font-size: 12px;
+}
+.dock-content .problems-popup .problems-popup-step {
+  border: none;
+  padding: 0;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
 }
 /* At the top of the window, a tooltip has to open downwards. */
 .action-bar-anchor.titled .action-circle[data-tooltip]::after {

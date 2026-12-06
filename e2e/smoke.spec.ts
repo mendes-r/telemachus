@@ -98,7 +98,9 @@ test("a Workflow created and edited in the UI is saved to its file and reloads u
   await expect(page.getByLabel("Instruction")).toHaveValue("Say hello to the Operator.");
 });
 
-test("saving a Workflow whose file fails the schema keeps the draft open, with the problems", async ({ page }) => {
+test("a Workflow saved with an empty instruction stays open, says why it can't run, and keeps Run mode shut", async ({
+  page,
+}) => {
   await page.goto("/");
   await page.getByLabel("New Workflow name").fill("Broken");
   await page.getByRole("button", { name: "Create", exact: true }).click();
@@ -108,24 +110,32 @@ test("saving a Workflow whose file fails the schema keeps the draft open, with t
 
   await expect(page.getByText("Saved, with problems.")).toBeVisible();
 
-  // The file watcher then reports the file the editor just wrote. It has landed once the list shows the file by its
-  // id, because without a Workflow it has no name. The editor must not take that report for a hand edit.
+  // The file watcher then reports the file the editor just wrote. It has landed once the list marks the Workflow as
+  // having problems. The editor must not take that report for a hand edit.
   await page.getByRole("button", { name: "Workflows" }).click();
   // The wait is generous: a recursive file watcher can deliver late when the machine is busy.
   await expect(
-    page.getByRole("group", { name: "Workflows" }).getByRole("button", { name: "broken", exact: true }),
+    page.getByRole("group", { name: "Workflows" }).getByRole("listitem").filter({ hasText: "Broken (has problems)" }),
   ).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Details" }).click();
 
   await expect(page.getByText("Saved, with problems.")).toBeVisible();
   await expect(page.getByTestId("step-step-1")).toBeVisible();
   await expect(page.getByLabel("Instruction")).toHaveValue("");
-  await expect(page.getByRole("list", { name: "Validation problems" })).toBeVisible();
+  // The problems float over the canvas, not inside Details.
+  const popup = page.getByRole("complementary", { name: "Workflow problems" });
+  await expect(popup.getByRole("list", { name: "Validation problems" })).toContainText("has no instruction");
+
+  // Until the Workflow is ready for a Run, Run mode can't be opened.
+  const run = page.getByRole("group", { name: "Mode" }).getByRole("button", { name: "Run" });
+  await expect(run).toBeDisabled();
+  await expect(run).toHaveAttribute("title", /problems/);
 
   await page.getByLabel("Instruction").fill("Say hello.");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   await expect(page.getByRole("list", { name: "Validation problems" })).toHaveCount(0);
+  await expect(run).toBeEnabled();
 });
 
 test("a Step id can be cleared and retyped, and a taken id says why it isn't applied", async ({ page }) => {
@@ -135,7 +145,6 @@ test("a Step id can be cleared and retyped, and a taken id says why it isn't app
   await page.getByRole("button", { name: "Inventory" }).click();
   await page.getByRole("button", { name: "New Step" }).click();
   await page.getByTestId("step-step-1").click();
-  await page.getByRole("button", { name: "Details" }).click();
 
   const id = page.getByLabel("Step id");
   await id.fill("");
@@ -207,7 +216,6 @@ test("each Step shows its own JSON schema, not the one last typed for another", 
   await page.getByRole("button", { name: "New Step" }).click();
 
   await page.getByTestId("step-step-1").click();
-  await page.getByRole("button", { name: "Details" }).click();
   await page.getByLabel("Output type").selectOption("json");
   await page.getByRole("textbox", { name: "JSON schema" }).fill('{"type":"object","title":"First"}');
 
@@ -284,7 +292,6 @@ test("an Eval id can be cleared and retyped, and a taken id says why it isn't ap
   await page.getByRole("button", { name: "Inventory" }).click();
   await page.getByRole("button", { name: "New Step" }).click();
   await page.getByTestId("step-step-1").click();
-  await page.getByRole("button", { name: "Details" }).click();
   await page.getByRole("button", { name: "Add Eval" }).click();
   await page.getByRole("button", { name: "Add Eval" }).click();
 
@@ -383,9 +390,9 @@ test("the canvas controls stay put across modes, and the Workflow's buttons sit 
   await page.getByLabel("New Workflow name").fill("Steady");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   const zoom = page.getByRole("button", { name: "Zoom In" });
-  const start = await zoom.boundingBox();
-  // Past the Dock's slide, which the graph is refitted through.
+  // Past the Dock's slide, which the graph is refitted through and which moves the controls with the content.
   await page.waitForTimeout(800);
+  const start = await zoom.boundingBox();
   const node = page.getByTestId("step-step-1");
   const drawn = await node.boundingBox();
   const title = (await page.locator(".workflow-title").boundingBox())!;

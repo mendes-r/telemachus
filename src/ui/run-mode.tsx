@@ -4,6 +4,7 @@ import { Dock } from "./dock.js";
 import { withLayout, WorkflowCanvas } from "./editor/canvas.js";
 import { approvalsLabel } from "./mode-toggle.js";
 import { PerformanceScreen } from "./performance.js";
+import { ProblemsPopup } from "./problems-popup.js";
 import { RunView } from "./run-view.js";
 import type { PendingApproval, WorkflowEntry } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
@@ -96,19 +97,14 @@ export function RunMode({
       <ul>
         {workflows.map((w) => (
           <li key={w.id}>
-            {w.valid ? (
-              <button aria-current={w.id === selected} onClick={() => setSelected(w.id)}>
-                {w.workflow?.name ?? w.id}
-              </button>
-            ) : (
-              <span>
-                {w.id} (not runnable: {w.problems?.join("; ")})
-              </span>
-            )}
+            {/* A Workflow with problems is listed and shown too, so the Operator sees what to fix; it just can't start. */}
+            <button aria-current={w.id === selected} onClick={() => setSelected(w.id)}>
+              {w.workflow?.name ?? w.id}
+              {!w.valid && <small> (can't run yet)</small>}
+            </button>
           </li>
         ))}
       </ul>
-      {runId && shown && <WorkflowCanvas workflow={shown} readOnly />}
       {entry?.valid && (
         <RunForm
           key={entry.id}
@@ -184,8 +180,18 @@ export function RunMode({
         ) : (
           <section aria-label="Run view">
             {entry && shown && <WorkflowCanvas key={entry.id} workflow={shown} readOnly />}
+            {entry && !entry.valid && (
+              <ProblemsPopup
+                problems={entry.issues ?? (entry.problems ?? []).map((message) => ({ message }))}
+                heading={
+                  entry.workflow
+                    ? "this Workflow can't run until they are fixed in Builder mode"
+                    : "this file can't be shown or run"
+                }
+              />
+            )}
             <ActionBar label="Run actions" title={shown?.name}>
-              {entry?.workflow ? (
+              {entry?.valid ? (
                 <ActionCircle label="Run inputs" icon={StartIcon} onClick={() => setBand("start")} />
               ) : null}
             </ActionBar>

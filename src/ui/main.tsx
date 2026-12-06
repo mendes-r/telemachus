@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useWorkflowDocument } from "./editor/use-workflow-document.js";
 import { WorkflowEditor } from "./editor/WorkflowEditor.js";
+import { runBlocker } from "./editor/workflow-document.js";
 import { ModeToggle, type Mode } from "./mode-toggle.js";
 import { RunMode } from "./run-mode.js";
 import { useApprovals } from "./use-live-data.js";
@@ -24,7 +25,17 @@ function App() {
           <RunMode approvals={approvals} openWorkflowId={doc.id} openLayout={doc.draft?.layout} />
         )}
       </main>
-      <ModeToggle mode={mode} onChange={setMode} pendingApprovals={approvals.length} runDisabled={!doc.id} />
+      <ModeToggle
+        mode={mode}
+        onChange={setMode}
+        pendingApprovals={approvals.length}
+        runDisabled={runBlocker({
+          id: doc.id,
+          draft: doc.draft,
+          problems: doc.problems,
+          savedValid: doc.entry?.valid,
+        })}
+      />
     </>
   );
 }

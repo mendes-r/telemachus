@@ -3,6 +3,7 @@ import { isSubscription, type Workflow } from "./workflow-schema.js";
 
 export type ProblemRule =
   | "duplicate-step"
+  | "missing-instruction"
   | "unknown-step"
   | "duplicate-transition"
   | "guard-without-schema"
@@ -69,6 +70,12 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
   for (const step of wf.steps) {
     if (ids.has(step.id)) add({ rule: "duplicate-step", step: step.id, message: `Duplicate step id "${step.id}"` });
     ids.add(step.id);
+    if (step.instruction.trim() === "")
+      add({
+        rule: "missing-instruction",
+        step: step.id,
+        message: `Step "${step.id}" has no instruction: write what it should do`,
+      });
   }
 
   const out = new Map<string, string[]>();
