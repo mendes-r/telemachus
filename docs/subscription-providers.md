@@ -1,0 +1,78 @@
+# Subscription Providers: verifying and distributing them
+
+[ADR 0006](adr/0006-subscription-providers-run-only-the-model.md) says why `claude-code` and `copilot` exist and how they are locked down. This page covers what the tests could not: how to check the adapters against the real services, and what must be settled before Telemachus is handed to anyone else.
+
+Both adapters were built and tested against fakes of the SDKs, checked against the SDKs' type definitions. Nothing has run against a real Claude Code or Copilot session yet.
+
+## Smoke tests: what to watch
+
+The smoke tests are off by default and use your own subscription, so run them yourself, on a machine where you are signed in:
+
+```
+TELEMACHUS_CLAUDE_SMOKE=1 npx vitest run claude-code-smoke
+TELEMACHUS_COPILOT_SMOKE=1 npx vitest run copilot-smoke
+```
+
+Each runs a text **Step** and a JSON **Step**. A pass is not enough; these are the things the fakes cannot tell us, and each one is a place the adapter may be wrong.
+
+### Claude Code
+
+| Watch for                                    | Why it might fail                                                                                                                                                                                                                                                       | If it does                                              |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Your login is accepted                       | The sign-in check accepts only a subscription login, using account fields (`subscriptionType`, `apiKeySource`, `tokenSource`) whose values were read from the bundled program, not from the type definitions, which give plain strings. A real login could be rejected. | `src/engine/claude-code-host.ts`, `isSignedIn`.         |
+| The Step's tools are listed and callable     | The tools' JSON Schemas are set directly on the in-process MCP server. Long `mcp__tm__<server>__<tool>` names are untested.                                                                                                                                             | A Step that never calls its tools.                      |
+| `extract` ends the Step                      | A hook with `continue: false` is meant to stop the loop after `extract` and still yield a result.                                                                                                                                                                       | A JSON Step that runs on after submitting its Output.   |
+| Turns are counted once per model call        | Turns are counted per distinct message id, since one call can produce several messages.                                                                                                                                                                                 | The Turn count differs from the number of model calls.  |
+| Tokens and the estimated cost look plausible | `modelUsage.inputTokens` is assumed to exclude cache tokens. An aborted session reports no result, so its estimated cost is 0.                                                                                                                                          | Tokens off by the cache amount.                         |
+| The rate-limit reset time is right           | `resetsAt` is taken as epoch seconds; the SDK doesn't document the unit.                                                                                                                                                                                                | A pause that says it resets in 1970 or in 50,000 years. |
+| Nothing leaks in from your machine           | Your Claude Code settings, CLAUDE.md, hooks and MCP servers should not load. Run once with a CLAUDE.md that says something odd and confirm the Step never mentions it.                                                                                                  | `lockdown()` in the same file.                          |
+
+### Copilot
+
+| Watch for                                                                 | Why it might fail                                                                                                                                                      | If it does                                                                                         |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| A stored `copilot login` is picked up                                     | Empty mode disables the keychain, so only `COPILOT_GITHUB_TOKEN`, `gh auth token` or the runtime's own stored login are used. A plain `copilot login` may not be seen. | Sign-in reports "not signed in" while you are. Try `gh auth login`.                                |
+| `extract` ends the Step                                                   | The terminal-tool flag is meant to end in `session.idle`.                                                                                                              | A JSON Step that hangs or runs on.                                                                 |
+| `continueOnAutoMode: false` is accepted                                   | Auto-mode must be off so Copilot never switches model on a rate limit.                                                                                                 | A session error at start, or a Step that reports a model you did not choose.                       |
+| Tokens look plausible                                                     | Whether `inputTokens` includes cache tokens is unconfirmed.                                                                                                            | Tokens off by the cache amount.                                                                    |
+| Credits are recorded, and the count of premium requests matches the Turns | The Turn past the limit is aborted when its `assistant.turn_start` arrives, so that call may already be billed.                                                        | More premium requests than Turns.                                                                  |
+| `npm install` reports the `koffi` install script                          | The SDK's native dependency has an install script that npm didn't approve.                                                                                             | A runtime that fails to start. Run `npm install-scripts ls`, then approve `koffi` if you trust it. |
+
+### Both
+
+- Cancel a running Step part-way and check the session really stops, not just the Run.
+- Check that a Step's file tools cannot leave the Run's worktree through a subscription Provider, as they cannot through an API one.
+- Check that an Eval judge works through each Provider.
+
+Record what you find in the ticket for the adapter, and tick its smoke-test criterion once it passes.
+
+## Open decisions
+
+Three small design questions came out of the code review. Each has a ticket:
+
+- [06: A judge hitting a subscription limit](../.scratch/subscription-providers/issues/06-judge-limit-pauses-the-run.md)
+- [07: Copilot quota errors that waiting won't fix](../.scratch/subscription-providers/issues/07-copilot-quota-errors-that-waiting-wont-fix.md)
+- [08: "Host" in the code, "Provider" in the glossary](../.scratch/subscription-providers/issues/08-host-or-provider-in-the-code.md)
+
+## Before Telemachus is distributed
+
+Anthropic's documentation doesn't allow third-party products to offer claude.ai login without approval. Telemachus drives the unmodified Claude Code on the user's own machine with their own login, and never handles the login itself. That is a grey area, and [ADR 0006](adr/0006-subscription-providers-run-only-the-model.md) accepts it for personal use only.
+
+Before anyone else is given Telemachus:
+
+1. Ask Anthropic whether this use is allowed, and keep the answer with the ADR.
+2. Check GitHub's product terms for using a user's own Copilot seat through the Copilot SDK. GitHub documents apps using each user's own seat, but the terms were not checked.
+3. Decide what Telemachus says if either answer is no. The `claude-code` and `copilot` Providers can be switched off without affecting the API ones, which stay the keyed fallback.
+4. Remember that organisation-managed Claude Code policy still applies to host-run **Steps**.
+
+## Installing without the SDKs
+
+Both SDKs are optional dependencies, and each ships a large native runtime (about 412 MB for Claude and 193 MB for Copilot on macOS arm64). A normal `npm install` still installs them. To leave them out of a checkout you only run, not build:
+
+```
+npm install --omit=optional
+```
+
+That flag also skips the native binaries of the build tools (esbuild, for one), so in a development checkout remove just the two SDKs instead: `npm uninstall @anthropic-ai/claude-agent-sdk @github/copilot-sdk`, and keep that change out of the commit.
+
+A **Workflow** that uses `claude-code` or `copilot` then fails validation with the exact `npm install` command to run. **Workflows** that use only API Providers are unaffected. The SDKs are loaded the first time a subscription Provider is used, and never bundled into `dist`.
