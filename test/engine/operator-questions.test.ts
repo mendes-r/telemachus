@@ -249,3 +249,157 @@ transitions:
     expect(record.error).toBe('Step "a" used all 2 Turns without producing its Output');
   });
 });
+
+describe("answers across attempts of the same visit", () => {
+  const usage = { inputTokens: 1, outputTokens: 1 };
+  const limit = { reason: "Five-hour limit reached", resetsAt: "2030-01-01T10:00:00.000Z" };
+  const told = (messages: string[]) => messages.join("\n");
+  const JSON_GUARDED = `
+name: Guarded
+steps:
+  - id: a
+    instruction: Ask first.
+    questions: true
+    maxAttempts: 2
+    model: ${model}
+    output: { type: json, schema: { type: object, properties: { n: { type: number } }, required: [n] } }
+  - { id: b, instruction: Next., model: ${model} }
+transitions:
+  - { from: a, to: b, guard: { type: output-schema } }
+`;
+
+  it("are given to the re-run Step after a subscription-limit pause and Resume, which then needs no new question", async () => {
+    const { engine, host, id, done } = await start([ask(), { usage, limit }, { text: "Used 2.4.0." }]);
+    await waitForQuestions(engine, id);
+    await engine.answerRun(id, "2.4.0");
+    expect((await done).status).toBe("paused");
+
+    const record = await (await engine.resumeRun(id)).done;
+    expect(record.status).toBe("succeeded");
+    expect(told(host.sessions[0].sent[0])).not.toContain("2.4.0");
+    expect(told(host.sessions[1].sent[0])).toContain("Earlier in this Step, you asked the Operator and were told");
+    expect(told(host.sessions[1].sent[0])).toContain("Which version?");
+    expect(told(host.sessions[1].sent[0])).toContain("2.4.0");
+    expect(record.questions).toHaveLength(1);
+    expect(record.measurements.steps.a.attempts).toBe(1);
+  });
+
+  it("survive a restart while the Run is paused", async () => {
+    const { engine: first, host, id, done } = await start([ask(), { usage, limit }, { text: "ok" }]);
+    await waitForQuestions(first, id);
+    await first.answerRun(id, "2.4.0");
+    await done;
+    await first.close();
+    engine = await openEngine({
+      workspaceDir: ws.dir,
+      env: {},
+      chatModelFactory: () => {
+        throw new Error("unused");
+      },
+      hosts: { "claude-code": host },
+    });
+    const record = await (await engine.resumeRun(id)).done;
+    expect(record.status).toBe("succeeded");
+    expect(told(host.sessions[1].sent[0])).toContain("2.4.0");
+  });
+
+  it("are given with the feedback to the new attempt after a failed output-schema Guard", async () => {
+    const bad = { calls: [{ name: "extract", args: { n: "x" } }] };
+    const good = { calls: [{ name: "extract", args: { n: 1 } }] };
+    const { engine, host, id, done } = await start([ask(), bad, good, { text: "B" }], JSON_GUARDED);
+    await waitForQuestions(engine, id);
+    await engine.answerRun(id, "2.4.0");
+    const record = await done;
+    expect(record.status).toBe("succeeded");
+    const retry = told(host.sessions[1].sent[0]);
+    expect(retry).toContain("failed validation");
+    expect(retry).toContain("Which version?");
+    expect(retry).toContain("2.4.0");
+  });
+
+  it("are given with the Operator's comment to the new attempt after an approval rejection", async () => {
+    const yaml = `
+name: Guarded
+steps:
+  - { id: a, instruction: Ask first., questions: true, model: ${model} }
+  - { id: b, instruction: Next., model: ${model} }
+transitions:
+  - { from: a, to: b, guard: { type: operator-approval } }
+`;
+    const { engine, host, id, done } = await start([ask(), { text: "v1" }, { text: "v2" }], yaml);
+    await waitForQuestions(engine, id);
+    await engine.answerRun(id, "2.4.0");
+    expect((await done).status).toBe("paused");
+    const again = await (await engine.rejectRun(id, "Too long")).done;
+    expect(again.pendingApproval?.output).toBe("v2");
+    const retry = told(host.sessions[1].sent[0]);
+    expect(retry).toContain("Too long");
+    expect(retry).toContain("2.4.0");
+  });
+
+  it("start a new visit with none when a loop brings the Run back into the Step", async () => {
+    const yaml = `
+name: Loop
+steps:
+  - { id: a, instruction: Ask first., questions: true, model: ${model} }
+  - id: r
+    instruction: Review.
+    model: ${model}
+    output: { type: json, schema: { type: object, properties: { next: { type: string } }, required: [next] } }
+  - { id: c, instruction: Wrap up., model: ${model} }
+transitions:
+  - { from: a, to: r }
+  - { from: r, to: a }
+  - { from: r, to: c }
+`;
+    const { engine, host, id, done } = await start(
+      [
+        ask(),
+        { text: "A1" },
+        { calls: [{ name: "extract", args: { next: "a" } }] },
+        { text: "A2" },
+        { calls: [{ name: "extract", args: { next: "c" } }] },
+        { text: "C" },
+      ],
+      yaml,
+    );
+    await waitForQuestions(engine, id);
+    await engine.answerRun(id, "2.4.0");
+    const record = await done;
+    expect(record.status).toBe("succeeded");
+    const visits = host.sessions.filter((s) => s.request.systemPrompt.includes("Ask first."));
+    expect(visits).toHaveLength(2);
+    expect(told(visits[1].sent[0])).not.toContain("2.4.0");
+    expect(told(visits[1].sent[0])).not.toContain("Earlier in this Step");
+  });
+
+  it("never reach later Steps or an Eval judge", async () => {
+    const yaml = `
+name: Judged
+steps:
+  - id: a
+    instruction: Ask first.
+    questions: true
+    model: ${model}
+    evals: [{ id: e, type: judge, rubric: Is it good?, model: ${model} }]
+  - { id: b, instruction: Next., model: ${model} }
+transitions:
+  - { from: a, to: b }
+`;
+    const { engine, host, id, done } = await start(
+      [ask(), { text: "A out" }, { text: '{"score": 1, "reason": "ok"}' }, { text: "B" }],
+      yaml,
+    );
+    await waitForQuestions(engine, id);
+    await engine.answerRun(id, "2.4.0");
+    const record = await done;
+    expect(record.status).toBe("succeeded");
+    expect(host.sessions).toHaveLength(3);
+    for (const later of host.sessions.slice(1)) {
+      const everything = JSON.stringify([later.request.systemPrompt, later.sent]);
+      expect(everything).not.toContain("2.4.0");
+      expect(everything).not.toContain("Which version?");
+    }
+    expect(JSON.stringify(host.sessions[2].sent)).toContain("A out");
+  });
+});
