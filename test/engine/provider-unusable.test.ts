@@ -33,7 +33,7 @@ it("shows a Workflow whose API Provider has no key as invalid, with the catalog'
     {
       rule: "provider-unusable",
       step: "a",
-      message: `Step "a" uses Provider "anthropic": Set ANTHROPIC_API_KEY in the environment or the Workspace's .env file`,
+      message: `Step "a" uses Provider "anthropic": Set ANTHROPIC_API_KEY in the environment or the Workspace's .env file, or use claude-code to run on a Claude subscription`,
     },
   ]);
 });

@@ -169,7 +169,7 @@ export function createProviderCatalog(options: ProviderCatalogOptions): Provider
       return missing.length
         ? {
             usable: false,
-            problem: `Set ${missing.join(", ")} in the environment or the Workspace's .env file`,
+            problem: `Set ${missing.join(", ")} in the environment or the Workspace's .env file${provider === "anthropic" ? ", or use claude-code to run on a Claude subscription" : ""}`,
             missing,
           }
         : { usable: true };

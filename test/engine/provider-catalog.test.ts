@@ -59,7 +59,8 @@ describe("usability", () => {
     const catalog = catalogWith({ env: {} });
     expect(await catalog.usability("anthropic")).toEqual({
       usable: false,
-      problem: "Set ANTHROPIC_API_KEY in the environment or the Workspace's .env file",
+      problem:
+        "Set ANTHROPIC_API_KEY in the environment or the Workspace's .env file, or use claude-code to run on a Claude subscription",
       missing: ["ANTHROPIC_API_KEY"],
     });
   });
