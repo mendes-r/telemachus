@@ -3,7 +3,7 @@ import type { Inventory, ProviderInfo } from "../../engine/index.js";
 import { PROVIDERS, type Workflow } from "../../engine/workflow-schema.js";
 import { api, errorMessage } from "../api.js";
 import * as form from "./form-state.js";
-import { mcpToolOptions, modelOnProviderSwitch, providerOptions, skillOptions } from "./pickers.js";
+import { mcpToolOptions, modelOnProviderSwitch, modelWarning, providerOptions, skillOptions } from "./pickers.js";
 
 type Props = { workflow: Workflow; inventory: Inventory | null; onChange: (next: Workflow) => void };
 
@@ -98,6 +98,7 @@ function ModelFields({
   const offer = list?.find((p) => p.id === value.provider);
   const provider = value.provider as (typeof PROVIDERS)[number];
   const models = offer?.models ?? [];
+  const warning = modelWarning(list, value.provider, value.name);
   const listed = models.some((m) => m.id === value.name);
   // Free text when there is no list, when "Other…" was chosen for this Provider, or when the name isn't in the list.
   const freeText = models.length === 0 || typing === value.provider || !listed;
@@ -153,7 +154,7 @@ function ModelFields({
           </label>
         </>
       )}
-      {offer?.problem && <span role="status"> {offer.problem}</span>}
+      {warning && <span role="status"> {warning}</span>}
       {offer?.modelsProblem && <span role="status"> {offer.modelsProblem}</span>}
       {error && <span role="status"> Could not load the Providers: {error}</span>}
     </>

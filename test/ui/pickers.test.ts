@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { mcpToolOptions, modelOnProviderSwitch, providerOptions, skillOptions } from "../../src/ui/editor/pickers.js";
+import {
+  mcpToolOptions,
+  modelOnProviderSwitch,
+  modelWarning,
+  providerOptions,
+  skillOptions,
+} from "../../src/ui/editor/pickers.js";
 import type { Inventory, ProviderInfo } from "../../src/engine/index.js";
 
 const skill = (name: string) => ({
@@ -99,5 +105,33 @@ describe("modelOnProviderSwitch", () => {
   it("keeps the name for a Provider without a list, or before the lists have loaded", () => {
     expect(modelOnProviderSwitch(list, "azure-openai", "my-deployment")).toBe("my-deployment");
     expect(modelOnProviderSwitch(undefined, "anthropic", "x")).toBe("x");
+  });
+});
+
+describe("modelWarning", () => {
+  const info = (p: Partial<ProviderInfo> & { id: string }) =>
+    ({ usable: true, models: [], ...p }) as unknown as ProviderInfo;
+  const list = [
+    info({ id: "anthropic", models: [{ id: "claude-a", name: "A" }] as ProviderInfo["models"] }),
+    info({ id: "azure-openai" }),
+    info({ id: "copilot", usable: false, problem: "Run gh auth login", models: [] }),
+  ];
+
+  it("says nothing for a model the Provider lists", () => {
+    expect(modelWarning(list, "anthropic", "claude-a")).toBeUndefined();
+  });
+
+  it("warns that a model the Provider does not list is not offered", () => {
+    expect(modelWarning(list, "anthropic", "old-model")).toBe("old-model is not offered by anthropic.");
+  });
+
+  it("names the Provider's problem instead of the model when it can't be used", () => {
+    expect(modelWarning(list, "copilot", "gpt-5")).toBe("Run gh auth login");
+  });
+
+  it("never warns about the name for a Provider with no list, before the lists load, or for an empty name", () => {
+    expect(modelWarning(list, "azure-openai", "my-deployment")).toBeUndefined();
+    expect(modelWarning(undefined, "anthropic", "x")).toBeUndefined();
+    expect(modelWarning(list, "anthropic", "")).toBeUndefined();
   });
 });

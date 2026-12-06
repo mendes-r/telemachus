@@ -466,7 +466,10 @@ test("an API Provider's models are picked from its list, switching Provider keep
 
   // Anthropic lists its models; the saved name is not among them, so free text shows until one is picked.
   await expect(page.getByLabel("Model provider")).toHaveValue("anthropic");
+  const warning = page.getByRole("status").filter({ hasText: "is not offered by anthropic" });
+  await expect(warning).toBeVisible();
   await page.getByLabel("Model choices").selectOption({ label: "Fake Haiku" });
+  await expect(warning).toHaveCount(0);
   await expect(page.getByLabel("Model choices")).toHaveValue("fake-haiku");
   await expect(page.getByLabel("Model name")).toHaveCount(0);
 
@@ -485,6 +488,18 @@ test("an API Provider's models are picked from its list, switching Provider keep
     page.getByRole("status").filter({ hasText: "The ollama model list could not be fetched" }),
   ).toBeVisible();
   await page.getByLabel("Model name").fill("llama3");
+  await expect(page.getByText("is not offered by ollama")).toHaveCount(0);
+
+  // A name the live list lacks warns on a Judge model too, and never blocks saving.
+  await page.getByRole("button", { name: "Add Eval" }).click();
+  await page.getByLabel("Judge model provider").selectOption("claude-code");
+  await page.getByLabel("Judge model choices").selectOption({ label: "Other…" });
+  await page.getByLabel("Judge model name").fill("retired-model");
+  await expect(page.getByText("retired-model is not offered by claude-code.")).toBeVisible();
+  await page.getByLabel("Judge model name").fill("fake-opus");
+  await expect(page.getByText("is not offered by claude-code")).toHaveCount(0);
+  await page.getByLabel("Judge model name").fill("retired-model");
+
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
 });

@@ -4,9 +4,9 @@
 
 **Blocked by:** 10
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A model missing from the live list shows the warning on a **Step** and on a Judge model; one in the list shows nothing.
-- [ ] An unusable **Provider** shows its reason, not a model warning. A **Provider** with no list (Azure) never warns about the name.
-- [ ] The warning never blocks saving or starting a **Run**.
-- [ ] UI tests cover listed, unlisted, unusable **Provider** and no-list cases.
+- [x] A model missing from the live list shows the warning on a **Step** and on a Judge model; one in the list shows nothing.
+- [x] An unusable **Provider** shows its reason, not a model warning. A **Provider** with no list (Azure) never warns about the name.
+- [x] The warning never blocks saving or starting a **Run**.
+- [x] UI tests cover listed, unlisted, unusable **Provider** and no-list cases.

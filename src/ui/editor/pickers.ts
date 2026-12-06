@@ -48,6 +48,19 @@ export function modelOnProviderSwitch(list: ProviderInfo[] | undefined, provider
   return models.length === 0 || models.some((m) => m.id === name) ? name : models[0].id;
 }
 
+/**
+ * A non-blocking warning for a saved model name, or undefined. A Provider that can't be used gives its own problem
+ * instead of a model warning. A name its live list lacks is "not offered"; a Provider with no list, a list not loaded
+ * yet, or an empty name never warns.
+ */
+export function modelWarning(list: ProviderInfo[] | undefined, provider: string, name: string): string | undefined {
+  const info = list?.find((p) => p.id === provider);
+  if (!info) return undefined;
+  if (!info.usable) return info.problem;
+  if (name === "" || info.models.length === 0 || info.models.some((m) => m.id === name)) return undefined;
+  return `${name} is not offered by ${provider}.`;
+}
+
 export interface ProviderOption {
   value: string;
   label: string;
