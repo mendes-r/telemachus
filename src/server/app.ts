@@ -12,6 +12,7 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409> = {
   "missing-key": 400,
   "missing-shell": 400,
   "comment-required": 400,
+  "answer-required": 400,
   "unknown-mcp-server": 400,
   "mcp-server-conflict": 400,
   "mcp-needs-setup": 400,
@@ -21,6 +22,7 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409> = {
   "run-active": 409,
   "run-discarded": 409,
   "not-awaiting-approval": 409,
+  "not-awaiting-answer": 409,
   "not-resumable": 409,
   "run-not-active": 409,
 };
@@ -115,6 +117,14 @@ export function createApp(engine: Engine): Hono {
     const body = (await c.req.json().catch(() => ({}))) as { comment?: unknown };
     const comment = typeof body.comment === "string" ? body.comment : "";
     return guarded(c, async () => c.json({ id: (await engine.rejectRun(c.req.param("id"), comment)).id }, 202));
+  });
+  app.post("/api/runs/:id/answer", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { answer?: unknown };
+    const answer = typeof body.answer === "string" ? body.answer : "";
+    return guarded(c, async () => {
+      await engine.answerRun(c.req.param("id"), answer);
+      return c.json({ ok: true }, 202);
+    });
   });
   app.post("/api/runs/:id/resume", (c) =>
     guarded(c, async () => c.json({ id: (await engine.resumeRun(c.req.param("id"))).id }, 202)),

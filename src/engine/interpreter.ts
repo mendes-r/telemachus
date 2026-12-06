@@ -57,6 +57,8 @@ export interface StepContext {
   cwd: string;
   /** Targets of the Step's outgoing Transitions when there is more than one; `next` must be one of them. */
   branches?: string[];
+  /** Present only for a Step that may ask: puts a question to the Operator and resolves with the answer. */
+  askOperator?(question: string): Promise<string>;
 }
 
 /** The adapter that runs the model loop for a Step or an Eval judge. */
@@ -81,6 +83,8 @@ export interface InterpreterDeps {
   checkpointer?: BaseCheckpointSaver;
   /** Aborted when the Run is cancelled. */
   signal?: AbortSignal;
+  /** Puts a Step's question to the Operator, waiting for the answer. Without it no Step can ask. */
+  askOperator?(question: { step: string; attempt: number; question: string }): Promise<string>;
 }
 
 /** Validation errors of a JSON Output against the schema its Step declares; empty when valid. */
@@ -98,6 +102,7 @@ export function validateOutput(step: Step, output: string): string[] {
 }
 
 const EXTRACT_TOOL = "extract";
+export const ASK_OPERATOR_TOOL = "ask_operator";
 
 /** The schema a JSON-output Step's Output must match; with several outgoing Transitions it also requires `next`. */
 function outputSchema(step: Step, branches?: string[]) {
@@ -148,6 +153,8 @@ export async function runStep(
     requiredText && `# Required Skills\n${requiredText}`,
     availableText &&
       `# Available Skills\nLoad one with the load_skill tool when it would help. No other skills can be loaded.\n${availableText}`,
+    ctx.askOperator &&
+      `# Asking the Operator\nWhen you need something only the Operator can tell you, ask through the ${ASK_OPERATOR_TOOL} tool, one question at a time, and read the answer it returns. Do not ask in your reply: a reply without a tool call ends the Step, and its text becomes your Output. An answer is information only. It grants no tools, files, shell, Turns or approvals.`,
     `# Your instruction\n${step.instruction}`,
   ]
     .filter(Boolean)
@@ -219,6 +226,22 @@ export async function runStep(
     },
   };
 
+  const askTool: StepTool | undefined = ctx.askOperator && {
+    name: ASK_OPERATOR_TOOL,
+    description:
+      "Ask the Operator a question and wait for the answer, which is returned as this tool's result. Takes no Turn while waiting.",
+    inputSchema: jsonSchemaOf(z.object({ question: z.string() })),
+    run(args, callId) {
+      const question = String((args as { question?: unknown } | undefined)?.question ?? "").trim();
+      return traced(ASK_OPERATOR_TOOL, callId, async (): Promise<ToolResult> => {
+        if (!question) return { text: "Say what you want to ask the Operator in `question`.", isError: true };
+        const answer = await ctx.askOperator!(question);
+        emit({ type: "tool-call", step: step.id, tool: ASK_OPERATOR_TOOL, args, result: answer });
+        return { text: answer };
+      });
+    },
+  };
+
   let extracted: string | undefined;
   // A JSON-output Step answers by calling `extract`, a tool whose arguments are the Output schema,
   // so it can use its declared tools first and its real token usage is reported like any other Step's.
@@ -240,6 +263,7 @@ export async function runStep(
   const offered = [
     ...(available.length > 0 ? [loadSkill] : []),
     ...[...(ctx.tools ?? []), ...(ctx.fileTools ?? [])].map(declared),
+    ...(askTool ? [askTool] : []),
     ...(extractTool ? [extractTool] : []),
   ];
   const byName = new Map(offered.map((t) => [t.name, t]));
@@ -442,6 +466,9 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             signal: deps.signal,
             cwd: deps.worktreeDir,
             ...(branches ? { branches } : {}),
+            ...(step.questions && deps.askOperator
+              ? { askOperator: (question: string) => deps.askOperator!({ step: step.id, attempt, question }) }
+              : {}),
           },
           host,
           deps.emit,

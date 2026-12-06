@@ -38,7 +38,8 @@ export { loadWorkspaceEnv, createChatModel } from "./providers.js";
 export { EngineError, type EngineErrorCode } from "./runs.js";
 export type { Measure, Measurements, ModelPrice, Pricing } from "./measurements.js";
 export type { Performance, RunPerformance, StepPerformance } from "./performance.js";
-export type { RunEvent, RunHandle, RunRecord } from "./runs.js";
+export { questionsOf } from "./runs.js";
+export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunRecord } from "./runs.js";
 export type { WorkflowEntry } from "./workflows.js";
 export type { ProblemRule, ValidationResult, WorkflowProblem } from "./validation.js";
 
@@ -134,6 +135,8 @@ export interface Engine {
   approveRun(id: string): Promise<RunHandle>;
   /** Rejects the Output with a comment; the Run goes back into the Step with the comment as feedback. */
   rejectRun(id: string, comment: string): Promise<RunHandle>;
+  /** Answers the Operator Question a running Run's Step is waiting on. Throws EngineError if it is not waiting for one. */
+  answerRun(id: string, answer: string): Promise<void>;
   /** Re-runs the Step a subscription limit interrupted. Throws EngineError for any other pause or status. */
   resumeRun(id: string): Promise<RunHandle>;
   /** Run store figures for the Performance screen: per Run and Step, across Workflow Versions, and approval rejection rates. */
@@ -441,6 +444,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       ),
     approveRun: (id) => runs.approve(id),
     resumeRun: (id) => runs.resume(id),
+    answerRun: (id, answer) => runs.answer(id, answer),
     rejectRun: (id, comment) => runs.reject(id, comment),
     performance: async () => aggregatePerformance(await runs.list(), { langfuseBaseUrl: env.LANGFUSE_BASE_URL }),
     cancelRun: (id) => runs.cancel(id),

@@ -258,6 +258,7 @@ export const PANEL_FIELDS = {
   step: [
     "files",
     "shell",
+    "questions",
     "id",
     "instruction",
     "mcpTools",

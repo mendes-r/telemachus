@@ -35,6 +35,19 @@ export type RunEvent =
   | { type: "run-resumed"; step: string }
   | { type: "approval-requested"; step: string; output: string }
   | { type: "approval-decided"; step: string; decision: "approved" | "rejected"; comment?: string }
+  /** A Step put a question to the Operator and is waiting for the answer. */
+  | { type: "question-asked"; step: string; attempt: number; question: string; askedAt: string }
+  /** The question is closed: answered by the Operator, or cancelled with the Run. */
+  | {
+      type: "question-answered";
+      step: string;
+      attempt: number;
+      question: string;
+      answer?: string;
+      outcome: QuestionOutcome;
+      askedAt: string;
+      waitedMs: number;
+    }
   | {
       type: "step-measured";
       step: string;
@@ -45,6 +58,29 @@ export type RunEvent =
     }
   | { type: "step-scored"; step: string; result: EvalResult }
   | { type: "run-finished"; status: "succeeded" | "failed" | "cancelled"; error?: string };
+
+export type QuestionOutcome = "answered" | "cancelled" | "refused";
+
+/** One Operator Question as the Run record keeps it. */
+export interface OperatorQuestion {
+  step: string;
+  attempt: number;
+  question: string;
+  answer?: string;
+  outcome: QuestionOutcome;
+  askedAt: string;
+  /** How long the Step waited, in milliseconds. */
+  waitedMs: number;
+}
+
+/** The Operator Questions the events close, in order: what the Run record's `questions` holds. */
+export function questionsOf(events: RunEvent[]): OperatorQuestion[] {
+  return events.flatMap((e) => {
+    if (e.type !== "question-answered") return [];
+    const { type: _type, ...question } = e;
+    return [question];
+  });
+}
 
 export interface RunRecord {
   id: string;
@@ -78,6 +114,8 @@ export interface RunRecord {
   stepSpans?: Record<string, string>;
   /** The Operator's decisions at approval Guards, in order. */
   approvals: { step: string; decision: "approved" | "rejected"; comment?: string; at: string }[];
+  /** Every Operator Question the Run's Steps asked, closed ones only, in order. */
+  questions: OperatorQuestion[];
   /** The Run's own git branch and worktree. */
   branch?: string;
   worktree?: string;
@@ -101,6 +139,8 @@ export type EngineErrorCode =
   | "run-discarded"
   | "missing-shell"
   | "not-awaiting-approval"
+  | "not-awaiting-answer"
+  | "answer-required"
   | "not-resumable"
   | "run-not-active"
   | "comment-required"
@@ -141,8 +181,14 @@ function clearPause(record: RunRecord): void {
 
 type Listener = (event: RunEvent) => void;
 
+/** A question a Step is waiting on. Answered in the order asked. */
+interface PendingQuestion {
+  settle(outcome: "answered" | "cancelled", answer?: string): void;
+}
+
 interface LiveRun {
   record: RunRecord;
+  pending: PendingQuestion[];
   listeners: Set<Listener>;
   abort: AbortController;
   done?: Promise<RunRecord>;
@@ -204,6 +250,7 @@ export class Runs {
         scores: {},
         events: [],
         approvals: [],
+        questions: [],
       },
       workflow,
       host,
@@ -265,7 +312,7 @@ export class Runs {
   ): RunHandle {
     const listeners = new Set<Listener>();
     const abort = new AbortController();
-    const entry: LiveRun = { record, listeners, abort };
+    const entry: LiveRun = { record, pending: [], listeners, abort };
     this.live.set(record.id, entry);
     this.deps.changed?.();
     const emit: Listener = (event) => {
@@ -277,6 +324,7 @@ export class Runs {
         if (event.spanId) (record.stepSpans ??= {})[event.step] = event.spanId;
       }
       if (event.type === "step-scored") (record.scores[event.step] ??= []).push(event.result);
+      if (event.type === "question-answered") record.questions.push(questionsOf([event])[0]);
       if (event.type === "approval-decided")
         record.approvals.push({
           step: event.step,
@@ -321,6 +369,32 @@ export class Runs {
           checkpointer: this.checkpointer(),
           signal: abort.signal,
           emit,
+          askOperator: ({ step, attempt, question }) =>
+            new Promise<string>((resolve, reject) => {
+              const askedAt = Date.now();
+              const asked = new Date(askedAt).toISOString();
+              const pending: PendingQuestion = {
+                settle(outcome, answer) {
+                  entry.pending.splice(entry.pending.indexOf(pending), 1);
+                  emit({
+                    type: "question-answered",
+                    step,
+                    attempt,
+                    question,
+                    ...(answer !== undefined ? { answer } : {}),
+                    outcome,
+                    askedAt: asked,
+                    waitedMs: Date.now() - askedAt,
+                  });
+                  if (outcome === "answered") resolve(answer!);
+                  else reject(new Error("Run cancelled by the Operator"));
+                },
+              };
+              entry.pending.push(pending);
+              emit({ type: "question-asked", step, attempt, question, askedAt: asked });
+              // Cancelling closes the question first (see `cancel`); this only covers any other abort.
+              abort.signal.addEventListener("abort", () => reject(abort.signal.reason), { once: true });
+            }),
         });
         const cancelled = new Promise<never>((_, reject) =>
           abort.signal.addEventListener("abort", () => reject(new Error("Run cancelled by the Operator")), {
@@ -441,6 +515,21 @@ export class Runs {
     );
   }
 
+  /** Gives the Operator's answer to the question a Step is waiting on, the oldest first. */
+  async answer(id: string, text: string): Promise<void> {
+    const live = this.live.get(id);
+    if (!live) {
+      if (!(await this.deps.store.get(id))) throw new EngineError("unknown-run", `No Run "${id}"`);
+      throw new EngineError("run-not-active", `Run "${id}" is not running`);
+    }
+    const answer = text.trim();
+    if (!answer) throw new EngineError("answer-required", "An answer can't be empty");
+    // Taking the question off the list is what makes a second answer sent at once find nothing to answer.
+    const pending = live.pending[0];
+    if (!pending) throw new EngineError("not-awaiting-answer", `Run "${id}" is not waiting for an answer`);
+    pending.settle("answered", answer);
+  }
+
   /** Sets a paused Run going again. `plan` is undefined when the Run is not in the kind of pause being answered. */
   private async continuePaused(
     id: string,
@@ -478,6 +567,8 @@ export class Runs {
   async cancel(id: string): Promise<RunRecord> {
     const live = this.live.get(id);
     if (live?.done) {
+      // The Run's lingering work says nothing once aborted, so the open questions are closed first.
+      for (const pending of [...live.pending]) pending.settle("cancelled");
       live.abort.abort();
       return live.done;
     }
