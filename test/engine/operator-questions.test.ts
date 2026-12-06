@@ -83,6 +83,8 @@ describe("an Operator Question", () => {
     await waitForQuestions(engine, id);
     expect(host.sessions[0].request.tools.map((t) => t.name)).toContain("ask_operator");
     expect(host.sessions[0].request.systemPrompt).toContain("ask_operator");
+    // The line telling other Steps that no Operator is available is replaced, not repeated.
+    expect(host.sessions[0].request.systemPrompt).not.toContain("No Operator is available");
     await new Promise((r) => setTimeout(r, 50));
     const waiting = (await engine.getRun(id))!;
     expect(waiting.status).toBe("running");
