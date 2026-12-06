@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { BEGIN_MESSAGE, LimitReachedError, NOT_RUN, type HostAdapter, type SessionRequest } from "./host.js";
+import { loadOptionalSdk, SdkMissingError } from "./optional-sdk.js";
 import type { Env } from "./providers.js";
 
 /** The part of the SDK's `CopilotSession` the adapter uses, so tests can replace it. */
@@ -31,6 +32,8 @@ export interface CopilotClientLike {
 }
 
 export interface CopilotHostOptions {
+  /** The SDK, loaded on first use; replaced in tests. */
+  importSdk?: () => Promise<CopilotSdk>;
   createClient?: (options: CopilotClientOptions) => CopilotClientLike | Promise<CopilotClientLike>;
   /** The token `gh` is signed in with, if any. */
   ghToken?: (env: Env) => Promise<string | undefined>;
@@ -62,18 +65,22 @@ async function ghAuthToken(env: Env): Promise<string | undefined> {
   }
 }
 
-async function sdkClient(options: CopilotClientOptions): Promise<CopilotClientLike> {
-  // Loaded on first use: the SDK brings a native runtime that API Providers never need.
-  const { CopilotClient } = await import("@github/copilot-sdk");
-  return new CopilotClient(options) as unknown as CopilotClientLike;
-}
+const MISSING_SDK = "The Copilot SDK is not installed. Run `npm install @github/copilot-sdk` to use copilot.";
+
+type CopilotSdk = typeof import("@github/copilot-sdk");
 
 /** How long an aborted session gets to report that it is idle. */
 const ABORT_GRACE_MS = 5000;
 const SIGN_IN_TIMEOUT_MS = 20_000;
 
 export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter {
-  const createClient = options.createClient ?? sdkClient;
+  const importSdk = options.importSdk ?? (() => import("@github/copilot-sdk"));
+  const createClient =
+    options.createClient ??
+    (async (clientOptions: CopilotClientOptions) => {
+      const { CopilotClient } = await loadOptionalSdk(importSdk, MISSING_SDK);
+      return new CopilotClient(clientOptions) as unknown as CopilotClientLike;
+    });
   const ghToken = options.ghToken ?? ghAuthToken;
   const baseDirectory = options.baseDirectory ?? join(homedir(), ".telemachus", "copilot");
   const env = options.env ?? process.env;
@@ -121,6 +128,7 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
         await stop();
         return SIGNED_OUT;
       } catch (e) {
+        if (e instanceof SdkMissingError) return e.message;
         // Not waited for: a runtime that hangs while starting would hold this up too.
         void stop().catch(() => {});
         return `${SIGNED_OUT} (Checking failed: ${e instanceof Error ? e.message : String(e)})`;

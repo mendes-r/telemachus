@@ -12,5 +12,5 @@ Users want Runs to be covered by the Claude or Copilot subscription they already
 
 - A subscription Run has no real money cost per Run: Claude's figure is the SDK's estimated API-equivalent USD, Copilot's is AI credits. Cost is reported per unit and never converted or added across units.
 - A subscription limit can stop a Run part-way; it pauses for the Operator, who can resume it once the limit resets, re-running the interrupted Step.
-- Anthropic's docs do not allow third-party products to offer claude.ai login without approval. Driving the unmodified Claude Code on the user's own machine with their own login is a grey area, accepted for personal use only; settle it with Anthropic before Telemachus is distributed.
+- Anthropic's docs do not allow third-party products to offer claude.ai login without approval. Driving the unmodified Claude Code on the user's own machine with their own login is a grey area, accepted for personal use only; settle it with Anthropic before Telemachus is distributed. What to check before then, and how to verify the adapters against the real services, is in [Subscription Providers](../subscription-providers.md).
 - Organisation-managed host policy still applies to host-run Steps.
