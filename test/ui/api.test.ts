@@ -62,7 +62,7 @@ const HELLO = {
 };
 
 it("creates, saves, validates, lists and removes Workflows through the engine's own types", async () => {
-  const api = await clientFor({}, {});
+  const api = await clientFor({}, { ANTHROPIC_API_KEY: "k" });
   const created = await api.workflows.create("Starter");
   expect(created).toMatchObject({ valid: true, workflow: { name: "Starter" } });
 

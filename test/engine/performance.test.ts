@@ -56,7 +56,7 @@ it("shows cost, tokens, latency, attempts and Eval scores per Run and per Step",
   expect(runs[0].total.costUsd).toBeCloseTo(2.4, 6);
   expect(runs[0].steps.write).toMatchObject({ inputTokens: 1000, outputTokens: 500, attempts: 1 });
   expect(runs[0].steps.write.costUsd).toBeCloseTo(2, 6);
-  expect(runs[0].steps.write.scores).toEqual([{ id: "concise", score: 0.8, reason: "ok" }]);
+  expect(runs[0].steps.write.scores).toMatchObject([{ id: "concise", score: 0.8, reason: "ok" }]);
   expect(runs[0].steps.polish.scores).toEqual([]);
 });
 

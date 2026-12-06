@@ -1,10 +1,10 @@
 import { watch, type FSWatcher } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { listApiModels, MODEL_LIST_TIMEOUT_MS } from "./api-models.js";
+import { createProviderCatalog, type ProviderInfo } from "./provider-catalog.js";
 import { readMcpServers, type McpServerResource, type ToolListCache } from "./mcp.js";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { missingEnv, type ModelSpec } from "./providers.js";
+import type { ModelSpec } from "./providers.js";
 import type { Pricing } from "./measurements.js";
 import type { TracerProvider } from "@opentelemetry/api";
 import { findPosixShell } from "./shell-tool.js";
@@ -24,20 +24,24 @@ import {
   WORKFLOWS_DIR,
   type WorkflowEntry,
 } from "./workflows.js";
-import {
-  isSubscription,
-  PROVIDERS,
-  type Provider,
-  type SubscriptionProvider,
-  type Workflow,
-} from "./workflow-schema.js";
-import { chatModelHost } from "./chat-model-host.js";
-import type { HostAdapter, HostModel } from "./host.js";
+import { type SubscriptionProvider, type Workflow } from "./workflow-schema.js";
+import type { HostAdapter } from "./host.js";
+
+export type { ProviderInfo } from "./provider-catalog.js";
 
 export { BEGIN_MESSAGE, LimitReachedError } from "./host.js";
 export { claudeCodeHost } from "./claude-code-host.js";
 export { createCopilotHost, type CopilotHostOptions } from "./copilot-host.js";
-export type { HostAdapter, HostModel, HostSession, HostTool, HostUsage, SessionRequest, ToolResult } from "./host.js";
+export type {
+  HostAdapter,
+  HostModel,
+  HostSession,
+  HostStatus,
+  HostTool,
+  HostUsage,
+  SessionRequest,
+  ToolResult,
+} from "./host.js";
 
 export type { ModelSpec } from "./providers.js";
 export { createTracerProvider, langfuseExporterConfig } from "./telemetry.js";
@@ -90,22 +94,6 @@ export interface PendingApproval {
   startedAt: string;
   step: string;
   output: string;
-}
-
-/** One Provider Telemachus supports, as the editor's picker shows it. */
-export interface ProviderInfo {
-  id: Provider;
-  /** The picker's text, e.g. `openai · API`. It comes from here so a new Provider needs no UI change. */
-  label: string;
-  kind: "api" | "subscription";
-  /** False when the Provider can't be used yet: no key in the Workspace, not signed in. */
-  usable: boolean;
-  /** Why it can't be used, naming the fix. */
-  problem?: string;
-  /** The Provider's models; empty for one with no list (Azure) and when the list can't be had. */
-  models: HostModel[];
-  /** Why the list of models is empty though the Provider is usable: the call failed or ran out of time. */
-  modelsProblem?: string;
 }
 
 export interface Engine {
@@ -187,20 +175,6 @@ export interface EngineOptions {
   tracerProvider?: TracerProvider;
   /** Locates a POSIX shell for shell-granting Steps. Defaults to /bin/sh, or Git Bash on Windows. */
   findShell?: () => string | undefined;
-}
-
-/** How long a sign-in check or the Provider list is trusted: Workflows are validated on every list, save and start. */
-const CACHE_TTL_MS = 30_000;
-
-/** Remembers `make()` per key for `CACHE_TTL_MS`; `fresh` always recomputes. */
-function ttlCache<T>() {
-  const entries = new Map<string, { at: number; value: T }>();
-  return (key: string, fresh: boolean, make: () => T): T => {
-    let entry = entries.get(key);
-    if (fresh || !entry || Date.now() - entry.at > CACHE_TTL_MS)
-      entries.set(key, (entry = { at: Date.now(), value: make() }));
-    return entry.value;
-  };
 }
 
 const SKIPPED_DIRS = new Set([".git", "node_modules", ".telemachus"]);
@@ -318,57 +292,23 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
   }
 
   const inventory = computeInventory;
-  const signIns = ttlCache<Promise<string | undefined>>();
-  /** Why a subscription Provider's login can't be used, if its host can say. Asking may start the host's runtime. */
-  const signInProblem = async (provider: SubscriptionProvider, fresh = false) => {
-    const host = options.hosts?.[provider];
-    if (!host?.signInProblem) return undefined;
-    return signIns(provider, fresh, () => host.signInProblem!().catch(() => "its sign-in could not be checked"));
-  };
-  /** The sign-in problems of the subscription Providers a Workflow uses. */
-  const signInProblems = async (wf: Workflow) => {
+  const catalog = createProviderCatalog({
+    env,
+    hosts: options.hosts,
+    chatModelFactory: options.chatModelFactory,
+    pricing: options.pricing,
+    fetch: options.fetch,
+    modelListTimeoutMs: options.modelListTimeoutMs,
+  });
+  /** Why each Provider a Workflow uses can't be used, by Provider. */
+  const providerProblems = async (wf: Workflow) => {
     const used = new Set(wf.steps.flatMap((s) => [s.model.provider, ...s.evals.map((e) => e.model.provider)]));
     const problems: Record<string, string> = {};
-    for (const provider of [...used].filter(isSubscription)) {
-      const problem = await signInProblem(provider);
-      if (problem) problems[provider] = problem;
+    for (const provider of used) {
+      const { usable, problem } = await catalog.usability(provider);
+      if (!usable && problem) problems[provider] = problem;
     }
     return problems;
-  };
-  const subscriptionInfo = async (id: SubscriptionProvider, fresh: boolean): Promise<ProviderInfo> => {
-    const base = { id, label: `${id} · subscription (SDK)`, kind: "subscription" as const };
-    const host = options.hosts?.[id];
-    if (!host) return { ...base, usable: false, problem: `Provider "${id}" is not available yet`, models: [] };
-    const problem = await signInProblem(id, fresh);
-    if (problem) return { ...base, usable: false, problem, models: [] };
-    // A list that can't be had leaves the name to be typed.
-    try {
-      return { ...base, usable: true, models: (await host.listModels?.()) ?? [] };
-    } catch {
-      return { ...base, usable: true, models: [], modelsProblem: `The ${id} model list could not be fetched.` };
-    }
-  };
-  const providerInfo = async (id: Provider, fresh: boolean): Promise<ProviderInfo> => {
-    if (isSubscription(id)) return subscriptionInfo(id, fresh);
-    const missing = missingEnv(id, env);
-    const base = { id, label: `${id} · API`, kind: "api" as const, models: [] };
-    if (missing.length)
-      return {
-        ...base,
-        usable: false,
-        problem: `Set ${missing.join(", ")} in the environment or the Workspace's .env file${id === "anthropic" ? ", or use claude-code to run on a Claude subscription" : ""}`,
-      };
-    try {
-      const timeout = options.modelListTimeoutMs ?? MODEL_LIST_TIMEOUT_MS;
-      return { ...base, usable: true, models: await listApiModels(id, env, options.fetch ?? fetch, timeout) };
-    } catch (e) {
-      return { ...base, usable: true, models: [], modelsProblem: `${(e as Error).message}.` };
-    }
-  };
-  const providersCache = ttlCache<Promise<ProviderInfo[]>>();
-  const providers = (opts: { fresh?: boolean } = {}) => {
-    const fresh = opts.fresh ?? false;
-    return providersCache("all", fresh, () => Promise.all(PROVIDERS.map((id) => providerInfo(id, fresh))));
   };
   /** Applies the Inventory-aware rules to an entry: the one validation that the list, the editor and Runs all share. */
   const withInventory = async (entry: WorkflowEntry, configOnly = false): Promise<WorkflowEntry> => {
@@ -382,8 +322,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     const issues = validateWorkflow(wf, {
       skills,
       mcpServers,
-      hosts: Object.keys(options.hosts ?? {}),
-      signInProblems: await signInProblems(wf),
+      providerProblems: await providerProblems(wf),
     });
     const { problems: _p, issues: _i, ...rest } = entry;
     return issues.length === 0
@@ -434,13 +373,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     store: new RunStore(workspaceDir),
     git,
     env,
-    hostFor: (spec) => {
-      if (!isSubscription(spec.provider)) return chatModelHost(options.chatModelFactory(spec));
-      const host = options.hosts?.[spec.provider];
-      if (!host) throw new Error(`Provider "${spec.provider}" is not available`);
-      return host;
-    },
-    pricing: options.pricing,
+    catalog,
     telemetry: new Telemetry(options.tracerProvider),
     // A Run starts the servers itself and checks their tools then, so validation here does not start them too.
     workflow: (id) => workflowEntry(id, true),
@@ -455,7 +388,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     workspaceDir,
     inventory,
     workflows,
-    providers,
+    providers: (opts) => catalog.list(opts),
     createWorkflow: async (name) => withInventory(await createWorkflow(workspaceDir, name)),
     saveWorkflow: async (id, doc) => withInventory(await saveWorkflow(workspaceDir, id, doc)),
     deleteWorkflow: (id) => deleteWorkflow(workspaceDir, id),

@@ -84,7 +84,7 @@ A **Workflow** that uses `claude-code` or `copilot` then fails validation with t
 
 - The editor reads the Provider list once when it opens and again when the window regains focus, so signing in or adding a key elsewhere shows up. One list is shared by every Step and Judge field.
 - The server caches the list (and each subscription sign-in check) for about 30 seconds. The Refresh button asks for `/api/providers?fresh=1`, which skips that cache, and updates every field.
-- A model list that can't be fetched within 5 seconds leaves the name as free text, with a short status line. The Provider stays usable.
+- An API Provider's model list that can't be fetched within 5 seconds leaves the name as free text, with a short status line. The Provider stays usable. A Subscription Provider reports its sign-in and its models in one check (`status()`); if that check fails or takes too long, the Provider is shown as not usable, and if it only fails to list models, the name is typed.
 - Switching to a Provider with no list (`azure-openai`, or a failed call) clears the name, and validation flags it until one is typed.
 - A Provider a Step already names but that can't be used stays selectable, labelled "current, unavailable" with the reason.
 - Not verified: the real Anthropic, OpenAI and Ollama list calls (tests use fakes; no keys were used).
