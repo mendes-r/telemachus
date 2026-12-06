@@ -94,19 +94,23 @@ function Question({ step, question, actions }: { step: string; question: string;
     <section aria-label="Waiting for the Operator" className="run-panel-waiting">
       <h3>Waiting for the Operator: {step}</h3>
       <p>{question}</p>
-      <input
-        type="text"
+      <textarea
         aria-label="Answer"
-        placeholder="Your answer"
+        placeholder="Your answer (Shift+Enter for a new line)"
+        rows={5}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && text.trim() !== "") send();
+          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          if (text.trim() !== "") send();
         }}
       />
-      <button type="button" onClick={send} disabled={text.trim() === ""}>
-        Send answer
-      </button>
+      <div className="run-panel-actions">
+        <button type="button" onClick={send} disabled={text.trim() === ""}>
+          Send answer
+        </button>
+      </div>
     </section>
   );
 }
@@ -118,23 +122,25 @@ function Approval({ step, output, actions }: { step: string; output: string; act
     <section aria-label="Pending approval" className="run-panel-waiting">
       <h3>Pending approval: {step}</h3>
       <pre aria-label={`Output awaiting approval from ${step}`}>{output}</pre>
-      <input
-        type="text"
+      <textarea
         aria-label="Comment (required to reject)"
         placeholder="Comment (required to reject)"
+        rows={4}
         value={comment}
         onChange={(e) => setComment(e.target.value)}
       />
-      <button type="button" onClick={() => void actions.approve().then((ok) => ok && setComment(""))}>
-        Approve
-      </button>
-      <button
-        type="button"
-        onClick={() => void actions.reject(comment).then((ok) => ok && setComment(""))}
-        disabled={comment.trim() === ""}
-      >
-        Reject
-      </button>
+      <div className="run-panel-actions">
+        <button type="button" onClick={() => void actions.approve().then((ok) => ok && setComment(""))}>
+          Approve
+        </button>
+        <button
+          type="button"
+          onClick={() => void actions.reject(comment).then((ok) => ok && setComment(""))}
+          disabled={comment.trim() === ""}
+        >
+          Reject
+        </button>
+      </div>
     </section>
   );
 }

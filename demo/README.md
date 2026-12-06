@@ -12,5 +12,5 @@ They need Node 24+, and network access the first time. If the Inventory shows a 
 Try it:
 
 1. **Builder**: the Inventory lists `AGENTS.md`, the `changelog-source` and `release-style` skills, and both MCP servers with their tools. Open the _Release notes_ Workflow on the canvas: gather → draft → review (loops back to draft) → remember (behind an Operator-approval Guard) → publish.
-2. **Run**: pick _Release notes_, enter a version (`2.4.0`), optionally extra changes (`Add shell completions; Fix proxy support`), and start the Run.
+2. **Run**: pick _Release notes_ and press the green triangle beside its name. Enter a version (`2.4.0`), optionally extra changes (`Add shell completions; Fix proxy support`), and start the Run.
 3. Watch gather read the changelog, review reject the first draft (missing "Breaking changes"), the draft revise, then the Run pause. Approve it in the panel on the right (or reject with a comment), then see the release recorded in memory and the `RELEASE_NOTES.md` diff on the Run's own branch (under _Changes_ in the panel).

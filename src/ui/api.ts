@@ -121,6 +121,8 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       workflow: (id: string) => request<RunWorkflow>("GET", `/api/runs/${enc(id)}/workflow`),
       /** The unified diff of a finished Run's branch. Rejects with code `run-discarded` once the branch is discarded. */
       diff: async (id: string) => (await request<{ diff: string }>("GET", `/api/runs/${enc(id)}/diff`)).diff,
+      /** Takes a finished Run out of history, keeping its branch. */
+      remove: async (id: string) => void (await request("DELETE", `/api/runs/${enc(id)}`)),
       discard: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/discard`)),
       approve: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/approve`)),
       /** Rejects the Output with a comment, which the Step receives as feedback. */

@@ -48,13 +48,7 @@ export { createTracerProvider, langfuseExporterConfig } from "./telemetry.js";
 export { loadWorkspaceEnv, createChatModel } from "./providers.js";
 export { EngineError, type EngineErrorCode } from "./runs.js";
 export type { Measure, Measurements, ModelPrice, Pricing } from "./measurements.js";
-export type {
-  Performance,
-  RunPerformance,
-  StepPerformance,
-  VersionPerformance,
-  WorkflowPerformance,
-} from "./performance.js";
+export type { Performance, RunPerformance, StepPerformance } from "./performance.js";
 export { questionsOf } from "./runs.js";
 export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunRecord } from "./runs.js";
 export type { WorkflowEntry } from "./workflows.js";
@@ -142,6 +136,8 @@ export interface Engine {
   runDiff(id: string): Promise<string>;
   /** Removes a finished Run's worktree and branch. Telemachus never merges or pushes. */
   discardRun(id: string): Promise<void>;
+  /** Takes a finished Run out of history, keeping its branch. Throws EngineError if it is running or paused. */
+  deleteRun(id: string): Promise<void>;
   /** Paused Runs waiting for the Operator, with the Step Output to decide on. */
   pendingApprovals(): Promise<PendingApproval[]>;
   /** Approves the Output a paused Run waits on; the Run continues. Throws EngineError if the Run is not waiting for approval. */
@@ -433,6 +429,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     },
     runDiff: (id) => runs.diff(id),
     discardRun: (id) => runs.discard(id),
+    deleteRun: (id) => runs.delete(id),
     pendingApprovals: async () =>
       (await runs.list()).flatMap((r) =>
         r.status === "paused" && r.pendingApproval

@@ -6,18 +6,25 @@ import { approvalsLabel } from "./mode-toggle.js";
 import { PerformanceScreen } from "./performance.js";
 import { ProblemsPopup } from "./problems-popup.js";
 import { RunView } from "./run-view.js";
-import type { PendingApproval, WorkflowEntry } from "../engine/index.js";
+import type { PendingApproval, RunRecord, WorkflowEntry } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { api, errorMessage } from "./api.js";
+import { when } from "./format.js";
 import { useRuns, useWorkflows } from "./use-live-data.js";
 import { VersionBadge } from "./version-badge.js";
 
-function RunForm({ entry, onStarted }: { entry: WorkflowEntry; onStarted: (id: string) => void }) {
-  const decls = entry.workflow?.inputs ?? [];
+/**
+ * The green triangle beside the Workflow's name. It starts the Run at once, or first asks, under the name, for the Run
+ * Inputs the Workflow declares.
+ */
+function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) => void) {
+  const decls = entry?.workflow?.inputs ?? [];
+  const [asking, setAsking] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [error, setError] = useState<string | null>(null);
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  const open = !!entry && asking === entry.id;
+
+  async function start() {
     const inputs: Record<string, unknown> = {};
     for (const d of decls) {
       const v = values[d.name];
@@ -25,38 +32,143 @@ function RunForm({ entry, onStarted }: { entry: WorkflowEntry; onStarted: (id: s
       else if (v !== undefined && v !== "") inputs[d.name] = d.type === "number" ? Number(v) : v;
     }
     try {
-      const { id } = await api.runs.start(entry.id, inputs);
+      const { id } = await api.runs.start(entry!.id, inputs);
+      setAsking(null);
       setError(null);
       onStarted(id);
     } catch (e) {
       setError(errorMessage(e));
     }
   }
-  return (
-    <form onSubmit={submit} aria-label="Run Inputs">
-      <h3>{entry.workflow?.name}</h3>
-      {decls.map((d) => (
-        <p key={d.name}>
-          <label>
-            {d.name}
-            {d.required ? " *" : ""}{" "}
-            {d.type === "boolean" ? (
-              <input type="checkbox" onChange={(e) => setValues({ ...values, [d.name]: e.target.checked })} />
-            ) : (
-              <input
-                type={d.type === "number" ? "number" : "text"}
-                step="any"
-                required={d.required}
-                onChange={(e) => setValues({ ...values, [d.name]: e.target.value })}
-              />
-            )}
-          </label>
-          {d.description && <small> {d.description}</small>}
-        </p>
-      ))}
+
+  function press() {
+    setError(null);
+    if (decls.length === 0) return void start();
+    setValues({});
+    setAsking(open ? null : entry!.id);
+  }
+
+  const form = (open || error) && (
+    <div className="start-popup" onKeyDown={(e) => e.key === "Escape" && setAsking(null)}>
+      {open && (
+        <form
+          aria-label="Run Inputs"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void start();
+          }}
+        >
+          {decls.map((d, i) => (
+            <label key={d.name}>
+              <span>
+                {d.name}
+                {d.required ? " *" : ""}
+              </span>
+              {d.type === "boolean" ? (
+                <input
+                  type="checkbox"
+                  autoFocus={i === 0}
+                  onChange={(e) => setValues({ ...values, [d.name]: e.target.checked })}
+                />
+              ) : (
+                <input
+                  type={d.type === "number" ? "number" : "text"}
+                  step="any"
+                  autoFocus={i === 0}
+                  required={d.required}
+                  onChange={(e) => setValues({ ...values, [d.name]: e.target.value })}
+                />
+              )}
+              {d.description && <small>{d.description}</small>}
+            </label>
+          ))}
+          <button type="submit">Start Run</button>
+        </form>
+      )}
       {error && <p role="alert">{error}</p>}
-      <button type="submit">Start Run</button>
-    </form>
+    </div>
+  );
+  return { press, form };
+}
+
+/** The Run history, with a way to take a finished Run out of it. */
+function History({
+  runs,
+  onOpen,
+  onDeleted,
+}: {
+  runs: RunRecord[];
+  onOpen: (id: string) => void;
+  onDeleted: (id: string) => void;
+}) {
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  async function remove(id: string) {
+    try {
+      await api.runs.remove(id);
+      setError(null);
+      onDeleted(id);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+    setConfirming(null);
+  }
+  return (
+    <section aria-label="Run history">
+      <h3>Run history</h3>
+      {runs.length === 0 && <p>No Runs yet.</p>}
+      {error && <p role="alert">{error}</p>}
+      <ul className="run-history">
+        {runs.map((r) => (
+          <li key={r.id}>
+            <div className="run-history-row">
+              <button type="button" className="run-history-open" onClick={() => onOpen(r.id)}>
+                <strong>{r.workflowName}</strong>
+                <small>
+                  {when(r.startedAt)} · {r.status}
+                </small>
+              </button>
+              {r.status !== "running" && r.status !== "paused" && (
+                <button
+                  type="button"
+                  className="icon-only run-history-delete"
+                  aria-label={`Delete ${r.workflowName} Run of ${when(r.startedAt)}`}
+                  title="Delete from history"
+                  onClick={() => setConfirming(r.id)}
+                >
+                  {DeleteIcon}
+                </button>
+              )}
+            </div>
+            <small>
+              <VersionBadge run={r} /> <code>{JSON.stringify(r.inputs)}</code>
+            </small>
+            {confirming === r.id && (
+              <div
+                className="run-history-confirm"
+                role="group"
+                aria-label="Confirm delete"
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape") return;
+                  e.preventDefault();
+                  setConfirming(null);
+                }}
+              >
+                <span>
+                  Delete this Run from history?{r.branch && !r.discarded ? ` Its branch ${r.branch} is kept.` : ""}
+                </span>
+                <button type="button" onClick={() => void remove(r.id)}>
+                  Delete
+                </button>
+                <button type="button" autoFocus onClick={() => setConfirming(null)}>
+                  Cancel
+                </button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -66,10 +178,12 @@ const svgIcon = (path: string) => (
   </svg>
 );
 const StartIcon = svgIcon("M7 4l13 8-13 8z");
+const WorkflowsIcon = svgIcon("M3 4h7v6H3zM14 14h7v6h-7zM10 7h7v7");
+const DeleteIcon = svgIcon("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13");
 const RunsIcon = svgIcon("M4 6h16M4 12h16M4 18h16");
 const PerformanceIcon = svgIcon("M4 20V10M10 20V4M16 20v-8M22 20H2");
 
-type RunBand = "start" | "runs" | "performance";
+type RunBand = "workflows" | "runs" | "performance";
 
 /** Run mode: start Runs, follow them, and read Performance, in the same dock as Builder mode. */
 export function RunMode({
@@ -94,31 +208,33 @@ export function RunMode({
   const entry = workflows.find((w) => w.id === selected);
   const shown = entry?.workflow && withLayout(entry.workflow, entry.id === openWorkflowId ? openLayout : undefined);
 
-  const startPanel = (
-    <>
+  const start = useStartRun(entry?.valid ? entry : undefined, (id) => {
+    open(id, true);
+    setBand(null);
+  });
+
+  const workflowsPanel = (
+    <div className="workflow-list">
       {workflows.length === 0 && <p>No Workflows found under .telemachus/workflows.</p>}
       <ul>
         {workflows.map((w) => (
           <li key={w.id}>
             {/* A Workflow with problems is listed and shown too, so the Operator sees what to fix; it just can't start. */}
-            <button aria-current={w.id === selected} onClick={() => setSelected(w.id)}>
+            <button
+              aria-current={w.id === selected}
+              onClick={() => {
+                setSelected(w.id);
+                // Back to the Workflow itself, where its start button is.
+                setOpened(null);
+              }}
+            >
               {w.workflow?.name ?? w.id}
               {!w.valid && <small> (can't run yet)</small>}
             </button>
           </li>
         ))}
       </ul>
-      {entry?.valid && (
-        <RunForm
-          key={entry.id}
-          entry={entry}
-          onStarted={(id) => {
-            open(id, true);
-            setBand(null);
-          }}
-        />
-      )}
-    </>
+    </div>
   );
 
   const runsPanel = (
@@ -136,20 +252,7 @@ export function RunMode({
           ))}
         </ul>
       </section>
-      <section aria-label="Run history">
-        <h3>Run history</h3>
-        {history.length === 0 && <p>No Runs yet.</p>}
-        <ul>
-          {history.map((r) => (
-            <li key={r.id}>
-              <button onClick={() => openExisting(r.id)}>
-                {r.workflowName} {r.startedAt} {r.status}
-              </button>{" "}
-              <VersionBadge run={r} /> <code>{JSON.stringify(r.inputs)}</code>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <History runs={history} onOpen={openExisting} onDeleted={(id) => setOpened((o) => (o?.id === id ? null : o))} />
     </>
   );
 
@@ -157,7 +260,7 @@ export function RunMode({
     <div className="dock-layout">
       <Dock
         bands={[
-          { id: "start", label: "Start Run", icon: StartIcon, panel: startPanel },
+          { id: "workflows", label: "Workflows", icon: WorkflowsIcon, panel: workflowsPanel },
           {
             id: "runs",
             label: "Runs",
@@ -170,7 +273,7 @@ export function RunMode({
             id: "performance",
             label: "Performance",
             icon: PerformanceIcon,
-            panel: <PerformanceScreen />,
+            panel: <PerformanceScreen runId={opened?.id ?? null} />,
           },
         ]}
         openId={band}
@@ -200,9 +303,10 @@ export function RunMode({
             )}
             <ActionBar label="Run actions" title={shown?.name}>
               {entry?.valid ? (
-                <ActionCircle className="start" label="Run inputs" icon={StartIcon} onClick={() => setBand("start")} />
+                <ActionCircle className="start" label="Start Run" icon={StartIcon} onClick={start.press} />
               ) : null}
             </ActionBar>
+            {start.form}
           </section>
         )}
       </div>

@@ -1,18 +1,9 @@
-import { useState } from "react";
-import type {
-  Measure,
-  RunPerformance,
-  StepPerformance,
-  VersionPerformance,
-  WorkflowPerformance,
-} from "../engine/index.js";
+import type { Measure } from "../engine/index.js";
 import { compact, cost, duration, num, when } from "./format.js";
+import { runDetails, type RunModel } from "./run-model.js";
 import { usePerformance } from "./use-live-data.js";
-
-const mean = (scores: StepPerformance["scores"]) => {
-  const ok = scores.flatMap((s) => (s.score === undefined ? [] : [s.score]));
-  return ok.length ? (ok.reduce((a, b) => a + b, 0) / ok.length).toFixed(2) : "-";
-};
+import { useRun } from "./use-run.js";
+import { VersionBadge } from "./version-badge.js";
 
 function TraceLink({ href }: { href?: string }) {
   return href ? (
@@ -23,9 +14,9 @@ function TraceLink({ href }: { href?: string }) {
 }
 
 /** Named figures, side by side and wrapping: the name small above the value. */
-function Figures({ figures }: { figures: [string, string | number][] }) {
+function Figures({ figures, large }: { figures: [string, string][]; large?: boolean }) {
   return (
-    <dl className="perf-figures">
+    <dl className={large ? "perf-figures large" : "perf-figures"}>
       {figures.map(([name, value]) => (
         <div key={name}>
           <dt>{name}</dt>
@@ -43,155 +34,90 @@ const headline = (m: Measure): [string, string][] => [
 ];
 
 /** The figures one only looks for when something stands out. */
-const detail = (m: Measure): [string, string | number][] => [
+const detail = (m: Measure): [string, string][] => [
   ["Turns", num(m.turns)],
   ["Attempts", num(m.attempts)],
   ...(m.questions ? ([["Questions", num(m.questions)]] as [string, string][]) : []),
   ...(m.waitedMs ? ([["Waited for you", duration(m.waitedMs)]] as [string, string][]) : []),
 ];
 
-function RunCard({ run }: { run: RunPerformance }) {
-  const [open, setOpen] = useState(false);
+/** Each measured Step, with a bar for its share of the Run's time: where the time went is seen without reading. */
+function Steps({
+  model,
+  total,
+  links,
+}: {
+  model: RunModel;
+  total: Measure;
+  links: Record<string, string | undefined>;
+}) {
+  const ids = [...new Set(runDetails(model, null).measured.map((e) => e.step))];
   return (
-    <li className="perf-card">
-      <div className="perf-card-head">
-        <strong>{run.workflowName}</strong>
-        <span className="perf-status" data-status={run.status}>
-          {run.status}
-        </span>
-      </div>
-      <small>
-        {when(run.startedAt)} · {run.draft ? "Draft" : (run.workflowVersion ?? "-").slice(0, 7)}
-      </small>
-      <Figures figures={headline(run.total)} />
-      <div className="perf-card-actions">
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? "Hide Steps" : "Steps"}
-        </button>
-        <TraceLink href={run.traceUrl} />
-      </div>
-      {open && (
-        <ul className="perf-steps" aria-label={`Steps of Run ${run.runId}`}>
-          {Object.entries(run.steps).map(([id, s]) => (
-            <li key={id}>
-              <strong>{id}</strong> <TraceLink href={s.traceUrl} />
-              <Figures
-                figures={[
-                  ...headline(s),
-                  ...detail(s),
-                  ...(s.scores.length ? ([["Eval score", mean(s.scores)]] as [string, string][]) : []),
-                ]}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-    </li>
-  );
-}
-
-/** One Workflow's Versions side by side, newest first: the comparison is the point, so it stays a table. */
-function Versions({ workflow }: { workflow: WorkflowPerformance }) {
-  const { versions } = workflow;
-  const stepIds = [...new Set(versions.flatMap((v) => Object.keys(v.steps)))];
-  const rows: [string, (v: VersionPerformance) => string][] = [
-    ["Cost", (v) => cost(v.mean)],
-    ["Time", (v) => duration(v.mean.latencyMs)],
-    ["Tokens in", (v) => compact(v.mean.inputTokens)],
-    ["Tokens out", (v) => compact(v.mean.outputTokens)],
-    ["Turns", (v) => num(v.mean.turns)],
-    ["Attempts", (v) => num(v.mean.attempts)],
-    ["Questions", (v) => num(v.mean.questions)],
-    ["Waited for you", (v) => duration(v.mean.waitedMs)],
-    ...stepIds.flatMap((id): [string, (v: VersionPerformance) => string][] => [
-      [`${id}: cost`, (v) => (v.steps[id] ? cost(v.steps[id]) : "-")],
-      ...[...new Set(versions.flatMap((v) => Object.keys(v.steps[id]?.scores ?? {})))].map(
-        (evalId): [string, (v: VersionPerformance) => string] => [
-          `${id}: ${evalId} score`,
-          (v) => v.steps[id]?.scores[evalId]?.toFixed(2) ?? "-",
-        ],
-      ),
-    ]),
-  ];
-  return (
-    <div className="perf-scroll">
-      <table aria-label={`Versions of ${workflow.workflowName}`}>
-        <caption>{workflow.workflowName}</caption>
-        <thead>
-          <tr>
-            <td />
-            {versions.map((v) => (
-              <th key={v.version}>
-                <code>{v.version.slice(0, 7)}</code>
-                <small>
-                  {v.runCount} {v.runCount === 1 ? "Run" : "Runs"}
-                </small>
-              </th>
+    <ul className="perf-steps" aria-label="Step figures">
+      {ids.map((id) => {
+        const { total: m, scores } = runDetails(model, id);
+        return (
+          <li key={id}>
+            <div className="perf-step-head">
+              <strong>{id}</strong>
+              <TraceLink href={links[id]} />
+            </div>
+            <div className="perf-share" title="Share of the Run's time">
+              <span style={{ width: `${total.latencyMs ? (100 * m.latencyMs) / total.latencyMs : 0}%` }} />
+            </div>
+            <Figures figures={[...headline(m), ...detail(m)]} />
+            {scores.map((s) => (
+              <p key={s.result.id} className="perf-score">
+                {s.result.id}: <strong>{s.result.score ?? (s.result.limited ? "limit reached" : "error")}</strong>
+                <small>{s.result.error ?? s.result.reason}</small>
+              </p>
             ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(([name, value]) => (
-            <tr key={name}>
-              <th scope="row">{name}</th>
-              {versions.map((v) => (
-                <td key={v.version}>{value(v)}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
-/** Run mode's Performance band. Reads only /api/performance, which reads only the Run store. */
-export function PerformanceScreen() {
-  // Fetched again whenever a Run changes: the figures come only from the Run store.
-  const data = usePerformance();
-  if (!data) return <p>Loading performance...</p>;
+/** The figures of one Run, kept up to date from its own events as each Step finishes. */
+function CurrentRun({ runId }: { runId: string }) {
+  const { model, run } = useRun(runId);
+  // Only the Langfuse links come from the Run store's figures; they exist once the Run is saved.
+  const stored = usePerformance()?.runs.find((r) => r.runId === runId);
+  const { total, measured } = runDetails(model, null);
   return (
     <div className="performance">
-      <h3>Runs</h3>
-      {data.runs.length === 0 ? (
-        <p>No Runs yet.</p>
-      ) : (
-        <ul className="perf-runs" aria-label="Run performance">
-          {data.runs.map((r) => (
-            <RunCard key={r.runId} run={r} />
-          ))}
-        </ul>
+      <div className="perf-head">
+        <strong>{run?.workflowName}</strong>
+        <span className="perf-status" data-status={model.status}>
+          {model.status}
+        </span>
+      </div>
+      {run && (
+        <small>
+          {when(run.startedAt)} · <VersionBadge run={run} /> <TraceLink href={stored?.traceUrl} />
+        </small>
       )}
-
-      <h3>Workflow Versions</h3>
-      <p>
-        <small>Average per succeeded Run. Draft Runs are left out.</small>
-      </p>
-      {data.workflows.length === 0 && <p>No committed Workflow Versions have run yet.</p>}
-      {data.workflows.map((wf) => (
-        <Versions key={wf.workflowId} workflow={wf} />
-      ))}
-
-      <h3>Approval Guards</h3>
-      {data.guards.length === 0 ? (
-        <p>No approval decisions yet.</p>
+      {measured.length === 0 ? (
+        <p>Figures appear as each Step finishes.</p>
       ) : (
-        <ul className="perf-runs" aria-label="Approval Guard rejections">
-          {data.guards.map((g) => (
-            <li className="perf-card" key={`${g.workflowId}/${g.step}`}>
-              <strong>{g.workflowName}</strong>
-              <small>after Step {g.step}</small>
-              <Figures
-                figures={[
-                  ["Approved", g.approved],
-                  ["Rejected", g.rejected],
-                  ["Rejection rate", `${Math.round(g.rejectionRate * 100)}%`],
-                ]}
-              />
-            </li>
-          ))}
-        </ul>
+        <>
+          <Figures large figures={headline(total)} />
+          <Figures figures={detail(total)} />
+          <h3>Steps</h3>
+          <Steps
+            model={model}
+            total={total}
+            links={Object.fromEntries(Object.entries(stored?.steps ?? {}).map(([id, s]) => [id, s.traceUrl]))}
+          />
+        </>
       )}
     </div>
   );
+}
+
+/** Run mode's Performance band: the figures of the Run that is open. */
+export function PerformanceScreen({ runId }: { runId: string | null }) {
+  if (!runId) return <p>Start a Run, or open one from Runs, to see its figures.</p>;
+  return <CurrentRun key={runId} runId={runId} />;
 }

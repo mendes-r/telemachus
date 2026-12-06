@@ -711,7 +711,7 @@ button.remove:focus-visible {
   --neon: #39ff14;
 }
 :root[data-mode="run"] .action-bar .action-circle.start,
-:root[data-mode="run"] .dock-panel form[aria-label="Run Inputs"] button[type="submit"] {
+:root[data-mode="run"] .start-popup button[type="submit"] {
   background: var(--neon);
   border-color: var(--neon);
   color: #04200a;
@@ -986,15 +986,14 @@ input[type="radio"] {
   white-space: nowrap;
 }
 /*
- * The open Workflow's problems: top left, under its name, in fluorescent red over a see-through tint so the canvas
- * still shows behind it. Builder mode's white background needs a deeper red for the text to stay readable.
+ * The open Workflow's problems: top right, in red over a see-through tint so the canvas still shows behind it. Builder mode's white background needs a deeper red for the text to stay readable.
  */
 .problems-popup {
-  --problem-glow: #ff1744;
+  --problem-line: #ff1744;
   --problem-text: #d5002f;
   position: absolute;
-  top: calc(var(--dock-head) + 8px);
-  left: 15px;
+  top: 8px;
+  right: 15px;
   z-index: 6;
   max-width: min(480px, calc(100% - 30px));
   max-height: 45vh;
@@ -1004,10 +1003,7 @@ input[type="radio"] {
   color: var(--problem-text);
   background: rgb(255 23 68 / 0.08);
   backdrop-filter: blur(2px);
-  border: 2px solid var(--problem-glow);
-  box-shadow:
-    0 0 10px rgb(255 23 68 / 0.6),
-    inset 0 0 8px rgb(255 23 68 / 0.25);
+  border: 2px solid var(--problem-line);
   font-size: 14px;
 }
 :root[data-mode="run"] .problems-popup {
@@ -1029,7 +1025,7 @@ input[type="radio"] {
 .dock-content .problems-popup button {
   color: inherit;
   background: transparent;
-  border: 1px solid var(--problem-glow);
+  border: 1px solid var(--problem-line);
   border-radius: 0;
   font: inherit;
 }
@@ -1283,35 +1279,34 @@ input[type="radio"] {
   margin: 0;
   white-space: pre-wrap;
 }
-.run-panel-waiting input {
-  min-width: 0;
+.run-panel-waiting textarea {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+}
+.run-panel-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+.run-panel-actions button {
+  min-height: 0;
+  padding: 0.15rem 0.6rem;
+  font-size: 0.75rem;
 }
 
-/* Performance band: a card per Run, read top to bottom, in the same width as the other bands. */
-.performance h3 {
-  margin: 1.25rem 0 0.5rem;
-}
-.performance h3:first-child {
-  margin-top: 0;
-}
+/* Performance band: the open Run, its totals first and then each Step. */
 .performance small {
   display: block;
   color: var(--text-secondary);
 }
-.perf-runs,
-.perf-steps {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.performance h3 {
+  margin: 1rem 0 0.5rem;
 }
-.perf-card {
-  padding: 0.6rem 0.75rem;
-  margin-bottom: 0.5rem;
-  border: 1px solid var(--line);
-  background: var(--work-area);
-  color: var(--text);
-}
-.perf-card-head {
+.perf-head,
+.perf-step-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -1348,39 +1343,104 @@ input[type="radio"] {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.perf-card-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
+.perf-figures.large {
+  margin-top: 1rem;
+}
+.perf-figures.large dd {
+  font-size: 1.25rem;
+}
+.perf-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .perf-steps li {
-  margin-top: 0.5rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--frame-muted);
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
 }
-.perf-scroll {
-  overflow-x: auto;
-  margin-bottom: 0.75rem;
+.perf-share {
+  height: 4px;
+  margin-top: 0.35rem;
+  background: var(--frame-muted);
 }
-.perf-scroll table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.85rem;
-  font-variant-numeric: tabular-nums;
+.perf-share span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
 }
-.perf-scroll caption {
+.perf-score {
+  margin: 0.25rem 0;
+}
+
+/* Run Inputs, asked under the Workflow's name when its start button is pressed. */
+.start-popup {
+  position: absolute;
+  top: var(--dock-head);
+  left: 15px;
+  z-index: 6;
+  box-sizing: border-box;
+  width: 280px;
+  max-height: 70vh;
+  overflow: auto;
+  padding: 0.75rem;
+  background: var(--frame);
+  color: var(--on-frame);
+  border: 1px solid var(--line);
+}
+.start-popup form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.start-popup label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.start-popup button {
+  align-self: flex-end;
+}
+
+.run-history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.run-history li {
+  margin-bottom: 0.5rem;
+}
+.run-history-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.run-history .run-history-open {
+  flex: 1;
+  min-width: 0;
   text-align: left;
-  font-weight: 700;
 }
-.perf-scroll th,
-.perf-scroll td {
-  padding: 0.25rem 0.5rem 0.25rem 0;
-  border-bottom: 1px solid var(--frame-muted);
-  text-align: right;
-  white-space: nowrap;
-}
-.perf-scroll tbody th {
-  text-align: left;
+.run-history-open small {
+  display: block;
   font-weight: 400;
-  white-space: normal;
+}
+.run-history .run-history-delete {
+  flex-shrink: 0;
+  background: transparent;
+  color: var(--on-frame);
+  border: 1px solid var(--line);
+}
+.run-history .run-history-delete svg {
+  width: 16px;
+  height: 16px;
+}
+.run-history-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  padding: 0.35rem 0;
+  overflow-wrap: anywhere;
+}
+.run-history-confirm span {
+  flex-basis: 100%;
 }

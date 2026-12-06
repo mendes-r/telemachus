@@ -11,6 +11,13 @@ async function openWorkflow(page: Page, name: string) {
   await page.getByRole("group", { name: "Workflows" }).getByRole("button", { name, exact: true }).click();
 }
 
+/** In Run mode: picks a Workflow without Run Inputs in the Workflows band and starts it from beside its name. */
+async function startRun(page: Page, name: string) {
+  await page.getByRole("button", { name: "Workflows", exact: true }).click();
+  await page.getByRole("region", { name: "Workflows panel" }).getByRole("button", { name }).click();
+  await page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Start Run" }).click();
+}
+
 test("the app starts with the Workflows band open, a blank canvas, and Run mode off until a Workflow is open", async ({
   page,
 }) => {
@@ -233,9 +240,7 @@ test("a Run paused because a Step ran out of attempts has nothing to approve and
   await page.goto("/");
   await openWorkflow(page, "Approved");
   await page.getByRole("button", { name: "Run", exact: true }).click();
-  await page.getByRole("button", { name: "Start Run", exact: true }).click();
-  await page.getByRole("button", { name: "Stuck" }).click();
-  await page.getByRole("form", { name: "Run Inputs" }).getByRole("button", { name: "Start Run" }).click();
+  await startRun(page, "Stuck");
 
   await expect(page.getByText(/Paused at a:/)).toBeVisible();
   await expect(page.getByRole("region", { name: "Pending approval" })).toHaveCount(0);
@@ -252,9 +257,7 @@ test("a Run pauses at an approval Guard and completes after approval", async ({ 
   await page.goto("/");
   await openWorkflow(page, "Approved");
   await page.getByRole("button", { name: "Run", exact: true }).click();
-  await page.getByRole("button", { name: "Start Run", exact: true }).click();
-  await page.getByRole("button", { name: "Approved" }).click();
-  await page.getByRole("form", { name: "Run Inputs" }).getByRole("button", { name: "Start Run" }).click();
+  await startRun(page, "Approved");
 
   const panel = page.getByRole("region", { name: "Pending approval" });
   await expect(panel).toBeVisible();
@@ -277,7 +280,7 @@ test("Run mode lists a Workflow that appears on disk, without switching modes", 
   await page.goto("/");
   await openWorkflow(page, "Approved");
   await page.getByRole("button", { name: "Run", exact: true }).click();
-  await page.getByRole("button", { name: "Start Run", exact: true }).click();
+  await page.getByRole("button", { name: "Workflows", exact: true }).click();
   await expect(page.getByRole("button", { name: "Approved" })).toBeVisible();
 
   writeFileSync(
@@ -403,7 +406,7 @@ test("the canvas controls stay put across modes, and the Workflow's buttons sit 
   expect(Math.abs(save.y + save.height / 2 - (title.y + title.height / 2))).toBeLessThan(2);
 
   await page.getByRole("button", { name: "Run", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Run inputs" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start Run" })).toBeVisible();
   expect(await zoom.boundingBox()).toEqual(start);
   await expect.poll(() => node.boundingBox()).toEqual(drawn);
 });
@@ -412,9 +415,7 @@ test("a Run paused by a subscription limit can be resumed", async ({ page }) => 
   await page.goto("/");
   await openWorkflow(page, "Approved");
   await page.getByRole("button", { name: "Run", exact: true }).click();
-  await page.getByRole("button", { name: "Start Run", exact: true }).click();
-  await page.getByRole("button", { name: "Limited" }).click();
-  await page.getByRole("form", { name: "Run Inputs" }).getByRole("button", { name: "Start Run" }).click();
+  await startRun(page, "Limited");
 
   await expect(page.getByText(/Paused at only: Five-hour limit reached \(the limit resets .+\)/)).toBeVisible();
   const actions = page.getByRole("toolbar", { name: "Run actions" });
@@ -519,9 +520,7 @@ test("the Operator answers a Step's question from the Run view and the Run finis
   await page.goto("/");
   await openWorkflow(page, "Approved");
   await page.getByRole("button", { name: "Run", exact: true }).click();
-  await page.getByRole("button", { name: "Start Run", exact: true }).click();
-  await page.getByRole("button", { name: "Asking" }).click();
-  await page.getByRole("form", { name: "Run Inputs" }).getByRole("button", { name: "Start Run" }).click();
+  await startRun(page, "Asking");
 
   const waiting = page.getByRole("region", { name: "Waiting for the Operator" });
   await expect(waiting).toContainText("Which version should the notes name?");
@@ -582,9 +581,7 @@ test("the Run panel follows a Run, collapses finished Steps, hides until needed,
   await page.goto("/");
   await openWorkflow(page, "Approved");
   await page.getByRole("button", { name: "Run", exact: true }).click();
-  await page.getByRole("button", { name: "Start Run", exact: true }).click();
-  await page.getByRole("button", { name: "Panelled" }).click();
-  await page.getByRole("form", { name: "Run Inputs" }).getByRole("button", { name: "Start Run" }).click();
+  await startRun(page, "Panelled");
 
   const panel = page.getByRole("complementary", { name: "Run panel" });
   await expect(panel.getByText("Which tone?")).toBeVisible();
@@ -641,21 +638,61 @@ test("the Run panel follows a Run, collapses finished Steps, hides until needed,
   await expect(panel).toHaveCount(0);
 });
 
-test("the Run inputs button keeps its icon visible on hover, and the Performance band is as narrow as the others", async ({
-  page,
-}) => {
+test("the start button stays visible on hover, and the Performance band shows only the open Run", async ({ page }) => {
   await page.goto("/");
   await openWorkflow(page, "Approved");
   await page.getByRole("button", { name: "Run", exact: true }).click();
-  const start = page.getByRole("button", { name: "Run inputs" });
+  const start = page.getByRole("button", { name: "Start Run" });
   await start.hover();
   await expect(start).toHaveCSS("color", "rgb(57, 255, 20)");
   await expect(start).not.toHaveCSS("background-color", "rgb(57, 255, 20)");
 
-  await page.getByRole("button", { name: "Performance", exact: true }).click();
   const band = page.getByRole("region", { name: "Performance panel" });
-  await expect(band.getByRole("list", { name: "Run performance" })).toBeVisible();
+  await page.getByRole("button", { name: "Performance", exact: true }).click();
+  await expect(band).toContainText("Start a Run, or open one from Runs");
   expect((await band.boundingBox())!.width).toBeLessThan(340);
-  await band.getByRole("button", { name: "Steps" }).first().click();
-  await expect(band.getByText("Turns").first()).toBeVisible();
+
+  await startRun(page, "Panelled");
+  await page.getByRole("complementary", { name: "Run panel" }).getByLabel("Answer").fill("Short");
+  await page.getByRole("button", { name: "Send answer" }).click();
+  await page.getByRole("button", { name: "Performance", exact: true }).click();
+  const steps = band.getByRole("list", { name: "Step figures" });
+  await expect(steps).toContainText("outline");
+  await expect(steps).toContainText("write");
+  await expect(band).not.toContainText("Approved");
+});
+
+test("a Workflow with Run Inputs asks for them under its name before it starts", async ({ page }) => {
+  await page.goto("/");
+  await openWorkflow(page, "Approved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Workflows", exact: true }).click();
+  const band = page.getByRole("region", { name: "Workflows panel" });
+  await band.getByRole("button", { name: "Inputs" }).click();
+  await expect(page.getByRole("form", { name: "Run Inputs" })).toHaveCount(0);
+
+  await page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Start Run" }).click();
+  const form = page.getByRole("form", { name: "Run Inputs" });
+  await form.getByLabel("version").fill("2.4.0");
+  await form.getByRole("button", { name: "Start Run" }).click();
+  await expect(page.getByRole("complementary", { name: "Run panel" })).toBeVisible();
+});
+
+test("a finished Run can be deleted from history, after confirming", async ({ page }) => {
+  await page.goto("/");
+  await openWorkflow(page, "Approved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Runs", exact: true }).click();
+  const history = page.getByRole("region", { name: "Run history" });
+  const remove = history.getByRole("button", { name: /^Delete / });
+  const before = await remove.count();
+  expect(before).toBeGreaterThan(0);
+
+  await remove.first().click();
+  await history.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(remove).toHaveCount(before);
+
+  await remove.first().click();
+  await history.getByRole("group", { name: "Confirm delete" }).getByRole("button", { name: "Delete" }).click();
+  await expect(remove).toHaveCount(before - 1);
 });

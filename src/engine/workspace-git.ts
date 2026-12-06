@@ -76,6 +76,11 @@ export class WorkspaceGit {
     return git(this.workspaceDir, "diff", wt.baseCommit, wt.branch);
   }
 
+  /** Removes a Run's worktree, keeping its branch. Git refuses a worktree with changes that are not committed. */
+  async removeWorktree(wt: RunWorktree): Promise<void> {
+    await git(this.workspaceDir, "worktree", "remove", this.absolute(wt.worktree));
+  }
+
   async discard(wt: RunWorktree): Promise<void> {
     await git(this.workspaceDir, "worktree", "remove", "--force", this.absolute(wt.worktree));
     await git(this.workspaceDir, "branch", "-D", wt.branch);

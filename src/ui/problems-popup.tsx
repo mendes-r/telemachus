@@ -7,7 +7,7 @@ export interface PopupProblem {
 }
 
 /**
- * The open Workflow's problems, floating at the top left of the content area, under its name, where they can't be
+ * The open Workflow's problems, floating at the top right of the content area, where they can't be
  * missed. A Workflow with problems is saved but can't run, so this stays up until they are fixed; it can be folded to
  * a single line.
  */

@@ -56,6 +56,14 @@ steps:
 transitions:
   - { from: outline, to: write }
 `,
+  // Declares a Run Input, asked for before it starts.
+  ".telemachus/workflows/inputs.yaml": `
+name: Inputs
+inputs:
+  - { name: version, type: string, required: true }
+steps:
+  - { id: only, instruction: Release it., model: { provider: claude-code, name: m } }
+`,
   // Its subscription Provider reaches its limit once.
   ".telemachus/workflows/limited.yaml": `
 name: Limited
@@ -77,20 +85,26 @@ const asking = new FakeHost([
   { calls: [{ name: "ask_operator", args: { question: "Which version should the notes name?" } }] },
   { text: "Notes name the answer." },
 ]);
-const panelled = new FakeHost([
-  { text: "The outline." },
-  { calls: [{ name: "ask_operator", args: { question: "Which tone?" } }] },
-  { text: "Written plainly." },
-]);
+// One script per Run of the Panelled Workflow, and two tests run it.
+const panelled = new FakeHost(
+  Array.from({ length: 2 }, () => [
+    { text: "The outline." },
+    { calls: [{ name: "ask_operator", args: { question: "Which tone?" } }] },
+    { text: "Written plainly." },
+  ]).flat(),
+);
+const inputs = new FakeHost([{ text: "Released." }]);
 const startLimited = limited.startSession.bind(limited);
 const claudeCode = Object.assign(limited, {
   // The Asking Workflow gets its own script; every other Workflow runs on the limit script.
   startSession: (request: SessionRequest) =>
     request.systemPrompt.includes("Ask first.")
       ? asking.startSession(request)
-      : request.systemPrompt.includes("Panel ")
-        ? panelled.startSession(request)
-        : startLimited(request),
+      : request.systemPrompt.includes("Release it.")
+        ? inputs.startSession(request)
+        : request.systemPrompt.includes("Panel ")
+          ? panelled.startSession(request)
+          : startLimited(request),
   status: async () => ({
     models: [
       { id: "fake-opus", name: "Fake Opus" },

@@ -679,6 +679,21 @@ export class Runs {
     this.deps.changed?.();
   }
 
+  /**
+   * Takes a finished Run out of history. Its branch is kept, so nothing the Operator has yet to merge is lost:
+   * `discard` is what removes a branch. A worktree that can't be removed without losing changes is left in place.
+   */
+  async delete(id: string): Promise<void> {
+    const record = await this.get(id);
+    if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
+    if (this.live.has(id) || record.status === "running" || record.status === "paused")
+      throw new EngineError("run-active", `Run "${id}" is not finished: cancel it first`);
+    if (!record.discarded && record.branch && record.worktree && record.baseCommit)
+      await this.deps.git.removeWorktree(record as RunRecord & RunWorktree).catch(() => {});
+    await this.deps.store.delete(id);
+    this.deps.changed?.();
+  }
+
   async list(): Promise<RunRecord[]> {
     const stored = await this.deps.store.list();
     const liveRecords = [...this.live.values()].map((l) => l.record);
