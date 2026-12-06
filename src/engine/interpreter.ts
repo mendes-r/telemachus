@@ -14,15 +14,8 @@ import { isSpanContextValid, type Span } from "@opentelemetry/api";
 import type { Cost, Usage } from "./provider-catalog.js";
 import { createFileTools } from "./file-tools.js";
 import { createShellTool } from "./shell-tool.js";
-import {
-  LimitReachedError,
-  type HostAdapter,
-  type HostSession,
-  type HostTool,
-  type HostUsage,
-  type SessionRequest,
-  type ToolResult,
-} from "./host.js";
+import type { HostAdapter, HostUsage, ToolResult } from "./host.js";
+import { runTurns, type TurnTool } from "./turn-loop.js";
 import type { QuestionOutcome, RunEvent } from "./runs.js";
 import { runEvals } from "./scoring.js";
 import { fail, setTurns, setUsage, type Telemetry } from "./telemetry.js";
@@ -141,11 +134,6 @@ function outputSchema(step: Step, branches?: string[]) {
   };
 }
 
-/** One of a Step's tools: what the host is offered, and Telemachus's code that runs it. */
-interface StepTool extends HostTool {
-  run(args: unknown, callId?: string): Promise<ToolResult>;
-}
-
 /** The subscription limit that interrupted a Step. */
 export interface LimitHit {
   reason: string;
@@ -228,7 +216,7 @@ export async function runStep(
   const asking = { questions: 0, waitedMs: 0, waiting: 0, since: 0 };
 
   /** A declared MCP, file or shell tool: its call is traced and recorded. */
-  const declared = (t: StructuredToolInterface): StepTool => ({
+  const declared = (t: StructuredToolInterface): TurnTool => ({
     name: t.name,
     description: t.description,
     inputSchema: jsonSchemaOf(t.schema),
@@ -248,7 +236,7 @@ export async function runStep(
   });
 
   const loaded = new Set<string>();
-  const loadSkill: StepTool = {
+  const loadSkill: TurnTool = {
     name: "load_skill",
     description: "Load one of this Step's Available Skills by name.",
     inputSchema: jsonSchemaOf(z.object({ name: z.string() })),
@@ -269,7 +257,7 @@ export async function runStep(
     },
   };
 
-  const askTool: StepTool | undefined = ctx.askOperator && {
+  const askTool: TurnTool | undefined = ctx.askOperator && {
     name: ASK_OPERATOR_TOOL,
     description:
       "Ask the Operator a question and wait for the answer, which is returned as this tool's result. Takes no Turn while waiting.",
@@ -310,10 +298,9 @@ export async function runStep(
     },
   };
 
-  let extracted: string | undefined;
   // A JSON-output Step answers by calling `extract`, a tool whose arguments are the Output schema,
   // so it can use its declared tools first and its real token usage is reported like any other Step's.
-  const extractTool: StepTool | undefined =
+  const extractTool: TurnTool | undefined =
     step.output.type === "json"
       ? {
           name: EXTRACT_TOOL,
@@ -321,9 +308,9 @@ export async function runStep(
           inputSchema: outputSchema(step, ctx.branches) as Record<string, unknown>,
           endsStep: true,
           async run(args) {
-            extracted = JSON.stringify(args, null, 2);
-            emit({ type: "activity", step: step.id, text: extracted });
-            return { text: "Output received.", endsStep: true };
+            const output = JSON.stringify(args, null, 2);
+            emit({ type: "activity", step: step.id, text: output });
+            return { text: "Output received.", endsStep: true, output };
           },
         }
       : undefined;
@@ -338,111 +325,41 @@ export async function runStep(
   // `load_skill` answers even when not offered, so asking for a skill is always recorded as a refused skill.
   if (!byName.has(loadSkill.name)) byName.set(loadSkill.name, loadSkill);
 
-  const usage: Required<HostUsage> = { inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, credits: 0 };
   // A Turn is one model call and the tool calls it asked for. The Step has `maxTurns` of them to produce its Output.
-  const turnLimit = step.maxTurns === "unlimited" ? Infinity : step.maxTurns;
-  let turns = 0;
-  /** The host asked for a Turn past the limit. */
-  let exhausted = false;
-  const stop = new AbortController();
-  // The current Turn's chat span. It stays open for usage reported after the reply ended.
-  let chat: { span: Span; usage: HostUsage; replyEnd?: number } | undefined;
-  const closeChat = (error?: unknown) => {
-    if (!chat) return;
-    if (error) fail(chat.span, error);
-    setUsage(chat.span, chat.usage);
-    chat.span.end(chat.replyEnd);
-    chat = undefined;
-  };
-
-  const request: SessionRequest = {
-    model: step.model.name,
+  const run = await runTurns({
+    host,
+    model: step.model,
     systemPrompt: system,
-    tools: offered.map(({ name, description, inputSchema, endsStep }) => ({
-      name,
-      description,
-      inputSchema,
-      endsStep,
-    })),
+    opening,
+    tools: offered,
+    // `load_skill` answers even when not offered, so asking for a skill is always recorded as a refused skill.
+    unoffered: [loadSkill],
+    turnLimit: step.maxTurns === "unlimited" ? Infinity : step.maxTurns,
     cwd: ctx.cwd,
-    signal: ctx.signal ? AbortSignal.any([ctx.signal, stop.signal]) : stop.signal,
-    ...(turnLimit === Infinity ? {} : { turnLimit }),
-    async callTool(name, args, callId) {
-      // The graph stops waiting for a cancelled Run, but a host's loop would carry on without this check.
-      ctx.signal?.throwIfAborted();
-      if (extracted !== undefined || exhausted)
-        return { text: "This Step is over; no more tools can be run.", isError: true, endsStep: true };
-      const found = byName.get(name);
-      if (found) return found.run(args, callId);
-      // Enforcement lives here, not in the prompt: a tool the Step did not declare is never run.
-      const text = `Tool "${name}" is not available to this Step. Available tools: ${offered.map((t) => t.name).join(", ") || "none"}.`;
-      emit({ type: "tool-call", step: step.id, tool: name, args, result: text, refused: true });
-      return { text, isError: true };
+    signal: ctx.signal,
+    trace: ctx.trace,
+    emit(event) {
+      if (event.type === "turn") {
+        emit({ type: "turn", step: step.id, turn: event.turn });
+        if (ctx.trace) setTurns(ctx.trace.span, event.turn);
+      } else if (event.type === "text") emit({ type: "activity", step: step.id, text: event.delta });
+      else
+        emit({
+          type: "tool-call",
+          step: step.id,
+          tool: event.tool,
+          args: event.args,
+          result: event.result,
+          refused: true,
+        });
     },
-    turnStarted() {
-      ctx.signal?.throwIfAborted();
-      if (extracted !== undefined || turns >= turnLimit) {
-        exhausted ||= extracted === undefined;
-        stop.abort();
-        return false;
-      }
-      closeChat();
-      turns++;
-      emit({ type: "turn", step: step.id, turn: turns });
-      if (ctx.trace) {
-        setTurns(ctx.trace.span, turns);
-        const span = ctx.trace.telemetry.chatSpan(ctx.trace.span, step.model);
-        chat = { span, usage: { inputTokens: 0, outputTokens: 0 } };
-      }
-      return true;
-    },
-    replyEnded() {
-      if (chat) chat.replyEnd = Date.now();
-    },
-    text(delta) {
-      emit({ type: "activity", step: step.id, text: delta });
-    },
-    usage(spent) {
-      usage.estimatedCostUsd += spent.estimatedCostUsd ?? 0;
-      usage.credits += spent.credits ?? 0;
-      for (const total of [usage, chat?.usage]) {
-        if (!total) continue;
-        total.inputTokens += spent.inputTokens;
-        total.outputTokens += spent.outputTokens;
-      }
-    },
-  };
-
-  let output: string | undefined;
-  let session: HostSession | undefined;
-  try {
-    session = await host.startSession(request);
-    let prompts = opening;
-    while (output === undefined) {
-      const reply = await session.send(prompts);
-      ctx.signal?.throwIfAborted();
-      if (extracted !== undefined) output = extracted;
-      else if (exhausted) break;
-      else if (!extractTool) output = reply;
-      else if (turns >= turnLimit) break;
-      else prompts = [`Submit your final Output by calling the ${EXTRACT_TOOL} tool.`];
-    }
-    closeChat();
-  } catch (e) {
-    closeChat(e);
-    ctx.signal?.throwIfAborted();
-    // A host may fail its own session when told to stop; the Step's fate is already decided then.
-    if (extracted !== undefined) output = extracted;
-    else if (e instanceof LimitReachedError)
-      return { output: "", usage, turns, ...asking, limit: { reason: e.message, resetsAt: e.resetsAt } };
-    else if (!exhausted) throw e;
-  } finally {
-    await session?.close().catch(() => {});
-  }
+  });
+  const { usage, turns, limit } = run;
+  if (limit) return { output: "", usage, turns, ...asking, limit };
   // Still calling tools on the last Turn: a text Step has no Output, and a JSON Step never submitted one.
-  if (output === undefined)
+  if (run.output === undefined)
     throw new Error(`Step "${step.id}" used all ${step.maxTurns} Turns without producing its Output`);
-  return { output, usage, turns, ...asking };
+  return { output: run.output, usage, turns, ...asking };
 }
 
 /** What the Operator decides at an approval Guard; it is the value the paused Run resumes with. */
@@ -635,7 +552,12 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           step.evals,
           { instruction: step.instruction, output },
           deps.hostFor,
-          { cwd: deps.worktreeDir, signal: deps.signal },
+          {
+            cwd: deps.worktreeDir,
+            signal: deps.signal,
+            trace: { telemetry: deps.telemetry, span },
+            costOf: deps.costOf,
+          },
         );
         spent.inputTokens += judged.usage.inputTokens;
         spent.outputTokens += judged.usage.outputTokens;

@@ -1,0 +1,169 @@
+import type { Span } from "@opentelemetry/api";
+import {
+  LimitReachedError,
+  type HostAdapter,
+  type HostSession,
+  type HostTool,
+  type HostUsage,
+  type SessionRequest,
+  type ToolResult,
+} from "./host.js";
+import { fail, setUsage, type Telemetry } from "./telemetry.js";
+
+/** A tool the loop offers: what the host is told about it, and Telemachus's code that runs it. */
+export interface TurnTool extends HostTool {
+  /** A tool with `endsStep` returns the Output it ends the loop with. It is never passed on to the host. */
+  run(args: unknown, callId?: string): Promise<ToolResult & { output?: string }>;
+}
+
+/** What the loop reports as it goes. The caller turns these into Run events; a judge has none to report. */
+export type TurnEvent =
+  | { type: "turn"; turn: number }
+  | { type: "text"; delta: string }
+  | { type: "refused"; tool: string; args: unknown; result: string };
+
+export interface TurnsRequest {
+  host: HostAdapter;
+  /** The model, for the chat spans. */
+  model: { provider: string; name: string };
+  systemPrompt: string;
+  /** What the first `send` carries; empty when the unit has nothing to hand over beyond the system prompt. */
+  opening: string[];
+  /** The only tools the model is offered. A call to any other is refused. */
+  tools: TurnTool[];
+  /** Tools that answer when called although they are not offered: they record their own refusal. */
+  unoffered?: TurnTool[];
+  /** `Infinity` for unlimited. */
+  turnLimit: number;
+  cwd: string;
+  /** Aborted when the Run is cancelled: no further model or tool calls. */
+  signal?: AbortSignal;
+  /** Chat spans are opened under `span`. */
+  trace?: { telemetry: Telemetry; span: Span };
+  emit?(event: TurnEvent): void;
+}
+
+export interface TurnsResult {
+  /** Absent when the unit used all its Turns without one, or was interrupted by `limit`. */
+  output?: string;
+  /** Raw usage: callers get cost from the Provider catalog. */
+  usage: Required<HostUsage>;
+  turns: number;
+  /** The subscription limit that interrupted the unit. */
+  limit?: { reason: string; resetsAt?: string };
+}
+
+const SUBMIT_PROMPT = (tool: string) => `Submit your final Output by calling the ${tool} tool.`;
+const OVER: ToolResult = { text: "This Step is over; no more tools can be run.", isError: true, endsStep: true };
+
+/**
+ * The Turn loop of a Step or an Eval judge, and the only implementer of `SessionRequest`: dispatches tool calls,
+ * refuses what was not offered, counts Turns against the limit, totals usage and opens chat spans. A host only maps
+ * its SDK's events onto it.
+ */
+export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
+  const { turnLimit, signal, trace, emit } = req;
+  const byName = new Map([...(req.unoffered ?? []), ...req.tools].map((t) => [t.name, t]));
+  const ender = req.tools.find((t) => t.endsStep);
+  const usage: Required<HostUsage> = { inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, credits: 0 };
+  let turns = 0;
+  let ended: string | undefined;
+  /** The host asked for a Turn past the limit. */
+  let exhausted = false;
+  const stop = new AbortController();
+  // The current Turn's chat span. It stays open for usage reported after the reply ended.
+  let chat: { span: Span; usage: HostUsage; replyEnd?: number } | undefined;
+  const closeChat = (error?: unknown) => {
+    if (!chat) return;
+    if (error) fail(chat.span, error);
+    setUsage(chat.span, chat.usage);
+    chat.span.end(chat.replyEnd);
+    chat = undefined;
+  };
+
+  const request: SessionRequest = {
+    model: req.model.name,
+    systemPrompt: req.systemPrompt,
+    tools: req.tools.map(({ name, description, inputSchema, endsStep }) => ({
+      name,
+      description,
+      inputSchema,
+      endsStep,
+    })),
+    cwd: req.cwd,
+    signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal,
+    ...(turnLimit === Infinity ? {} : { turnLimit }),
+    async callTool(name, args, callId) {
+      // The graph stops waiting for a cancelled Run, but a host's loop would carry on without this check.
+      signal?.throwIfAborted();
+      if (ended !== undefined || exhausted) return OVER;
+      const found = byName.get(name);
+      if (found) {
+        const { output, ...result } = await found.run(args, callId);
+        if (result.endsStep && !result.isError && output !== undefined) ended = output;
+        return result;
+      }
+      // Enforcement lives here, not in the prompt: a tool that was not offered is never run.
+      const text = `Tool "${name}" is not available to this Step. Available tools: ${req.tools.map((t) => t.name).join(", ") || "none"}.`;
+      emit?.({ type: "refused", tool: name, args, result: text });
+      return { text, isError: true };
+    },
+    turnStarted() {
+      signal?.throwIfAborted();
+      if (ended !== undefined || turns >= turnLimit) {
+        exhausted ||= ended === undefined;
+        stop.abort();
+        return false;
+      }
+      closeChat();
+      turns++;
+      emit?.({ type: "turn", turn: turns });
+      if (trace)
+        chat = { span: trace.telemetry.chatSpan(trace.span, req.model), usage: { inputTokens: 0, outputTokens: 0 } };
+      return true;
+    },
+    replyEnded() {
+      if (chat) chat.replyEnd = Date.now();
+    },
+    text(delta) {
+      emit?.({ type: "text", delta });
+    },
+    usage(spent) {
+      usage.estimatedCostUsd += spent.estimatedCostUsd ?? 0;
+      usage.credits += spent.credits ?? 0;
+      for (const total of [usage, chat?.usage]) {
+        if (!total) continue;
+        total.inputTokens += spent.inputTokens;
+        total.outputTokens += spent.outputTokens;
+      }
+    },
+  };
+
+  let output: string | undefined;
+  let session: HostSession | undefined;
+  try {
+    session = await req.host.startSession(request);
+    let prompts = req.opening;
+    while (output === undefined) {
+      const reply = await session.send(prompts);
+      signal?.throwIfAborted();
+      if (ended !== undefined) output = ended;
+      else if (exhausted) break;
+      else if (!ender) output = reply;
+      else if (turns >= turnLimit) break;
+      else prompts = [SUBMIT_PROMPT(ender.name)];
+    }
+    closeChat();
+  } catch (e) {
+    closeChat(e);
+    signal?.throwIfAborted();
+    // A host may fail its own session when told to stop; the unit's fate is already decided then.
+    if (ended !== undefined) output = ended;
+    else if (e instanceof LimitReachedError)
+      return { usage, turns, limit: { reason: e.message, resetsAt: e.resetsAt } };
+    else if (!exhausted) throw e;
+  } finally {
+    await session?.close().catch(() => {});
+  }
+  return { ...(output !== undefined ? { output } : {}), usage, turns };
+}

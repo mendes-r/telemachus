@@ -19,10 +19,10 @@ No glossary change: the module is named after **Turn**. "Session" is avoided.
 
 **Blocked by:** 01
 
-**Status:** open
+**Status:** resolved
 
-- [ ] `runTurns` is the only implementer of `SessionRequest` in the engine. `runStep` and `runEvals` both call it.
-- [ ] `EvalResult` carries usage and cost per unit, shown for an API judge, a Claude Code judge and a Copilot judge with the fakes. Judges produce chat spans.
-- [ ] A judge that hits a subscription limit gives an **Eval** error with the limit's reason, and the **Run** carries on.
-- [ ] `test/engine/turn-loop.test.ts`, using `FakeHost`, covers the **Turn** limit, unlimited **Turns**, `extract` and the re-prompt, refusals, calls after the end, usage per unit, chat spans, and limit-to-value. The matching cases in `turn-limit.test.ts` go, leaving a couple of end-to-end **Run** cases.
-- [ ] `npm run check` passes.
+- [x] `runTurns` is the only implementer of `SessionRequest` in the engine. `runStep` and `runEvals` both call it.
+- [x] `EvalResult` carries usage and cost per unit, shown for an API judge, a Claude Code judge and a Copilot judge with the fakes. Judges produce chat spans.
+- [x] A judge that hits a subscription limit gives an **Eval** error with the limit's reason, and the **Run** carries on.
+- [x] `test/engine/turn-loop.test.ts`, using `FakeHost`, covers the **Turn** limit, unlimited **Turns**, `extract` and the re-prompt, refusals, calls after the end, usage per unit, chat spans, and limit-to-value. The matching cases in `turn-limit.test.ts` go, leaving a couple of end-to-end **Run** cases.
+- [x] `npm run check` passes.

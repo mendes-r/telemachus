@@ -255,8 +255,15 @@ describe("what stays in Telemachus on a subscription Provider", () => {
 describe("an Eval judged on a subscription Provider", () => {
   it("records its score", async () => {
     const yaml = step(`    evals:\n      - { id: tidy, type: judge, rubric: Is it tidy?, model: ${model} }\n`);
-    const { host, record } = await run(yaml, [{ text: "Done." }, { text: '{"score": 0.5, "reason": "Half."}' }]);
-    expect(record.scores.a).toEqual([{ id: "tidy", score: 0.5, reason: "Half." }]);
+    const { host, record } = await run(yaml, [
+      { text: "Done." },
+      { text: '{"score": 0.5, "reason": "Half."}', usage: { inputTokens: 9, outputTokens: 3, estimatedCostUsd: 0.25 } },
+    ]);
+    expect(record.scores.a).toMatchObject([{ id: "tidy", score: 0.5, reason: "Half." }]);
+    expect(record.scores.a[0]).toMatchObject({
+      usage: { inputTokens: 9, outputTokens: 3, estimatedCostUsd: 0.25 },
+      cost: { costUsd: 0, estimatedCostUsd: 0.25, credits: 0 },
+    });
     const judge = host.sessions[1];
     expect(judge.request.tools).toEqual([]);
     expect(judge.sent[0][0]).toContain("Is it tidy?");

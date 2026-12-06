@@ -144,11 +144,12 @@ steps:
       yaml,
     );
     expect(record.status).toBe("succeeded");
-    expect(record.scores.a).toEqual([{ id: "e", error: limit.reason, limited: true }]);
+    expect(record.scores.a).toMatchObject([{ id: "e", error: limit.reason, limited: true }]);
+    expect(record.scores.a[0]).toMatchObject({ usage: { inputTokens: 5, outputTokens: 2 }, turns: 1 });
     expect(record.events).toContainEqual({
       type: "step-scored",
       step: "a",
-      result: { id: "e", error: limit.reason, limited: true },
+      result: record.scores.a[0],
     });
     // The judge's tokens and Turn count towards the Step's Measure, even when it hit the limit.
     expect(record.measurements.steps.a).toMatchObject({ inputTokens: 15, outputTokens: 3, turns: 2 });
@@ -172,7 +173,8 @@ steps:
       ],
       yaml,
     );
-    expect(record.scores.a).toEqual([{ id: "e", score: 0.5, reason: "ok" }]);
+    expect(record.scores.a).toMatchObject([{ id: "e", score: 0.5, reason: "ok" }]);
+    expect(record.scores.a[0]).toMatchObject({ usage: { inputTokens: 7, outputTokens: 4 }, turns: 1 });
     expect(record.measurements.steps.a).toMatchObject({ inputTokens: 17, outputTokens: 5, turns: 2 });
     expect(record.measurements.total).toMatchObject({ inputTokens: 17, turns: 2 });
   });

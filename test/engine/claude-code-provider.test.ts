@@ -418,8 +418,18 @@ describe("Claude Code not signed in", () => {
 describe("an Eval judged by claude-code", () => {
   it("records its score", async () => {
     const yaml = step(`    evals:\n      - { id: tidy, type: judge, rubric: Is it tidy?, model: ${model} }\n`);
-    const { record, sessions } = await run(yaml, [says("Done."), says('{"score": 0.5, "reason": "Half."}')]);
-    expect(record.scores.a).toEqual([{ id: "tidy", score: 0.5, reason: "Half." }]);
+    const judge: FakeScript = async function* (claude) {
+      await claude.nextUser();
+      yield* reply({ text: '{"score": 0.5, "reason": "Half."}', usage: { input: 40, output: 6 } });
+      yield result({ input: 40, output: 6, cost: 0.5 });
+    };
+    const { record, sessions } = await run(yaml, [says("Done."), judge]);
+    expect(record.scores.a).toMatchObject([{ id: "tidy", score: 0.5, reason: "Half." }]);
+    expect(record.scores.a[0]).toMatchObject({
+      usage: { inputTokens: 40, outputTokens: 6 },
+      cost: { costUsd: 0, credits: 0 },
+    });
+    expect(record.scores.a[0].cost.estimatedCostUsd).toBeGreaterThan(0);
     expect(sessions[1].options.allowedTools).toEqual([]);
     expect(sessions[1].options.mcpServers).toEqual({});
   });

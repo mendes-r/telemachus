@@ -215,7 +215,17 @@ describe("runDetails", () => {
     { type: "activity", step: "b", text: "World" },
     { type: "attempt-failed", step: "b", attempt: 1, maxAttempts: 2, errors: ["bad"], output: "x" },
     { type: "step-measured", step: "b", measure: measure(2) },
-    { type: "step-scored", step: "b", result: { id: "tone", score: 0.5 } },
+    {
+      type: "step-scored",
+      step: "b",
+      result: {
+        id: "tone",
+        score: 0.5,
+        usage: { inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, credits: 0 },
+        turns: 0,
+        cost: { costUsd: 0, estimatedCostUsd: 0, credits: 0 },
+      },
+    },
     output("b", "B"),
     finished("succeeded"),
   ];

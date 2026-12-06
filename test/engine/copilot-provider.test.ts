@@ -312,8 +312,13 @@ describe("signing in to Copilot", () => {
 describe("an Eval judged on Copilot", () => {
   it("records its score", async () => {
     const yaml = step(`    evals:\n      - { id: tidy, type: judge, rubric: Is it tidy?, model: ${model} }\n`);
-    const { copilot, record } = await run(yaml, [reply("Done."), reply('{"score": 0.5}')]);
-    expect(record.scores.a).toEqual([{ id: "tidy", score: 0.5 }]);
+    const usage = { inputTokens: 30, outputTokens: 5, copilotUsage: { totalNanoAiu: 2e9 } };
+    const { copilot, record } = await run(yaml, [reply("Done."), reply('{"score": 0.5}', usage)]);
+    expect(record.scores.a).toMatchObject([{ id: "tidy", score: 0.5 }]);
+    expect(record.scores.a[0]).toMatchObject({
+      usage: { inputTokens: 30, outputTokens: 5, credits: 2 },
+      cost: { costUsd: 0, estimatedCostUsd: 0, credits: 2 },
+    });
     expect(copilot.sessions[1].config.tools).toEqual([]);
     expect(copilot.sessions[1].prompts[0]).toContain("Is it tidy?");
   });
