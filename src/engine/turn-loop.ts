@@ -6,6 +6,7 @@ import {
   type HostTool,
   type HostUsage,
   type SessionRequest,
+  NOT_RUN,
   type ToolResult,
 } from "./host.js";
 import { fail, setUsage, type Telemetry } from "./telemetry.js";
@@ -81,6 +82,28 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
     chat = undefined;
   };
 
+  const refusal = (name: string) =>
+    `Tool "${name}" is not available to this Step. Available tools: ${req.tools.map((t) => t.name).join(", ") || "none"}.`;
+  /** Per reply, the call that submits the Output; every other call of that reply is not run. */
+  const submitting = new Map<string, string>();
+  /** Calls the engine started when a reply was announced (refusals, unoffered tools), by call id. */
+  const settled = new Map<string, Promise<ToolResult>>();
+  const offered = new Set(req.tools.map((t) => t.name));
+  const dispatch = async (name: string, args: unknown, callId?: string): Promise<ToolResult> => {
+    if (ended !== undefined || exhausted) return OVER;
+    const found = byName.get(name);
+    if (found) {
+      const { output, ...result } = await found.run(args, callId);
+      if (result.endsStep && !result.isError && output !== undefined) ended = output;
+      return result;
+    }
+    // Enforcement lives here, not in the prompt: a tool that was not offered is never run.
+    const text = refusal(name);
+    emit?.({ type: "refused", tool: name, args, result: text });
+    return { text, isError: true };
+  };
+  const endsStep = (name: string) => req.tools.some((t) => t.name === name && t.endsStep);
+
   const request: SessionRequest = {
     model: req.model.name,
     systemPrompt: req.systemPrompt,
@@ -93,20 +116,23 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
     cwd: req.cwd,
     signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal,
     ...(turnLimit === Infinity ? {} : { turnLimit }),
-    async callTool(name, args, callId) {
+    replyCalls(replyId, calls) {
+      const submit = submitting.get(replyId) ?? calls.find((c) => endsStep(c.name))?.callId;
+      if (submit !== undefined) submitting.set(replyId, submit);
+      // A call to a tool that was not offered is answered here: some SDKs reject it themselves and never forward it.
+      for (const call of calls) {
+        if (submit !== undefined || offered.has(call.name) || settled.has(call.callId)) continue;
+        const answer = dispatch(call.name, call.args ?? {}, call.callId);
+        answer.catch(() => {});
+        settled.set(call.callId, answer);
+      }
+    },
+    async callTool(name, args, callId, replyId) {
       // The graph stops waiting for a cancelled Run, but a host's loop would carry on without this check.
       signal?.throwIfAborted();
-      if (ended !== undefined || exhausted) return OVER;
-      const found = byName.get(name);
-      if (found) {
-        const { output, ...result } = await found.run(args, callId);
-        if (result.endsStep && !result.isError && output !== undefined) ended = output;
-        return result;
-      }
-      // Enforcement lives here, not in the prompt: a tool that was not offered is never run.
-      const text = `Tool "${name}" is not available to this Step. Available tools: ${req.tools.map((t) => t.name).join(", ") || "none"}.`;
-      emit?.({ type: "refused", tool: name, args, result: text });
-      return { text, isError: true };
+      const submit = replyId === undefined ? undefined : submitting.get(replyId);
+      if (submit !== undefined && callId !== submit) return NOT_RUN;
+      return (callId === undefined ? undefined : settled.get(callId)) ?? dispatch(name, args, callId);
     },
     turnStarted() {
       signal?.throwIfAborted();

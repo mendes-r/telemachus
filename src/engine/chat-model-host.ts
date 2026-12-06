@@ -22,7 +22,7 @@ export function chatModelHost(model: BaseChatModel): HostAdapter {
         offered.length > 0
           ? (model as BaseChatModel & { bindTools: (t: unknown[]) => BaseChatModel }).bindTools(offered)
           : model;
-      const ending = new Set(request.tools.filter((t) => t.endsStep).map((t) => t.name));
+      let replies = 0;
       const messages: BaseMessage[] = [new SystemMessage(request.systemPrompt)];
       return {
         async send(prompts) {
@@ -48,15 +48,19 @@ export function chatModelHost(model: BaseChatModel): HostAdapter {
             messages.push(reply as BaseMessage);
             const calls: { name: string; args: unknown; id?: string }[] = reply?.tool_calls ?? [];
             if (calls.length === 0) return text;
-            // A reply that submits the Output has nothing else run.
-            const final = calls.find((c) => ending.has(c.name));
-            for (const call of final ? [final] : calls) {
-              const result = await request.callTool(call.name, call.args, call.id);
-              if (result.endsStep) return text;
-              messages.push(
-                new ToolMessage({ content: result.text, tool_call_id: call.id ?? call.name, name: call.name }),
-              );
+            const replyId = `reply-${++replies}`;
+            const ids = calls.map((c, i) => c.id ?? `${replyId}-${i}`);
+            request.replyCalls(
+              replyId,
+              calls.map((c, i) => ({ name: c.name, callId: ids[i], args: c.args })),
+            );
+            let ended = false;
+            for (const [i, call] of calls.entries()) {
+              const result = await request.callTool(call.name, call.args, ids[i], replyId);
+              ended ||= !!result.endsStep;
+              messages.push(new ToolMessage({ content: result.text, tool_call_id: ids[i], name: call.name }));
             }
+            if (ended) return text;
           }
           return "";
         },
