@@ -43,12 +43,17 @@ const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port }, (info) =
   console.log(`Telemachus running at ${url} (Workspace: ${engine.workspaceDir})`);
   if (!process.env.TELEMACHUS_NO_OPEN) void open(url);
 });
-process.on("SIGINT", () =>
+let stopping = false;
+process.on("SIGINT", () => {
+  // Once only, and open connections (the browser's live-update stream) are dropped, or `close` never finishes.
+  if (stopping) return;
+  stopping = true;
   server.close(
     () =>
       void engine
         .close()
         .then(() => tracerProvider?.shutdown())
         .finally(() => process.exit(0)),
-  ),
-);
+  );
+  (server as { closeAllConnections?: () => void }).closeAllConnections?.();
+});
