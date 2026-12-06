@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { openEngine } from "../src/engine/index.js";
+import { openEngine, type SessionRequest } from "../src/engine/index.js";
 import { createApp } from "../src/server/app.js";
 import { FakeHost } from "../test/support/fake-host.js";
 import { createFixtureWorkspace } from "../test/support/fixture-workspace.js";
@@ -41,6 +41,12 @@ steps:
 transitions:
   - { from: a, to: b, guard: { type: output-schema } }
 `,
+  // Its Step asks the Operator a question and waits for the answer.
+  ".telemachus/workflows/asking.yaml": `
+name: Asking
+steps:
+  - { id: only, instruction: Ask first., questions: true, model: { provider: claude-code, name: m } }
+`,
   // Its subscription Provider reaches its limit once.
   ".telemachus/workflows/limited.yaml": `
 name: Limited
@@ -58,7 +64,15 @@ const limited = new FakeHost([
   { limit: { reason: "Five-hour limit reached", resetsAt: "2030-01-01T10:00:00.000Z" } },
   { text: "Done after the reset." },
 ]);
+const asking = new FakeHost([
+  { calls: [{ name: "ask_operator", args: { question: "Which version should the notes name?" } }] },
+  { text: "Notes name the answer." },
+]);
+const startLimited = limited.startSession.bind(limited);
 const claudeCode = Object.assign(limited, {
+  // The Asking Workflow gets its own script; every other Workflow runs on the limit script.
+  startSession: (request: SessionRequest) =>
+    request.systemPrompt.includes("Ask first.") ? asking.startSession(request) : startLimited(request),
   listModels: async () => [
     { id: "fake-opus", name: "Fake Opus" },
     { id: "fake-sonnet", name: "Fake Sonnet" },

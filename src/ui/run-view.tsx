@@ -69,6 +69,33 @@ function ApprovalControls({ actions }: { actions: RunActions }) {
   );
 }
 
+/** The action bar's answer field for the question a Step is waiting on. */
+function AnswerControls({ actions }: { actions: RunActions }) {
+  const [text, setText] = useState("");
+  return (
+    <>
+      <input
+        type="text"
+        aria-label="Answer"
+        placeholder="Your answer"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && text.trim() !== "") void actions.answer(text).then((ok) => ok && setText(""));
+        }}
+      />
+      <button
+        type="button"
+        className="action-pill"
+        onClick={() => void actions.answer(text).then((ok) => ok && setText(""))}
+        disabled={text.trim() === ""}
+      >
+        Send answer
+      </button>
+    </>
+  );
+}
+
 const row = (label: string, m: Measure) => (
   <tr>
     <th scope="row">{label}</th>
@@ -96,7 +123,7 @@ export function RunView({
   const { model, run, workflow, changedSince, actions, actionError } = useRun(runId);
   // The Step the details are filtered to, if any.
   const [filterStep, setFilterStep] = useState<string | null>(null);
-  const { finished, paused, pending } = model;
+  const { finished, paused, pending, question } = model;
   const details = runDetails(model, filterStep);
   const branch = useRunBranch(runId, finished !== undefined);
   return (
@@ -143,6 +170,21 @@ export function RunView({
           <h3>Pending approval: {pending.step}</h3>
           <pre aria-label={`Output awaiting approval from ${pending.step}`}>{pending.output}</pre>
         </section>
+      )}
+      {question && (
+        <section aria-label="Waiting for the Operator">
+          <h3>Waiting for the Operator: {question.step}</h3>
+          <p>{question.question}</p>
+        </section>
+      )}
+      {details.questions.length > 0 && (
+        <ul aria-label="Operator Questions">
+          {details.questions.map((e, i) => (
+            <li key={i}>
+              {e.step}: {e.question} {e.outcome === "answered" ? `Answer: ${e.answer}` : `(${e.outcome})`}
+            </li>
+          ))}
+        </ul>
       )}
       {details.approvals.length > 0 && (
         <ul aria-label="Approvals">
@@ -264,6 +306,13 @@ export function RunView({
           )
         ) : pending ? (
           <ApprovalControls actions={actions} />
+        ) : question ? (
+          <>
+            <AnswerControls actions={actions} />
+            <button type="button" className="action-pill" onClick={() => void actions.cancel()}>
+              Cancel Run
+            </button>
+          </>
         ) : model.phase === "live" || model.phase === "paused" ? (
           // A pause with an Output pending is handled above. A subscription limit can be resumed; any other pause has
           // nothing to approve. All of them can be cancelled.

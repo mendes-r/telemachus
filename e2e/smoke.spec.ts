@@ -447,3 +447,26 @@ test("a subscription Provider's model is picked from its list or typed, and a si
   await expect(page.getByRole("status").filter({ hasText: "gh auth login" })).toBeVisible();
   await expect(page.getByLabel(/^Model choices/)).toHaveCount(0);
 });
+
+test("the Operator answers a Step's question from the Run view and the Run finishes", async ({ page }) => {
+  await page.goto("/");
+  await openWorkflow(page, "Approved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Start Run", exact: true }).click();
+  await page.getByRole("button", { name: "Asking" }).click();
+  await page.getByRole("form", { name: "Run Inputs" }).getByRole("button", { name: "Start Run" }).click();
+
+  const waiting = page.getByRole("region", { name: "Waiting for the Operator" });
+  await expect(waiting).toContainText("Which version should the notes name?");
+  const actions = page.getByRole("toolbar", { name: "Run actions" });
+  await expect(actions.getByRole("button", { name: "Cancel Run" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("running");
+
+  await actions.getByLabel("Answer").fill("2.4.0");
+  await actions.getByRole("button", { name: "Send answer" }).click();
+
+  await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
+  await expect(page.getByLabel("Output of only")).toHaveText("Notes name the answer.");
+  await expect(waiting).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Operator Questions" })).toContainText("Answer: 2.4.0");
+});

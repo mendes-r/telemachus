@@ -10,6 +10,8 @@ export interface RunActions {
   approve(): Promise<boolean>;
   reject(comment: string): Promise<boolean>;
   resume(): Promise<boolean>;
+  /** Answers the Operator Question a Step is waiting on. */
+  answer(text: string): Promise<boolean>;
   cancel(): Promise<boolean>;
 }
 
@@ -81,7 +83,19 @@ export function useRun(runId: string) {
       return false;
     }
   }
+  // Answering needs no new stream: the Run's own stream is still open and carries what follows.
+  async function answer(text: string) {
+    try {
+      await api.runs.answer(runId, text);
+      setFailure(null);
+      return true;
+    } catch (e) {
+      setFailure({ runId, message: errorMessage(e) });
+      return false;
+    }
+  }
   const actions: RunActions = {
+    answer,
     approve: () => act(() => api.runs.approve(runId)),
     reject: (comment) => act(() => api.runs.reject(runId, comment)),
     resume: () => act(() => api.runs.resume(runId)),

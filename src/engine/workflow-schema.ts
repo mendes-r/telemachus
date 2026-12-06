@@ -71,6 +71,8 @@ export const StepSchema = z.object({
   files: FileAccessSchema.optional(),
   /** Grants the shell tool: commands run in the Run's worktree. Absent means no shell. */
   shell: z.boolean().optional(),
+  /** Offers the ask_operator tool: the Step may ask the Operator a question and wait for the answer. Absent means it can't ask. */
+  questions: z.boolean().optional(),
   id: z.string().min(1),
   instruction: z.string().min(1),
   /** The MCP tools this Step may call; nothing else is offered. */

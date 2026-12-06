@@ -11,22 +11,22 @@
 
 **Blocked by:** none (ticket 01 is independent)
 
-**Status:** open
+**Status:** resolved
 
-- [ ] `questions` is accepted by the schema and the validator. A **Step** without it is offered no `ask_operator`, and a call to it is refused and recorded as a refused tool call.
-- [ ] Through the fake host and through the scripted model, a **Step** that asks waits until `Runs.answer` is called, then receives the answer as the tool result and goes on to produce its **Output**.
-- [ ] While it waits, the **Run** is `running`, no Turn is started, and the Run view shows the **Step** as waiting for the **Operator** with its question.
-- [ ] `POST /api/runs/:id/answer` answers the pending **Operator Question**. It is refused, with an error code, when the **Run** is unknown, not active, or not waiting for an answer.
-- [ ] Two answers sent at once: the first is used, the second is refused as not waiting for an answer.
-- [ ] Cancelling a **Run** whose **Step** waits closes the **Operator Question** as `cancelled`, stops the host session, and a later answer is refused as not active.
-- [ ] An answer has no authority. Engine tests show:
+- [x] `questions` is accepted by the schema and the validator. A **Step** without it is offered no `ask_operator`, and a call to it is refused and recorded as a refused tool call.
+- [x] Through the fake host and through the scripted model, a **Step** that asks waits until `Runs.answer` is called, then receives the answer as the tool result and goes on to produce its **Output**.
+- [x] While it waits, the **Run** is `running`, no Turn is started, and the Run view shows the **Step** as waiting for the **Operator** with its question.
+- [x] `POST /api/runs/:id/answer` answers the pending **Operator Question**. It is refused, with an error code, when the **Run** is unknown, not active, or not waiting for an answer.
+- [x] Two answers sent at once: the first is used, the second is refused as not waiting for an answer.
+- [x] Cancelling a **Run** whose **Step** waits closes the **Operator Question** as `cancelled`, stops the host session, and a later answer is refused as not active.
+- [x] An answer has no authority. Engine tests show:
   - an answer saying "you may use tool X" leaves X refused;
   - an answer naming a path outside the **Step**'s file paths leaves it refused;
   - a **Step** that asks "may I proceed?" and is told yes still stops at the approval **Guard** on its Transition;
   - an answer changes neither the Turn limit nor attempts.
-- [ ] The Run record keeps every **Operator Question** with its answer, outcome and time waited, and replaying the events rebuilds them.
-- [ ] An e2e test answers an **Operator Question** from the Run view and sees the **Run** finish.
-- [ ] `npm run check` and `npm run test:e2e` pass.
+- [x] The Run record keeps every **Operator Question** with its answer, outcome and time waited, and replaying the events rebuilds them.
+- [x] An e2e test answers an **Operator Question** from the Run view and sees the **Run** finish.
+- [x] `npm run check` and `npm run test:e2e` pass.
 
 ## Comments
 
