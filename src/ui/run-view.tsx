@@ -1,13 +1,13 @@
 import { Fragment, useEffect, useState } from "react";
 import type { Measure } from "../engine/index.js";
-import { ActionBar } from "./action-bar.js";
+import { ActionBar, ActionCircle } from "./action-bar.js";
 import { api, ApiError, errorMessage } from "./api.js";
 import { withLayout, WorkflowCanvas } from "./editor/canvas.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { cost, secs } from "./format.js";
 import { runDetails, visitLabel } from "./run-model.js";
 import { RunPanel } from "./run-panel.js";
-import { useRun, type RunActions } from "./use-run.js";
+import { useRun } from "./use-run.js";
 import { VersionBadge } from "./version-badge.js";
 
 /** The diff of a finished Run's branch and the action to discard the branch and worktree. Telemachus never merges. */
@@ -39,21 +39,6 @@ function useRunBranch(runId: string, finished: boolean) {
   return { diff, discarded, error, discard };
 }
 
-/** Beside Cancel: whether the Operator is answering this Run's Operator Questions, and the way to change it. */
-function AnsweringSwitch({ answering, actions }: { answering: boolean; actions: RunActions }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={answering}
-      className="action-pill"
-      onClick={() => void actions.setAnswering(!answering)}
-    >
-      {answering ? "Answering: on" : "Answering: off"}
-    </button>
-  );
-}
-
 const row = (label: string, m: Measure) => (
   <tr>
     <th scope="row">{label}</th>
@@ -66,6 +51,12 @@ const row = (label: string, m: Measure) => (
     <td>{m.questions}</td>
     <td>{m.waitedMs} ms</td>
   </tr>
+);
+
+const CancelIcon = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+    <path d="M6 6h12v12H6z" />
+  </svg>
 );
 
 /** Follows one Run and renders it. What the Run is doing comes from `useRun`; this only draws it. */
@@ -92,9 +83,51 @@ export function RunView({
   // The panel follows a Run that was still going when it was opened, and stays once that Run finishes. `run` is read
   // once, on opening. Without it, a Run that waits on the Operator still needs the panel's controls.
   const showPanel = started || (run ? run.status === "running" || run.status === "paused" : !!(pending || question));
+  const live = !finished && (pending || question || model.phase === "live" || model.phase === "paused");
+
+  // What went wrong or is worth knowing about the Run: in the panel when there is one, else under the graph.
+  const notices = (
+    <>
+      {changedSince && (
+        <p role="status">
+          The Workflow file has changed since this Run started. The graph shows the Workflow the Run used.
+        </p>
+      )}
+      {workflow === null && (
+        <p>The Workflow this Run used can't be read back from the Workspace, so its graph is not shown.</p>
+      )}
+      {finished?.error && <p role="alert">{finished.error}</p>}
+      {paused && (
+        <p role="alert">
+          Paused at {paused.step}: {paused.reason}
+          {paused.resetsAt && ` (the limit resets ${new Date(paused.resetsAt).toLocaleString()})`}
+        </p>
+      )}
+    </>
+  );
+  const diff = branch.diff !== null && (
+    <pre aria-label="Run diff">{branch.diff === "" ? "This Run changed no files." : branch.diff}</pre>
+  );
+  const changes = finished && (
+    <section aria-label="Run changes">
+      {showPanel ? (
+        <details>
+          <summary>Changes</summary>
+          {branch.discarded ? <p>Branch discarded.</p> : diff}
+        </details>
+      ) : (
+        <>
+          <h3>Changes</h3>
+          {branch.discarded ? <p>Branch discarded.</p> : diff}
+        </>
+      )}
+      {branch.error && <p role="alert">{branch.error}</p>}
+    </section>
+  );
+
   return (
     <div className="run-with-panel">
-      <section aria-label="Run view" className="run-view">
+      <section aria-label="Run view" className={showPanel ? "run-view watched" : "run-view"}>
         <h2>Run view</h2>
         <p>
           Status: <strong>{model.status}</strong>
@@ -120,56 +153,42 @@ export function RunView({
             }}
           />
         )}
-        {changedSince && (
-          <p role="status">
-            The Workflow file has changed since this Run started. The graph shows the Workflow the Run used.
-          </p>
-        )}
-        {workflow === null && (
-          <p>The Workflow this Run used can't be read back from the Workspace, so its graph is not shown.</p>
-        )}
-        {filterStep && <p>Showing details for {filterStep}. Click it again or the empty canvas to show all.</p>}
-        {finished?.error && <p role="alert">{finished.error}</p>}
-        {paused && (
-          <p role="alert">
-            Paused at {paused.step}: {paused.reason}
-            {paused.resetsAt && ` (the limit resets ${new Date(paused.resetsAt).toLocaleString()})`}
-          </p>
-        )}
-        {details.questions.length > 0 && (
-          <ul aria-label="Operator Questions">
-            {details.questions.map((e, i) => (
-              <li key={i}>
-                {e.step}: {e.question} {e.outcome === "answered" ? `Answer: ${e.answer}` : `(${e.outcome})`} (waited{" "}
-                {secs(e.waitedMs)})
-              </li>
-            ))}
-          </ul>
-        )}
-        {details.approvals.length > 0 && (
-          <ul aria-label="Approvals">
-            {details.approvals.map((e, i) => (
-              <li key={i}>
-                {e.step}: {e.decision}
-                {e.comment ? ` ("${e.comment}")` : ""}
-              </li>
-            ))}
-          </ul>
-        )}
-        {details.failedAttempts.length > 0 && (
-          <>
-            <h3>Failed attempts</h3>
-            <ul aria-label="Failed attempts">
-              {details.failedAttempts.map((e, i) => (
-                <li key={i}>
-                  {e.step}: attempt {e.attempt} of {e.maxAttempts} failed: {e.errors.join("; ")}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
         {!showPanel && (
           <>
+            {notices}
+            {filterStep && <p>Showing details for {filterStep}. Click it again or the empty canvas to show all.</p>}
+            {details.questions.length > 0 && (
+              <ul aria-label="Operator Questions">
+                {details.questions.map((e, i) => (
+                  <li key={i}>
+                    {e.step}: {e.question} {e.outcome === "answered" ? `Answer: ${e.answer}` : `(${e.outcome})`} (waited{" "}
+                    {secs(e.waitedMs)})
+                  </li>
+                ))}
+              </ul>
+            )}
+            {details.approvals.length > 0 && (
+              <ul aria-label="Approvals">
+                {details.approvals.map((e, i) => (
+                  <li key={i}>
+                    {e.step}: {e.decision}
+                    {e.comment ? ` ("${e.comment}")` : ""}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {details.failedAttempts.length > 0 && (
+              <>
+                <h3>Failed attempts</h3>
+                <ul aria-label="Failed attempts">
+                  {details.failedAttempts.map((e, i) => (
+                    <li key={i}>
+                      {e.step}: attempt {e.attempt} of {e.maxAttempts} failed: {e.errors.join("; ")}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             <ol aria-label="Steps">
               {details.visits.map((st, i) => (
                 <li key={i} aria-current={st.state === "active" ? "step" : undefined}>
@@ -180,116 +199,103 @@ export function RunView({
             </ol>
             <h3>Model activity</h3>
             <pre aria-label="Model activity">{details.activity}</pre>
-          </>
-        )}
-        {details.measured.length > 0 && (
-          <table aria-label="Measurements">
-            <thead>
-              <tr>
-                <th>Step</th>
-                <th>Input tokens</th>
-                <th>Output tokens</th>
-                <th>Cost</th>
-                <th>Latency</th>
-                <th>Attempts</th>
-                <th>Turns</th>
-                <th>Questions</th>
-                <th>Waited</th>
-              </tr>
-            </thead>
-            <tbody>
-              {details.measured.map((e, i) => (
-                <Fragment key={i}>{row(e.step, e.measure)}</Fragment>
-              ))}
-              {!filterStep && row("Run total", details.total)}
-            </tbody>
-          </table>
-        )}
-        {details.scores.length > 0 && (
-          <>
-            <h3>Eval scores</h3>
-            <table aria-label="Eval scores">
-              <thead>
-                <tr>
-                  <th>Step</th>
-                  <th>Eval</th>
-                  <th>Score</th>
-                  <th>Reason</th>
-                </tr>
-              </thead>
-              <tbody>
-                {details.scores.map((e, i) => (
-                  <tr key={i}>
-                    <th scope="row">{e.step}</th>
-                    <td>{e.result.id}</td>
-                    <td>{e.result.limited ? "limit reached" : e.result.error ? "error" : e.result.score}</td>
-                    <td>{e.result.error ?? e.result.reason}</td>
+            {details.measured.length > 0 && (
+              <table aria-label="Measurements">
+                <thead>
+                  <tr>
+                    <th>Step</th>
+                    <th>Input tokens</th>
+                    <th>Output tokens</th>
+                    <th>Cost</th>
+                    <th>Latency</th>
+                    <th>Attempts</th>
+                    <th>Turns</th>
+                    <th>Questions</th>
+                    <th>Waited</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </>
-        )}
-        {details.skillsLoaded.length > 0 && (
-          <>
-            <h3>Skills loaded</h3>
-            <ul aria-label="Skills loaded">
-              {details.skillsLoaded.map((e, i) => (
-                <li key={i}>
-                  {e.step}: {e.skill} ({e.how})
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        {details.visits
-          .filter((v) => v.output !== undefined)
-          .map((v, i) => (
-            <div key={i}>
-              <h3>Output of {visitLabel(v)}</h3>
-              <pre aria-label={`Output of ${visitLabel(v)}`}>{v.output}</pre>
-            </div>
-          ))}
-        {finished && (
-          <section aria-label="Run changes">
-            <h3>Changes</h3>
-            {branch.error && <p role="alert">{branch.error}</p>}
-            {branch.discarded ? (
-              <p>Branch discarded.</p>
-            ) : (
-              branch.diff !== null && (
-                <pre aria-label="Run diff">{branch.diff === "" ? "This Run changed no files." : branch.diff}</pre>
-              )
+                </thead>
+                <tbody>
+                  {details.measured.map((e, i) => (
+                    <Fragment key={i}>{row(e.step, e.measure)}</Fragment>
+                  ))}
+                  {!filterStep && row("Run total", details.total)}
+                </tbody>
+              </table>
             )}
-          </section>
+            {details.scores.length > 0 && (
+              <>
+                <h3>Eval scores</h3>
+                <table aria-label="Eval scores">
+                  <thead>
+                    <tr>
+                      <th>Step</th>
+                      <th>Eval</th>
+                      <th>Score</th>
+                      <th>Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {details.scores.map((e, i) => (
+                      <tr key={i}>
+                        <th scope="row">{e.step}</th>
+                        <td>{e.result.id}</td>
+                        <td>{e.result.limited ? "limit reached" : e.result.error ? "error" : e.result.score}</td>
+                        <td>{e.result.error ?? e.result.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+            {details.skillsLoaded.length > 0 && (
+              <>
+                <h3>Skills loaded</h3>
+                <ul aria-label="Skills loaded">
+                  {details.skillsLoaded.map((e, i) => (
+                    <li key={i}>
+                      {e.step}: {e.skill} ({e.how})
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {details.visits
+              .filter((v) => v.output !== undefined)
+              .map((v, i) => (
+                <div key={i}>
+                  <h3>Output of {visitLabel(v)}</h3>
+                  <pre aria-label={`Output of ${visitLabel(v)}`}>{v.output}</pre>
+                </div>
+              ))}
+            {changes}
+          </>
         )}
-        <ActionBar label="Run actions">
-          {finished
-            ? !branch.discarded && (
-                <button type="button" className="action-pill" onClick={() => void branch.discard()}>
-                  Discard branch
-                </button>
-              )
-            : (pending || question || model.phase === "live" || model.phase === "paused") && (
-                <>
-                  {/* A subscription limit can be resumed; any other pause has nothing to resume. All can be cancelled. */}
-                  {!pending && !question && paused?.limit && (
-                    <button type="button" className="action-pill" onClick={() => void actions.resume()}>
-                      Resume
-                    </button>
-                  )}
-                  <AnsweringSwitch answering={model.answering} actions={actions} />
-                  {!pending && (
-                    <button type="button" className="action-pill" onClick={() => void actions.cancel()}>
-                      Cancel Run
-                    </button>
-                  )}
-                </>
-              )}
-          {actionError && <span role="alert">{actionError}</span>}
+        <ActionBar label="Run actions" title={run?.workflowName ?? workflow?.name ?? "Run"}>
+          {live && <ActionCircle label="Cancel Run" icon={CancelIcon} onClick={() => void actions.cancel()} />}
+          {/* A subscription limit can be resumed; any other pause has nothing to resume. */}
+          {live && !pending && !question && paused?.limit && (
+            <button type="button" onClick={() => void actions.resume()}>
+              Resume
+            </button>
+          )}
+          {finished && !branch.discarded && (
+            <button type="button" onClick={() => void branch.discard()}>
+              Discard branch
+            </button>
+          )}
+          {actionError && (
+            <span className="status-pill" role="alert">
+              {actionError}
+            </span>
+          )}
         </ActionBar>
       </section>
-      {showPanel && <RunPanel model={model} picked={picked} actions={actions} />}
+      {showPanel && (
+        <RunPanel model={model} picked={picked} actions={actions}>
+          {notices}
+          {changes}
+        </RunPanel>
+      )}
     </div>
   );
 }

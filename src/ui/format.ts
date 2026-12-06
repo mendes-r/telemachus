@@ -18,3 +18,21 @@ export function cost({ costUsd = 0, estimatedCostUsd = 0, credits = 0 }: Partial
 }
 export const secs = (ms: number) => `${(ms / 1000).toFixed(2)}s`;
 export const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+
+/** A length of time in the units a person would say it in. */
+export function duration(ms: number): string {
+  const s = ms / 1000;
+  if (s < 10) return `${Number(s.toFixed(1))} s`;
+  if (s < 60) return `${Math.round(s)} s`;
+  const total = Math.round(s);
+  if (total < 3600) return `${Math.floor(total / 60)} min ${total % 60} s`;
+  return `${Math.floor(total / 3600)} h ${Math.floor((total % 3600) / 60)} min`;
+}
+
+const COMPACT = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+/** A count at a glance: 12345 is 12.3k. */
+export const compact = (n: number) => COMPACT.format(n < 1000 ? Math.round(n) : n).replace("K", "k");
+
+const WHEN = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+/** When a Run started, as short as a list needs. */
+export const when = (iso: string) => WHEN.format(new Date(iso));

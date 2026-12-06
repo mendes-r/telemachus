@@ -468,9 +468,6 @@ button.remove:focus-visible {
 .dock-band.open {
   width: 320px;
 }
-.dock-band.open[data-width="wide"] {
-  width: 50vw;
-}
 /*
  * A closing band is already a collapsed one: its icon and label are in place from the first frame, and the panel
  * sits beside them, unchanged, while the band narrows over it.
@@ -490,9 +487,6 @@ button.remove:focus-visible {
 /* The panel keeps its full width while the band slides, so its content doesn't reflow. */
 .dock-band .dock-panel {
   width: 319px;
-}
-.dock-band[data-width="wide"] .dock-panel {
-  width: calc(50vw - 1px);
 }
 @media (prefers-reduced-motion: reduce) {
   .dock-band {
@@ -716,12 +710,17 @@ button.remove:focus-visible {
 :root[data-mode="run"] {
   --neon: #39ff14;
 }
-:root[data-mode="run"] .action-bar .action-circle,
+:root[data-mode="run"] .action-bar .action-circle.start,
 :root[data-mode="run"] .dock-panel form[aria-label="Run Inputs"] button[type="submit"] {
   background: var(--neon);
   border-color: var(--neon);
   color: #04200a;
   box-shadow: 0 0 10px var(--neon);
+}
+/* Hovered, the button goes dark like the others, so its icon turns green to stay visible. */
+:root[data-mode="run"] .action-bar .action-circle.start:hover:not(:disabled) {
+  background: var(--frame-muted);
+  color: var(--neon);
 }
 :root[data-mode="run"] .step-node.step-status-running {
   border-color: var(--neon);
@@ -820,7 +819,16 @@ button.remove:focus-visible {
   margin-right: 1.5rem;
 }
 .run-with-panel > .run-view {
-  margin: 1rem 1.5rem 0;
+  margin: var(--dock-head) 1.5rem 0;
+}
+/* The Run's name and buttons sit top left, where the heading was. */
+.run-view > h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  margin: 0;
 }
 .canvas[data-readonly="false"] {
   flex: 1;
@@ -1124,14 +1132,19 @@ input[type="radio"] {
 .run-with-panel > .run-view {
   padding-bottom: 6.5rem;
 }
-/* The mode switch is centred on the window, panel or not: shift the Run's buttons by half the panel to stay above it. */
-.run-with-panel:has(> .run-panel) .action-bar-anchor {
-  translate: 120px;
+/* With the panel, only the graph is left beside it, and it takes all the room. */
+.run-with-panel > .run-view.watched {
+  margin: var(--dock-head) 0 0;
+  padding-bottom: 0;
 }
-.run-with-panel:has(> .run-panel.hidden) .action-bar-anchor {
-  translate: 16px;
+.run-view.watched > p {
+  margin: 0 15px 0.5rem;
 }
-
+.run-view.watched > .canvas {
+  flex: 1;
+  height: auto;
+  min-height: 360px;
+}
 /* Run panel: a narrow live feed down the right side, as tall as the window while the Run view scrolls. */
 .run-panel {
   position: sticky;
@@ -1141,7 +1154,6 @@ input[type="radio"] {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  width: 240px;
   height: 100vh;
   border-left: 1px solid var(--line);
   background: var(--frame);
@@ -1151,6 +1163,29 @@ input[type="radio"] {
 }
 .run-panel.hidden {
   width: 32px;
+}
+.run-panel-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 7px;
+  z-index: 1;
+  cursor: col-resize;
+  touch-action: none;
+}
+.run-panel-resize:hover,
+.run-panel-resize:focus-visible {
+  background: var(--accent);
+}
+.run-panel-notices > p,
+.run-panel-notices > section {
+  padding: 0 0.5rem;
+}
+.run-panel-notices pre {
+  max-height: 20rem;
+  overflow: auto;
+  white-space: pre;
 }
 .run-panel.hidden > button {
   flex: 1;
@@ -1250,4 +1285,102 @@ input[type="radio"] {
 }
 .run-panel-waiting input {
   min-width: 0;
+}
+
+/* Performance band: a card per Run, read top to bottom, in the same width as the other bands. */
+.performance h3 {
+  margin: 1.25rem 0 0.5rem;
+}
+.performance h3:first-child {
+  margin-top: 0;
+}
+.performance small {
+  display: block;
+  color: var(--text-secondary);
+}
+.perf-runs,
+.perf-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.perf-card {
+  padding: 0.6rem 0.75rem;
+  margin-bottom: 0.5rem;
+  border: 1px solid var(--line);
+  background: var(--work-area);
+  color: var(--text);
+}
+.perf-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.perf-status {
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.perf-status[data-status="succeeded"] {
+  color: var(--status-succeeded);
+}
+.perf-status[data-status="failed"] {
+  color: var(--status-failed);
+}
+.perf-status[data-status="running"] {
+  color: var(--status-running);
+}
+.perf-status[data-status="paused"] {
+  color: var(--status-waiting);
+}
+.perf-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.25rem;
+  margin: 0.5rem 0;
+}
+.perf-figures dt {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+.perf-figures dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.perf-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.perf-steps li {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--frame-muted);
+}
+.perf-scroll {
+  overflow-x: auto;
+  margin-bottom: 0.75rem;
+}
+.perf-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+.perf-scroll caption {
+  text-align: left;
+  font-weight: 700;
+}
+.perf-scroll th,
+.perf-scroll td {
+  padding: 0.25rem 0.5rem 0.25rem 0;
+  border-bottom: 1px solid var(--frame-muted);
+  text-align: right;
+  white-space: nowrap;
+}
+.perf-scroll tbody th {
+  text-align: left;
+  font-weight: 400;
+  white-space: normal;
 }

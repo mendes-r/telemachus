@@ -86,8 +86,10 @@ export function RunMode({
   const workflows = useWorkflows();
   const history = useRuns();
   const [selected, setSelected] = useState<string | null>(openWorkflowId);
-  const [opened, setOpened] = useState<{ id: string; started: boolean } | null>(null);
-  const openExisting = (id: string) => setOpened({ id, started: false });
+  // `nth` counts the openings, so a Run opened again is read afresh: a finished one then shows all its details.
+  const [opened, setOpened] = useState<{ id: string; started: boolean; nth: number } | null>(null);
+  const open = (id: string, started: boolean) => setOpened((o) => ({ id, started, nth: (o?.nth ?? 0) + 1 }));
+  const openExisting = (id: string) => open(id, false);
   const [band, setBand] = useState<RunBand | null>(null);
   const entry = workflows.find((w) => w.id === selected);
   const shown = entry?.workflow && withLayout(entry.workflow, entry.id === openWorkflowId ? openLayout : undefined);
@@ -111,7 +113,7 @@ export function RunMode({
           key={entry.id}
           entry={entry}
           onStarted={(id) => {
-            setOpened({ id, started: true });
+            open(id, true);
             setBand(null);
           }}
         />
@@ -168,7 +170,6 @@ export function RunMode({
             id: "performance",
             label: "Performance",
             icon: PerformanceIcon,
-            openWidth: "wide",
             panel: <PerformanceScreen />,
           },
         ]}
@@ -178,7 +179,7 @@ export function RunMode({
       <div className="dock-content">
         {opened ? (
           <RunView
-            key={opened.id}
+            key={opened.nth}
             runId={opened.id}
             started={opened.started}
             openWorkflowId={openWorkflowId}
@@ -199,7 +200,7 @@ export function RunMode({
             )}
             <ActionBar label="Run actions" title={shown?.name}>
               {entry?.valid ? (
-                <ActionCircle label="Run inputs" icon={StartIcon} onClick={() => setBand("start")} />
+                <ActionCircle className="start" label="Run inputs" icon={StartIcon} onClick={() => setBand("start")} />
               ) : null}
             </ActionBar>
           </section>

@@ -12,8 +12,6 @@ export interface RunActions {
   resume(): Promise<boolean>;
   /** Answers the Operator Question a Step is waiting on. */
   answer(text: string): Promise<boolean>;
-  /** Says whether the Operator is answering Operator Questions. */
-  setAnswering(answering: boolean): Promise<boolean>;
   cancel(): Promise<boolean>;
 }
 
@@ -101,7 +99,6 @@ export function useRun(runId: string) {
     approve: () => act(() => api.runs.approve(runId)),
     reject: (comment) => act(() => api.runs.reject(runId, comment)),
     resume: () => act(() => api.runs.resume(runId)),
-    setAnswering: (answering) => act(() => api.runs.setAnswering(runId, answering)),
     cancel: () => act(() => api.runs.cancel(runId)),
   };
 

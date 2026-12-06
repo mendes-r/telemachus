@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { runFeed, type CallType, type FeedItem, type FeedSection } from "./run-feed.js";
 import type { RunModel } from "./run-model.js";
 import type { RunActions } from "./use-run.js";
@@ -9,6 +9,51 @@ const ICONS = {
   mcp: "M9 2v6M15 2v6M6 8h12v3a6 6 0 01-12 0zM12 17v5",
   failed: "M12 3a9 9 0 100 18 9 9 0 000-18zM8.5 8.5l7 7M15.5 8.5l-7 7",
 };
+const MIN_WIDTH = 240;
+const WIDTH_KEY = "telemachus.runPanelWidth";
+/** As wide as it can get without reaching the mode switch in the middle of the window. */
+const maxWidth = () => Math.max(MIN_WIDTH, window.innerWidth / 2 - 150);
+const clamp = (width: number) => Math.round(Math.min(maxWidth(), Math.max(MIN_WIDTH, width)));
+
+/** The panel's width, which the Operator drags and the browser remembers. */
+function usePanelWidth() {
+  const [width, setWidth] = useState(() => clamp(Number(localStorage.getItem(WIDTH_KEY)) || MIN_WIDTH));
+  const set = (next: number) => {
+    setWidth(clamp(next));
+    localStorage.setItem(WIDTH_KEY, String(clamp(next)));
+  };
+  return [width, set] as const;
+}
+
+/** The panel's left edge: drag it, or use the arrow keys, to widen or narrow the panel. */
+function ResizeHandle({ width, onResize }: { width: number; onResize: (width: number) => void }) {
+  return (
+    <div
+      className="run-panel-resize"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize Run panel"
+      aria-valuenow={width}
+      aria-valuemin={MIN_WIDTH}
+      aria-valuemax={Math.round(maxWidth())}
+      tabIndex={0}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={(e) => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) onResize(window.innerWidth - e.clientX);
+      }}
+      onKeyDown={(e) => {
+        const step = e.key === "ArrowLeft" ? 20 : e.key === "ArrowRight" ? -20 : 0;
+        if (!step) return;
+        e.preventDefault();
+        onResize(width + step);
+      }}
+    />
+  );
+}
+
 const TYPES: Record<CallType, string> = { skill: "Skill", tool: "Tool", mcp: "MCP tool" };
 
 function Item({ item }: { item: FeedItem }) {
@@ -102,13 +147,17 @@ export function RunPanel({
   model,
   picked,
   actions,
+  children,
 }: {
   model: RunModel;
   /** The latest click on a Step of the graph: its latest section is opened and scrolled to. */
   picked: { step: string } | null;
   actions: RunActions;
+  /** What else is worth knowing about the Run, shown after its Steps. */
+  children?: ReactNode;
 }) {
   const sections = runFeed(model);
+  const [width, setWidth] = usePanelWidth();
   const { question, pending } = model;
   const [hidden, setHidden] = useState(false);
   /** The sections the Operator opened or closed, against their own default. */
@@ -158,7 +207,8 @@ export function RunPanel({
 
   const isOpen = (s: FeedSection) => chosen[s.key] ?? s.open;
   return (
-    <aside aria-label="Run panel" className="run-panel">
+    <aside aria-label="Run panel" className="run-panel" style={{ width }}>
+      <ResizeHandle width={width} onResize={setWidth} />
       <header>
         <h3>Steps</h3>
         <button type="button" aria-label="Hide Run panel" onClick={() => setHidden(true)}>
@@ -199,6 +249,7 @@ export function RunPanel({
             </li>
           ))}
         </ol>
+        <div className="run-panel-notices">{children}</div>
       </div>
       {!following && (
         <button type="button" className="run-panel-latest" onClick={() => setFollowing(true)}>

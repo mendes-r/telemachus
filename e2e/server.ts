@@ -47,21 +47,6 @@ name: Asking
 steps:
   - { id: only, instruction: Ask first., questions: true, model: { provider: claude-code, name: m } }
 `,
-  // Its Step asks too, but the Operator stops answering while it waits.
-  ".telemachus/workflows/unattended.yaml": `
-name: Unattended
-steps:
-  - { id: only, instruction: Ask later., questions: true, model: { provider: claude-code, name: m } }
-`,
-  // Its Operator is away for the first Step, comes back while the Run waits for approval, and answers the second.
-  ".telemachus/workflows/handover.yaml": `
-name: Handover
-steps:
-  - { id: first, instruction: Handover one., questions: true, model: { provider: claude-code, name: m } }
-  - { id: second, instruction: Handover two., questions: true, model: { provider: claude-code, name: m } }
-transitions:
-  - { from: first, to: second, guard: { type: operator-approval } }
-`,
   // Two Steps: the first loads a skill and finishes, the second asks a question, for the Run panel.
   ".telemachus/workflows/panelled.yaml": `
 name: Panelled
@@ -92,17 +77,6 @@ const asking = new FakeHost([
   { calls: [{ name: "ask_operator", args: { question: "Which version should the notes name?" } }] },
   { text: "Notes name the answer." },
 ]);
-const unattended = new FakeHost([
-  { calls: [{ name: "ask_operator", args: { question: "Which colour?" } }] },
-  { calls: [{ name: "ask_operator", args: { question: "And which size?" } }] },
-  { text: "Assumed blue." },
-]);
-const handover = new FakeHost([
-  { calls: [{ name: "ask_operator", args: { question: "Which shade?" } }] },
-  { text: "Assumed teal." },
-  { calls: [{ name: "ask_operator", args: { question: "Which font?" } }] },
-  { text: "Font answered." },
-]);
 const panelled = new FakeHost([
   { text: "The outline." },
   { calls: [{ name: "ask_operator", args: { question: "Which tone?" } }] },
@@ -114,13 +88,9 @@ const claudeCode = Object.assign(limited, {
   startSession: (request: SessionRequest) =>
     request.systemPrompt.includes("Ask first.")
       ? asking.startSession(request)
-      : request.systemPrompt.includes("Ask later.")
-        ? unattended.startSession(request)
-        : request.systemPrompt.includes("Panel ")
-          ? panelled.startSession(request)
-          : request.systemPrompt.includes("Handover")
-            ? handover.startSession(request)
-            : startLimited(request),
+      : request.systemPrompt.includes("Panel ")
+        ? panelled.startSession(request)
+        : startLimited(request),
   status: async () => ({
     models: [
       { id: "fake-opus", name: "Fake Opus" },

@@ -48,7 +48,13 @@ export { createTracerProvider, langfuseExporterConfig } from "./telemetry.js";
 export { loadWorkspaceEnv, createChatModel } from "./providers.js";
 export { EngineError, type EngineErrorCode } from "./runs.js";
 export type { Measure, Measurements, ModelPrice, Pricing } from "./measurements.js";
-export type { Performance, RunPerformance, StepPerformance } from "./performance.js";
+export type {
+  Performance,
+  RunPerformance,
+  StepPerformance,
+  VersionPerformance,
+  WorkflowPerformance,
+} from "./performance.js";
 export { questionsOf } from "./runs.js";
 export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunRecord } from "./runs.js";
 export type { WorkflowEntry } from "./workflows.js";

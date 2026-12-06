@@ -266,7 +266,9 @@ test("a Run pauses at an approval Guard and completes after approval", async ({ 
   await page.getByRole("complementary", { name: "Run panel" }).getByRole("button", { name: "Approve" }).click();
   const runView = page.getByRole("region", { name: "Run view" });
   await expect(runView.locator("strong").first()).toHaveText("succeeded");
-  await expect(page.getByLabel("Output of publish")).toHaveText("published");
+  const feed = page.getByRole("complementary", { name: "Run panel" });
+  await feed.getByRole("button", { name: "publish" }).click();
+  await expect(feed.getByText("published")).toBeVisible();
   await expect(page.getByRole("region", { name: "Pending approval" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Run", exact: true })).toBeVisible();
 });
@@ -420,7 +422,9 @@ test("a Run paused by a subscription limit can be resumed", async ({ page }) => 
   await actions.getByRole("button", { name: "Resume" }).click();
 
   await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
-  await expect(page.getByLabel("Output of only")).toHaveText("Done after the reset.");
+  const feed = page.getByRole("complementary", { name: "Run panel" });
+  await feed.getByRole("button", { name: "only" }).click();
+  await expect(feed.getByText("Done after the reset.")).toBeVisible();
   await expect(page.getByText(/Paused at only/)).toHaveCount(0);
 });
 
@@ -523,22 +527,27 @@ test("the Operator answers a Step's question from the Run view and the Run finis
   await expect(waiting).toContainText("Which version should the notes name?");
   const actions = page.getByRole("toolbar", { name: "Run actions" });
   await expect(actions.getByRole("button", { name: "Cancel Run" })).toBeVisible();
-  await expect(actions.getByRole("switch", { name: "Answering: on" })).toBeVisible();
+  await expect(actions.getByRole("button", { name: "Cancel Run" })).toBeVisible();
+  await expect(page.getByRole("switch")).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("running");
 
   await page.getByRole("complementary", { name: "Run panel" }).getByLabel("Answer").fill("2.4.0");
   await page.getByRole("button", { name: "Send answer" }).click();
 
   await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
-  await expect(page.getByLabel("Output of only")).toHaveText("Notes name the answer.");
+  const feed = page.getByRole("complementary", { name: "Run panel" });
+  await feed.getByRole("button", { name: "only" }).click();
+  await expect(feed.getByText("Notes name the answer.")).toBeVisible();
   await expect(waiting).toHaveCount(0);
+  // The graph is all that is left beside the panel; opening the Run again shows its record.
+  await expect(page.getByRole("list", { name: "Operator Questions" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Runs", exact: true }).click();
+  await page
+    .getByRole("region", { name: "Run history" })
+    .getByRole("button", { name: /^Asking / })
+    .first()
+    .click();
   await expect(page.getByRole("list", { name: "Operator Questions" })).toContainText("Answer: 2.4.0");
-  const list = page.getByRole("list", { name: "Operator Questions" });
-  await expect(list).toContainText("Which version should the notes name?");
-  await expect(list).toContainText("waited");
-  // Selecting the Step keeps its questions, and the list follows the selected Step.
-  await page.getByTestId("step-only").click();
-  await expect(list).toContainText("Answer: 2.4.0");
 });
 
 test("Operator Questions are turned on and off in a Step's details and saved to the file", async ({ page }) => {
@@ -567,59 +576,6 @@ test("Operator Questions are turned on and off in a Step's details and saved to 
   expect(file).toContain("Still the same Step.");
 });
 
-test("the Operator stops answering while a Step waits: the question is closed as no-operator and the Run finishes", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await openWorkflow(page, "Approved");
-  await page.getByRole("button", { name: "Run", exact: true }).click();
-  await page.getByRole("button", { name: "Start Run", exact: true }).click();
-  await page.getByRole("button", { name: "Unattended" }).click();
-  await page.getByRole("form", { name: "Run Inputs" }).getByRole("button", { name: "Start Run" }).click();
-
-  const waiting = page.getByRole("region", { name: "Waiting for the Operator" });
-  await expect(waiting).toContainText("Which colour?");
-  const actions = page.getByRole("toolbar", { name: "Run actions" });
-  await actions.getByRole("switch", { name: "Answering: on" }).click();
-
-  await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
-  await expect(page.getByLabel("Output of only")).toHaveText("Assumed blue.");
-  await expect(waiting).toHaveCount(0);
-  const list = page.getByRole("list", { name: "Operator Questions" });
-  await expect(list).toContainText("(no-operator)");
-  // The Step asked again in the same attempt: that one is refused.
-  await expect(list).toContainText("And which size? (refused)");
-  await expect(actions.getByRole("switch")).toHaveCount(0);
-});
-
-test("the Operator is away for one Step, switches answering back on, and answers the next Step's question", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await openWorkflow(page, "Approved");
-  await page.getByRole("button", { name: "Run", exact: true }).click();
-  await page.getByRole("button", { name: "Start Run", exact: true }).click();
-  await page.getByRole("button", { name: "Handover" }).click();
-  await page.getByRole("form", { name: "Run Inputs" }).getByRole("button", { name: "Start Run" }).click();
-
-  const actions = page.getByRole("toolbar", { name: "Run actions" });
-  await expect(page.getByRole("region", { name: "Waiting for the Operator" })).toContainText("Which shade?");
-  await actions.getByRole("switch", { name: "Answering: on" }).click();
-
-  await expect(page.getByRole("region", { name: "Pending approval" })).toBeVisible();
-  const list = page.getByRole("list", { name: "Operator Questions" });
-  await expect(list).toContainText("Which shade? (no-operator)");
-  await actions.getByRole("switch", { name: "Answering: off" }).click();
-  await expect(actions.getByRole("switch", { name: "Answering: on" })).toBeVisible();
-  await page.getByRole("button", { name: "Approve", exact: true }).click();
-
-  await expect(page.getByRole("region", { name: "Waiting for the Operator" })).toContainText("Which font?");
-  await page.getByRole("complementary", { name: "Run panel" }).getByLabel("Answer").fill("Serif");
-  await page.getByRole("button", { name: "Send answer" }).click();
-  await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
-  await expect(list).toContainText("Answer: Serif");
-});
-
 test("the Run panel follows a Run, collapses finished Steps, hides until needed, and is not shown for history", async ({
   page,
 }) => {
@@ -633,6 +589,15 @@ test("the Run panel follows a Run, collapses finished Steps, hides until needed,
   const panel = page.getByRole("complementary", { name: "Run panel" });
   await expect(panel.getByText("Which tone?")).toBeVisible();
   expect((await panel.boundingBox())?.width).toBe(240);
+  const edge = panel.getByRole("separator", { name: "Resize Run panel" });
+  const box = (await edge.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, 300);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 - 100, 300);
+  await page.mouse.up();
+  await expect.poll(async () => (await panel.boundingBox())?.width).toBeGreaterThan(330);
+  await edge.press("ArrowRight");
+  await expect.poll(async () => (await panel.boundingBox())?.width).toBeLessThan(330);
   // The finished Step is closed to its name; the one at work is open.
   const first = panel.getByRole("button", { name: "outline" });
   await expect(first).toHaveAttribute("aria-expanded", "false");
@@ -667,9 +632,6 @@ test("the Run panel follows a Run, collapses finished Steps, hides until needed,
   await expect(latest).toHaveCount(0);
 
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto("/");
-  await openWorkflow(page, "Approved");
-  await page.getByRole("button", { name: "Run", exact: true }).click();
   await page.getByRole("button", { name: "Runs", exact: true }).click();
   await page
     .getByRole("region", { name: "Run history" })
@@ -677,4 +639,23 @@ test("the Run panel follows a Run, collapses finished Steps, hides until needed,
     .click();
   await expect(page.getByLabel("Model activity")).toContainText("The outline.");
   await expect(panel).toHaveCount(0);
+});
+
+test("the Run inputs button keeps its icon visible on hover, and the Performance band is as narrow as the others", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Approved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const start = page.getByRole("button", { name: "Run inputs" });
+  await start.hover();
+  await expect(start).toHaveCSS("color", "rgb(57, 255, 20)");
+  await expect(start).not.toHaveCSS("background-color", "rgb(57, 255, 20)");
+
+  await page.getByRole("button", { name: "Performance", exact: true }).click();
+  const band = page.getByRole("region", { name: "Performance panel" });
+  await expect(band.getByRole("list", { name: "Run performance" })).toBeVisible();
+  expect((await band.boundingBox())!.width).toBeLessThan(340);
+  await band.getByRole("button", { name: "Steps" }).first().click();
+  await expect(band.getByText("Turns").first()).toBeVisible();
 });
