@@ -1,7 +1,14 @@
 import { AIMessage } from "@langchain/core/messages";
 import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { afterEach, describe, expect, it } from "vitest";
-import { openEngine, questionsOf, type Engine, type RunEvent, type RunRecord } from "../../src/engine/index.js";
+import {
+  openEngine,
+  questionsOf,
+  type Engine,
+  type HostAdapter,
+  type RunEvent,
+  type RunRecord,
+} from "../../src/engine/index.js";
 import { StepSchema } from "../../src/engine/workflow-schema.js";
 import { reduceRun } from "../../src/ui/run-model.js";
 import { FakeHost, type FakeTurn } from "../support/fake-host.js";
@@ -150,6 +157,18 @@ describe("an Operator Question", () => {
     await engine.answerRun(id, "x");
     const record = await done;
     expect(reduceRun(record.events).question).toBeUndefined();
+  });
+});
+
+describe("a blank question", () => {
+  it("is refused and recorded as a refused tool call, and is no Operator Question", async () => {
+    const { host, done } = await start([ask("   "), { text: "ok" }]);
+    const record = await done;
+    expect(host.sessions[0].results[0]).toMatchObject({ isError: true });
+    expect(record.events).toContainEqual(
+      expect.objectContaining({ type: "tool-call", tool: "ask_operator", refused: true }),
+    );
+    expect(record.questions).toEqual([]);
   });
 });
 
@@ -421,6 +440,40 @@ describe("measuring Operator Questions", () => {
     expect(step.latencyMs).toBeLessThan(250);
     expect(record.measurements.total).toMatchObject({ questions: 2, waitedMs: step.waitedMs });
     expect((await engine.getRun(id))?.measurements.steps.a.questions).toBe(2);
+  });
+
+  it("counts overlapping waits once, so parallel questions don't over-subtract from latency", async () => {
+    ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": ASKING });
+    const host: HostAdapter = {
+      async startSession(request) {
+        return {
+          send: async () => {
+            await Promise.all([
+              request.callTool("ask_operator", { question: "One?" }),
+              request.callTool("ask_operator", { question: "Two?" }),
+            ]);
+            return "ok";
+          },
+          close: async () => {},
+        };
+      },
+      async close() {},
+    };
+    engine = await openEngine({
+      workspaceDir: ws.dir,
+      env: {},
+      chatModelFactory: () => new ScriptedChatModel([]),
+      hosts: { "claude-code": host },
+    });
+    const handle = await engine.startRun("w", {});
+    await waitForQuestions(engine, handle.id, 2);
+    await new Promise((r) => setTimeout(r, 300));
+    await engine.answerRun(handle.id, "1");
+    await engine.answerRun(handle.id, "2");
+    const step = (await handle.done).measurements.steps.a;
+    expect(step.questions).toBe(2);
+    expect(step.waitedMs).toBeGreaterThanOrEqual(290);
+    expect(step.waitedMs).toBeLessThan(500);
   });
 
   it("measures a Step that never asks as 0 questions and 0 ms waited", async () => {

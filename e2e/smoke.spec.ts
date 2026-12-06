@@ -522,6 +522,37 @@ test("the Operator stops answering while a Step waits: the question is closed as
   await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
   await expect(page.getByLabel("Output of only")).toHaveText("Assumed blue.");
   await expect(waiting).toHaveCount(0);
-  await expect(page.getByRole("list", { name: "Operator Questions" })).toContainText("(no-operator)");
+  const list = page.getByRole("list", { name: "Operator Questions" });
+  await expect(list).toContainText("(no-operator)");
+  // The Step asked again in the same attempt: that one is refused.
+  await expect(list).toContainText("And which size? (refused)");
   await expect(actions.getByRole("switch")).toHaveCount(0);
+});
+
+test("the Operator is away for one Step, switches answering back on, and answers the next Step's question", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Approved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Start Run", exact: true }).click();
+  await page.getByRole("button", { name: "Handover" }).click();
+  await page.getByRole("form", { name: "Run Inputs" }).getByRole("button", { name: "Start Run" }).click();
+
+  const actions = page.getByRole("toolbar", { name: "Run actions" });
+  await expect(page.getByRole("region", { name: "Waiting for the Operator" })).toContainText("Which shade?");
+  await actions.getByRole("switch", { name: "Answering: on" }).click();
+
+  await expect(page.getByRole("region", { name: "Pending approval" })).toBeVisible();
+  const list = page.getByRole("list", { name: "Operator Questions" });
+  await expect(list).toContainText("Which shade? (no-operator)");
+  await actions.getByRole("switch", { name: "Answering: off" }).click();
+  await expect(actions.getByRole("switch", { name: "Answering: on" })).toBeVisible();
+  await actions.getByRole("button", { name: "Approve" }).click();
+
+  await expect(page.getByRole("region", { name: "Waiting for the Operator" })).toContainText("Which font?");
+  await actions.getByLabel("Answer").fill("Serif");
+  await actions.getByRole("button", { name: "Send answer" }).click();
+  await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
+  await expect(list).toContainText("Answer: Serif");
 });

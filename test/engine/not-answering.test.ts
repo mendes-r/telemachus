@@ -109,7 +109,11 @@ transitions:
     ]);
     const refused = host.sessions[0].results[1];
     expect(refused.isError).toBe(true);
-    expect(refused.text).toContain("not answering");
+    // The Operator may have switched answering back on by now, so the text must not say they are not answering.
+    expect(refused.text).toContain("closed for the rest of this attempt");
+    expect(refused.text).not.toContain("not answering");
+    // Every ask counts as an Operator Question asked, refused ones too.
+    expect(record.measurements.steps.a.questions).toBe(3);
     expect(record.questions[1].waitedMs).toBe(0);
   });
 

@@ -13,7 +13,7 @@ TELEMACHUS_CLAUDE_SMOKE=1 npx vitest run claude-code-smoke
 TELEMACHUS_COPILOT_SMOKE=1 npx vitest run copilot-smoke
 ```
 
-Each runs a text **Step** and a JSON **Step**, and a **Step** that asks the **Operator** and is answered after 5 minutes (so the whole run takes over 5 minutes). A pass is not enough; these are the things the fakes cannot tell us, and each one is a place the adapter may be wrong.
+Each runs a text **Step** and a JSON **Step**, and a **Step** that asks the **Operator** and is answered after 5 minutes (so the whole Run takes over 5 minutes). A pass is not enough; these are the things the fakes cannot tell us, and each one is a place the adapter may be wrong.
 
 ### Claude Code
 

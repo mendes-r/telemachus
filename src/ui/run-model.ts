@@ -1,4 +1,5 @@
 import type { Measure, RunEvent } from "../engine/index.js";
+import { ANSWERING_BY_DEFAULT } from "../engine/workflow-schema.js";
 import type { StepStatus } from "./editor/canvas.js";
 
 type Of<T extends RunEvent["type"]> = Extract<RunEvent, { type: T }>;
@@ -103,7 +104,9 @@ export function reduceRun(events: RunEvent[]): RunModel {
     paused,
     pending,
     question,
-    answering: events.findLast((e): e is Of<"answering-changed"> => e.type === "answering-changed")?.answering ?? true,
+    answering:
+      events.findLast((e): e is Of<"answering-changed"> => e.type === "answering-changed")?.answering ??
+      ANSWERING_BY_DEFAULT,
     visits,
     stepStatus: deriveStepStatus(visits, finished?.status, paused?.step, question?.step),
   };

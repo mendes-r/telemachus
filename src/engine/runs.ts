@@ -19,7 +19,7 @@ import type { EvalResult } from "./scoring.js";
 import type { SkillDef } from "./interpreter.js";
 import type { RunStore } from "./run-store.js";
 import type { RunWorktree, WorkspaceGit } from "./workspace-git.js";
-import type { RunInputDecl, Workflow } from "./workflow-schema.js";
+import { ANSWERING_BY_DEFAULT, type RunInputDecl, type Workflow } from "./workflow-schema.js";
 import type { WorkflowEntry } from "./workflows.js";
 
 export type RunInputValue = string | number | boolean;
@@ -123,7 +123,7 @@ export interface RunRecord {
   stepSpans?: Record<string, string>;
   /** The Operator's decisions at approval Guards, in order. */
   approvals: { step: string; decision: "approved" | "rejected"; comment?: string; at: string }[];
-  /** False while the Operator is not answering Operator Questions. Absent means answering. */
+  /** False while the Operator is not answering Operator Questions. Absent means answering (`ANSWERING_BY_DEFAULT`). */
   answering?: boolean;
   /** Every Operator Question the Run's Steps asked, closed ones only, in order. */
   questions: OperatorQuestion[];
@@ -193,9 +193,14 @@ function clearPause(record: RunRecord): void {
 
 type Listener = (event: RunEvent) => void;
 
+/** Whether the Operator is answering a Run's Operator Questions. A record that says nothing is answering. */
+export function answeringOf(record: { answering?: boolean }): boolean {
+  return record.answering ?? ANSWERING_BY_DEFAULT;
+}
+
 /** A question a Step is waiting on. Answered in the order asked. */
 interface PendingQuestion {
-  settle(outcome: "answered" | "no-operator" | "cancelled", answer?: string): void;
+  settle(outcome: Exclude<QuestionOutcome, "refused">, answer?: string): void;
 }
 
 interface LiveRun {
@@ -203,6 +208,8 @@ interface LiveRun {
   pending: PendingQuestion[];
   listeners: Set<Listener>;
   abort: AbortController;
+  /** Records an event on the Run and tells its listeners. */
+  emit: Listener;
   done?: Promise<RunRecord>;
 }
 
@@ -329,7 +336,7 @@ export class Runs {
   ): RunHandle {
     const listeners = new Set<Listener>();
     const abort = new AbortController();
-    const entry: LiveRun = { record, pending: [], listeners, abort };
+    const entry: LiveRun = { record, pending: [], listeners, abort, emit: (event) => emit(event) };
     this.live.set(record.id, entry);
     this.deps.changed?.();
     const emit: Listener = (event) => {
@@ -366,7 +373,7 @@ export class Runs {
           : undefined;
       try {
         emit(resume?.event ?? { type: "run-started" });
-        if (!resume && record.answering === false) emit({ type: "answering-changed", answering: false });
+        if (!resume && !answeringOf(record)) emit({ type: "answering-changed", answering: false });
         if (!wt) {
           wt = await this.deps.git.createWorktree(record.id);
           Object.assign(record, wt);
@@ -391,7 +398,7 @@ export class Runs {
             new Promise<AskReply>((resolve, reject) => {
               const askedAt = Date.now();
               const asked = new Date(askedAt).toISOString();
-              if (refuse || record.answering === false) {
+              if (refuse || !answeringOf(record)) {
                 // Nobody is answering: the Step is told at once, and no time is spent waiting.
                 const outcome = refuse ? "refused" : "no-operator";
                 const text = refuse ? NOT_ANSWERING_REFUSED_TEXT : NO_OPERATOR_TEXT;
@@ -411,7 +418,9 @@ export class Runs {
               }
               const pending: PendingQuestion = {
                 settle(outcome, answer) {
-                  entry.pending.splice(entry.pending.indexOf(pending), 1);
+                  const at = entry.pending.indexOf(pending);
+                  if (at < 0) return; // already closed
+                  entry.pending.splice(at, 1);
                   emit({
                     type: "question-answered",
                     step,
@@ -428,8 +437,8 @@ export class Runs {
               };
               entry.pending.push(pending);
               emit({ type: "question-asked", step, attempt, question, askedAt: asked });
-              // Cancelling closes the question first (see `cancel`); this only covers any other abort.
-              abort.signal.addEventListener("abort", () => reject(abort.signal.reason), { once: true });
+              // Any abort closes the question, so a later answer is refused rather than given to a dead call.
+              abort.signal.addEventListener("abort", () => pending.settle("cancelled"), { once: true });
             }),
         });
         const cancelled = new Promise<never>((_, reject) =>
@@ -575,11 +584,11 @@ export class Runs {
       throw new EngineError("answering-required", "Say whether the Operator is answering: true or false");
     const live = this.live.get(id);
     if (live) {
-      if ((live.record.answering ?? true) === answering) return;
+      if (answeringOf(live.record) === answering) return;
       live.record.answering = answering;
-      const event: RunEvent = { type: "answering-changed", answering };
-      live.record.events.push(event);
-      for (const l of live.listeners) l(event);
+      live.emit({ type: "answering-changed", answering });
+      // Saved before the waiting questions are answered, so the change is kept whatever the Step does next.
+      await this.deps.store.save(live.record);
       if (!answering) for (const pending of [...live.pending]) pending.settle("no-operator", NO_OPERATOR_TEXT);
       return;
     }

@@ -62,6 +62,10 @@ _Avoid_: Condition, rule, check
 What an active **Step** asks the **Operator**, waiting until the Operator answers. Only a **Step** its **Designer** allows to ask can ask one. The answers are read only by the **Step** that asked, during that visit to it (a later attempt of the same visit is given them too): they never reach later **Steps** or an **Eval**, except through the **Step**'s **Output**. An **Operator Question** takes no **Turn** of its own; the **Operator Questions** a **Step** asked and the time it waited for answers are measured.
 _Avoid_: Chat, conversation, message, prompt, interjection
 
+**Answer**:
+What the **Operator** replies to an **Operator Question**, given back to the **Step** as the result of its question. An **Answer** has no authority: it grants no tool, path or approval. Not an **Output**.
+_Avoid_: Response, reply, Output
+
 **Eval**:
 A score given to a **Step** for measuring quality, possibly by a model acting as judge. An **Eval** never decides which **Transition** a **Run** takes.
 _Avoid_: Guard, test, check

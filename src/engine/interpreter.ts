@@ -23,12 +23,12 @@ import {
   type SessionRequest,
   type ToolResult,
 } from "./host.js";
-import type { RunEvent } from "./runs.js";
+import type { QuestionOutcome, RunEvent } from "./runs.js";
 import { runEvals } from "./scoring.js";
 import { fail, setTurns, setUsage, type Telemetry } from "./telemetry.js";
 import { isSubscription, type Step, type Workflow } from "./workflow-schema.js";
 
-/** Told to every Step that cannot ask an Operator Question (ADR 0007), so "ask the user" yields stated assumptions. */
+/** Told to every Step that cannot ask an Operator Question (ADR 0007), so an instruction to ask someone yields stated assumptions. */
 export const NO_OPERATOR_LINE =
   "No Operator is available during this Step. Don't ask questions: decide, and state your assumptions in your Output.";
 
@@ -76,7 +76,7 @@ export interface StepContext {
 /** What an `ask_operator` call comes back with: the Operator's answer, or why there is none. */
 export interface AskReply {
   text: string;
-  outcome: "answered" | "no-operator" | "refused";
+  outcome: Exclude<QuestionOutcome, "cancelled">;
 }
 
 /** The result of `ask_operator` while the Operator is not answering. */
@@ -84,7 +84,7 @@ export const NO_OPERATOR_TEXT =
   "No Operator is available right now. Decide for yourself, and state in your Output what you assumed.";
 /** The result of a further `ask_operator` call in an attempt that has already been told no Operator is available. */
 export const NOT_ANSWERING_REFUSED_TEXT =
-  "The Operator is not answering, so this question is refused. Decide for yourself, and state in your Output what you assumed.";
+  "Operator Questions are closed for the rest of this attempt. Decide for yourself, and state in your Output what you assumed.";
 
 /** The adapter that runs the model loop for a Step or an Eval judge. */
 export type HostFor = (spec: { provider: string; model: string }) => HostAdapter;
@@ -221,8 +221,11 @@ export async function runStep(
   const traced = <T>(name: string, id: string | undefined, fn: (span?: Span) => Promise<T>) =>
     ctx.trace ? ctx.trace.telemetry.toolCall(ctx.trace.span, { name, id }, fn) : fn();
 
-  /** Operator Questions asked, and the time spent waiting for their answers. */
-  const asking = { questions: 0, waitedMs: 0 };
+  /**
+   * Operator Questions asked, and the time spent waiting for their answers. Every ask counts, refused ones too:
+   * the number is the Operator Questions the Step asked. Waits that overlap (parallel tool calls) count once.
+   */
+  const asking = { questions: 0, waitedMs: 0, waiting: 0, since: 0 };
 
   /** A declared MCP, file or shell tool: its call is traced and recorded. */
   const declared = (t: StructuredToolInterface): StepTool => ({
@@ -274,8 +277,13 @@ export async function runStep(
     run(args, callId) {
       const question = String((args as { question?: unknown } | undefined)?.question ?? "").trim();
       return traced(ASK_OPERATOR_TOOL, callId, async (span): Promise<ToolResult> => {
-        if (!question) return { text: "Say what you want to ask the Operator in `question`.", isError: true };
+        if (!question) {
+          const text = "Say what you want to ask the Operator in `question`.";
+          emit({ type: "tool-call", step: step.id, tool: ASK_OPERATOR_TOOL, args, result: text, refused: true });
+          return { text, isError: true };
+        }
         const waitStarted = performance.now();
+        if (asking.waiting++ === 0) asking.since = waitStarted;
         let outcome = "cancelled";
         asking.questions++;
         try {
@@ -294,7 +302,7 @@ export async function runStep(
         } finally {
           // Only the outcome and the time go to the trace, never the question or the answer.
           const waited = Math.round(performance.now() - waitStarted);
-          asking.waitedMs += waited;
+          if (--asking.waiting === 0) asking.waitedMs += Math.round(performance.now() - asking.since);
           span?.setAttribute("telemachus.question.outcome", outcome);
           span?.setAttribute("telemachus.question.wait_ms", waited);
         }

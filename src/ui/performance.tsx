@@ -174,7 +174,7 @@ export function PerformanceScreen() {
                 ))}
               </tr>
               <tr>
-                <th>Waited for Operator</th>
+                <th>Waited</th>
                 {wf.versions.map((v) => (
                   <td key={v.version}>{secs(v.mean.waitedMs)}</td>
                 ))}

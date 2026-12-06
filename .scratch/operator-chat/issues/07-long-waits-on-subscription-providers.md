@@ -1,6 +1,6 @@
 # 07: Long waits on subscription Providers
 
-**What to build:** An **Operator Question** holds a tool call open for as long as the **Operator** takes. Each host must neither give up on that call nor move it to the background and carry on without the answer.
+**What to build:** An **Operator Question** holds a tool call open for as long as the **Operator** takes. Each adapter must neither give up on that call nor move it to the background and carry on without the answer.
 
 What the SDKs' type definitions say (nothing has run against a real session):
 

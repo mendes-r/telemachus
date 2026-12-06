@@ -53,6 +53,15 @@ name: Unattended
 steps:
   - { id: only, instruction: Ask later., questions: true, model: { provider: claude-code, name: m } }
 `,
+  // Its Operator is away for the first Step, comes back while the Run waits for approval, and answers the second.
+  ".telemachus/workflows/handover.yaml": `
+name: Handover
+steps:
+  - { id: first, instruction: Handover one., questions: true, model: { provider: claude-code, name: m } }
+  - { id: second, instruction: Handover two., questions: true, model: { provider: claude-code, name: m } }
+transitions:
+  - { from: first, to: second, guard: { type: operator-approval } }
+`,
   // Its subscription Provider reaches its limit once.
   ".telemachus/workflows/limited.yaml": `
 name: Limited
@@ -76,7 +85,14 @@ const asking = new FakeHost([
 ]);
 const unattended = new FakeHost([
   { calls: [{ name: "ask_operator", args: { question: "Which colour?" } }] },
+  { calls: [{ name: "ask_operator", args: { question: "And which size?" } }] },
   { text: "Assumed blue." },
+]);
+const handover = new FakeHost([
+  { calls: [{ name: "ask_operator", args: { question: "Which shade?" } }] },
+  { text: "Assumed teal." },
+  { calls: [{ name: "ask_operator", args: { question: "Which font?" } }] },
+  { text: "Font answered." },
 ]);
 const startLimited = limited.startSession.bind(limited);
 const claudeCode = Object.assign(limited, {
@@ -86,7 +102,9 @@ const claudeCode = Object.assign(limited, {
       ? asking.startSession(request)
       : request.systemPrompt.includes("Ask later.")
         ? unattended.startSession(request)
-        : startLimited(request),
+        : request.systemPrompt.includes("Handover")
+          ? handover.startSession(request)
+          : startLimited(request),
   listModels: async () => [
     { id: "fake-opus", name: "Fake Opus" },
     { id: "fake-sonnet", name: "Fake Sonnet" },

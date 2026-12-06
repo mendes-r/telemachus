@@ -318,40 +318,35 @@ export function RunView({
         </section>
       )}
       <ActionBar label="Run actions">
-        {finished ? (
-          !branch.discarded && (
-            <button type="button" className="action-pill" onClick={() => void branch.discard()}>
-              Discard branch
-            </button>
-          )
-        ) : pending ? (
-          <>
-            <ApprovalControls actions={actions} />
-            <AnsweringSwitch answering={model.answering} actions={actions} />
-          </>
-        ) : question ? (
-          <>
-            <AnswerControls actions={actions} />
-            <AnsweringSwitch answering={model.answering} actions={actions} />
-            <button type="button" className="action-pill" onClick={() => void actions.cancel()}>
-              Cancel Run
-            </button>
-          </>
-        ) : model.phase === "live" || model.phase === "paused" ? (
-          // A pause with an Output pending is handled above. A subscription limit can be resumed; any other pause has
-          // nothing to approve. All of them can be cancelled.
-          <>
-            {paused?.limit && (
-              <button type="button" className="action-pill" onClick={() => void actions.resume()}>
-                Resume
+        {finished
+          ? !branch.discarded && (
+              <button type="button" className="action-pill" onClick={() => void branch.discard()}>
+                Discard branch
               </button>
+            )
+          : (pending || question || model.phase === "live" || model.phase === "paused") && (
+              <>
+                {pending ? (
+                  <ApprovalControls actions={actions} />
+                ) : question ? (
+                  <AnswerControls actions={actions} />
+                ) : (
+                  // A pause with an Output pending is handled above. A subscription limit can be resumed; any other
+                  // pause has nothing to approve. All of them can be cancelled.
+                  paused?.limit && (
+                    <button type="button" className="action-pill" onClick={() => void actions.resume()}>
+                      Resume
+                    </button>
+                  )
+                )}
+                <AnsweringSwitch answering={model.answering} actions={actions} />
+                {!pending && (
+                  <button type="button" className="action-pill" onClick={() => void actions.cancel()}>
+                    Cancel Run
+                  </button>
+                )}
+              </>
             )}
-            <AnsweringSwitch answering={model.answering} actions={actions} />
-            <button type="button" className="action-pill" onClick={() => void actions.cancel()}>
-              Cancel Run
-            </button>
-          </>
-        ) : null}
         {actionError && <span role="alert">{actionError}</span>}
       </ActionBar>
     </section>

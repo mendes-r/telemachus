@@ -115,3 +115,6 @@ export type Workflow = z.infer<typeof WorkflowSchema>;
 export type RunInputDecl = z.infer<typeof RunInputSchema>;
 export type Eval = z.infer<typeof EvalSchema>;
 export type Step = z.infer<typeof StepSchema>;
+
+/** Whether the Operator is answering Operator Questions in a Run that says nothing about it. */
+export const ANSWERING_BY_DEFAULT = true;
