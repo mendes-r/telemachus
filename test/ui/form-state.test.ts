@@ -18,6 +18,7 @@ import {
   renameStep,
   setFiles,
   setGuard,
+  setQuestions,
   setUnlimitedTurns,
   stepIdProblem,
   toggleMcpTool,
@@ -69,6 +70,16 @@ describe("Step panel state", () => {
     expect(stepA(w).maxTurns).toBe("unlimited");
     w = setUnlimitedTurns(w, "a", false);
     expect(stepA(w).maxTurns).toBe(25);
+  });
+
+  it("turns Operator Questions on and off for a Step, leaving the rest of it unchanged", () => {
+    const before = stepA(wf());
+    let w = setQuestions(wf(), "a", true);
+    expect(stepA(w)).toEqual({ ...before, questions: true });
+    expect(w.steps[1]).toEqual(wf().steps[1]);
+    w = setQuestions(w, "a", false);
+    expect(stepA(w)).toEqual(before);
+    expect("questions" in stepA(w)).toBe(false);
   });
 
   it("parses a JSON schema text, reporting invalid JSON", () => {

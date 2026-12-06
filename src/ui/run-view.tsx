@@ -4,7 +4,7 @@ import { ActionBar } from "./action-bar.js";
 import { api, ApiError, errorMessage } from "./api.js";
 import { withLayout, WorkflowCanvas } from "./editor/canvas.js";
 import type { Workflow } from "../engine/workflow-schema.js";
-import { cost } from "./format.js";
+import { cost, secs } from "./format.js";
 import { runDetails } from "./run-model.js";
 import { useRun, type RunActions } from "./use-run.js";
 import { VersionBadge } from "./version-badge.js";
@@ -120,6 +120,8 @@ const row = (label: string, m: Measure) => (
     <td>{m.latencyMs} ms</td>
     <td>{m.attempts}</td>
     <td>{m.turns}</td>
+    <td>{m.questions}</td>
+    <td>{m.waitedMs} ms</td>
   </tr>
 );
 
@@ -196,7 +198,8 @@ export function RunView({
         <ul aria-label="Operator Questions">
           {details.questions.map((e, i) => (
             <li key={i}>
-              {e.step}: {e.question} {e.outcome === "answered" ? `Answer: ${e.answer}` : `(${e.outcome})`}
+              {e.step}: {e.question} {e.outcome === "answered" ? `Answer: ${e.answer}` : `(${e.outcome})`} (waited{" "}
+              {secs(e.waitedMs)})
             </li>
           ))}
         </ul>
@@ -244,6 +247,8 @@ export function RunView({
               <th>Latency</th>
               <th>Attempts</th>
               <th>Turns</th>
+              <th>Questions</th>
+              <th>Waited</th>
             </tr>
           </thead>
           <tbody>

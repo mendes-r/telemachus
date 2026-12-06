@@ -260,6 +260,20 @@ export function StepPanel({
             </li>
           )}
         </ul>
+        <p>
+          <button
+            type="button"
+            aria-pressed={!!step.questions}
+            onClick={() => onChange(form.setQuestions(workflow, step.id, !step.questions))}
+          >
+            Operator Questions
+          </button>
+          <br />
+          <small>
+            Lets this Step ask the Operator and wait for the answer. Each answer costs a Turn, so a Step that asks a lot
+            needs a higher or unlimited Turn limit.
+          </small>
+        </p>
         {step.files && (
           <label>
             File path patterns (one per line)

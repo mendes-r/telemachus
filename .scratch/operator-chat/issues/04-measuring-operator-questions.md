@@ -9,11 +9,11 @@
 
 **Blocked by:** 02
 
-**Status:** open
+**Status:** resolved
 
-- [ ] A **Step**'s Measure has the question count and the waiting time; both add up across attempts like tokens and Turns, and appear in the Run total.
-- [ ] `latencyMs` excludes the waiting time. A test with a scripted wait shows it.
-- [ ] Performance version means include both new fields, and the Performance and Run view tables show them.
-- [ ] A **Run** in which a **Step** asked is included in version comparisons like any succeeded, non-Draft **Run**.
-- [ ] The trace has one `ask_operator` span per **Operator Question**, with outcome and waiting time, and no question or answer text (telemetry test).
-- [ ] Runs recorded before this ticket still load, with both fields as 0.
+- [x] A **Step**'s Measure has the question count and the waiting time; both add up across attempts like tokens and Turns, and appear in the Run total.
+- [x] `latencyMs` excludes the waiting time. A test with a scripted wait shows it.
+- [x] Performance version means include both new fields, and the Performance and Run view tables show them.
+- [x] A **Run** in which a **Step** asked is included in version comparisons like any succeeded, non-Draft **Run**.
+- [x] The trace has one `ask_operator` span per **Operator Question**, with outcome and waiting time, and no question or answer text (telemetry test).
+- [x] Runs recorded before this ticket still load, with both fields as 0.

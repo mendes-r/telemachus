@@ -470,6 +470,38 @@ test("the Operator answers a Step's question from the Run view and the Run finis
   await expect(page.getByLabel("Output of only")).toHaveText("Notes name the answer.");
   await expect(waiting).toHaveCount(0);
   await expect(page.getByRole("list", { name: "Operator Questions" })).toContainText("Answer: 2.4.0");
+  const list = page.getByRole("list", { name: "Operator Questions" });
+  await expect(list).toContainText("Which version should the notes name?");
+  await expect(list).toContainText("waited");
+  // Selecting the Step keeps its questions, and the list follows the selected Step.
+  await page.getByTestId("step-only").click();
+  await expect(list).toContainText("Answer: 2.4.0");
+});
+
+test("Operator Questions are turned on and off in a Step's details and saved to the file", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("New Workflow name").fill("Questioner");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByTestId("step-step-1").click();
+  await expect(page.getByText(/Each answer costs a Turn/)).toBeVisible();
+
+  const toggle = page.getByRole("button", { name: "Operator Questions" });
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  const path = join(workspaceDir(), ".telemachus/workflows/questioner.yaml");
+  expect(readFileSync(path, "utf8")).toContain("questions: true");
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await page.getByLabel("Instruction").fill("Still the same Step.");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  const file = readFileSync(path, "utf8");
+  expect(file).not.toContain("questions");
+  expect(file).toContain("Still the same Step.");
 });
 
 test("the Operator stops answering while a Step waits: the question is closed as no-operator and the Run finishes", async ({
