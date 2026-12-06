@@ -10,6 +10,10 @@ export interface Measure {
   turns: number;
   /** Copilot AI credits; never converted to or added to USD. */
   credits: number;
+  /** Operator Questions the Step asked. They take no Turn of their own. */
+  questions: number;
+  /** Time spent waiting for the Operator's answers; already taken out of `latencyMs`. */
+  waitedMs: number;
 }
 
 export interface Measurements {
@@ -33,6 +37,8 @@ export const emptyMeasure = (): Measure => ({
   attempts: 0,
   turns: 0,
   credits: 0,
+  questions: 0,
+  waitedMs: 0,
 });
 export const emptyMeasurements = (): Measurements => ({ steps: {}, total: emptyMeasure() });
 
@@ -54,6 +60,8 @@ export function recordStep(m: Measurements, step: string, measure: Measure): voi
     total.attempts += s.attempts;
     total.turns += s.turns;
     total.credits += s.credits;
+    total.questions += s.questions;
+    total.waitedMs += s.waitedMs;
   }
   m.total = total;
 }

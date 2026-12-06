@@ -14,6 +14,8 @@ const measure = (n: number) => ({
   attempts: 1,
   turns: n,
   credits: 0,
+  questions: n,
+  waitedMs: n * 5,
 });
 const started = (step: string): RunEvent => ({ type: "step-started", step });
 const output = (step: string, text: string): RunEvent => ({ type: "step-output", step, output: text });
@@ -84,6 +86,10 @@ describe("reduceRun", () => {
   it("sums the Turns of the measured Steps", () => {
     const measured = (step: string, n: number): RunEvent => ({ type: "step-measured", step, measure: measure(n) });
     expect(runDetails(reduceRun([measured("a", 2), measured("b", 5)]), null).total.turns).toBe(7);
+    expect(runDetails(reduceRun([measured("a", 2), measured("b", 5)]), null).total).toMatchObject({
+      questions: 7,
+      waitedMs: 35,
+    });
   });
 
   it("counts a Step reached again by a loop as another visit", () => {
@@ -229,6 +235,8 @@ describe("runDetails", () => {
       attempts: 2,
       turns: 3,
       credits: 0,
+      questions: 3,
+      waitedMs: 15,
     });
     expect(d.failedAttempts).toHaveLength(1);
     expect(d.scores).toHaveLength(1);
