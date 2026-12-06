@@ -4,7 +4,7 @@ import { ActionBar } from "./action-bar.js";
 import { api, ApiError, errorMessage } from "./api.js";
 import { withLayout, WorkflowCanvas } from "./editor/canvas.js";
 import type { Workflow } from "../engine/workflow-schema.js";
-import { usd } from "./format.js";
+import { cost } from "./format.js";
 import { runDetails } from "./run-model.js";
 import { useRun, type RunActions } from "./use-run.js";
 import { VersionBadge } from "./version-badge.js";
@@ -74,9 +74,10 @@ const row = (label: string, m: Measure) => (
     <th scope="row">{label}</th>
     <td>{m.inputTokens}</td>
     <td>{m.outputTokens}</td>
-    <td>{usd(m.costUsd)}</td>
+    <td>{cost(m)}</td>
     <td>{m.latencyMs} ms</td>
     <td>{m.attempts}</td>
+    <td>{m.turns}</td>
   </tr>
 );
 
@@ -134,6 +135,7 @@ export function RunView({
       {paused && (
         <p role="alert">
           Paused at {paused.step}: {paused.reason}
+          {paused.resetsAt && ` (the limit resets ${new Date(paused.resetsAt).toLocaleString()})`}
         </p>
       )}
       {pending && (
@@ -168,6 +170,7 @@ export function RunView({
         {details.visits.map((st, i) => (
           <li key={i} aria-current={st.state === "active" ? "step" : undefined}>
             {label(st)}: {st.state}
+            {st.state === "active" && st.turn !== undefined && `, Turn ${st.turn}`}
           </li>
         ))}
       </ol>
@@ -183,6 +186,7 @@ export function RunView({
               <th>Cost</th>
               <th>Latency</th>
               <th>Attempts</th>
+              <th>Turns</th>
             </tr>
           </thead>
           <tbody>
@@ -261,10 +265,18 @@ export function RunView({
         ) : pending ? (
           <ApprovalControls actions={actions} />
         ) : model.phase === "live" || model.phase === "paused" ? (
-          // A pause with an Output pending is handled above. Any other pause has nothing to approve; it can be cancelled.
-          <button type="button" className="action-pill" onClick={() => void actions.cancel()}>
-            Cancel Run
-          </button>
+          // A pause with an Output pending is handled above. A subscription limit can be resumed; any other pause has
+          // nothing to approve. All of them can be cancelled.
+          <>
+            {paused?.limit && (
+              <button type="button" className="action-pill" onClick={() => void actions.resume()}>
+                Resume
+              </button>
+            )}
+            <button type="button" className="action-pill" onClick={() => void actions.cancel()}>
+              Cancel Run
+            </button>
+          </>
         ) : null}
         {actionError && <span role="alert">{actionError}</span>}
       </ActionBar>

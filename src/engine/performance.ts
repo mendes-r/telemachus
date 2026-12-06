@@ -66,8 +66,7 @@ const MEASURE_KEYS = Object.keys(emptyMeasure()) as (keyof Measure)[];
 
 function meanMeasure(measures: Measure[]): Measure {
   const mean = emptyMeasure();
-  for (const key of MEASURE_KEYS)
-    mean[key] = measures.reduce((sum, m) => sum + (m[key] ?? 0), 0) / (measures.length || 1);
+  for (const key of MEASURE_KEYS) mean[key] = measures.reduce((sum, m) => sum + m[key], 0) / (measures.length || 1);
   return mean;
 }
 

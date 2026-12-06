@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import { EngineError, type Engine, type EngineErrorCode, type RunEvent } from "../engine/index.js";
+import { isSubscription } from "../engine/workflow-schema.js";
 
 /** HTTP status of every typed engine error. Adding an error code without a status is a compile error. */
 const STATUS: Record<EngineErrorCode, 400 | 404 | 409> = {
@@ -20,6 +21,7 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409> = {
   "run-active": 409,
   "run-discarded": 409,
   "not-awaiting-approval": 409,
+  "not-resumable": 409,
   "run-not-active": 409,
 };
 
@@ -48,6 +50,13 @@ export function createApp(engine: Engine): Hono {
   app.get("/api/inventory", async (c) => c.json(await engine.inventory()));
   // One `inventory` event per change of Resource files on disk.
   app.get("/api/inventory/events", (c) => sse(c, "inventory", (listener) => engine.onInventoryChange(listener)));
+  // A subscription Provider's sign-in state and models, for the model picker.
+  app.get("/api/providers/:provider/models", async (c) => {
+    const provider = c.req.param("provider");
+    return isSubscription(provider)
+      ? c.json(await engine.providerModels(provider))
+      : c.json({ error: "No model list for this Provider" }, 404);
+  });
   app.get("/api/workflows", async (c) => c.json(await engine.workflows()));
   // One `workflows` event per change of Workflow files on disk, hand edits included.
   app.get("/api/workflows/events", (c) => sse(c, "workflows", (listener) => engine.onWorkflowsChange(listener)));
@@ -107,6 +116,9 @@ export function createApp(engine: Engine): Hono {
     const comment = typeof body.comment === "string" ? body.comment : "";
     return guarded(c, async () => c.json({ id: (await engine.rejectRun(c.req.param("id"), comment)).id }, 202));
   });
+  app.post("/api/runs/:id/resume", (c) =>
+    guarded(c, async () => c.json({ id: (await engine.resumeRun(c.req.param("id"))).id }, 202)),
+  );
   app.post("/api/runs/:id/cancel", (c) => guarded(c, async () => c.json(await engine.cancelRun(c.req.param("id")))));
   app.get("/api/runs/:id/events", async (c) => {
     const id = c.req.param("id");

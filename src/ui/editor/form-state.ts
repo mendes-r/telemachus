@@ -82,6 +82,11 @@ export function toggleRead(wf: Workflow, stepId: string, readId: string, on: boo
   return step ? patchStep(wf, stepId, { reads: withList(step.reads, readId, on) }) : wf;
 }
 
+/** Takes a Step's Turn limit off, or puts the default limit back. */
+export function setUnlimitedTurns(wf: Workflow, stepId: string, on: boolean): Workflow {
+  return patchStep(wf, stepId, { maxTurns: on ? "unlimited" : DEFAULT_MAX_TURNS });
+}
+
 /** Why `text` can't be the id of the Step `stepId`, or null if it can. */
 export function stepIdProblem(wf: Workflow, stepId: string, text: string): string | null {
   if (text === "") return "A Step id can't be empty.";

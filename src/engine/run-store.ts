@@ -5,6 +5,22 @@ import type { RunRecord } from "./runs.js";
 
 export const RUNS_DIR = ".telemachus/runs";
 
+/** Fills in figures a record written by an earlier Telemachus doesn't have: they read as 0. */
+function upgrade(record: RunRecord): RunRecord {
+  const measures = [
+    record.measurements?.total,
+    ...Object.values(record.measurements?.steps ?? {}),
+    ...(record.events ?? []).flatMap((e) => (e.type === "step-measured" ? [e.measure] : [])),
+  ];
+  for (const m of measures) {
+    if (!m) continue;
+    m.turns ??= 0;
+    m.estimatedCostUsd ??= 0;
+    m.credits ??= 0;
+  }
+  return record;
+}
+
 /** Run store: one JSON file per Run under `.telemachus/runs/`, git-ignored by a `.gitignore` inside it. */
 export class RunStore {
   private readonly dir: string;
@@ -25,7 +41,7 @@ export class RunStore {
   async get(id: string): Promise<RunRecord | undefined> {
     if (!/^[\w-]+$/.test(id)) return undefined;
     try {
-      return JSON.parse(await readFile(join(this.dir, `${id}.json`), "utf8")) as RunRecord;
+      return upgrade(JSON.parse(await readFile(join(this.dir, `${id}.json`), "utf8")) as RunRecord);
     } catch {
       return undefined;
     }

@@ -9,6 +9,7 @@ import { useLoadedWorkflows } from "./use-live-data.js";
 export interface RunActions {
   approve(): Promise<boolean>;
   reject(comment: string): Promise<boolean>;
+  resume(): Promise<boolean>;
   cancel(): Promise<boolean>;
 }
 
@@ -83,6 +84,7 @@ export function useRun(runId: string) {
   const actions: RunActions = {
     approve: () => act(() => api.runs.approve(runId)),
     reject: (comment) => act(() => api.runs.reject(runId, comment)),
+    resume: () => act(() => api.runs.resume(runId)),
     cancel: () => act(() => api.runs.cancel(runId)),
   };
 

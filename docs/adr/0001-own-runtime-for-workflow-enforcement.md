@@ -9,4 +9,4 @@ Instructions written in Markdown are advisory: a model can ignore or hallucinate
 
 ## Consequences
 
-Users pay per token with their own provider keys; IDE subscriptions don't cover Runs. Telemachus must provide the file and shell capabilities a host agent would normally supply.
+Users pay per token with their own provider keys, or through a Claude Code or Copilot subscription that runs only the model ([ADR 0006](0006-subscription-providers-run-only-the-model.md)). Telemachus must provide the file and shell capabilities a host agent would normally supply.

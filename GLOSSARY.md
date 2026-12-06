@@ -33,8 +33,12 @@ One node of a **Workflow**: an instruction, a model, and the skills and MCP tool
 _Avoid_: Node, stage, task, agent
 
 **Turn**:
-One model call within a **Step**, plus the tool calls it requested. A **Step** repeats Turns until it produces its **Output** or reaches its Turn limit, which the **Designer** sets for each **Step**. A **Step** that reaches the limit without an **Output** fails the **Run**.
+One model call within a **Step**, plus the tool calls it requested. Not a chat exchange: one reply can take several Turns. A **Step** repeats Turns until it produces its **Output** or reaches its Turn limit, which the **Designer** sets for each **Step** or leaves unlimited. A **Step** that reaches the limit without an **Output** fails the **Run**. The Turns each **Step** took are measured.
 _Avoid_: Iteration, cycle, loop
+
+**Provider**:
+The service a **Step** or **Eval** reaches its model through and is billed by: a model API with its own key, or a subscription the user already has through Claude Code or Copilot. A **Provider** only runs the model; the **Step** still decides which tools, skills and files it can reach.
+_Avoid_: Host, backend
 
 **Required Skill**:
 A skill a **Step** loads into context before it begins.

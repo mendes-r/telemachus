@@ -23,7 +23,14 @@ import {
   WORKFLOWS_DIR,
   type WorkflowEntry,
 } from "./workflows.js";
-import type { Workflow } from "./workflow-schema.js";
+import { isSubscription, type SubscriptionProvider, type Workflow } from "./workflow-schema.js";
+import { chatModelHost } from "./chat-model-host.js";
+import type { HostAdapter, HostModel } from "./host.js";
+
+export { BEGIN_MESSAGE, LimitReachedError } from "./host.js";
+export { claudeCodeHost } from "./claude-code-host.js";
+export { createCopilotHost, type CopilotHostOptions } from "./copilot-host.js";
+export type { HostAdapter, HostModel, HostSession, HostTool, HostUsage, SessionRequest, ToolResult } from "./host.js";
 
 export type { ModelSpec } from "./providers.js";
 export { createTracerProvider, langfuseExporterConfig } from "./telemetry.js";
@@ -77,6 +84,13 @@ export interface PendingApproval {
   output: string;
 }
 
+/** What a subscription Provider offers the signed-in user. */
+export interface ProviderModels {
+  /** Why the Provider can't be used, naming how to sign in. The list is then empty. */
+  problem?: string;
+  models: HostModel[];
+}
+
 export interface Engine {
   readonly workspaceDir: string;
   /** Computes a fresh Inventory snapshot. Snapshots are plain values: later changes never touch one already taken. */
@@ -86,6 +100,8 @@ export interface Engine {
   /** Stops watching the Workspace. */
   close(): Promise<void>;
   workflows(): Promise<WorkflowEntry[]>;
+  /** A subscription Provider's sign-in state and model list. Never calls a model. */
+  providerModels(provider: SubscriptionProvider): Promise<ProviderModels>;
   /** Creates a starter Workflow named `name` and returns it. */
   createWorkflow(name: string): Promise<WorkflowEntry>;
   /** Writes a Workflow file. Invalid Workflows are saved too; the returned entry carries their problems. */
@@ -118,6 +134,8 @@ export interface Engine {
   approveRun(id: string): Promise<RunHandle>;
   /** Rejects the Output with a comment; the Run goes back into the Step with the comment as feedback. */
   rejectRun(id: string, comment: string): Promise<RunHandle>;
+  /** Re-runs the Step a subscription limit interrupted. Throws EngineError for any other pause or status. */
+  resumeRun(id: string): Promise<RunHandle>;
   /** Run store figures for the Performance screen: per Run and Step, across Workflow Versions, and approval rejection rates. */
   performance(): Promise<Performance>;
   /** Cancels a running or paused Run and stops its MCP servers. Returns the Run as it ended. */
@@ -131,6 +149,8 @@ export interface Engine {
 export interface EngineOptions {
   workspaceDir: string;
   chatModelFactory: ChatModelFactory;
+  /** Host adapters for the subscription Providers. A Provider without one can't be used. */
+  hosts?: Partial<Record<SubscriptionProvider, HostAdapter>>;
   /** Environment used to find model provider keys. Defaults to process.env. */
   env?: Record<string, string | undefined>;
   /** USD per million tokens by model name, used to compute cost. Unlisted models cost 0. */
@@ -140,6 +160,9 @@ export interface EngineOptions {
   /** Locates a POSIX shell for shell-granting Steps. Defaults to /bin/sh, or Git Bash on Windows. */
   findShell?: () => string | undefined;
 }
+
+/** How long a sign-in check is trusted: Workflows are validated on every list, save and start. */
+const SIGN_IN_TTL_MS = 30_000;
 
 const SKIPPED_DIRS = new Set([".git", "node_modules", ".telemachus"]);
 
@@ -256,6 +279,36 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
   }
 
   const inventory = computeInventory;
+  const signIns = new Map<SubscriptionProvider, { at: number; problem: Promise<string | undefined> }>();
+  /** Why a subscription Provider's login can't be used, if its host can say. Asking may start the host's runtime. */
+  const signInProblem = async (provider: SubscriptionProvider) => {
+    const host = options.hosts?.[provider];
+    if (!host?.signInProblem) return undefined;
+    let cached = signIns.get(provider);
+    if (!cached || Date.now() - cached.at > SIGN_IN_TTL_MS) {
+      const problem = host.signInProblem().catch((e) => `its sign-in could not be checked: ${e.message}`);
+      signIns.set(provider, (cached = { at: Date.now(), problem }));
+    }
+    return cached.problem;
+  };
+  /** The sign-in problems of the subscription Providers a Workflow uses. */
+  const signInProblems = async (wf: Workflow) => {
+    const used = new Set(wf.steps.flatMap((s) => [s.model.provider, ...s.evals.map((e) => e.model.provider)]));
+    const problems: Record<string, string> = {};
+    for (const provider of [...used].filter(isSubscription)) {
+      const problem = await signInProblem(provider);
+      if (problem) problems[provider] = problem;
+    }
+    return problems;
+  };
+  const providerModels = async (provider: SubscriptionProvider): Promise<ProviderModels> => {
+    const host = options.hosts?.[provider];
+    if (!host) return { problem: `Provider "${provider}" is not available yet`, models: [] };
+    const problem = await signInProblem(provider);
+    if (problem) return { problem, models: [] };
+    // A list that can't be had leaves the name to be typed.
+    return { models: (await host.listModels?.().catch(() => [])) ?? [] };
+  };
   /** Applies the Inventory-aware rules to an entry: the one validation that the list, the editor and Runs all share. */
   const withInventory = async (entry: WorkflowEntry, configOnly = false): Promise<WorkflowEntry> => {
     const wf = entry.workflow;
@@ -265,7 +318,12 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       ? (await readMcpServers(workspaceDir, env, { only: servers, cache: mcpCache, configOnly })).mcpServers
       : [];
     const skills = (await readSkills()).map((s) => s.name);
-    const issues = validateWorkflow(wf, { skills, mcpServers });
+    const issues = validateWorkflow(wf, {
+      skills,
+      mcpServers,
+      hosts: Object.keys(options.hosts ?? {}),
+      signInProblems: await signInProblems(wf),
+    });
     const { problems: _p, issues: _i, ...rest } = entry;
     return issues.length === 0
       ? { ...rest, valid: true }
@@ -315,7 +373,12 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     store: new RunStore(workspaceDir),
     git,
     env,
-    chatModelFactory: options.chatModelFactory,
+    hostFor: (spec) => {
+      if (!isSubscription(spec.provider)) return chatModelHost(options.chatModelFactory(spec));
+      const host = options.hosts?.[spec.provider];
+      if (!host) throw new Error(`Provider "${spec.provider}" is not available`);
+      return host;
+    },
     pricing: options.pricing,
     telemetry: new Telemetry(options.tracerProvider),
     // A Run starts the servers itself and checks their tools then, so validation here does not start them too.
@@ -331,6 +394,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     workspaceDir,
     inventory,
     workflows,
+    providerModels,
     createWorkflow: async (name) => withInventory(await createWorkflow(workspaceDir, name)),
     saveWorkflow: async (id, doc) => withInventory(await saveWorkflow(workspaceDir, id, doc)),
     deleteWorkflow: (id) => deleteWorkflow(workspaceDir, id),
@@ -376,6 +440,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
           : [],
       ),
     approveRun: (id) => runs.approve(id),
+    resumeRun: (id) => runs.resume(id),
     rejectRun: (id, comment) => runs.reject(id, comment),
     performance: async () => aggregatePerformance(await runs.list(), { langfuseBaseUrl: env.LANGFUSE_BASE_URL }),
     cancelRun: (id) => runs.cancel(id),
@@ -396,6 +461,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       wfListeners.clear();
       runListeners.clear();
       runs.close();
+      await Promise.all(Object.values(options.hosts ?? {}).map((h) => h.close?.()));
     },
   };
 }

@@ -3,13 +3,14 @@ import type {
   Inventory,
   PendingApproval,
   Performance,
+  ProviderModels,
   RunEvent,
   RunRecord,
   RunWorkflow,
   ValidationResult,
   WorkflowEntry,
 } from "../engine/index.js";
-import type { Workflow } from "../engine/workflow-schema.js";
+import type { SubscriptionProvider, Workflow } from "../engine/workflow-schema.js";
 
 /** A request the server refused. `code` is the engine's typed error when the failure was one. */
 export class ApiError extends Error {
@@ -77,6 +78,11 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
   }
 
   return {
+    providers: {
+      /** A subscription Provider's sign-in state and models. */
+      models: (provider: SubscriptionProvider) =>
+        request<ProviderModels>("GET", `/api/providers/${enc(provider)}/models`),
+    },
     inventory: {
       get: () => request<Inventory>("GET", "/api/inventory"),
       /** Calls `listener` with a fresh Inventory whenever Resource files change. */
@@ -120,6 +126,8 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Rejects the Output with a comment, which the Step receives as feedback. */
       reject: async (id: string, comment: string) =>
         void (await request("POST", `/api/runs/${enc(id)}/reject`, { comment })),
+      /** Runs the Step a subscription limit interrupted again. */
+      resume: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/resume`)),
       cancel: (id: string) => request<RunRecord>("POST", `/api/runs/${enc(id)}/cancel`),
       /** Replays the Run's events, then streams new ones. */
       events: (id: string, listener: (event: RunEvent) => void) =>
