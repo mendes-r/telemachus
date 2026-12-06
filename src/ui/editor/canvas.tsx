@@ -273,17 +273,25 @@ export function WorkflowCanvas(props: CanvasProps) {
     },
   }));
   // Every Transition is routed around every Step, from where the Steps are now and the sizes they were drawn at.
+  // The routes last drawn, so a Transition keeps its side of a Step while that Step is dragged across it.
+  const [lastRoutes, setLastRoutes] = useState(new Map<string, Point[]>());
   const routes = useMemo(() => {
     const rects = new Map<string, Rect>(
       workflow.steps.map((s) => [s.id, { ...positions[s.id]!, ...(sizes[s.id] ?? UNMEASURED) }]),
     );
     const all = [...rects.values()];
-    return new Map(
+    const next = new Map(
       workflow.transitions
         .filter((t) => rects.has(t.from) && rects.has(t.to))
-        .map((t) => [edgeId(t.from, t.to), routeTransition(rects.get(t.from)!, rects.get(t.to)!, all)]),
+        .map((t) => {
+          const id = edgeId(t.from, t.to);
+          return [id, routeTransition(rects.get(t.from)!, rects.get(t.to)!, all, lastRoutes.get(id))] as const;
+        }),
     );
+    return next;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- lastRoutes is only the previous result of this memo
   }, [workflow.steps, workflow.transitions, positions, sizes]);
+  if (routes !== lastRoutes) setLastRoutes(routes);
   const edges: Edge<RoutedEdgeData>[] = workflow.transitions.map((t) => {
     const id = edgeId(t.from, t.to);
     const issues = problems.filter((p) => p.transition?.from === t.from && p.transition.to === t.to);

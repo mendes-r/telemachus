@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { openEngine } from "../src/engine/index.js";
+import { claudeCodeHost, openEngine } from "../src/engine/index.js";
 import { createApp } from "../src/server/app.js";
 import { DemoModel } from "./model.js";
 
@@ -28,6 +28,9 @@ const engine = await openEngine({
   workspaceDir: dir,
   env: { ANTHROPIC_API_KEY: "demo" },
   chatModelFactory: () => new DemoModel({}),
+  // Only so the Provider picker can offer claude-code. A Step that names it runs on your own Claude Code login,
+  // not on the stand-in model.
+  hosts: { "claude-code": claudeCodeHost() },
 });
 const app = createApp(engine);
 const root = join(process.cwd(), "dist", "ui");
@@ -38,6 +41,14 @@ const port = Number(process.env.PORT ?? 4300);
 const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port }, () => {
   console.log(`\nTelemachus demo: http://localhost:${port}\nWorkspace (temporary copy): ${dir}\nCtrl+C to stop.\n`);
 });
-const stop = () => server.close(() => (rmSync(dir, { recursive: true, force: true }), process.exit(0)));
+let stopping = false;
+const stop = () => {
+  // Once only: another Ctrl+C must not add another close listener. The browser's live-update stream would keep
+  // `close` waiting, so open connections are dropped.
+  if (stopping) return;
+  stopping = true;
+  server.close(() => (rmSync(dir, { recursive: true, force: true }), process.exit(0)));
+  (server as { closeAllConnections?: () => void }).closeAllConnections?.();
+};
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);

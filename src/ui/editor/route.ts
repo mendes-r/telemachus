@@ -60,7 +60,7 @@ function corners(points: Point[]): Point[] {
  * boxes overlap so that no such line exists, the boxes in the way at either end are ignored, and failing that the line
  * is drawn without avoiding anything.
  */
-export function routeTransition(from: Rect, to: Rect, boxes: Rect[]): Point[] {
+export function routeTransition(from: Rect, to: Rect, boxes: Rect[], previous?: Point[]): Point[] {
   const start: Point = { x: from.x + from.width, y: from.y + from.height / 2 };
   const end: Point = { x: to.x, y: to.y + to.height / 2 };
   const stubStart: Point = { x: start.x + CLEARANCE, y: start.y };
@@ -69,7 +69,34 @@ export function routeTransition(from: Rect, to: Rect, boxes: Rect[]): Point[] {
   // The stubs sit on their own Step's margin. A Step overlapping that margin can't be avoided, so it is left out.
   const avoid = all.filter((b) => !strictlyInside(stubStart, b) && !strictlyInside(stubEnd, b));
   const path = search(stubStart, stubEnd, avoid) ?? search(stubStart, stubEnd, []);
-  return corners([start, ...(path ?? [stubStart, { x: stubStart.x, y: stubEnd.y }, stubEnd]), end]);
+  const route = corners([start, ...(path ?? [stubStart, { x: stubStart.x, y: stubEnd.y }, stubEnd]), end]);
+  if (!previous) return route;
+  // Dragging a Step across the line would flip it from one side to the other and back. It stays on the side it was
+  // on, unless the other side is much shorter.
+  const middle = (start.y + end.y) / 2;
+  const was = sideOf(previous, middle);
+  const now = sideOf(route, middle);
+  if (!was || !now || was === now) return route;
+  const FAR = 1e6;
+  const blocker: Box =
+    now < 0
+      ? { left: stubStart.x, right: stubEnd.x, top: -FAR, bottom: Math.min(start.y, end.y) }
+      : { left: stubStart.x, right: stubEnd.x, top: Math.max(start.y, end.y), bottom: FAR };
+  const kept = search(stubStart, stubEnd, [...avoid, blocker]);
+  if (!kept) return route;
+  const stuck = corners([start, ...kept, end]);
+  return length(stuck) <= length(route) + STICKY ? stuck : route;
+}
+
+/** How much longer a Transition may be to stay on the side of a Step it is already on. */
+const STICKY = 300;
+const length = (points: Point[]) =>
+  points.slice(1).reduce((sum, p, n) => sum + Math.abs(p.x - points[n]!.x) + Math.abs(p.y - points[n]!.y), 0);
+/** Which side of `middle` a route bends furthest to: -1 above, 1 below, 0 if it does not bend. */
+function sideOf(route: Point[], middle: number): -1 | 0 | 1 {
+  let far = 0;
+  for (const p of route.slice(1, -1)) if (Math.abs(p.y - middle) > Math.abs(far)) far = p.y - middle;
+  return far < 0 ? -1 : far > 0 ? 1 : 0;
 }
 
 const DIRS = [
