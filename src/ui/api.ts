@@ -3,14 +3,14 @@ import type {
   Inventory,
   PendingApproval,
   Performance,
-  ProviderModels,
+  ProviderInfo,
   RunEvent,
   RunRecord,
   RunWorkflow,
   ValidationResult,
   WorkflowEntry,
 } from "../engine/index.js";
-import type { SubscriptionProvider, Workflow } from "../engine/workflow-schema.js";
+import type { Workflow } from "../engine/workflow-schema.js";
 
 /** A request the server refused. `code` is the engine's typed error when the failure was one. */
 export class ApiError extends Error {
@@ -79,9 +79,8 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
 
   return {
     providers: {
-      /** A subscription Provider's sign-in state and models. */
-      models: (provider: SubscriptionProvider) =>
-        request<ProviderModels>("GET", `/api/providers/${enc(provider)}/models`),
+      /** Every supported Provider's label, kind, state and models. */
+      list: () => request<ProviderInfo[]>("GET", "/api/providers"),
     },
     inventory: {
       get: () => request<Inventory>("GET", "/api/inventory"),

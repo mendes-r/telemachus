@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { mcpToolOptions, skillOptions } from "../../src/ui/editor/pickers.js";
-import type { Inventory } from "../../src/engine/index.js";
+import { mcpToolOptions, providerOptions, skillOptions } from "../../src/ui/editor/pickers.js";
+import type { Inventory, ProviderInfo } from "../../src/engine/index.js";
 
 const skill = (name: string) => ({
   kind: "skill" as const,
@@ -51,5 +51,34 @@ describe("picker options", () => {
       note: "Uses ${TOKEN}",
     });
     expect(opts.find((o) => o.server === "web")).toMatchObject({ selectable: false, status: "conflict" });
+  });
+});
+
+describe("providerOptions", () => {
+  const info = (id: string, usable: boolean, problem?: string) =>
+    ({
+      id,
+      label: `${id} · ${id === "openai" ? "API" : "subscription (SDK)"}`,
+      kind: id === "openai" ? "api" : "subscription",
+      usable,
+      problem,
+      models: [],
+    }) as unknown as ProviderInfo;
+  const list = [info("openai", true), info("copilot", false, "Run `gh auth login`.")];
+  const copilotLabel = "copilot · subscription (SDK) (unavailable: Run `gh auth login`.)";
+
+  it("labels each Provider from the server and greys out an unusable one with its reason", () => {
+    expect(providerOptions(list, "openai")).toEqual([
+      { value: "openai", label: "openai · API", disabled: false },
+      { value: "copilot", label: copilotLabel, disabled: true },
+    ]);
+  });
+
+  it("keeps an unusable Provider a Step already names selectable and flags it", () => {
+    expect(providerOptions(list, "copilot")[1]).toEqual({ value: "copilot", label: copilotLabel, disabled: false });
+  });
+
+  it("shows only the current Provider until the list has loaded", () => {
+    expect(providerOptions(undefined, "openai")).toEqual([{ value: "openai", label: "openai", disabled: false }]);
   });
 });

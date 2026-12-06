@@ -443,9 +443,15 @@ test("a subscription Provider's model is picked from its list or typed, and a si
   await page.getByLabel("Judge model choices").selectOption("fake-opus");
   await expect(page.getByLabel("Judge model name")).toHaveValue("fake-opus");
 
-  await page.getByLabel(/^Model provider/).selectOption("copilot");
-  await expect(page.getByRole("status").filter({ hasText: "gh auth login" })).toBeVisible();
-  await expect(page.getByLabel(/^Model choices/)).toHaveCount(0);
+  // Each Provider is labelled with its kind. A signed-out one is listed, greyed out with its reason, and can't be chosen.
+  const picker = page.getByLabel(/^Model provider/);
+  await expect(picker.locator("option", { hasText: "claude-code · subscription (SDK)" })).toBeEnabled();
+  await expect(picker.locator("option", { hasText: "openai · API (unavailable: Set OPENAI_API_KEY" })).toBeDisabled();
+  const copilot = picker.locator("option", { hasText: "copilot · subscription (SDK)" });
+  await expect(copilot).toBeDisabled();
+  await expect(copilot).toContainText("gh auth login");
+  await page.getByRole("button", { name: "Reload the list for Model" }).click();
+  await expect(picker.locator("option")).toHaveCount(6);
 });
 
 test("the Operator answers a Step's question from the Run view and the Run finishes", async ({ page }) => {

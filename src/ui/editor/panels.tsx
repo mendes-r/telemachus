@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
-import type { Inventory, ProviderModels } from "../../engine/index.js";
-import { isSubscription, PROVIDERS, type Workflow } from "../../engine/workflow-schema.js";
+import type { Inventory, ProviderInfo } from "../../engine/index.js";
+import { PROVIDERS, type Workflow } from "../../engine/workflow-schema.js";
 import { api, errorMessage } from "../api.js";
 import * as form from "./form-state.js";
-import { mcpToolOptions, skillOptions } from "./pickers.js";
+import { mcpToolOptions, providerOptions, skillOptions } from "./pickers.js";
 
 type Props = { workflow: Workflow; inventory: Inventory | null; onChange: (next: Workflow) => void };
-const providers = [...PROVIDERS];
 
 /**
  * A field for a whole number of 1 or more. It keeps what is typed, applies the number once it is valid, says why while it
@@ -52,17 +51,27 @@ function WholeNumberField({
   );
 }
 
-/** What a subscription Provider offers; undefined for any other Provider, and until it has answered. */
-function useProviderModels(provider: string): ProviderModels | undefined {
-  const [loaded, setLoaded] = useState<{ provider: string; offer: ProviderModels }>();
+/**
+ * The Providers Telemachus supports and their state, loaded when the editor opens and when the window regains focus
+ * (so signing in or adding a key elsewhere shows up), and again on `refresh`. Undefined until the first answer.
+ */
+function useProviders(): { list?: ProviderInfo[]; error?: string; refresh: () => void } {
+  const [state, setState] = useState<{ list?: ProviderInfo[]; error?: string }>({});
+  const [tick, setTick] = useState(0);
+  const refresh = () => setTick((n) => n + 1);
   useEffect(() => {
-    if (!isSubscription(provider)) return;
     let stale = false;
-    const answer = (offer: ProviderModels) => void (stale || setLoaded({ provider, offer }));
-    api.providers.models(provider).then(answer, (e) => answer({ problem: errorMessage(e), models: [] }));
+    api.providers.list().then(
+      (list) => void (stale || setState({ list })),
+      (e) => void (stale || setState((s) => ({ ...s, error: errorMessage(e) }))),
+    );
     return () => void (stale = true);
-  }, [provider]);
-  return loaded?.provider === provider ? loaded.offer : undefined;
+  }, [tick]);
+  useEffect(() => {
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
+  return { ...state, refresh };
 }
 
 /**
@@ -78,7 +87,8 @@ function ModelFields({
   onChange: (v: { provider: (typeof PROVIDERS)[number]; name: string }) => void;
   label: string;
 }) {
-  const offer = useProviderModels(value.provider);
+  const { list, error, refresh } = useProviders();
+  const offer = list?.find((p) => p.id === value.provider);
   const provider = value.provider as (typeof PROVIDERS)[number];
   return (
     <>
@@ -88,15 +98,20 @@ function ModelFields({
           value={value.provider}
           onChange={(e) => onChange({ provider: e.target.value as (typeof PROVIDERS)[number], name: value.name })}
         >
-          {providers.map((p) => (
-            <option key={p}>{p}</option>
+          {providerOptions(list, value.provider).map((o) => (
+            <option key={o.value} value={o.value} disabled={o.disabled}>
+              {o.label}
+            </option>
           ))}
         </select>
       </label>{" "}
+      <button type="button" aria-label={`Reload the list for ${label}`} onClick={refresh}>
+        Refresh
+      </button>{" "}
       <label>
         {label} name <input value={value.name} onChange={(e) => onChange({ provider, name: e.target.value })} />
       </label>
-      {offer && offer.models.length > 0 && (
+      {offer && offer.kind === "subscription" && offer.models.length > 0 && (
         <>
           {" "}
           <label>
@@ -118,6 +133,7 @@ function ModelFields({
         </>
       )}
       {offer?.problem && <span role="status"> {offer.problem}</span>}
+      {error && <span role="status"> Could not load the Providers: {error}</span>}
     </>
   );
 }

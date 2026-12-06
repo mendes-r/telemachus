@@ -6,12 +6,12 @@ The server answers with every **Provider**'s label, kind and state in one reques
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] One endpoint returns each supported **Provider**'s label, kind, state (usable, or why not) and, for subscription **Providers**, models. `/api/providers/:provider/models` is gone.
-- [ ] The picker never offers a **Provider** Telemachus doesn't support, and labels each with its kind. The label comes from the server, so a new **Provider** needs no UI change.
-- [ ] An unusable **Provider** is greyed out with its reason and can't be newly chosen; a **Step** already naming one still shows it, flagged.
-- [ ] The list refreshes on editor open, on window focus and from the refresh button; the server caches for about 30 seconds.
-- [ ] The Eval editor's Judge model uses the same picker.
-- [ ] Tests cover the endpoint (usable, missing key, signed out) and the picker states. The e2e smoke test still picks a subscription model from a fake list.
-- [ ] README's Providers section matches, and the glossary terms are used in the UI text.
+- [x] One endpoint returns each supported **Provider**'s label, kind, state (usable, or why not) and, for subscription **Providers**, models. `/api/providers/:provider/models` is gone.
+- [x] The picker never offers a **Provider** Telemachus doesn't support, and labels each with its kind. The label comes from the server, so a new **Provider** needs no UI change.
+- [x] An unusable **Provider** is greyed out with its reason and can't be newly chosen; a **Step** already naming one still shows it, flagged.
+- [x] The list refreshes on editor open, on window focus and from the refresh button; the server caches for about 30 seconds.
+- [x] The Eval editor's Judge model uses the same picker.
+- [x] Tests cover the endpoint (usable, missing key, signed out) and the picker states. The e2e smoke test still picks a subscription model from a fake list.
+- [x] README's Providers section matches, and the glossary terms are used in the UI text.

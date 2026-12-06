@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { readMcpServers, type McpServerResource, type ToolListCache } from "./mcp.js";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import type { ModelSpec } from "./providers.js";
+import { missingEnv, type ModelSpec } from "./providers.js";
 import type { Pricing } from "./measurements.js";
 import type { TracerProvider } from "@opentelemetry/api";
 import { findPosixShell } from "./shell-tool.js";
@@ -23,7 +23,13 @@ import {
   WORKFLOWS_DIR,
   type WorkflowEntry,
 } from "./workflows.js";
-import { isSubscription, type SubscriptionProvider, type Workflow } from "./workflow-schema.js";
+import {
+  isSubscription,
+  PROVIDERS,
+  type Provider,
+  type SubscriptionProvider,
+  type Workflow,
+} from "./workflow-schema.js";
 import { chatModelHost } from "./chat-model-host.js";
 import type { HostAdapter, HostModel } from "./host.js";
 
@@ -85,10 +91,17 @@ export interface PendingApproval {
   output: string;
 }
 
-/** What a subscription Provider offers the signed-in user. */
-export interface ProviderModels {
-  /** Why the Provider can't be used, naming how to sign in. The list is then empty. */
+/** One Provider Telemachus supports, as the editor's picker shows it. */
+export interface ProviderInfo {
+  id: Provider;
+  /** The picker's text, e.g. `openai · API`. It comes from here so a new Provider needs no UI change. */
+  label: string;
+  kind: "api" | "subscription";
+  /** False when the Provider can't be used yet: no key in the Workspace, not signed in. */
+  usable: boolean;
+  /** Why it can't be used, naming the fix. */
   problem?: string;
+  /** A subscription Provider's models; empty for an API Provider and when the list can't be had. */
   models: HostModel[];
 }
 
@@ -101,8 +114,8 @@ export interface Engine {
   /** Stops watching the Workspace. */
   close(): Promise<void>;
   workflows(): Promise<WorkflowEntry[]>;
-  /** A subscription Provider's sign-in state and model list. Never calls a model. */
-  providerModels(provider: SubscriptionProvider): Promise<ProviderModels>;
+  /** Every supported Provider's label, kind, state and models, cached for about 30 seconds. Never calls a model. */
+  providers(): Promise<ProviderInfo[]>;
   /** Creates a starter Workflow named `name` and returns it. */
   createWorkflow(name: string): Promise<WorkflowEntry>;
   /** Writes a Workflow file. Invalid Workflows are saved too; the returned entry carries their problems. */
@@ -168,6 +181,7 @@ export interface EngineOptions {
 
 /** How long a sign-in check is trusted: Workflows are validated on every list, save and start. */
 const SIGN_IN_TTL_MS = 30_000;
+const PROVIDERS_TTL_MS = 30_000;
 
 const SKIPPED_DIRS = new Set([".git", "node_modules", ".telemachus"]);
 
@@ -306,13 +320,28 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     }
     return problems;
   };
-  const providerModels = async (provider: SubscriptionProvider): Promise<ProviderModels> => {
-    const host = options.hosts?.[provider];
-    if (!host) return { problem: `Provider "${provider}" is not available yet`, models: [] };
-    const problem = await signInProblem(provider);
-    if (problem) return { problem, models: [] };
+  const subscriptionInfo = async (id: SubscriptionProvider): Promise<ProviderInfo> => {
+    const base = { id, label: `${id} · subscription (SDK)`, kind: "subscription" as const };
+    const host = options.hosts?.[id];
+    if (!host) return { ...base, usable: false, problem: `Provider "${id}" is not available yet`, models: [] };
+    const problem = await signInProblem(id);
+    if (problem) return { ...base, usable: false, problem, models: [] };
     // A list that can't be had leaves the name to be typed.
-    return { models: (await host.listModels?.().catch(() => [])) ?? [] };
+    return { ...base, usable: true, models: (await host.listModels?.().catch(() => [])) ?? [] };
+  };
+  const providerInfo = async (id: Provider): Promise<ProviderInfo> => {
+    if (isSubscription(id)) return subscriptionInfo(id);
+    const missing = missingEnv(id, env);
+    const base = { id, label: `${id} · API`, kind: "api" as const, models: [] };
+    return missing.length
+      ? { ...base, usable: false, problem: `Set ${missing.join(", ")} in the environment or the Workspace's .env file` }
+      : { ...base, usable: true };
+  };
+  let providersCache: { at: number; list: Promise<ProviderInfo[]> } | undefined;
+  const providers = () => {
+    if (!providersCache || Date.now() - providersCache.at > PROVIDERS_TTL_MS)
+      providersCache = { at: Date.now(), list: Promise.all(PROVIDERS.map(providerInfo)) };
+    return providersCache.list;
   };
   /** Applies the Inventory-aware rules to an entry: the one validation that the list, the editor and Runs all share. */
   const withInventory = async (entry: WorkflowEntry, configOnly = false): Promise<WorkflowEntry> => {
@@ -399,7 +428,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     workspaceDir,
     inventory,
     workflows,
-    providerModels,
+    providers,
     createWorkflow: async (name) => withInventory(await createWorkflow(workspaceDir, name)),
     saveWorkflow: async (id, doc) => withInventory(await saveWorkflow(workspaceDir, id, doc)),
     deleteWorkflow: (id) => deleteWorkflow(workspaceDir, id),

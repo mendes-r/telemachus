@@ -39,6 +39,7 @@ Open <http://localhost:4300> (`PORT=... make demo` to change it). Pick the _Rele
      - `openai`: `OPENAI_API_KEY`
      - `azure-openai`: `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_API_INSTANCE_NAME`, `AZURE_OPENAI_API_VERSION`
      - `ollama`: nothing, or `OLLAMA_BASE_URL`
+   - In the editor, the Provider picker lists only these Providers, each labelled with how it is reached (`openai · API`, `claude-code · subscription (SDK)`). One that can't be used yet (no key in the Workspace, not signed in) is greyed out with the reason beside it; a Step that already names one still shows it. The list is read when the editor opens, when the window regains focus and from the Refresh button, and the server caches it for about 30 seconds. Not verified: the picker has been exercised only against fake hosts and in the e2e fixture, not against a real Claude Code or Copilot sign-in.
    - **A subscription you already have**, with no key: `claude-code` (sign in once by running `claude`) or `copilot` (`gh auth login`, or `copilot login`). They run only the model, with Telemachus's own tools, and the Workspace `.env` is never passed to them. Both are optional dependencies, so a Workflow that uses one reports how to install it if it is missing. Read [Subscription Providers](docs/subscription-providers.md) first: it says what is not verified yet.
 
 4. **Start it from inside the Workspace:**

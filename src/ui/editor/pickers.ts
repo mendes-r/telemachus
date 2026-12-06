@@ -1,4 +1,4 @@
-import type { Inventory } from "../../engine/index.js";
+import type { Inventory, ProviderInfo } from "../../engine/index.js";
 
 export interface SkillOption {
   name: string;
@@ -37,4 +37,24 @@ export function mcpToolOptions(inv: Inventory): McpToolOption[] {
       out.push({ server: s.name, tool: t.name, status: s.status, selectable: true });
   }
   return out;
+}
+
+export interface ProviderOption {
+  value: string;
+  label: string;
+  disabled: boolean;
+}
+
+/**
+ * The Provider picker's options, as the server labels them. A Provider that can't be used yet is greyed out with its
+ * reason, unless it is the one already chosen: that stays selectable, flagged. Before the list has loaded only the
+ * current Provider is shown.
+ */
+export function providerOptions(list: ProviderInfo[] | undefined, current: string): ProviderOption[] {
+  if (!list) return [{ value: current, label: current, disabled: false }];
+  return list.map((p) => ({
+    value: p.id,
+    label: p.usable ? p.label : `${p.label} (unavailable: ${p.problem})`,
+    disabled: !p.usable && p.id !== current,
+  }));
 }
