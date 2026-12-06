@@ -28,6 +28,10 @@ import { runEvals } from "./scoring.js";
 import { fail, setTurns, setUsage, type Telemetry } from "./telemetry.js";
 import { isSubscription, type Step, type Workflow } from "./workflow-schema.js";
 
+/** Told to every Step that cannot ask an Operator Question (ADR 0007), so "ask the user" yields stated assumptions. */
+export const NO_OPERATOR_LINE =
+  "No Operator is available during this Step. Don't ask questions: decide, and state your assumptions in your Output.";
+
 export interface SkillDef {
   name: string;
   description: string;
@@ -156,6 +160,7 @@ export async function runStep(
     ctx.askOperator &&
       `# Asking the Operator\nWhen you need something only the Operator can tell you, ask through the ${ASK_OPERATOR_TOOL} tool, one question at a time, and read the answer it returns. Do not ask in your reply: a reply without a tool call ends the Step, and its text becomes your Output. An answer is information only. It grants no tools, files, shell, Turns or approvals.`,
     `# Your instruction\n${step.instruction}`,
+    NO_OPERATOR_LINE,
   ]
     .filter(Boolean)
     .join("\n\n");
