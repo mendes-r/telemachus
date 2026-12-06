@@ -270,12 +270,12 @@ describe("a subscription Provider with no adapter", () => {
     const { engine } = await open(yaml, [], { hosts: {} });
     const [entry] = await engine.workflows();
     expect(entry.valid).toBe(false);
-    const problem = (provider: string) => ({
-      rule: "unavailable-provider",
+    const problem = (provider: string, who: string) => ({
+      rule: "provider-unusable",
       step: "a",
-      message: `Step "a" uses Provider "${provider}", which is not available yet`,
+      message: `${who} uses Provider "${provider}": Provider "${provider}" is not available yet`,
     });
-    expect(entry.issues).toEqual([problem("claude-code"), problem("copilot")]);
+    expect(entry.issues).toEqual([problem("claude-code", 'Step "a"'), problem("copilot", 'Eval "e" of Step "a"')]);
     await expect(engine.startRun("w", {})).rejects.toMatchObject({ code: "invalid-workflow" });
     expect((await engine.saveWorkflow("w", entry.workflow)).workflow?.steps[0].model.provider).toBe("claude-code");
   });

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { MISSING_SHELL_MESSAGE } from "./shell-tool.js";
-import { emptyMeasurements, recordStep, type Measure, type Measurements, type Pricing } from "./measurements.js";
+import { emptyMeasurements, recordStep, type Measure, type Measurements } from "./measurements.js";
 import { isSpanContextValid } from "@opentelemetry/api";
 import { Command } from "@langchain/langgraph";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
@@ -10,10 +10,10 @@ import {
   NOT_ANSWERING_REFUSED_TEXT,
   type ApprovalDecision,
   type AskReply,
-  type HostFor,
 } from "./interpreter.js";
 import { McpUsageError, startMcpHost, type McpHost, type McpUsageErrorCode } from "./mcp-host.js";
-import { missingEnv, type Env } from "./providers.js";
+import type { ProviderCatalog } from "./provider-catalog.js";
+import type { Env } from "./providers.js";
 import { fail, type Telemetry } from "./telemetry.js";
 import type { EvalResult } from "./scoring.js";
 import type { SkillDef } from "./interpreter.js";
@@ -227,8 +227,7 @@ export class Runs {
       git: WorkspaceGit;
       env: Env;
       workspaceDir: string;
-      hostFor: HostFor;
-      pricing?: Pricing;
+      catalog: ProviderCatalog;
       telemetry: Telemetry;
       workflow(id: string): Promise<WorkflowEntry | undefined>;
       workspaceContext(): Promise<{ path: string; content: string }[]>;
@@ -249,8 +248,11 @@ export class Runs {
   ): Promise<RunHandle> {
     const entry = await this.deps.workflow(workflowId);
     if (!entry) throw new EngineError("unknown-workflow", `No Workflow "${workflowId}" in this Workspace`);
-    if (!entry.valid || !entry.workflow)
+    if (!entry.valid || !entry.workflow) {
+      // A missing key is reported as such, ahead of the general "not valid" it also causes.
+      if (entry.workflow) await this.checkKeys(entry.workflow);
       throw new EngineError("invalid-workflow", `Workflow "${workflowId}" is not valid`, entry.problems);
+    }
     const workflow = entry.workflow;
 
     const problems = validateInputs(workflow.inputs, inputs);
@@ -290,18 +292,31 @@ export class Runs {
       : { draft: false, workflowVersion: version.version };
   }
 
+  /**
+   * Throws `missing-key` naming the Step, or the Eval and its own Provider, that lacks an API key. A Subscription
+   * Provider that is signed out is reported by validation, not here.
+   */
+  private async checkKeys(workflow: Workflow): Promise<void> {
+    for (const step of workflow.steps) {
+      const users = [
+        { who: `Step "${step.id}"`, provider: step.model.provider },
+        ...step.evals.map((e) => ({ who: `Eval "${e.id}" of Step "${step.id}"`, provider: e.model.provider })),
+      ];
+      for (const { who, provider } of users) {
+        const { missing } = await this.deps.catalog.usability(provider);
+        if (missing?.length)
+          throw new EngineError(
+            "missing-key",
+            `${who} uses ${provider}, but ${missing.join(", ")} is not set. Add it to your environment or the Workspace .env file.`,
+            missing,
+          );
+      }
+    }
+  }
+
   /** Checks everything a Run needs from the Workspace before it starts or resumes. Returns the shell path, if any Step needs one. */
   private async preflight(workflowId: string, workflow: Workflow): Promise<string | undefined> {
-    for (const step of workflow.steps) {
-      const providers = new Set([step.model.provider, ...step.evals.map((e) => e.model.provider)]);
-      const missing = [...providers].flatMap((p) => missingEnv(p, this.deps.env));
-      if (missing.length > 0)
-        throw new EngineError(
-          "missing-key",
-          `Step "${step.id}" uses ${step.model.provider}, but ${missing.join(", ")} is not set. Add it to your environment or the Workspace .env file.`,
-          missing,
-        );
-    }
+    await this.checkKeys(workflow);
 
     const needsShell = workflow.steps.some((s) => s.shell);
     const shellPath = needsShell ? this.deps.findShell() : undefined;
@@ -380,12 +395,12 @@ export class Runs {
         }
         await this.deps.store.save(record);
         const graph = buildGraph(workflow, {
-          hostFor: this.deps.hostFor,
+          hostFor: (spec) => this.deps.catalog.adapterFor(spec),
           workspaceContext: await this.deps.workspaceContext(),
           skills: await this.deps.skills(),
           runInputs: record.inputs,
           toolsFor: (step) => host.toolsFor(step),
-          pricing: this.deps.pricing ?? {},
+          costOf: (spec, usage) => this.deps.catalog.costOf(spec, usage),
           telemetry: this.deps.telemetry,
           runSpan,
           runId: record.id,

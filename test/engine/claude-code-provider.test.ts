@@ -336,7 +336,7 @@ describe("Claude Code's models", () => {
 
   it("are the ones it reports, asked without calling a model", async () => {
     const claude = fakeClaudeQuery([], SIGNED_IN, models);
-    expect(await claudeCodeHost({ query: claude.query }).listModels!()).toEqual([{ id: "opus", name: "Opus" }]);
+    expect((await claudeCodeHost({ query: claude.query }).status!()).models).toEqual([{ id: "opus", name: "Opus" }]);
     expect(claude.probes[0].closed).toBe(true);
     expect(claude.sessions).toEqual([]);
   });
@@ -349,7 +349,7 @@ describe("Claude Code's models", () => {
     ["only an email", { email: "a@b.c" }],
   ])("are none with %s", async (_, account) => {
     const claude = fakeClaudeQuery([], account, models);
-    expect(await claudeCodeHost({ query: claude.query }).listModels!()).toEqual([]);
+    expect((await claudeCodeHost({ query: claude.query }).status!()).models).toEqual([]);
   });
 
   it.each([
@@ -357,12 +357,12 @@ describe("Claude Code's models", () => {
     ["a subscription token", { tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiKeySource: "none" }],
   ])("are listed with %s", async (_, account) => {
     const claude = fakeClaudeQuery([], account, models);
-    expect(await claudeCodeHost({ query: claude.query }).listModels!()).toHaveLength(1);
+    expect((await claudeCodeHost({ query: claude.query }).status!()).models).toHaveLength(1);
   });
 
   it("are none when signed out", async () => {
     const claude = fakeClaudeQuery([], { tokenSource: "none" }, models);
-    expect(await claudeCodeHost({ query: claude.query }).listModels!()).toEqual([]);
+    expect((await claudeCodeHost({ query: claude.query }).status!()).models).toEqual([]);
   });
 });
 
@@ -376,7 +376,7 @@ describe("Claude Code not signed in", () => {
     expect(entry.valid).toBe(false);
     expect(entry.issues).toEqual([
       {
-        rule: "provider-signed-out",
+        rule: "provider-unusable",
         step: "a",
         message:
           'Step "a" uses Provider "claude-code": Claude Code is not signed in with a Claude subscription. Run `claude` in a terminal and sign in with it.',
@@ -398,6 +398,15 @@ describe("Claude Code not signed in", () => {
     );
     expect((await engine.workflows())[0].valid).toBe(true);
     expect(probes).toEqual([]);
+  });
+
+  it("starts its probe once per refresh, for the Provider list and the Workflow together", async () => {
+    const { engine, probes } = await open(yaml, [], { account: SIGNED_IN });
+    await engine.providers({ fresh: true });
+    await engine.workflows();
+    expect(probes).toHaveLength(1);
+    await engine.providers({ fresh: true });
+    expect(probes).toHaveLength(2);
   });
 
   it("is not reported when signed in", async () => {

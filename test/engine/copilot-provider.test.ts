@@ -269,7 +269,7 @@ describe("signing in to Copilot", () => {
     expect(entry.valid).toBe(false);
     expect(entry.issues).toEqual([
       {
-        rule: "provider-signed-out",
+        rule: "provider-unusable",
         step: "a",
         message:
           'Step "a" uses Provider "copilot": Copilot is not signed in. Run `gh auth login`, or sign in to Copilot with `copilot login`.',
@@ -292,10 +292,10 @@ describe("signing in to Copilot", () => {
       ghToken: async () => undefined,
       signInTimeoutMs: 20,
     });
-    expect(await host.signInProblem!()).toContain("Checking failed: timed out");
+    expect((await host.status!()).problem).toContain("Checking failed: timed out");
     await expect.poll(() => copilot.stopped).toBe(1);
     hang = false;
-    expect(await host.signInProblem!()).toBeUndefined();
+    expect((await host.status!()).problem).toBeUndefined();
   });
 
   it("lists Copilot's own model ids, leaving out disabled ones and auto", async () => {
@@ -305,7 +305,7 @@ describe("signing in to Copilot", () => {
       { id: "gpt-5", name: "GPT-5", policy: { state: "enabled" } },
       { id: "off", name: "Off", policy: { state: "disabled" } },
     ];
-    expect(await host.listModels!()).toEqual([{ id: "gpt-5", name: "GPT-5" }]);
+    expect((await host.status!()).models).toEqual([{ id: "gpt-5", name: "GPT-5" }]);
   });
 });
 

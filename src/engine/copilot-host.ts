@@ -115,8 +115,9 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
     await (await running?.catch(() => undefined))?.stop();
   };
 
-  return {
-    async signInProblem() {
+  /** Why the login can't be used, if it can't. */
+  const signInProblem = async (): Promise<string | undefined> => {
+    {
       let timer: NodeJS.Timeout | undefined;
       const timeout = new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error("timed out")), signInTimeoutMs);
@@ -135,13 +136,20 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
       } finally {
         clearTimeout(timer);
       }
-    },
+    }
+  };
 
-    async listModels() {
-      const models = await (await client()).listModels();
-      return models
-        .filter((m) => m.id !== "auto" && m.policy?.state !== "disabled")
-        .map(({ id, name }) => ({ id, name }));
+  return {
+    async status() {
+      const problem = await signInProblem();
+      if (problem) return { problem, models: [] };
+      // A list that can't be had leaves the name to be typed.
+      const models = await (await client()).listModels().catch(() => []);
+      return {
+        models: models
+          .filter((m) => m.id !== "auto" && m.policy?.state !== "disabled")
+          .map(({ id, name }) => ({ id, name })),
+      };
     },
 
     async startSession(request) {

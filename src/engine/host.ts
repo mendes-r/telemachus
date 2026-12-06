@@ -78,15 +78,24 @@ export interface HostModel {
   name: string;
 }
 
+/** What a host says about the user's login. */
+export interface HostStatus {
+  /** Why the login can't be used, naming how to sign in; absent when it can. */
+  problem?: string;
+  /** The models the signed-in user may pick; none when signed out. */
+  models: HostModel[];
+}
+
 /**
  * A host runs on the user's own login and environment. Nothing of the Workspace's `.env` is passed to it, so a
  * repository can't change who is billed, where requests go or which model answers.
  */
 export interface HostAdapter {
-  /** Why the user's login can't be used, naming how to sign in; undefined when it can. Never calls a model. The engine caches the answer. */
-  signInProblem?(): Promise<string | undefined>;
-  /** The models the signed-in user may pick. */
-  listModels?(): Promise<HostModel[]>;
+  /**
+   * Who is signed in and what they may pick, asked in one go and without calling a model. The engine caches the answer
+   * and owns the timeout and the wording for a check that fails, so this may simply reject.
+   */
+  status?(): Promise<HostStatus>;
   startSession(request: SessionRequest): Promise<HostSession>;
   /** Stops anything long-lived the adapter keeps. Called when the engine closes. */
   close?(): Promise<void>;

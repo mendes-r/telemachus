@@ -25,12 +25,12 @@ Move all of it into `src/engine/provider-catalog.ts`. Inside, it holds one entry
 
 **Blocked by:** `feat/provider-model-picker` merged to `main`. Work on `refactor/deepen-engine` from `main`.
 
-**Status:** open
+**Status:** resolved
 
-- [ ] Facts about **Providers** live only in `provider-catalog.ts`. Outside it and the schema, `isSubscription`, `missingEnv` and `REQUIRED_ENV` are not used, and adding a **Provider** means adding one entry.
-- [ ] `HostAdapter` has `status()` and no `signInProblem` or `listModels`. A refresh with Claude Code configured starts its probe once, shown with the fake SDK.
-- [ ] Validation reports `provider-unusable` for a missing key and for a signed-out or unavailable **Subscription Provider**, with the catalog's reason. The old rule codes are gone, and the UI handles the new one.
-- [ ] A missing key for an **Eval**'s **Provider** names that **Eval** and its **Provider**, not the **Step**'s own **Provider**. This fixes `runs.ts:300`.
-- [ ] `test/engine/provider-catalog.test.ts` covers usability, model lists, the cache and `fresh`, status failures and timeouts, and `costOf` for each unit, through the catalog interface with a fake `fetch`, a plain `env` and `FakeHost`. `providers-api.test.ts` keeps only the HTTP-shape cases.
-- [ ] README and `docs/subscription-providers.md` checked; updated if anything they describe changed.
-- [ ] `npm run check` and `npm run test:e2e` pass.
+- [x] Facts about **Providers** live only in `provider-catalog.ts`. Outside it and the schema, `isSubscription`, `missingEnv` and `REQUIRED_ENV` are not used, and adding a **Provider** means adding one entry.
+- [x] `HostAdapter` has `status()` and no `signInProblem` or `listModels`. A refresh with Claude Code configured starts its probe once, shown with the fake SDK.
+- [x] Validation reports `provider-unusable` for a missing key and for a signed-out or unavailable **Subscription Provider**, with the catalog's reason. The old rule codes are gone, and the UI handles the new one.
+- [x] A missing key for an **Eval**'s **Provider** names that **Eval** and its **Provider**, not the **Step**'s own **Provider**. This fixes `runs.ts:300`.
+- [x] `test/engine/provider-catalog.test.ts` covers usability, model lists, the cache and `fresh`, status failures and timeouts, and `costOf` for each unit, through the catalog interface with a fake `fetch`, a plain `env` and `FakeHost`. `providers-api.test.ts` keeps only the HTTP-shape cases.
+- [x] README and `docs/subscription-providers.md` checked; updated if anything they describe changed.
+- [x] `npm run check` and `npm run test:e2e` pass.

@@ -11,7 +11,7 @@ import {
   type BaseCheckpointSaver,
 } from "@langchain/langgraph";
 import { isSpanContextValid, type Span } from "@opentelemetry/api";
-import { costUsd, type Pricing } from "./measurements.js";
+import type { Cost, Usage } from "./provider-catalog.js";
 import { createFileTools } from "./file-tools.js";
 import { createShellTool } from "./shell-tool.js";
 import {
@@ -26,7 +26,7 @@ import {
 import type { QuestionOutcome, RunEvent } from "./runs.js";
 import { runEvals } from "./scoring.js";
 import { fail, setTurns, setUsage, type Telemetry } from "./telemetry.js";
-import { isSubscription, type Step, type Workflow } from "./workflow-schema.js";
+import { type Step, type Workflow } from "./workflow-schema.js";
 
 /** Told to every Step that cannot ask an Operator Question (ADR 0007), so an instruction to ask someone yields stated assumptions. */
 export const NO_OPERATOR_LINE =
@@ -95,7 +95,7 @@ export interface InterpreterDeps {
   skills: SkillDef[];
   runInputs: Record<string, string | number | boolean>;
   toolsFor?(step: Step): StructuredToolInterface[];
-  pricing: Pricing;
+  costOf(spec: { provider: string; model: string }, usage: Usage): Cost;
   telemetry: Telemetry;
   runSpan: Span;
   runId: string;
@@ -598,10 +598,8 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           ...(isSpanContextValid(span.spanContext()) ? { spanId: span.spanContext().spanId } : {}),
           measure: {
             ...spent,
-            // A subscription Provider charges no money per token, whatever its model is called.
-            costUsd: isSubscription(step.model.provider)
-              ? 0
-              : costUsd(deps.pricing[step.model.name], spent.inputTokens, spent.outputTokens),
+            // The Provider says which unit its spend counts in; the others are zero.
+            ...deps.costOf({ provider: step.model.provider, model: step.model.name }, spent),
             attempts,
           },
           ...(limit ? { partial: true } : {}),

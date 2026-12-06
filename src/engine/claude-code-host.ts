@@ -347,8 +347,7 @@ export function claudeCodeHost({
         },
       };
     },
-    signInProblem: async () => (await probe(load, env)).problem,
-    listModels: async () => (await probe(load, env)).models,
+    status: () => probe(load, env),
     async close() {
       await Promise.all([...open].map((s) => s.close()));
     },
