@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** needs decision
+**Status:** resolved
 
 ## Options
 
@@ -14,8 +14,10 @@
 
 Whichever is chosen:
 
-- [ ] GLOSSARY.md and ADR 0006 agree with the code.
-- [ ] No identifier or comment means two things by "host".
+- [x] GLOSSARY.md and ADR 0006 agree with the code.
+- [ ] No identifier or comment means two things by "host". (`runs.ts` still calls an `McpHost` `host`; rename that one when next touched.)
+
+**Decision:** the first option. GLOSSARY.md defines **Host** as the runtime a **Subscription Provider** drives, internal vocabulary only; a **Step** names a **Provider**. The code keeps `host`.
 
 ## Comments
 

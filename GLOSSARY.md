@@ -37,8 +37,17 @@ One model call within a **Step**, plus the tool calls it requested. Not a chat e
 _Avoid_: Iteration, cycle, loop
 
 **Provider**:
-The service a **Step** or **Eval** reaches its model through and is billed by: a model API with its own key, or a subscription the user already has through Claude Code or Copilot. A **Provider** only runs the model; the **Step** still decides which tools, skills and files it can reach.
-_Avoid_: Host, backend
+The service a **Step** or **Eval** reaches its model through and is billed by. It is one of two kinds: an **API Provider**, reached with its own key (or locally, for Ollama), or a **Subscription Provider**, reached through a subscription the user already has in Claude Code or Copilot. A **Provider** only runs the model; the **Step** still decides which tools, skills and files it can reach. The editor lists only what Telemachus supports, says which kind each is, and shows why one can't be used yet (no key, not signed in).
+_Avoid_: Backend. A **Provider** is not a host.
+
+**API Provider**:
+A **Provider** reached through its own API with a key from the **Workspace**, or locally. Its models are listed from its own model list when it has one.
+
+**Subscription Provider**:
+A **Provider** reached through the user's own login to a tool they already pay for, driven through that tool's SDK. It reports its own models and whether the user is signed in.
+
+**Host**:
+The runtime a **Subscription Provider** drives (Claude Code, the Copilot runtime). Internal vocabulary: a **Step** names a **Provider**, never a host.
 
 **Required Skill**:
 A skill a **Step** loads into context before it begins.

@@ -64,3 +64,7 @@ npm run test:e2e  # browser smoke tests
 ```
 
 Work is tracked as tickets in [`.scratch`](.scratch), and decisions are in [`docs/adr`](docs/adr).
+
+## Licence
+
+[MIT](LICENSE).

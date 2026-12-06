@@ -1,6 +1,6 @@
 # Claude Code and Copilot are Providers that run only the model
 
-Users want Runs to be covered by the Claude or Copilot subscription they already pay for, without a provider API key. So `claude-code` and `copilot` are Providers alongside the API ones, driven through the Claude Agent SDK and the Copilot SDK. A host runs only a Step's model loop: every built-in host tool, setting, instruction file, discovered skill and MCP server is switched off, and the Step is given Telemachus's own tools (`load_skill`, file and shell tools, its declared MCP tools, `extract`) as custom tools. Path limits, tool refusal, skill loading and the Turn limit therefore stay in Telemachus's code, identical on every Provider, and LangGraph still decides the order of Steps.
+Users want Runs to be covered by the Claude or Copilot subscription they already pay for, without a provider API key. So `claude-code` and `copilot` are Providers alongside the API ones, driven through the Claude Agent SDK and the Copilot SDK. A host (the runtime a Subscription Provider drives; a Step names the Provider, never the host) runs only a Step's model loop: every built-in host tool, setting, instruction file, discovered skill and MCP server is switched off, and the Step is given Telemachus's own tools (`load_skill`, file and shell tools, its declared MCP tools, `extract`) as custom tools. Path limits, tool refusal, skill loading and the Turn limit therefore stay in Telemachus's code, identical on every Provider, and LangGraph still decides the order of Steps.
 
 ## Considered Options
 

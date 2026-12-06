@@ -160,13 +160,16 @@ const nodeTypes = { step: StepNode };
 
 type RoutedEdgeData = { points: Point[] };
 
+/** Corners are drawn soft, as n8n draws its connections. */
+const EDGE_RADIUS = 24;
+
 /** A Transition drawn along its route, which keeps clear of every Step. */
 function RoutedEdge({ data, markerEnd, label, style, interactionWidth }: EdgeProps<Edge<RoutedEdgeData>>) {
   const points = data?.points ?? [];
   const at = labelPoint(points);
   return (
     <BaseEdge
-      path={roundedPath(points)}
+      path={roundedPath(points, EDGE_RADIUS)}
       markerEnd={markerEnd}
       label={label}
       labelX={at.x}
@@ -298,7 +301,7 @@ export function WorkflowCanvas(props: CanvasProps) {
       data: { points: routes.get(id) ?? [] },
       label: label || undefined,
       selected: props.selectedTransition === id,
-      markerEnd: { type: MarkerType.ArrowClosed },
+      markerEnd: { type: MarkerType.Arrow, width: 14, height: 14, strokeWidth: 1.5, color: "var(--edge)" },
       className: issues.length ? "has-problems" : undefined,
     };
   });
