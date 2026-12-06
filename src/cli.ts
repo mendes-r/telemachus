@@ -5,7 +5,14 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import open from "open";
-import { createChatModel, createTracerProvider, loadWorkspaceEnv, openEngine } from "./engine/index.js";
+import {
+  claudeCodeHost,
+  createChatModel,
+  createCopilotHost,
+  createTracerProvider,
+  loadWorkspaceEnv,
+  openEngine,
+} from "./engine/index.js";
 import { createApp } from "./server/app.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -18,6 +25,7 @@ const engine = await openEngine({
   workspaceDir: process.cwd(),
   env,
   chatModelFactory: (spec) => createChatModel(spec, env),
+  hosts: { "claude-code": claudeCodeHost(), copilot: createCopilotHost() },
 });
 
 const app = createApp(engine);
@@ -36,5 +44,11 @@ const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port }, (info) =
   if (!process.env.TELEMACHUS_NO_OPEN) void open(url);
 });
 process.on("SIGINT", () =>
-  server.close(() => void Promise.resolve(tracerProvider?.shutdown()).finally(() => process.exit(0))),
+  server.close(
+    () =>
+      void engine
+        .close()
+        .then(() => tracerProvider?.shutdown())
+        .finally(() => process.exit(0)),
+  ),
 );

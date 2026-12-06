@@ -1,5 +1,5 @@
 import type { McpServerResource } from "./mcp.js";
-import type { Workflow } from "./workflow-schema.js";
+import { isSubscription, type Workflow } from "./workflow-schema.js";
 
 export type ProblemRule =
   | "duplicate-step"
@@ -16,6 +16,8 @@ export type ProblemRule =
   | "mcp-needs-setup"
   | "mcp-server-unavailable"
   | "unknown-mcp-tool"
+  | "unavailable-provider"
+  | "provider-signed-out"
   | "invalid-file";
 
 /** A problem with a Workflow, tied to the Step, Transition or Run Input it concerns. */
@@ -35,6 +37,10 @@ export interface ValidationResult {
 /** What a Workflow's references are checked against. Omit to check only the Workflow itself. */
 export interface ValidationInventory {
   skills: string[];
+  /** Subscription Providers that have a host adapter. */
+  hosts?: string[];
+  /** Why a subscription Provider's login can't be used, by Provider. */
+  signInProblems?: Record<string, string>;
   /** `tools` is undefined when the server was not started: its tools are then checked when a Run starts it. */
   mcpServers: (Omit<McpServerResource, "tools"> & { tools?: McpServerResource["tools"] })[];
 }
@@ -141,7 +147,24 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
   if (inventory) {
     const skills = new Set(inventory.skills);
     const servers = new Map(inventory.mcpServers.map((s) => [s.name, s]));
+    const hosts = new Set(inventory.hosts);
     for (const step of wf.steps) {
+      for (const provider of new Set([step.model.provider, ...step.evals.map((e) => e.model.provider)])) {
+        if (!isSubscription(provider)) continue;
+        const problem = inventory.signInProblems?.[provider];
+        if (!hosts.has(provider))
+          add({
+            rule: "unavailable-provider",
+            step: step.id,
+            message: `Step "${step.id}" uses Provider "${provider}", which is not available yet`,
+          });
+        else if (problem)
+          add({
+            rule: "provider-signed-out",
+            step: step.id,
+            message: `Step "${step.id}" uses Provider "${provider}": ${problem}`,
+          });
+      }
       for (const name of [...step.skills.required, ...step.skills.available])
         if (!skills.has(name))
           add({

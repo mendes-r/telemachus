@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { MISSING_SHELL_MESSAGE } from "./shell-tool.js";
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { emptyMeasurements, recordStep, type Measure, type Measurements, type Pricing } from "./measurements.js";
 import { isSpanContextValid } from "@opentelemetry/api";
 import { Command } from "@langchain/langgraph";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
-import { buildGraph, type ApprovalDecision } from "./interpreter.js";
+import { buildGraph, type ApprovalDecision, type HostFor } from "./interpreter.js";
 import { McpUsageError, startMcpHost, type McpHost, type McpUsageErrorCode } from "./mcp-host.js";
 import { missingEnv, type Env } from "./providers.js";
 import { fail, type Telemetry } from "./telemetry.js";
@@ -22,13 +21,18 @@ export type RunStatus = "running" | "paused" | "succeeded" | "failed" | "cancell
 export type RunEvent =
   | { type: "run-started" }
   | { type: "step-started"; step: string }
+  /** A Turn of the Step's current attempt has started; `turn` counts from 1. */
+  | { type: "turn"; step: string; turn: number }
   | { type: "skill-loaded"; step: string; skill: string; how: "required" | "on-demand" }
   | { type: "skill-refused"; step: string; skill: string }
   | { type: "activity"; step: string; text: string }
   | { type: "tool-call"; step: string; tool: string; args: unknown; result: string; refused?: boolean }
   | { type: "step-output"; step: string; output: string }
   | { type: "attempt-failed"; step: string; attempt: number; maxAttempts: number; errors: string[]; output: string }
-  | { type: "run-paused"; step: string; reason: string }
+  /** `limit` marks a pause for a subscription limit, the only pause that can be resumed. */
+  | { type: "run-paused"; step: string; reason: string; limit?: boolean; resetsAt?: string }
+  /** The Operator resumed a limit pause; the Step runs again from its start. */
+  | { type: "run-resumed"; step: string }
   | { type: "approval-requested"; step: string; output: string }
   | { type: "approval-decided"; step: string; decision: "approved" | "rejected"; comment?: string }
   | {
@@ -36,6 +40,8 @@ export type RunEvent =
       step: string;
       measure: Measure;
       /** OpenTelemetry span of the Step's last attempt. */ spanId?: string;
+      /** The Step was interrupted by a subscription limit; a later measurement of it includes this one. */
+      partial?: boolean;
     }
   | { type: "step-scored"; step: string; result: EvalResult }
   | { type: "run-finished"; status: "succeeded" | "failed" | "cancelled"; error?: string };
@@ -64,6 +70,8 @@ export interface RunRecord {
   events: RunEvent[];
   /** The Step Output a paused Run is waiting for the Operator to approve or reject. */
   pendingApproval?: { step: string; output: string };
+  /** The subscription limit a paused Run is waiting out before the Operator resumes it. */
+  pendingResume?: { step: string; reason: string; resetsAt?: string };
   /** OpenTelemetry trace of the Run, when tracing was on. */
   traceId?: string;
   /** OpenTelemetry span id of each Step's last attempt, by Step id. */
@@ -93,6 +101,7 @@ export type EngineErrorCode =
   | "run-discarded"
   | "missing-shell"
   | "not-awaiting-approval"
+  | "not-resumable"
   | "run-not-active"
   | "comment-required"
   | McpUsageErrorCode;
@@ -124,6 +133,12 @@ export function validateInputs(decls: RunInputDecl[], inputs: Record<string, unk
   return problems;
 }
 
+/** A Run that is no longer paused waits for nothing. */
+function clearPause(record: RunRecord): void {
+  delete record.pendingApproval;
+  delete record.pendingResume;
+}
+
 type Listener = (event: RunEvent) => void;
 
 interface LiveRun {
@@ -137,7 +152,7 @@ type Checkpointer = BaseCheckpointSaver & { deleteThread(threadId: string): Prom
 
 export class Runs {
   private live = new Map<string, LiveRun>();
-  /** Runs whose approval or rejection is being applied, so a second decision is refused. */
+  /** Runs whose approval, rejection or resume is being applied, so a second one is refused. */
   private deciding = new Set<string>();
   private saver?: Checkpointer;
 
@@ -147,7 +162,7 @@ export class Runs {
       git: WorkspaceGit;
       env: Env;
       workspaceDir: string;
-      chatModelFactory: (spec: { provider: string; model: string }) => BaseChatModel;
+      hostFor: HostFor;
       pricing?: Pricing;
       telemetry: Telemetry;
       workflow(id: string): Promise<WorkflowEntry | undefined>;
@@ -237,7 +252,7 @@ export class Runs {
   }
 
   /**
-   * Runs the Run's graph from its start, or, when `decision` is given, resumes it from the approval it paused at.
+   * Runs the Run's graph from its start, or, when `resume` is given, from the pause it is in.
    * The MCP host is stopped whenever the Run stops, whether it finished, paused or was cancelled.
    */
   private drive(
@@ -245,7 +260,8 @@ export class Runs {
     workflow: Workflow,
     host: McpHost,
     shellPath: string | undefined,
-    decision?: ApprovalDecision & { step: string },
+    /** The event announcing what the Operator did, and the value the paused graph resumes with. */
+    resume?: { event: RunEvent; value: unknown },
   ): RunHandle {
     const listeners = new Set<Listener>();
     const abort = new AbortController();
@@ -284,21 +300,14 @@ export class Runs {
           ? { branch: record.branch, worktree: record.worktree, baseCommit: record.baseCommit }
           : undefined;
       try {
-        if (decision) {
-          emit({
-            type: "approval-decided",
-            step: decision.step,
-            decision: decision.approved ? "approved" : "rejected",
-            ...(decision.comment !== undefined ? { comment: decision.comment } : {}),
-          });
-        } else emit({ type: "run-started" });
+        emit(resume?.event ?? { type: "run-started" });
         if (!wt) {
           wt = await this.deps.git.createWorktree(record.id);
           Object.assign(record, wt);
         }
         await this.deps.store.save(record);
         const graph = buildGraph(workflow, {
-          chatModelFactory: this.deps.chatModelFactory,
+          hostFor: this.deps.hostFor,
           workspaceContext: await this.deps.workspaceContext(),
           skills: await this.deps.skills(),
           runInputs: record.inputs,
@@ -310,6 +319,7 @@ export class Runs {
           worktreeDir: this.deps.git.absolute(wt.worktree),
           shellPath,
           checkpointer: this.checkpointer(),
+          signal: abort.signal,
           emit,
         });
         const cancelled = new Promise<never>((_, reject) =>
@@ -318,13 +328,15 @@ export class Runs {
           }),
         );
         cancelled.catch(() => {});
-        const invoking = graph.invoke(
-          decision ? new Command({ resume: { approved: decision.approved, comment: decision.comment } }) : {},
-          { configurable: { thread_id: record.id }, signal: abort.signal },
-        );
+        const invoking = graph.invoke(resume ? new Command({ resume: resume.value }) : {}, {
+          configurable: { thread_id: record.id },
+          signal: abort.signal,
+        });
         invoking.catch(() => {});
         const result = (await Promise.race([invoking, cancelled])) as {
-          __interrupt__?: { value: { kind?: "approval"; step: string; reason?: string; output?: string } }[];
+          __interrupt__?: {
+            value: { kind?: "approval" | "limit"; step: string; reason?: string; output?: string; resetsAt?: string };
+          }[];
         };
         const paused = result.__interrupt__?.[0]?.value;
         if (paused?.kind === "approval") {
@@ -336,6 +348,16 @@ export class Runs {
             step: paused.step,
             reason: `Waiting for the Operator to approve Step "${paused.step}"`,
           });
+        } else if (paused?.kind === "limit") {
+          const hit = {
+            step: paused.step,
+            reason: paused.reason ?? "",
+            ...(paused.resetsAt ? { resetsAt: paused.resetsAt } : {}),
+          };
+          record.status = "paused";
+          record.pendingResume = hit;
+          record.error = hit.reason;
+          emit({ type: "run-paused", limit: true, ...hit });
         } else if (paused) {
           record.status = "paused";
           record.error = paused.reason;
@@ -357,7 +379,7 @@ export class Runs {
       if (record.status === "paused" && abort.signal.aborted) {
         // Cancelled in the instant between pausing and being saved.
         record.status = "cancelled";
-        delete record.pendingApproval;
+        clearPause(record);
       }
       if (record.status === "paused") {
         // Not finished: the pause is already announced by "run-paused"; the checkpoint keeps the Run's state.
@@ -396,14 +418,44 @@ export class Runs {
     return this.decide(id, { approved: false, comment: trimmed });
   }
 
-  private async decide(id: string, decision: ApprovalDecision): Promise<RunHandle> {
-    const notWaiting = () => new EngineError("not-awaiting-approval", `Run "${id}" is not waiting for approval`);
-    if (this.deciding.has(id)) throw notWaiting();
+  private decide(id: string, decision: ApprovalDecision): Promise<RunHandle> {
+    return this.continuePaused(id, "not-awaiting-approval", `Run "${id}" is not waiting for approval`, (record) => {
+      if (!record.pendingApproval) return undefined;
+      const { step } = record.pendingApproval;
+      const event: RunEvent = {
+        type: "approval-decided",
+        step,
+        decision: decision.approved ? "approved" : "rejected",
+        ...(decision.comment !== undefined ? { comment: decision.comment } : {}),
+      };
+      return { event, value: { approved: decision.approved, comment: decision.comment } };
+    });
+  }
+
+  /** Runs the Step a subscription limit interrupted again, then carries on with the Run. */
+  resume(id: string): Promise<RunHandle> {
+    return this.continuePaused(id, "not-resumable", `Run "${id}" is not paused for a subscription limit`, (record) =>
+      record.pendingResume
+        ? { event: { type: "run-resumed", step: record.pendingResume.step }, value: true }
+        : undefined,
+    );
+  }
+
+  /** Sets a paused Run going again. `plan` is undefined when the Run is not in the kind of pause being answered. */
+  private async continuePaused(
+    id: string,
+    code: EngineErrorCode,
+    refusal: string,
+    plan: (record: RunRecord) => { event: RunEvent; value: unknown } | undefined,
+  ): Promise<RunHandle> {
+    const refused = () => new EngineError(code, refusal);
+    if (this.deciding.has(id)) throw refused();
     this.deciding.add(id);
     try {
       const record = await this.get(id);
       if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
-      if (record.status !== "paused" || !record.pendingApproval) throw notWaiting();
+      const resume = record.status === "paused" ? plan(record) : undefined;
+      if (!resume) throw refused();
       const entry = await this.deps.workflow(record.workflowId);
       if (!entry?.valid || !entry.workflow)
         throw new EngineError(
@@ -413,11 +465,10 @@ export class Runs {
         );
       const shellPath = await this.preflight(record.workflowId, entry.workflow);
       const host = await this.startHost(entry.workflow);
-      const { step } = record.pendingApproval;
       record.status = "running";
-      delete record.pendingApproval;
+      clearPause(record);
       delete record.error;
-      return this.drive(record, entry.workflow, host, shellPath, { ...decision, step });
+      return this.drive(record, entry.workflow, host, shellPath, resume);
     } finally {
       this.deciding.delete(id);
     }
@@ -434,7 +485,7 @@ export class Runs {
     if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
     if (record.status !== "paused") throw new EngineError("run-not-active", `Run "${id}" is not running or paused`);
     record.status = "cancelled";
-    delete record.pendingApproval;
+    clearPause(record);
     record.finishedAt = new Date().toISOString();
     record.events.push({ type: "run-finished", status: "cancelled" });
     await this.deps.store.save(record);

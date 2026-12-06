@@ -9,8 +9,11 @@ const measure = (n: number) => ({
   inputTokens: n,
   outputTokens: n * 2,
   costUsd: n / 100,
+  estimatedCostUsd: 0,
   latencyMs: n * 10,
   attempts: 1,
+  turns: n,
+  credits: 0,
 });
 const started = (step: string): RunEvent => ({ type: "step-started", step });
 const output = (step: string, text: string): RunEvent => ({ type: "step-output", step, output: text });
@@ -56,6 +59,31 @@ describe("reduceRun", () => {
       ["b", "done", "B"],
     ]);
     expect(model.stepStatus).toEqual({ a: "succeeded", b: "succeeded" });
+  });
+
+  it("shows the live Turn count of the active Step, starting over on its next attempt", () => {
+    const turn = (n: number): RunEvent => ({ type: "turn", step: "a", turn: n });
+    const events: RunEvent[] = [started("a"), turn(1), turn(2), turn(3)];
+    expect(reduceRun(events).visits).toEqual([{ id: "a", visit: 1, state: "active", turn: 3 }]);
+    expect(reduceRun([...events, turn(1)]).visits[0].turn).toBe(1);
+  });
+
+  it("shows a Step the Operator rejected as active again, with its Turn count", () => {
+    const model = reduceRun([
+      started("draft"),
+      output("draft", "v1"),
+      requested("draft", "v1"),
+      paused("draft"),
+      decided("draft", "rejected", "Too long"),
+      { type: "turn", step: "draft", turn: 1 },
+    ]);
+    expect(model.visits[0]).toMatchObject({ state: "active", turn: 1 });
+    expect(model.stepStatus).toEqual({ draft: "running" });
+  });
+
+  it("sums the Turns of the measured Steps", () => {
+    const measured = (step: string, n: number): RunEvent => ({ type: "step-measured", step, measure: measure(n) });
+    expect(runDetails(reduceRun([measured("a", 2), measured("b", 5)]), null).total.turns).toBe(7);
   });
 
   it("counts a Step reached again by a loop as another visit", () => {
@@ -192,7 +220,16 @@ describe("runDetails", () => {
     expect(d.activity).toBe("HelloWorld");
     expect(d.visits.map((v) => v.id)).toEqual(["a", "b"]);
     expect(d.measured).toHaveLength(2);
-    expect(d.total).toEqual({ inputTokens: 3, outputTokens: 6, costUsd: 0.03, latencyMs: 30, attempts: 2 });
+    expect(d.total).toEqual({
+      inputTokens: 3,
+      outputTokens: 6,
+      costUsd: 0.03,
+      estimatedCostUsd: 0,
+      latencyMs: 30,
+      attempts: 2,
+      turns: 3,
+      credits: 0,
+    });
     expect(d.failedAttempts).toHaveLength(1);
     expect(d.scores).toHaveLength(1);
     expect(d.skillsLoaded).toHaveLength(1);

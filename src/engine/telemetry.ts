@@ -123,6 +123,11 @@ export function fail(span: Span, e: unknown) {
   span.setStatus({ code: SpanStatusCode.ERROR, message: e instanceof Error ? e.message : String(e) });
 }
 
+/** The Turns the Step's attempt has taken so far. Not a GenAI semconv attribute, so it is ours. */
+export function setTurns(span: Span, turns: number) {
+  span.setAttribute("telemachus.turns", turns);
+}
+
 export function setUsage(span: Span, usage: { inputTokens: number; outputTokens: number }) {
   span.setAttribute("gen_ai.usage.input_tokens", usage.inputTokens);
   span.setAttribute("gen_ai.usage.output_tokens", usage.outputTokens);

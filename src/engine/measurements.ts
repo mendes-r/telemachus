@@ -1,10 +1,15 @@
-/** What one Step (or a whole Run, summed) cost: tokens, money, time, tries. */
+/** What one Step (or a whole Run, summed) cost: tokens, money, time, tries, Turns. */
 export interface Measure {
   inputTokens: number;
   outputTokens: number;
   costUsd: number;
+  /** A subscription host's API-equivalent estimate. Not money charged, and never added to `costUsd`. */
+  estimatedCostUsd: number;
   latencyMs: number;
   attempts: number;
+  turns: number;
+  /** Copilot AI credits; never converted to or added to USD. */
+  credits: number;
 }
 
 export interface Measurements {
@@ -19,7 +24,16 @@ export interface ModelPrice {
 }
 export type Pricing = Record<string, ModelPrice>;
 
-export const emptyMeasure = (): Measure => ({ inputTokens: 0, outputTokens: 0, costUsd: 0, latencyMs: 0, attempts: 0 });
+export const emptyMeasure = (): Measure => ({
+  inputTokens: 0,
+  outputTokens: 0,
+  costUsd: 0,
+  estimatedCostUsd: 0,
+  latencyMs: 0,
+  attempts: 0,
+  turns: 0,
+  credits: 0,
+});
 export const emptyMeasurements = (): Measurements => ({ steps: {}, total: emptyMeasure() });
 
 export function costUsd(price: ModelPrice | undefined, inputTokens: number, outputTokens: number): number {
@@ -35,8 +49,11 @@ export function recordStep(m: Measurements, step: string, measure: Measure): voi
     total.inputTokens += s.inputTokens;
     total.outputTokens += s.outputTokens;
     total.costUsd += s.costUsd;
+    total.estimatedCostUsd += s.estimatedCostUsd;
     total.latencyMs += s.latencyMs;
     total.attempts += s.attempts;
+    total.turns += s.turns;
+    total.credits += s.credits;
   }
   m.total = total;
 }

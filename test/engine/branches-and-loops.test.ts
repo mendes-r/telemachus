@@ -115,6 +115,9 @@ it("loops back to an earlier Step and exits; Output visibility follows the direc
   expect(all(mr, 1)).toContain("IMPL-2");
   expect(all(mr, 1)).not.toContain("IMPL-1");
   expect(all(md)).toContain('"next": "done"');
+  // Each visit starts counting Turns afresh.
+  const turns = record.events.flatMap((e) => (e.type === "step-measured" ? [e.measure.turns] : []));
+  expect(turns).toEqual([1, 1, 1, 1, 1]);
 });
 
 it("rejects branching Steps without a `next` in their Output schema, and loops without an exit", async () => {

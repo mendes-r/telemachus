@@ -1,5 +1,4 @@
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { HumanMessage, SystemMessage } from "@langchain/core/messages";
+import type { HostAdapter } from "./host.js";
 import type { Eval } from "./workflow-schema.js";
 
 /** One Eval's result for one Step: a score in 0..1, or an error when the Eval itself could not run. */
@@ -9,13 +8,6 @@ export interface EvalResult {
   reason?: string;
   error?: string;
 }
-
-const textOf = (content: unknown): string =>
-  typeof content === "string"
-    ? content
-    : Array.isArray(content)
-      ? content.map((p) => (typeof p === "string" ? p : ((p as { text?: string }).text ?? ""))).join("")
-      : "";
 
 /** Pulls `{score, reason}` out of a judge reply, tolerating prose or code fences around the JSON. */
 function parseVerdict(text: string): { score: number; reason?: string } {
@@ -27,6 +19,43 @@ function parseVerdict(text: string): { score: number; reason?: string } {
   return { score: verdict.score, ...(typeof verdict.reason === "string" ? { reason: verdict.reason } : {}) };
 }
 
+const JUDGE_PROMPT =
+  'You grade the output of one workflow step against a rubric. Reply with only JSON: {"score": <number from 0 to 1>, "reason": "<one sentence>"}.';
+
+/** Where a judge's session runs: it has no tools, but a host still needs a directory. */
+export interface JudgeContext {
+  cwd: string;
+  signal?: AbortSignal;
+}
+
+/** Asks a judge one question through the host seam: one Turn, no tools. */
+async function ask(host: HostAdapter, model: string, question: string, ctx: JudgeContext): Promise<string> {
+  let turns = 0;
+  const stop = new AbortController();
+  const session = await host.startSession({
+    model,
+    systemPrompt: JUDGE_PROMPT,
+    tools: [],
+    cwd: ctx.cwd,
+    signal: ctx.signal ? AbortSignal.any([ctx.signal, stop.signal]) : stop.signal,
+    turnLimit: 1,
+    callTool: async (name) => ({ text: `Tool "${name}" is not available to a judge.`, isError: true }),
+    turnStarted() {
+      if (turns++ === 0) return true;
+      stop.abort();
+      return false;
+    },
+    replyEnded() {},
+    text() {},
+    usage() {},
+  });
+  try {
+    return await session.send([question]);
+  } finally {
+    await session.close().catch(() => {});
+  }
+}
+
 /**
  * Runs a Step's Evals against its Output. Never throws: an Eval that fails is recorded as an error,
  * and nothing here influences which Transition the Run takes.
@@ -34,21 +63,15 @@ function parseVerdict(text: string): { score: number; reason?: string } {
 export async function runEvals(
   evals: Eval[],
   subject: { instruction: string; output: string },
-  modelFor: (spec: { provider: string; model: string }) => BaseChatModel,
+  hostFor: (spec: { provider: string; model: string }) => HostAdapter,
+  ctx: JudgeContext,
 ): Promise<EvalResult[]> {
   const results: EvalResult[] = [];
   for (const e of evals) {
     try {
-      const judge = modelFor({ provider: e.model.provider, model: e.model.name });
-      const reply = await judge.invoke([
-        new SystemMessage(
-          'You grade the output of one workflow step against a rubric. Reply with only JSON: {"score": <number from 0 to 1>, "reason": "<one sentence>"}.',
-        ),
-        new HumanMessage(
-          `Rubric:\n${e.rubric}\n\nStep instruction:\n${subject.instruction}\n\nStep output:\n${subject.output}`,
-        ),
-      ]);
-      results.push({ id: e.id, ...parseVerdict(textOf(reply.content)) });
+      const judge = hostFor({ provider: e.model.provider, model: e.model.name });
+      const question = `Rubric:\n${e.rubric}\n\nStep instruction:\n${subject.instruction}\n\nStep output:\n${subject.output}`;
+      results.push({ id: e.id, ...parseVerdict(await ask(judge, e.model.name, question, ctx)) });
     } catch (err) {
       results.push({ id: e.id, error: err instanceof Error ? err.message : String(err) });
     }

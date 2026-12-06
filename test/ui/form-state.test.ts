@@ -18,6 +18,7 @@ import {
   renameStep,
   setFiles,
   setGuard,
+  setUnlimitedTurns,
   stepIdProblem,
   toggleMcpTool,
   toggleRead,
@@ -61,6 +62,13 @@ describe("Step panel state", () => {
     expect(stepA(w).files).toEqual({ write: false, paths: ["**"] });
     w = setFiles(w, "a", undefined);
     expect(stepA(w).files).toBeUndefined();
+  });
+
+  it("toggles a Step's Turn limit to unlimited and back to the default", () => {
+    let w = setUnlimitedTurns(wf(), "a", true);
+    expect(stepA(w).maxTurns).toBe("unlimited");
+    w = setUnlimitedTurns(w, "a", false);
+    expect(stepA(w).maxTurns).toBe(25);
   });
 
   it("parses a JSON schema text, reporting invalid JSON", () => {
