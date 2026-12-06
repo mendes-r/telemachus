@@ -12,7 +12,9 @@ What the SDKs' type definitions say (nothing has run against a real session):
 
 **Status:** open
 
-- [ ] The Claude Code adapter sets `disableAutoBackground` on its in-process server, and no tool-call timeout of its own.
-- [ ] The smoke tests gain a **Step** that asks, with an answer sent after 5 minutes, on each subscription **Provider**. The **Step** must receive the answer and finish.
-- [ ] `docs/subscription-providers.md` lists it under "what to watch", with where to look if it fails.
+- [x] The Claude Code adapter sets `disableAutoBackground` on its in-process server, and no tool-call timeout of its own.
+- [x] The smoke tests gain a **Step** that asks, with an answer sent after 5 minutes, on each subscription **Provider**. The **Step** must receive the answer and finish.
+- [x] `docs/subscription-providers.md` lists it under "what to watch", with where to look if it fails.
 - [ ] The smoke tests are run by the user, on their own subscriptions, and the result is recorded here.
+
+**Note:** The adapter option, its test, the smoke-test **Steps** (not run) and the doc entry are done. The user's smoke run (about 6 minutes per Provider) remains, so this stays open.
