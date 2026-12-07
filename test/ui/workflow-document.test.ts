@@ -4,6 +4,7 @@ import type { Workflow } from "../../src/engine/workflow-schema.js";
 import {
   closedDocument,
   documentStatus,
+  problemCheck,
   reduceDocument,
   runBlocker,
   type DocumentEvent,
@@ -15,6 +16,25 @@ const yaml = (instruction: string) =>
 const valid = (instruction = "Do A.", id = "w") => parseWorkflow(id, yaml(instruction));
 /** A file that fails the schema (a Step's model has no name), so it holds no Workflow. */
 const broken = (id = "w") => parseWorkflow(id, yaml("Do A.").replace("name: m", 'name: ""'));
+
+describe("whether the open Workflow's problems are known", () => {
+  const inventory = {};
+  const answered = { key: "w:1", inventory, problems: [], failed: false };
+
+  it("is yes once the check of the file as it is has answered", () => {
+    expect(problemCheck(answered, "w:1", inventory)).toBe("done");
+  });
+
+  it("is not yet before an answer, after a Save, and after the Inventory changes", () => {
+    expect(problemCheck({ ...answered, key: "" }, "w:1", inventory)).toBe("pending");
+    expect(problemCheck(answered, "w:2", inventory)).toBe("pending");
+    expect(problemCheck(answered, "w:1", {})).toBe("pending");
+  });
+
+  it("is that the check failed, when it did", () => {
+    expect(problemCheck({ ...answered, failed: true }, "w:1", inventory)).toBe("failed");
+  });
+});
 
 const run = (events: DocumentEvent[], from: DocumentState = closedDocument) => events.reduce(reduceDocument, from);
 const draftOf = (entry: WorkflowEntry) => entry.workflow!;

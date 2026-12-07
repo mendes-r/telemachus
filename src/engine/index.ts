@@ -14,7 +14,7 @@ import { openCheckpointer } from "./checkpoints.js";
 import { aggregatePerformance, type Performance } from "./performance.js";
 import { WorkspaceGit } from "./workspace-git.js";
 import { Runs, type RunEvent, type RunHandle, type RunRecord } from "./runs.js";
-import { validateWorkflow, type ValidationResult } from "./validation.js";
+import { problemText, validateWorkflow, type ValidationResult } from "./validation.js";
 import {
   createWorkflow,
   deleteWorkflow,
@@ -26,6 +26,10 @@ import {
 } from "./workflows.js";
 import { type SubscriptionProvider, type Workflow } from "./workflow-schema.js";
 import type { HostAdapter } from "./host.js";
+import { askGuide, type GuideAnswer, type GuideListening, type GuideQuestion } from "./guide.js";
+
+export type { GuideAnswer, GuideListening, GuideMessage, GuideQuestion } from "./guide.js";
+export type { OpenWorkflow } from "./guide-context.js";
 
 export type { ProviderInfo } from "./provider-catalog.js";
 
@@ -110,6 +114,8 @@ export interface Engine {
    * Never calls a model.
    */
   providers(options?: { fresh?: boolean }): Promise<ProviderInfo[]>;
+  /** Puts a Designer's question to the Guide. Nothing about it is recorded, traced or written to disk. */
+  askGuide(question: GuideQuestion, listening?: GuideListening): Promise<GuideAnswer>;
   /** Creates a starter Workflow named `name` and returns it. */
   createWorkflow(name: string): Promise<WorkflowEntry>;
   /** Writes a Workflow file. Invalid Workflows are saved too; the returned entry carries their problems. */
@@ -305,10 +311,10 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
   /** Why each Provider a Workflow uses can't be used, by Provider. */
   const providerProblems = async (wf: Workflow) => {
     const used = new Set(wf.steps.flatMap((s) => [s.model.provider, ...s.evals.map((e) => e.model.provider)]));
-    const problems: Record<string, string> = {};
+    const problems: Record<string, { problem: string; detail?: string }> = {};
     for (const provider of used) {
-      const { usable, problem } = await catalog.usability(provider);
-      if (!usable && problem) problems[provider] = problem;
+      const { usable, problem, detail } = await catalog.usability(provider);
+      if (!usable && problem) problems[provider] = { problem, detail };
     }
     return problems;
   };
@@ -329,7 +335,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     const { problems: _p, issues: _i, ...rest } = entry;
     return issues.length === 0
       ? { ...rest, valid: true }
-      : { ...rest, valid: false, problems: issues.map((i) => i.message), issues };
+      : { ...rest, valid: false, problems: issues.map(problemText), issues };
   };
   const workflows = async () => Promise.all((await listWorkflows(workspaceDir)).map((e) => withInventory(e)));
   const workflowEntry = async (id: string, configOnly = false) => {
@@ -392,6 +398,17 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     inventory,
     workflows,
     providers: (opts) => catalog.list(opts),
+    // Not inventory(): that also reads AGENTS.md, which the Guide is not given.
+    askGuide: (question, listening) =>
+      askGuide(
+        catalog,
+        async () => ({
+          skills: await readSkills(),
+          mcpServers: (await readMcpServers(workspaceDir, env, { cache: mcpCache })).mcpServers,
+        }),
+        question,
+        listening,
+      ),
     createWorkflow: async (name) => withInventory(await createWorkflow(workspaceDir, name)),
     saveWorkflow: async (id, doc) => withInventory(await saveWorkflow(workspaceDir, id, doc)),
     deleteWorkflow: (id) => deleteWorkflow(workspaceDir, id),
