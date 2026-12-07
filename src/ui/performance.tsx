@@ -1,5 +1,6 @@
 import type { Measure } from "../engine/index.js";
 import { compact, cost, duration, num, when } from "./format.js";
+import { runLog } from "./run-log.js";
 import { runDetails, type RunModel } from "./run-model.js";
 import { usePerformance } from "./use-live-data.js";
 import { useRun } from "./use-run.js";
@@ -79,6 +80,55 @@ function Steps({
   );
 }
 
+/** The problems with what to change, then everything each Step ran: to see what went wrong, or was never done. */
+function Log({ model }: { model: RunModel }) {
+  const { problems, steps } = runLog(model);
+  return (
+    <section aria-label="Run log" className="perf-log">
+      <h3>Problems</h3>
+      {problems.length === 0 && <p>No errors or refusals. If something is missing, check what each Step ran.</p>}
+      <ul>
+        {problems.map((p, i) => (
+          <li key={i} className="perf-problem">
+            <strong>
+              {p.step ? `${p.step}: ` : ""}
+              {p.title}
+            </strong>
+            <pre>{p.reason}</pre>
+            {p.fix && <p>Fix: {p.fix}</p>}
+          </li>
+        ))}
+      </ul>
+      <h3>What each Step ran</h3>
+      {steps.map((s) => (
+        <details key={s.step}>
+          <summary>
+            {s.step} ({s.calls.length} {s.calls.length === 1 ? "call" : "calls"})
+          </summary>
+          <ul>
+            {s.calls.map((c, i) => (
+              <li key={i}>
+                <details>
+                  <summary data-failed={c.failed || undefined}>
+                    <code>{c.tool}</code> {c.what}
+                  </summary>
+                  <pre>{c.result}</pre>
+                </details>
+              </li>
+            ))}
+          </ul>
+          {s.output !== undefined && (
+            <details>
+              <summary>Output</summary>
+              <pre>{s.output}</pre>
+            </details>
+          )}
+        </details>
+      ))}
+    </section>
+  );
+}
+
 /** The figures of one Run, kept up to date from its own events as each Step finishes. */
 function CurrentRun({ runId }: { runId: string }) {
   const { model, run } = useRun(runId);
@@ -104,6 +154,11 @@ function CurrentRun({ runId }: { runId: string }) {
         <>
           <Figures large figures={headline(total)} />
           <Figures figures={detail(total)} />
+        </>
+      )}
+      <Log model={model} />
+      {measured.length > 0 && (
+        <>
           <h3>Steps</h3>
           <Steps
             model={model}

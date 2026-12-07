@@ -660,6 +660,11 @@ test("the start button stays visible on hover, and the Performance band shows on
   await expect(steps).toContainText("outline");
   await expect(steps).toContainText("write");
   await expect(band).not.toContainText("Approved");
+
+  const log = band.getByRole("region", { name: "Run log" });
+  await expect(log).toContainText("No errors or refusals");
+  await log.getByText(/^write \(1 call\)/).click();
+  await expect(log).toContainText("ask_operator");
 });
 
 test("a Workflow with Run Inputs asks for them under its name before it starts", async ({ page }) => {

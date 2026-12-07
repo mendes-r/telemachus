@@ -1444,3 +1444,40 @@ input[type="radio"] {
 .run-history-confirm span {
   flex-basis: 100%;
 }
+
+.perf-log ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.perf-log pre {
+  max-height: 10rem;
+  overflow: auto;
+  margin: 0.25rem 0;
+  padding: 0.35rem;
+  background: var(--work-area);
+  color: var(--text);
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.perf-log summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.perf-log summary[data-failed] {
+  color: var(--status-failed);
+}
+.perf-log details > ul,
+.perf-log details > details {
+  margin-left: 0.75rem;
+}
+.perf-problem {
+  margin-bottom: 0.75rem;
+  padding-left: 0.5rem;
+  border-left: 2px solid var(--status-failed);
+  overflow-wrap: anywhere;
+}
+.perf-problem p {
+  margin: 0.25rem 0;
+}

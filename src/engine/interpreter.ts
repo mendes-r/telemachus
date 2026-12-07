@@ -220,6 +220,9 @@ export async function runStep(
       const wanted = String((args as { name?: unknown } | undefined)?.name ?? "");
       const skill = available.find((k) => k.name === wanted);
       return traced("load_skill", callId, async (): Promise<ToolResult> => {
+        // A Required Skill is in the system prompt from the start, so asking for it again is not a refusal.
+        if (required.some((k) => k.name === wanted))
+          return { text: `Skill "${wanted}" is already loaded: it is in your instructions above.` };
         if (!skill) {
           emit({ type: "skill-refused", step: step.id, skill: wanted });
           return { text: `Skill "${wanted}" is not available in this Step.`, isError: true };
