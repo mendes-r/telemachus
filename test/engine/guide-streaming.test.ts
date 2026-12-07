@@ -3,7 +3,7 @@ import { claudeCodeHost } from "../../src/engine/claude-code-host.js";
 import { createCopilotHost } from "../../src/engine/copilot-host.js";
 import { openEngine, type Engine, type EngineOptions, type GuideQuestion } from "../../src/engine/index.js";
 import { fakeClaudeQuery } from "../support/fake-claude-query.js";
-import { fakeCopilot } from "../support/fake-copilot.js";
+import { fakeCopilot, reply } from "../support/fake-copilot.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 import { StreamingChatModel, untilAborted } from "../support/streaming-chat-model.js";
 
@@ -112,6 +112,16 @@ it("aborts and discards the Copilot session when stopped on copilot", async () =
   const [session] = copilot.sessions;
   expect(session.aborts).toBe(1);
   expect(session.disconnected).toBe(true);
+  expect(copilot.deleted).toEqual(["s1"]);
+});
+
+it("deletes the Copilot session even when it can't be disconnected", async () => {
+  const copilot = fakeCopilot([reply("Press Save.")], { disconnectFails: true });
+  const host = createCopilotHost({ createClient: copilot.createClient, ghToken: async () => undefined });
+  await open({ hosts: { copilot: host } });
+
+  expect(await engine.askGuide(ask("copilot"))).toEqual({ reply: "Press Save." });
+
   expect(copilot.deleted).toEqual(["s1"]);
 });
 

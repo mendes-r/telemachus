@@ -163,8 +163,12 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
       session = await runtime.createSession(sessionConfig(request, replyOf, stopLoop));
       const open = session;
       const close = async () => {
-        await open.disconnect();
-        await runtime.deleteSession(open.sessionId).catch(() => {});
+        try {
+          await open.disconnect();
+        } finally {
+          // Deleted whatever happens: the runtime keeps a session's messages until then.
+          await runtime.deleteSession(open.sessionId).catch(() => {});
+        }
       };
       try {
         // Never switch to another model on a rate limit: that would quietly change the Step's model.
