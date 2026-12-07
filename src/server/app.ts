@@ -29,6 +29,11 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "not-awaiting-answer": 409,
   "not-resumable": 409,
   "run-not-active": 409,
+  "unknown-skill": 404,
+  "skill-not-editable": 400,
+  "invalid-skill-name": 400,
+  "invalid-skill-location": 400,
+  "skill-exists": 409,
 };
 
 /** One line of the Guide's streamed answer, as JSON: pieces of its text, then the whole answer or why there is none. */
@@ -102,6 +107,41 @@ export function createApp(engine: Engine): Hono {
     guarded(c, async () => {
       await engine.deleteWorkflow(c.req.param("id"));
       return c.json({ ok: true });
+    }),
+  );
+  app.put("/api/skills", (c) =>
+    guarded(c, async () => {
+      const body = (await c.req.json().catch(() => ({}))) as {
+        path?: unknown;
+        name?: unknown;
+        description?: unknown;
+        body?: unknown;
+      };
+      return c.json(
+        await engine.saveSkill(String(body.path ?? ""), {
+          name: String(body.name ?? ""),
+          description: String(body.description ?? ""),
+          body: String(body.body ?? ""),
+        }),
+      );
+    }),
+  );
+  app.get("/api/skills/files", async (c) => c.json(await engine.skillFiles(c.req.query("path") ?? "")));
+  app.post("/api/skills", (c) =>
+    guarded(c, async () => {
+      const body = (await c.req.json().catch(() => ({}))) as {
+        name?: unknown;
+        description?: unknown;
+        location?: unknown;
+      };
+      return c.json(
+        await engine.createSkill({
+          name: String(body.name ?? ""),
+          description: String(body.description ?? ""),
+          ...(typeof body.location === "string" ? { location: body.location } : {}),
+        }),
+        201,
+      );
     }),
   );
   app.get("/api/workflows/:id/validation", async (c) => {

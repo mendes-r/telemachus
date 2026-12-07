@@ -34,12 +34,13 @@ Names in bold below are labels as they are on screen. A part in braces, as in `{
 It holds what can be put on the canvas. Hover over a skill or tool to see what it is.
 
 - **New Step**: click it, or drag it onto the canvas. It is there only while a Workflow is open. The new Step copies the model of the last Step.
-- **Skills**: the Workspace's skills. Drag one onto a Step. Its skills area splits in two while you drag: drop on **Required** for a Required Skill (loaded before the Step begins) or **Available** for an Available Skill (loaded only if the Step asks for it). Dropped elsewhere on the Step it is Required. To switch, drag it again onto the other half.
+- **Skills**: the Workspace's skills. Drag one onto a Step. Its skills area splits in two while you drag: drop on **Required** for a Required Skill (loaded before the Step begins) or **Available** for an Available Skill (loaded only if the Step asks for it). Dropped elsewhere on the Step it is Required. To switch, drag it again onto the other half. Click a skill, rather than dragging it, to edit it in Details (see "Skill settings" below).
+- **New skill**: makes a skill. Give its **Name** (lowercase letters, digits and hyphens), **Description** and **Location** (one of the Workspace's three known skills folders), then press **Create**. It opens in **Details** at once, ready to use on a Step.
 - **Built-in tools**: **Files: read**, **Files: read & write** and **Shell**. Drag one onto a Step.
 - One group for each of the Workspace's MCP servers, holding its tools. Drag a tool onto a Step. A server that needs setup or has failed is listed with its state and offers no tools.
 - A skill or tool dropped on empty canvas makes a new Step that has it.
 
-Skills and MCP servers are added in the Workspace's own files, not in Telemachus.
+MCP servers are added in the Workspace's own files, not in Telemachus. A skill can also be made and edited here, in Telemachus (see "Skill settings" below).
 
 ## Step settings
 
@@ -58,6 +59,20 @@ Click a Step; its settings are in **Details**.
 - **When attempts run out**: **fail the Run** or **pause for the Operator**.
 - **Maximum Turns**: how many Turns the Step may take to produce its Output before the Run fails. 25 unless changed. Press **Unlimited** for no limit, and again to go back.
 - **Evals**: scores for the Step's quality. **Add Eval** makes one, with its **Eval id**, **Eval type** (always a judge: a model that grades the Output), **Rubric** (what a good Output looks like) and the judge's model: **Judge model provider**, **Judge model choices** or **Judge model name**. **Remove Eval {id}** takes it off.
+
+## Skill settings
+
+Click a skill in the Inventory; it opens in **Details** for editing, separate from any open Workflow.
+
+- **Name**, **Description** and **Body**: the skill's frontmatter and instructions. **Body** is plain text: no preview, no formatting toolbar.
+- **Save**: writes the change to the skill's file at once, uncommitted. It is separate from a Workflow's own **Save**.
+- A skill whose name or description can't be shown as one line opens read-only, with a note to edit it in a text editor instead.
+- Changing **Name** does not rename the skill's folder.
+- If the file changes on disk while you have unsaved edits, **Reload from file** appears; saving instead overwrites the file. With no unsaved edits the change is loaded by itself.
+- Leaving a skill with unsaved edits (another skill, a Step, another Workflow) asks first whether to discard them.
+- A skill defined in more than one location shows every path; only the one you opened is changed by saving.
+- Other files in the skill's folder are listed, read-only.
+- There is no delete and no rename for a skill.
 
 ## Transition settings
 
@@ -94,7 +109,7 @@ Everything else a Workflow declares has a control above. When the editor saves a
 - Use a Guard where something must be true before going on. **Guard: Output must match its schema** checks the shape of the Output. **Guard: Operator approval** asks a person, who may reject it with a comment. Either way a failed Step runs again, told why, until **Maximum attempts** is reached. A model saying it is done is never a Guard.
 - An Eval only measures. It never decides which Transition a Run takes.
 - Give each Step only the skills and tools it needs. Use a Required Skill for what it must always follow and an Available Skill for what it needs sometimes. **Shell** can run any command, so give it with care.
-- Commit the Workflow's file with git before Runs you want to compare. A Run of uncommitted changes is a Draft Run and is left out of performance comparisons.
+- Commit the Workflow's file, and the file of every skill its Steps use, with git before Runs you want to compare. A Run with uncommitted changes in either is a Draft Run and is left out of performance comparisons.
 
 ## The Guide panel
 

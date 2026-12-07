@@ -14,6 +14,7 @@ import type { EvalResult } from "./scoring.js";
 import type { SkillDef } from "./interpreter.js";
 import type { RunStore } from "./run-store.js";
 import type { RunWorktree, WorkspaceGit } from "./workspace-git.js";
+import type { SkillResource } from "./resources.js";
 import { ANSWERING_BY_DEFAULT, type RunInputDecl, type Workflow } from "./workflow-schema.js";
 import type { WorkflowEntry } from "./workflows.js";
 
@@ -113,8 +114,12 @@ export interface RunRecord {
   workflowName: string;
   /** Commit of the Workflow file the Run used. Absent for a Draft Run. */
   workflowVersion?: string;
-  /** True when the Workflow file had uncommitted changes at start: a Draft Run has no Workflow Version. */
+  /** True when the Workflow file, or a skill a Step declares, had uncommitted changes at start: a Draft Run has no Workflow Version. */
   draft?: boolean;
+  /** Which of the two made the Run a Draft, for the Draft badge's tooltip. Absent when `draft` is not true. */
+  draftReason?: "workflow" | "skill";
+  /** The declared skill whose SKILL.md was uncommitted or untracked, when `draftReason` is "skill". */
+  draftSkill?: string;
   /** The Workflow file the Run used, relative to the Workspace root. Absent on Runs recorded before it was kept. */
   workflowFile?: string;
   /** A Draft Run's Workflow as it was at start, since a Draft has no Workflow Version to read it back from. */
@@ -178,6 +183,11 @@ export type EngineErrorCode =
   | "provider-unusable"
   | "limit-reached"
   | "model-failed"
+  | "unknown-skill"
+  | "skill-not-editable"
+  | "invalid-skill-name"
+  | "invalid-skill-location"
+  | "skill-exists"
   | McpUsageErrorCode;
 
 /** A problem the person asking can fix: raised before a Run starts, or when the Guide can't answer. */
@@ -261,6 +271,8 @@ export class Runs {
       workflow(id: string): Promise<WorkflowEntry | undefined>;
       workspaceContext(): Promise<{ path: string; content: string }[]>;
       skills(): Promise<SkillDef[]>;
+      /** Every skill in the Inventory, with its path, used to find a Step's declared skills on disk for Draft detection. */
+      skillResources(): Promise<SkillResource[]>;
       /** Locates a POSIX shell; undefined when there is none. */
       findShell(): string | undefined;
       /** Opens the durable graph checkpointer; called once, on first use. */
@@ -315,10 +327,31 @@ export class Runs {
 
   /** Where the Run's Workflow can be read back from: its Workflow Version, or a snapshot when it is a Draft. */
   private async versionFields(file: string | undefined, workflow: Workflow) {
-    const version = file ? await this.deps.git.workflowVersion(file) : { draft: true as const };
-    return version.draft
-      ? { draft: true, draftWorkflow: workflow }
-      : { draft: false, workflowVersion: version.version };
+    const version = file ? await this.deps.git.fileVersion(file) : { draft: true as const };
+    if (version.draft) return { draft: true as const, draftWorkflow: workflow, draftReason: "workflow" as const };
+    const draftSkill = await this.firstUncommittedDeclaredSkill(workflow);
+    if (draftSkill !== undefined)
+      return { draft: true as const, draftWorkflow: workflow, draftReason: "skill" as const, draftSkill };
+    return { draft: false as const, workflowVersion: version.version };
+  }
+
+  /**
+   * The name of the first declared skill (Required or Available, of any Step) whose SKILL.md is uncommitted or
+   * untracked, since a Run reads skills from the working copy, not from a commit. Skills a Step doesn't declare,
+   * and other files in a skill's folder, don't count. Undefined when every declared skill is committed.
+   */
+  private async firstUncommittedDeclaredSkill(workflow: Workflow): Promise<string | undefined> {
+    const names = [...new Set(workflow.steps.flatMap((s) => [...s.skills.required, ...s.skills.available]))];
+    if (names.length === 0) return undefined;
+    const resources = await this.deps.skillResources();
+    for (const name of names) {
+      const resource = resources.find((r) => r.name === name);
+      // Not in the Inventory: validation reports this, Draft detection has nothing to check.
+      if (!resource) continue;
+      const status = await this.deps.git.fileVersion(resource.path);
+      if (status.draft) return name;
+    }
+    return undefined;
   }
 
   /**
