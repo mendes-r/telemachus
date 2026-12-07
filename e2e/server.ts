@@ -1,15 +1,17 @@
 // Test-only entry: serves the built UI over a fixture Workspace, with the scripted fake model (no API keys).
-import { AIMessage, AIMessageChunk } from "@langchain/core/messages";
+import { AIMessage, AIMessageChunk, type BaseMessage } from "@langchain/core/messages";
 import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
+import { GUIDE_OPENING } from "../src/engine/guide.js";
 import { openEngine, type SessionRequest } from "../src/engine/index.js";
 import { createApp } from "../src/server/app.js";
 import { FakeHost } from "../test/support/fake-host.js";
 import { createFixtureWorkspace } from "../test/support/fixture-workspace.js";
 import { ScriptedChatModel } from "../test/support/scripted-chat-model.js";
+import { StreamingChatModel, untilAborted } from "../test/support/streaming-chat-model.js";
 
 const ws = createFixtureWorkspace({
   ".claude/skills/house-style/SKILL.md": `---
@@ -94,17 +96,43 @@ const panelled = new FakeHost(
   ]).flat(),
 );
 const inputs = new FakeHost([{ text: "Released." }]);
+// The Guide on claude-code: its first question hits the limit, and the next try is answered.
+const guideOnClaude = new FakeHost([{ limit: { reason: "Weekly limit reached" } }, { text: "Open the Details band." }]);
+// The Guide on an API Provider says how many questions it was shown, so a follow-up can be seen to carry the earlier.
+// Asked what the open Workflow is called, it says the name of the draft it was given.
+const guideModel = new ScriptedChatModel(
+  Array.from({ length: 10 }, () => (messages: BaseMessage[]) => {
+    if (String(messages.at(-1)!.content).includes("What is it called?")) {
+      const name = String(messages[0]!.content).match(/^name: (.*)$/m)?.[1];
+      return new AIMessage(`The draft is called ${name}.`);
+    }
+    const asked = String(messages.at(-1)!.content).match(/^Designer: /gm)?.length ?? 1;
+    return new AIMessage(`Guide answer after ${asked} question${asked === 1 ? "" : "s"}.`);
+  }),
+);
+// The Guide on "fake-claude" writes as it goes. Asked to write slowly, it never finishes by itself; asked anything
+// else, it says how many of those calls have been ended, so a stopped call can be seen to have really stopped.
+let cutOff = 0;
+const slowGuide = new StreamingChatModel(async function* (messages, signal) {
+  const asked = String(messages.at(-1)!.content);
+  if (!/slowly[^\n]*(\n\nAnswer my last message\.)?$/.test(asked)) return yield `Calls cut off: ${cutOff}.`;
+  yield "First, open Details.";
+  await untilAborted(signal);
+  cutOff++;
+});
 const startLimited = limited.startSession.bind(limited);
 const claudeCode = Object.assign(limited, {
   // The Asking Workflow gets its own script; every other Workflow runs on the limit script.
   startSession: (request: SessionRequest) =>
-    request.systemPrompt.includes("Ask first.")
-      ? asking.startSession(request)
-      : request.systemPrompt.includes("Release it.")
-        ? inputs.startSession(request)
-        : request.systemPrompt.includes("Panel ")
-          ? panelled.startSession(request)
-          : startLimited(request),
+    request.systemPrompt.startsWith(GUIDE_OPENING)
+      ? guideOnClaude.startSession(request)
+      : request.systemPrompt.includes("Ask first.")
+        ? asking.startSession(request)
+        : request.systemPrompt.includes("Release it.")
+          ? inputs.startSession(request)
+          : request.systemPrompt.includes("Panel ")
+            ? panelled.startSession(request)
+            : startLimited(request),
   status: async () => ({
     models: [
       { id: "fake-opus", name: "Fake Opus" },
@@ -126,7 +154,8 @@ const engine = await openEngine({
   hosts: { "claude-code": claudeCode, copilot },
   workspaceDir: ws.dir,
   env: { ANTHROPIC_API_KEY: "k", AZURE_OPENAI_API_KEY: "k" },
-  chatModelFactory: (spec) => (spec.model === "m-stuck" ? stuck : model),
+  chatModelFactory: (spec) =>
+    ({ "m-stuck": stuck, "fake-haiku": guideModel, "fake-claude": slowGuide })[spec.model] ?? model,
 });
 const app = createApp(engine);
 const root = join(process.cwd(), "dist", "ui");

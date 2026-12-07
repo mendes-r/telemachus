@@ -1,3 +1,4 @@
+import type { WorkflowProblem } from "../../engine/validation.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
 import type { WorkflowEntry } from "../../engine/workflows.js";
 
@@ -90,6 +91,24 @@ export function reduceDocument(state: DocumentState, event: DocumentEvent): Docu
     case "deleted":
       return { ...closedDocument, loads: state.loads + 1 };
   }
+}
+
+/** The last answer validation gave, and what it was asked about. */
+export interface Checked {
+  /** Names the Workflow and the content of its file that were checked. */
+  key: string;
+  /** The Inventory it was checked against. */
+  inventory: unknown;
+  problems: WorkflowProblem[];
+  failed: boolean;
+}
+
+/** Whether the open Workflow's problems are known: not yet checked, checked, or couldn't be checked. */
+export type ProblemCheck = "pending" | "done" | "failed";
+
+export function problemCheck(checked: Checked, key: string, inventory: unknown): ProblemCheck {
+  if (checked.key !== key || checked.inventory !== inventory) return "pending";
+  return checked.failed ? "failed" : "done";
 }
 
 /**

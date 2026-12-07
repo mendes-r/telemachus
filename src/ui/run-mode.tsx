@@ -307,6 +307,8 @@ export function RunMode({
           </section>
         )}
       </div>
+      {/* Builder mode has the Guide's tab here. Keeping its width means the graph does not move on a mode switch. */}
+      {!opened && <div className="side-panel hidden" aria-hidden="true" />}
     </div>
   );
 }

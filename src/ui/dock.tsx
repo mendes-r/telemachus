@@ -23,7 +23,7 @@ export interface DockProps<Id extends string> {
   onChange: (openId: Id | null) => void;
 }
 
-/** A column of thin bands on the right. At most one is open; an open panel sits beside the content, never over it. */
+/** A column of thin bands on the left.At most one is open; an open panel sits beside the content, never over it. */
 export function Dock<Id extends string>({ bands, openId, onChange }: DockProps<Id>) {
   const buttons = useRef(new Map<Id, HTMLButtonElement>());
   // A band that was just collapsed, or replaced by another, stays rendered until its slide-out ends. It is worked out

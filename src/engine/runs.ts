@@ -174,9 +174,13 @@ export type EngineErrorCode =
   | "not-resumable"
   | "run-not-active"
   | "comment-required"
+  | "invalid-question"
+  | "provider-unusable"
+  | "limit-reached"
+  | "model-failed"
   | McpUsageErrorCode;
 
-/** A problem the Operator can fix; raised before a Run starts. */
+/** A problem the person asking can fix: raised before a Run starts, or when the Guide can't answer. */
 export class EngineError extends Error {
   constructor(
     readonly code: EngineErrorCode,

@@ -1,7 +1,10 @@
 import { useState } from "react";
+import { problemText } from "../engine/validation.js";
 
 export interface PopupProblem {
   message: string;
+  /** See `WorkflowProblem`. */
+  detail?: string;
   /** The Step the problem concerns, if any: shown in bold, and clickable when `onSelectStep` is given. */
   step?: string;
 }
@@ -51,7 +54,7 @@ export function ProblemsPopup({
               ) : p.step ? (
                 <strong>{p.step}: </strong>
               ) : null}{" "}
-              {p.message}
+              {problemText(p)}
             </li>
           ))}
         </ul>

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ActionBar, ActionCircle } from "../action-bar.js";
 import { Dock } from "../dock.js";
+import { GuidePanel } from "../guide/guide-panel.js";
+import type { useGuide } from "../guide/use-guide.js";
 import { InventoryScreen } from "../inventory.js";
 import { ProblemsPopup } from "../problems-popup.js";
 import { useInventory, useLoadedWorkflows } from "../use-live-data.js";
@@ -32,7 +34,13 @@ const DetailsIcon = (
 type Selection = { step?: string; transition?: string };
 
 /** Builder mode: create, open, edit, save and delete Workflows on a canvas. */
-export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocument> }) {
+export function WorkflowEditor({
+  doc,
+  guide,
+}: {
+  doc: ReturnType<typeof useWorkflowDocument>;
+  guide: ReturnType<typeof useGuide>;
+}) {
   const { draft } = doc;
   const inventory = useInventory() ?? null;
   // With no Workflow open, the Workflows band starts open so one can be chosen or created.
@@ -217,6 +225,7 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
             )}
           </ActionBar>
         </section>
+        <GuidePanel guide={guide} />
       </div>
     </ProvidersProvider>
   );
