@@ -11,7 +11,6 @@ import type { Workflow } from "../engine/workflow-schema.js";
 import { api, errorMessage } from "./api.js";
 import { when } from "./format.js";
 import { useRuns, useWorkflows } from "./use-live-data.js";
-import { VersionBadge } from "./version-badge.js";
 
 /**
  * The green triangle beside the Workflow's name. It starts the Run at once, or first asks, under the name, for the Run
@@ -140,9 +139,7 @@ function History({
                 </button>
               )}
             </div>
-            <small>
-              <VersionBadge run={r} /> <code>{JSON.stringify(r.inputs)}</code>
-            </small>
+
             {confirming === r.id && (
               <div
                 className="run-history-confirm"
