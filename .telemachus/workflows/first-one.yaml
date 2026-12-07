@@ -1,8 +1,8 @@
-name: First One
+name: Matt Flow
 layout:
   Asker:
-    x: -353.98398393296236
-    y: -34.45373953391632
+    x: -399.98398393296236
+    y: -62.45373953391632
   Implementer:
     x: -13.537738176523888
     y: -16.351594251881124
@@ -11,24 +11,37 @@ layout:
     y: -173.65300973025936
 steps:
   - id: Asker
-    instruction: Recive an intent to implement something and grill the operator to
-      get the specs using the to-spec skill and create the tickets using the
-      to-tickets skill. Give to the next step the location of the tickets
+    instruction: >-
+      Your first action is to call ask_operator. Put every question, including
+      each
+
+      grilling round, in an ask_operator call. Never write a question in your
+      reply:
+
+      that ends the Step.
+
+
+      DO NOT IMPLEMENT THE ASKED CHANGES, JUST OUTPUT TICKET(S) TO ORCHESTRATE
+      THE CHANGES by using the to-tickets skill
     model:
       provider: claude-code
       name: claude-haiku-4-5-20251001
     files:
-      write: true
+      write: false
       paths:
         - "**"
     questions: true
     skills:
       required:
         - grill-with-docs
+        - grilling
+        - domain-modeling
       available:
         - to-spec
         - to-tickets
         - retro
+        - research
+        - prototype
     maxTurns: unlimited
     onExhausted: pause
   - id: Implementer
@@ -51,7 +64,11 @@ steps:
         - implement
         - code-review
   - id: PR
-    instruction: Create a PR with a single line summary of the implementation
+    instruction: >-
+      Create a PR with a single line summary of the implementation.
+
+      Push the current branch and open a PR with gh pr create, using the pr
+      skill for the body. Reply with the PR URL, or the exact error if it fails.
     model:
       provider: claude-code
       name: claude-haiku-4-5-20251001
@@ -61,6 +78,12 @@ steps:
         - "**"
     shell: true
     questions: true
+    skills:
+      required:
+        - pr
+      available:
+        - domain-modeling
+        - code-review
 transitions:
   - from: Asker
     to: Implementer
