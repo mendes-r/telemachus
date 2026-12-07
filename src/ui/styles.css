@@ -894,11 +894,7 @@ input[type="radio"] {
   max-height: 12px;
 }
 .react-flow__attribution {
-  background: transparent;
-  color: var(--text-secondary);
-}
-.react-flow__attribution a {
-  color: var(--text-secondary);
+  display: none;
 }
 .react-flow__background pattern circle {
   fill: var(--line);
