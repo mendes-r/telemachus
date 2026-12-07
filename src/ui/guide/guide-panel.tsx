@@ -5,9 +5,11 @@ import type { useGuide } from "./use-guide.js";
 /** The Guide's dock panel: its model, the conversation, and the field to ask in. */
 export function GuidePanel({ guide }: { guide: ReturnType<typeof useGuide> }) {
   const latest = useRef<HTMLDivElement>(null);
+  // Follows the answer as it is written.
+  const lastText = guide.messages.at(-1)?.text;
   useEffect(() => {
     latest.current?.scrollIntoView({ block: "nearest" });
-  }, [guide.messages.length, guide.error]);
+  }, [guide.messages.length, lastText, guide.error]);
   const { choice } = guide;
 
   return (
@@ -25,7 +27,14 @@ export function GuidePanel({ guide }: { guide: ReturnType<typeof useGuide> }) {
         ))}
         <div ref={latest} />
       </div>
-      {guide.pending && <p role="status">The Guide is answering…</p>}
+      {guide.pending && (
+        <div className="guide-answering">
+          <p role="status">The Guide is answering…</p>
+          <button type="button" onClick={guide.stop}>
+            Stop
+          </button>
+        </div>
+      )}
       {guide.error && (
         <p role="alert" className="guide-error">
           {guide.error}{" "}

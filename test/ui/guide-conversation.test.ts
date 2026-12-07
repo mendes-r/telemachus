@@ -37,6 +37,40 @@ describe("a conversation with the Guide", () => {
     });
   });
 
+  const wrote = (delta: string, conversation = 0): ConversationEvent => ({ type: "delta", conversation, delta });
+  const stopped: ConversationEvent = { type: "stopped" };
+
+  it("shows an answer as it is written, then as the model gave it", () => {
+    const writing = after(asked("How?"), wrote("\n"), wrote("Press "), wrote("Save"));
+    expect(writing).toMatchObject({ messages: [{ text: "How?" }, { role: "guide", text: "Press Save" }] });
+    expect(writing.pending).toBe(true);
+    const done = reduceConversation(writing, answered("Press Save."));
+    expect(done.messages).toEqual([
+      { role: "designer", text: "How?" },
+      { role: "guide", text: "Press Save." },
+    ]);
+    expect(done.pending).toBe(false);
+  });
+
+  it("keeps what had arrived when the answer is stopped, and takes another question", () => {
+    const state = after(asked("How?"), wrote("Press "), stopped, asked("Where?"));
+    expect(state).toMatchObject({ pending: true, error: null });
+    expect(state.messages.map((m) => m.text)).toEqual(["How?", "Press ", "Where?"]);
+    expect(after(asked("How?"), stopped, asked("Where?")).messages.map((m) => m.text)).toEqual(["How?", "Where?"]);
+  });
+
+  it("keeps a half-written answer after a failure, and replaces it when tried again", () => {
+    const failed = after(asked("How?"), wrote("Press "), { type: "failed", conversation: 0, message: "Overloaded." });
+    expect(failed.messages.map((m) => m.text)).toEqual(["How?", "Press "]);
+    const again = reduceConversation(failed, { type: "retried" });
+    expect(again).toMatchObject({ messages: [{ text: "How?" }], pending: true, error: null });
+  });
+
+  it("takes no more text once the answer is over or the conversation has been left", () => {
+    expect(after(asked("How?"), stopped, wrote("Late.")).messages).toHaveLength(1);
+    expect(after(opened("a"), asked("How?"), opened("b"), wrote("Late.")).messages).toEqual([]);
+  });
+
   it("is kept while the first Workflow is opened or created, and when the open one is deleted or reopened", () => {
     const state = after(
       asked("How?"),

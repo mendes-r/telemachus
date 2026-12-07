@@ -10,6 +10,7 @@ import { createApp } from "../src/server/app.js";
 import { FakeHost } from "../test/support/fake-host.js";
 import { createFixtureWorkspace } from "../test/support/fixture-workspace.js";
 import { ScriptedChatModel } from "../test/support/scripted-chat-model.js";
+import { StreamingChatModel, untilAborted } from "../test/support/streaming-chat-model.js";
 
 const ws = createFixtureWorkspace({
   ".claude/skills/house-style/SKILL.md": `---
@@ -103,6 +104,16 @@ const guideModel = new ScriptedChatModel(
     return new AIMessage(`Guide answer after ${asked} question${asked === 1 ? "" : "s"}.`);
   }),
 );
+// The Guide on "fake-claude" writes as it goes. Asked to write slowly, it never finishes by itself; asked anything
+// else, it says how many of those calls have been ended, so a stopped call can be seen to have really stopped.
+let cutOff = 0;
+const slowGuide = new StreamingChatModel(async function* (messages, signal) {
+  const asked = String(messages.at(-1)!.content);
+  if (!/slowly[^\n]*(\n\nAnswer my last message\.)?$/.test(asked)) return yield `Calls cut off: ${cutOff}.`;
+  yield "First, open Details.";
+  await untilAborted(signal);
+  cutOff++;
+});
 const startLimited = limited.startSession.bind(limited);
 const claudeCode = Object.assign(limited, {
   // The Asking Workflow gets its own script; every other Workflow runs on the limit script.
@@ -137,7 +148,8 @@ const engine = await openEngine({
   hosts: { "claude-code": claudeCode, copilot },
   workspaceDir: ws.dir,
   env: { ANTHROPIC_API_KEY: "k", AZURE_OPENAI_API_KEY: "k" },
-  chatModelFactory: (spec) => (spec.model === "m-stuck" ? stuck : spec.model === "fake-haiku" ? guideModel : model),
+  chatModelFactory: (spec) =>
+    ({ "m-stuck": stuck, "fake-haiku": guideModel, "fake-claude": slowGuide })[spec.model] ?? model,
 });
 const app = createApp(engine);
 const root = join(process.cwd(), "dist", "ui");

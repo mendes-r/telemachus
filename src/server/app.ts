@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { streamSSE } from "hono/streaming";
+import { stream, streamSSE } from "hono/streaming";
 import { EngineError, type Engine, type EngineErrorCode, type RunEvent } from "../engine/index.js";
 
 /** HTTP status of every typed engine error. Adding an error code without a status is a compile error. */
@@ -31,6 +31,12 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "run-not-active": 409,
 };
 
+/** One line of the Guide's streamed answer, as JSON: pieces of its text, then the whole answer or why there is none. */
+export type GuideLine =
+  | { type: "text"; delta: string }
+  | { type: "answer"; reply: string }
+  | { type: "failed"; status: number; code?: EngineErrorCode; error: string };
+
 /** Thin HTTP adapter over the engine: parses requests, maps typed errors to statuses, streams events. */
 export function createApp(engine: Engine): Hono {
   const app = new Hono();
@@ -59,10 +65,29 @@ export function createApp(engine: Engine): Hono {
   // Every supported Provider's label, kind, state and models, for the Provider and model pickers.
   // `?fresh=1` skips the cache, for the Refresh button.
   app.get("/api/providers", async (c) => c.json(await engine.providers({ fresh: c.req.query("fresh") === "1" })));
-  // One question to the Guide, with the conversation so far. The server keeps none of it.
-  app.post("/api/guide", (c) =>
-    guarded(c, async () => c.json(await engine.askGuide(await c.req.json().catch(() => ({}))))),
-  );
+  // One question to the Guide, with the conversation so far. The server keeps none of it. The answer is streamed as it
+  // is written, and hanging up ends the model call: that is how the browser stops one.
+  app.post("/api/guide", async (c) => {
+    const question = await c.req.json().catch(() => ({}));
+    const { signal } = c.req.raw;
+    c.header("Content-Type", "application/x-ndjson");
+    return stream(c, async (out) => {
+      const write = (line: GuideLine) => out.write(`${JSON.stringify(line)}\n`);
+      try {
+        const onText = (delta: string) => void write({ type: "text", delta });
+        await write({ type: "answer", ...(await engine.askGuide(question, { onText, signal })) });
+      } catch (e) {
+        // Nobody is left to tell.
+        if (signal.aborted) return;
+        if (e instanceof EngineError)
+          await write({ type: "failed", status: STATUS[e.code], code: e.code, error: e.message });
+        else {
+          console.error(e);
+          await write({ type: "failed", status: 500, error: "Request failed (500)" });
+        }
+      }
+    });
+  });
   app.get("/api/workflows", async (c) => c.json(await engine.workflows()));
   // One `workflows` event per change of Workflow files on disk, hand edits included.
   app.get("/api/workflows/events", (c) => sse(c, "workflows", (listener) => engine.onWorkflowsChange(listener)));

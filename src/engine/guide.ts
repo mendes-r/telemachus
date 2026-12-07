@@ -29,6 +29,14 @@ export interface GuideAnswer {
   reply: string;
 }
 
+/** How the one asking follows an answer as it is written. */
+export interface GuideListening {
+  /** Called with each piece of the answer's text as the model writes it. */
+  onText?(delta: string): void;
+  /** Aborting ends the model call; `askGuide` then rejects with the signal's reason. */
+  signal?: AbortSignal;
+}
+
 /**
  * The know-how shipped with Telemachus. It is not a skill of the Workspace. The build copies `shipped/` to the top of
  * `dist`, and this code may end up there or one folder below.
@@ -67,7 +75,11 @@ async function problemWith(catalog: ProviderCatalog, provider: string): Promise<
   return cached.usable ? undefined : (await catalog.usability(provider, { fresh: true })).problem;
 }
 
-export async function askGuide(catalog: ProviderCatalog, asked: GuideQuestion): Promise<GuideAnswer> {
+export async function askGuide(
+  catalog: ProviderCatalog,
+  asked: GuideQuestion,
+  { onText, signal }: GuideListening = {},
+): Promise<GuideAnswer> {
   const parsed = QuestionSchema.safeParse(asked);
   if (!parsed.success)
     throw new EngineError("invalid-question", "Pick a Provider and model for the Guide, and ask it something.");
@@ -77,6 +89,8 @@ export async function askGuide(catalog: ProviderCatalog, asked: GuideQuestion): 
   if (problem) throw new EngineError("provider-unusable", problem);
 
   const knowHow = await readKnowHow();
+  // It may have been stopped while the Provider was being checked.
+  signal?.throwIfAborted();
   let run;
   try {
     run = await runTurns({
@@ -89,8 +103,14 @@ export async function askGuide(catalog: ProviderCatalog, asked: GuideQuestion): 
       turnLimit: 1,
       // Not the Workspace: the Guide is given no repository file.
       cwd: tmpdir(),
+      signal,
+      emit: (event) => {
+        if (event.type === "text") onText?.(event.delta);
+      },
     });
   } catch (e) {
+    // Stopped, not failed.
+    signal?.throwIfAborted();
     throw new EngineError("model-failed", e instanceof Error ? e.message : String(e));
   }
   if (run.limit) {

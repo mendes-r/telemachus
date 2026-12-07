@@ -1,4 +1,4 @@
-import { useReducer, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import type { GuideMessage } from "../../engine/index.js";
 import { api, errorMessage } from "../api.js";
 import {
@@ -6,6 +6,7 @@ import {
   newConversation,
   readChoice,
   reduceConversation,
+  withoutAnswer,
   writeChoice,
   type ModelChoice,
 } from "./conversation.js";
@@ -28,12 +29,23 @@ export function useGuide(workflowId: string | null) {
   /** What is being typed, kept while the band is closed. */
   const [text, setText] = useState("");
 
+  /** Ends the request for the latest answer, and with it the model call. A reload ends it by itself. */
+  const answering = useRef<AbortController | null>(null);
+  // Leaving the conversation ends its model call too, not only its display.
+  useEffect(() => () => answering.current?.abort(), [conversation.id]);
+
   async function send(id: number, messages: GuideMessage[]) {
+    const request = new AbortController();
+    answering.current = request;
+    const { signal } = request;
     try {
-      const { reply } = await api.guide.ask({ model: choice, messages });
-      dispatch({ type: "answered", conversation: id, reply });
+      const onText = (delta: string) => {
+        if (!signal.aborted) dispatch({ type: "delta", conversation: id, delta });
+      };
+      const { reply } = await api.guide.ask({ model: choice, messages }, { onText, signal });
+      if (!signal.aborted) dispatch({ type: "answered", conversation: id, reply });
     } catch (e) {
-      dispatch({ type: "failed", conversation: id, message: errorMessage(e) });
+      if (!signal.aborted) dispatch({ type: "failed", conversation: id, message: errorMessage(e) });
     }
   }
 
@@ -56,7 +68,11 @@ export function useGuide(workflowId: string | null) {
     },
     retry() {
       dispatch({ type: "retried" });
-      void send(conversation.id, conversation.messages);
+      void send(conversation.id, withoutAnswer(conversation.messages));
+    },
+    stop() {
+      answering.current?.abort();
+      dispatch({ type: "stopped" });
     },
   };
 }

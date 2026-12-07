@@ -95,3 +95,59 @@ test("a failed question says why in the panel and can be tried again", async ({ 
   await expect(panel(page).getByRole("alert")).toHaveCount(0);
   await expect(conversation(page).getByText("Where are Evals set?")).toHaveCount(1);
 });
+
+// The server's model counts the calls ended before they finished, and says so when asked anything else. Tests share
+// the server, so each reads the count first.
+async function cutOffSoFar(page: Page) {
+  await ask(page, "How many?");
+  const latest = conversation(page).locator(".guide-message.guide").last();
+  await expect(latest).toContainText(/Calls cut off: \d+\./);
+  return Number((await latest.textContent())!.match(/cut off: (\d+)/)![1]);
+}
+
+async function pickSlowModel(page: Page) {
+  await panel(page).getByLabel("Guide model provider").selectOption("anthropic");
+  await panel(page).getByLabel("Guide model choices").selectOption("fake-claude");
+}
+
+test("an answer appears as it is written and Stop ends it, keeping what had arrived", async ({ page }) => {
+  await page.goto("/");
+  await band(page).click();
+  await pickSlowModel(page);
+  const stop = panel(page).getByRole("button", { name: "Stop" });
+  const before = await cutOffSoFar(page);
+  await expect(stop).toHaveCount(0);
+
+  await ask(page, "Explain it slowly");
+  await expect(conversation(page)).toContainText("First, open Details.");
+  await stop.click();
+  await expect(stop).toHaveCount(0);
+  await expect(panel(page).getByRole("status")).toHaveCount(0);
+  await expect(panel(page).getByRole("alert")).toHaveCount(0);
+  await expect(conversation(page)).toContainText("First, open Details.");
+
+  expect(await cutOffSoFar(page)).toBe(before + 1);
+});
+
+test("switching Workflow or reloading during an answer ends the model call", async ({ page }) => {
+  await page.goto("/");
+  await band(page).click();
+  await pickSlowModel(page);
+  await openWorkflow(page, "Approved");
+  await band(page).click();
+  const before = await cutOffSoFar(page);
+
+  await ask(page, "Explain it slowly");
+  await expect(conversation(page)).toContainText("First, open Details.");
+  await openWorkflow(page, "Stuck");
+  await band(page).click();
+  await expect(conversation(page)).not.toContainText("First, open Details.");
+  await expect(panel(page).getByRole("button", { name: "Stop" })).toHaveCount(0);
+  expect(await cutOffSoFar(page)).toBe(before + 1);
+
+  await ask(page, "Once more, slowly");
+  await expect(conversation(page)).toContainText("First, open Details.");
+  await page.reload();
+  await band(page).click();
+  expect(await cutOffSoFar(page)).toBe(before + 2);
+});

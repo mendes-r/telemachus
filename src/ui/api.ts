@@ -1,6 +1,7 @@
 import type {
   EngineErrorCode,
   GuideAnswer,
+  GuideListening,
   GuideQuestion,
   Inventory,
   PendingApproval,
@@ -13,6 +14,7 @@ import type {
   WorkflowEntry,
 } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
+import type { GuideLine } from "../server/app.js";
 
 /** A request the server refused. `code` is the engine's typed error when the failure was one. */
 export class ApiError extends Error {
@@ -41,6 +43,20 @@ export interface ApiDeps {
 
 type ErrorBody = { error?: string; code?: EngineErrorCode; problems?: string[] };
 
+/** The lines of a response body, each as it arrives. */
+async function* lines(body: ReadableStream<Uint8Array>) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let rest = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    const parts = (rest + decoder.decode(value, { stream: true })).split("\n");
+    rest = parts.pop()!;
+    yield* parts;
+  }
+}
+
 /**
  * The only place that knows the server's URLs, request bodies and error envelope. Every call resolves to the
  * engine's own types and rejects with an ApiError when the server refuses it. Streams return their unsubscribe function.
@@ -48,17 +64,33 @@ type ErrorBody = { error?: string; code?: EngineErrorCode; problems?: string[] }
 export function createApi({ fetch, EventSource }: ApiDeps) {
   const enc = encodeURIComponent;
 
-  async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async function respond(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
     const res = await fetch(path, {
       method,
       headers: body === undefined ? undefined : { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
     });
     if (!res.ok) {
       const e = (await res.json().catch(() => undefined)) as ErrorBody | undefined;
       throw new ApiError(res.status, e?.error ?? `Request failed (${res.status})`, e?.code, e?.problems);
     }
-    return (await res.json()) as T;
+    return res;
+  }
+
+  const request = async <T>(method: string, path: string, body?: unknown) =>
+    (await (await respond(method, path, body)).json()) as T;
+
+  /** `onText` is called with each piece of the answer as it is written; aborting `signal` ends the model call. */
+  async function askGuide(question: GuideQuestion, { onText, signal }: GuideListening = {}): Promise<GuideAnswer> {
+    const res = await respond("POST", "/api/guide", question, signal);
+    for await (const text of lines(res.body!)) {
+      const line = JSON.parse(text) as GuideLine;
+      if (line.type === "text") onText?.(line.delta);
+      else if (line.type === "answer") return { reply: line.reply };
+      else throw new ApiError(line.status, line.error, line.code);
+    }
+    throw new ApiError(res.status, "The answer was cut off before it was finished.");
   }
 
   /**
@@ -87,7 +119,7 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
     },
     guide: {
       /** One question to the Guide, with the conversation so far. */
-      ask: (question: GuideQuestion) => request<GuideAnswer>("POST", "/api/guide", question),
+      ask: askGuide,
     },
     inventory: {
       get: () => request<Inventory>("GET", "/api/inventory"),

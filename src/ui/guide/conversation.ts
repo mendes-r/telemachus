@@ -8,11 +8,15 @@ export interface Conversation {
   /** The Workflow last open during it. A different one starts a new conversation. */
   workflowId: string | null;
   messages: GuideMessage[];
-  /** The last message is a question still being answered. */
+  /** A question is being answered. What has been written of the answer so far is the last message. */
   pending: boolean;
-  /** Why the last question got no answer. */
+  /** Why the last question got no answer, or not all of one. */
   error: string | null;
 }
+
+/** The messages without a last answer, so that they end on the question it answers. */
+export const withoutAnswer = (messages: GuideMessage[]) =>
+  messages.at(-1)?.role === "guide" ? messages.slice(0, -1) : messages;
 
 export const newConversation: Conversation = { id: 0, workflowId: null, messages: [], pending: false, error: null };
 
@@ -20,8 +24,12 @@ export type ConversationEvent =
   /** The Workflow open in the editor; null when none is. */
   | { type: "workflow"; workflowId: string | null }
   | { type: "asked"; text: string }
-  /** The unanswered question is sent again. */
+  /** The question that failed is sent again. */
   | { type: "retried" }
+  /** The Designer stopped the answer. */
+  | { type: "stopped" }
+  /** A piece of the answer has been written. */
+  | { type: "delta"; conversation: number; delta: string }
   | { type: "answered"; conversation: number; reply: string }
   | { type: "failed"; conversation: number; message: string };
 
@@ -43,10 +51,26 @@ export function reduceConversation(state: Conversation, event: ConversationEvent
         error: null,
       };
     case "retried":
-      return state.error === null ? state : { ...state, pending: true, error: null };
+      return state.error === null
+        ? state
+        : { ...state, messages: withoutAnswer(state.messages), pending: true, error: null };
+    case "stopped":
+      return { ...state, pending: false };
+    case "delta": {
+      if (event.conversation !== state.id || !state.pending) return state;
+      const written = state.messages.at(-1)?.role === "guide" ? state.messages.at(-1)!.text : "";
+      const text = written + event.delta;
+      // A blank answer is not started: the server refuses a conversation with an empty message in it.
+      if (!text.trim()) return state;
+      return { ...state, messages: [...withoutAnswer(state.messages), { role: "guide", text }] };
+    }
     case "answered":
       if (event.conversation !== state.id) return state;
-      return { ...state, messages: [...state.messages, { role: "guide", text: event.reply }], pending: false };
+      return {
+        ...state,
+        messages: [...withoutAnswer(state.messages), { role: "guide", text: event.reply }],
+        pending: false,
+      };
     case "failed":
       if (event.conversation !== state.id) return state;
       return { ...state, pending: false, error: event.message };
