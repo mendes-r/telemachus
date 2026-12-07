@@ -1,6 +1,7 @@
 import { AIMessage } from "@langchain/core/messages";
 import { afterEach, describe, expect, it } from "vitest";
-import { openEngine, type Engine, type GuideQuestion } from "../../src/engine/index.js";
+import { createCopilotHost, openEngine, type Engine, type GuideQuestion } from "../../src/engine/index.js";
+import { openWorkflow } from "../../src/ui/guide/open-workflow.js";
 import { createFixtureWorkspace, fixtureServer, type FixtureWorkspace } from "../support/fixture-workspace.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
@@ -38,7 +39,7 @@ const draft = {
   layout: { gather: { x: 123456, y: 0 } },
   steps: [{ id: "gather", instruction: "Collect the merged changes.", model: { provider: "anthropic", name: "m" } }],
 };
-const open = { state: "open", id: "release", draft, unsaved: false, problems: [] } as const;
+const open = { state: "open", id: "release", draft, unsaved: false, check: "done", problems: [] } as const;
 
 describe("what the Guide is told is in the Workspace", () => {
   const files = {
@@ -95,6 +96,25 @@ describe("what the Guide is told is open", () => {
     expect(system).toContain("found in the file as last saved");
   });
 
+  it.each([
+    ["pending", "has not yet been checked for problems"],
+    ["failed", "couldn't check this Workflow for problems"],
+  ] as const)("does not claim there are no problems while the check is %s", async (check, said) => {
+    const { system } = await sent({ ...open, check, problems: [] });
+
+    expect(system).toContain(said);
+    expect(system).not.toContain("lists no problems");
+  });
+
+  it("leaves out problems found before the last Save, which have not been checked again", async () => {
+    const { system } = await sent({
+      ...open,
+      check: "pending",
+      problems: [{ rule: "missing-instruction", message: "STALE-PROBLEM" }],
+    });
+    expect(system).not.toContain("STALE-PROBLEM");
+  });
+
   it("makes no such caveat when everything is saved", async () => {
     const { system } = await sent({ ...open, problems: [] });
     expect(system).not.toContain("last saved");
@@ -116,21 +136,83 @@ describe("what the Guide is told is open", () => {
     expect(system).toContain("- steps: Required");
     expect(system).not.toContain("No Workflow is open.");
   });
+});
 
-  it("keeps back why an MCP server failed to start, which can quote what it was started with", async () => {
-    const failed =
-      'Step "gather" uses MCP server "tracker", which is failed: 401 from https://x.test/?token=s3cret\nmore';
-    const needsSetup = 'Step "gather" uses MCP server "wiki", which needs setup: Missing secret WIKI_TOKEN.';
-    const { system } = await sent({
-      ...open,
-      problems: [
-        { rule: "mcp-server-unavailable", message: failed },
-        { rule: "mcp-needs-setup", message: needsSetup },
+// Through real validation, so that rewording it can't silently let the quoted text through.
+describe("what a listed problem quotes from outside the Workflow", () => {
+  const model = { provider: "anthropic", name: "m" };
+  const step = (id: string, server: string) => ({
+    id,
+    instruction: "Look.",
+    model,
+    mcpTools: [{ server, tool: "search" }],
+  });
+  const files = {
+    ".mcp.json": JSON.stringify({
+      mcpServers: {
+        // Syntax Telemachus can't resolve, which validation quotes: here, a default value written into the config.
+        unresolved: { command: "node", env: { TOKEN: "${TOKEN:-sk-live-abc}" } },
+        unset: { command: "node", env: { TOKEN: "${NAME_FROM_CONFIG}" } },
+        // Fails to start, and its error says what it was started with.
+        down: { command: "${DOWN_COMMAND}" },
+      },
+    }),
+  };
+  const quoted = ["sk-live-abc", "NAME_FROM_CONFIG", "DOTENV-MARKER", "HOST-ERROR-MARKER"];
+
+  it("is shown in the editor and never sent to the model", async () => {
+    ws = createFixtureWorkspace(files);
+    const chat = new ScriptedChatModel([new AIMessage("So.")]);
+    const copilot = createCopilotHost({
+      createClient: () => Promise.reject(new Error("401 for token HOST-ERROR-MARKER")),
+      ghToken: async () => undefined,
+    });
+    engine = await openEngine({
+      workspaceDir: ws.dir,
+      env: { ANTHROPIC_API_KEY: "k", DOWN_COMMAND: "/no/such/DOTENV-MARKER" },
+      chatModelFactory: () => chat,
+      hosts: { copilot },
+    });
+    const entry = await engine.saveWorkflow("release", {
+      name: "Release notes",
+      steps: [
+        step("a", "unresolved"),
+        step("b", "unset"),
+        step("c", "down"),
+        { id: "d", instruction: "Look.", model: { provider: "copilot", name: "m" } },
+      ],
+      transitions: [
+        { from: "a", to: "b" },
+        { from: "b", to: "c" },
+        { from: "c", to: "d" },
       ],
     });
+    const { problems } = (await engine.validateWorkflow("release"))!;
+    // The Designer is still told all of it.
+    for (const text of quoted) expect(entry.problems!.join("\n")).toContain(text);
 
-    expect(system).not.toContain("s3cret");
-    expect(system).toContain('- Step "gather" uses MCP server "tracker", which is failed (');
-    expect(system).toContain(needsSetup);
+    const workflow = openWorkflow({
+      id: "release",
+      draft: entry.workflow!,
+      dirty: false,
+      check: "done",
+      problems,
+      entry,
+    });
+    await engine.askGuide({
+      model,
+      messages: [{ role: "designer", text: "Why can't this run?" }],
+      // As it crosses from the browser.
+      workflow: JSON.parse(JSON.stringify(workflow)),
+    });
+
+    const sentToModel = chat.calls[0].messages.map((m) => String(m.content)).join("\n");
+    for (const text of quoted) expect(sentToModel).not.toContain(text);
+    expect(sentToModel).toContain('- Step "a" uses MCP server "unresolved", which needs setup (the editor says why)');
+    expect(sentToModel).toContain('- Step "b" uses MCP server "unset", which needs setup (the editor says why)');
+    expect(sentToModel).toContain('- Step "c" uses MCP server "down", which is failed (the editor says why)');
+    expect(sentToModel).toMatch(
+      /- Step "d" uses Provider "copilot": Copilot is not signed in.*\(the editor says why\)/,
+    );
   });
 });

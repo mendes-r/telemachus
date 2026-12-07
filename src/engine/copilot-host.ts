@@ -116,7 +116,7 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
   };
 
   /** Why the login can't be used, if it can't. */
-  const signInProblem = async (): Promise<string | undefined> => {
+  const signInProblem = async (): Promise<{ problem: string; detail?: string } | undefined> => {
     {
       let timer: NodeJS.Timeout | undefined;
       const timeout = new Promise<never>((_, reject) => {
@@ -127,12 +127,12 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
         if (await Promise.race([check(), timeout])) return undefined;
         // The next check starts afresh, so signing in needs no restart.
         await stop();
-        return SIGNED_OUT;
+        return { problem: SIGNED_OUT };
       } catch (e) {
-        if (e instanceof SdkMissingError) return e.message;
+        if (e instanceof SdkMissingError) return { problem: e.message };
         // Not waited for: a runtime that hangs while starting would hold this up too.
         void stop().catch(() => {});
-        return `${SIGNED_OUT} (Checking failed: ${e instanceof Error ? e.message : String(e)})`;
+        return { problem: `${SIGNED_OUT} Checking failed`, detail: e instanceof Error ? e.message : String(e) };
       } finally {
         clearTimeout(timer);
       }
@@ -142,7 +142,7 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
   return {
     async status() {
       const problem = await signInProblem();
-      if (problem) return { problem, models: [] };
+      if (problem) return { ...problem, models: [] };
       // A list that can't be had leaves the name to be typed.
       const models = await (await client()).listModels().catch(() => []);
       return {

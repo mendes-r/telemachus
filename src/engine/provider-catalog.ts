@@ -3,6 +3,7 @@ import { chatModelHost } from "./chat-model-host.js";
 import type { HostAdapter, HostModel, HostStatus } from "./host.js";
 import { costUsd, type Pricing } from "./measurements.js";
 import type { Env, ModelSpec } from "./providers.js";
+import { problemText } from "./validation.js";
 import { PROVIDERS, type Provider, type SubscriptionProvider } from "./workflow-schema.js";
 
 /** How long an API Provider's model list may take before the field falls back to a typed name. */
@@ -32,6 +33,8 @@ export interface Usability {
   usable: boolean;
   /** Why it can't be used, naming the fix. */
   problem?: string;
+  /** What a host's runtime said about it; see `HostStatus`. */
+  detail?: string;
   /** The environment variables an API Provider lacks, when that is why. */
   missing?: string[];
 }
@@ -177,8 +180,8 @@ export function createProviderCatalog(options: ProviderCatalogOptions): Provider
     const sub = provider as SubscriptionProvider; // the entry says it is a subscription Provider
     const host = hosts[sub];
     if (!host) return { usable: false, problem: `Provider "${provider}" is not available yet` };
-    const { problem } = await hostStatus(sub, host, fresh);
-    return problem ? { usable: false, problem } : { usable: true };
+    const { problem, detail } = await hostStatus(sub, host, fresh);
+    return problem ? { usable: false, problem, ...(detail ? { detail } : {}) } : { usable: true };
   };
 
   const listApiModels = async (provider: Provider, lister: Lister): Promise<HostModel[]> => {
@@ -203,7 +206,10 @@ export function createProviderCatalog(options: ProviderCatalogOptions): Provider
       label: entry.kind === "api" ? `${id} · API` : `${id} · subscription (SDK)`,
     };
     const usability = await usabilityOf(id, fresh);
-    if (!usability.usable) return { ...base, usable: false, problem: usability.problem, models: [] };
+    if (!usability.usable) {
+      const problem = usability.problem && problemText({ message: usability.problem, detail: usability.detail });
+      return { ...base, usable: false, problem, models: [] };
+    }
     if (entry.kind === "subscription") {
       const sub = id as SubscriptionProvider; // the entry says it is a subscription Provider
       // Already asked, for the usability above.

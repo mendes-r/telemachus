@@ -298,7 +298,10 @@ const isSignedIn = (account: AccountInfo | undefined) =>
     SUBSCRIPTION_TOKENS.includes(account.tokenSource ?? ""));
 
 /** Asks Claude Code who is signed in and what it offers. No user message is ever sent, so no model is called. */
-async function probe(load: () => Promise<Sdk>, env: Env): Promise<{ problem?: string; models: HostModel[] }> {
+async function probe(
+  load: () => Promise<Sdk>,
+  env: Env,
+): Promise<{ problem?: string; detail?: string; models: HostModel[] }> {
   const input = userInput();
   let running: ReturnType<ClaudeQuery> | undefined;
   let timer: NodeJS.Timeout | undefined;
@@ -313,7 +316,7 @@ async function probe(load: () => Promise<Sdk>, env: Env): Promise<{ problem?: st
   } catch (e) {
     if (e instanceof SdkMissingError) return { problem: e.message, models: [] };
     const why = e instanceof Error ? e.message : String(e);
-    return { problem: `${NOT_SIGNED_IN} (Checking failed: ${why})`, models: [] };
+    return { problem: `${NOT_SIGNED_IN} Checking failed`, detail: why, models: [] };
   } finally {
     clearTimeout(timer);
     input.close();

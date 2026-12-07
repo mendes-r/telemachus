@@ -3,7 +3,7 @@ import type { Workflow } from "../../src/engine/workflow-schema.js";
 import { openWorkflow } from "../../src/ui/guide/open-workflow.js";
 
 const draft = { name: "Notes", inputs: [], steps: [], transitions: [] } as unknown as Workflow;
-const closed = { id: null, draft: null, dirty: false, problems: [], entry: undefined };
+const closed = { id: null, draft: null, dirty: false, check: "done" as const, problems: [], entry: undefined };
 
 describe("what the browser tells the Guide is open", () => {
   it("is nothing when no Workflow is open", () => {
@@ -17,8 +17,14 @@ describe("what the browser tells the Guide is open", () => {
       id: "notes",
       draft,
       unsaved: true,
+      check: "done",
       problems: [problem],
     });
+  });
+
+  it("is also whether those problems are known yet", () => {
+    const open = openWorkflow({ ...closed, id: "notes", draft, check: "failed" });
+    expect(open).toMatchObject({ check: "failed" });
   });
 
   it("is that the file is not a valid Workflow, with the problems the editor lists for it", () => {

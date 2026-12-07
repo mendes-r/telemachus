@@ -10,6 +10,7 @@ import { guideContext, OpenWorkflowSchema, type GuideResources } from "./guide-c
 import type { ProviderCatalog } from "./provider-catalog.js";
 import { EngineError } from "./runs.js";
 import { runTurns } from "./turn-loop.js";
+import { problemText } from "./validation.js";
 
 const filled = z.string().refine((s) => s.trim() !== "");
 const MessageSchema = z.object({ role: z.enum(["designer", "guide"]), text: filled });
@@ -78,8 +79,9 @@ function opening(messages: GuideMessage[]): string {
 
 /** Why the Provider can't be used, if it can't. Checked afresh then, so signing in needs no restart and no wait. */
 async function problemWith(catalog: ProviderCatalog, provider: string): Promise<string | undefined> {
-  const cached = await catalog.usability(provider);
-  return cached.usable ? undefined : (await catalog.usability(provider, { fresh: true })).problem;
+  if ((await catalog.usability(provider)).usable) return undefined;
+  const { problem, detail } = await catalog.usability(provider, { fresh: true });
+  return problem && problemText({ message: problem, detail });
 }
 
 export async function askGuide(

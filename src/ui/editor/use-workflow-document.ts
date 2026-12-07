@@ -5,7 +5,7 @@ import type { WorkflowEntry } from "../../engine/workflows.js";
 import { api, errorMessage } from "../api.js";
 import { live, useInventory, useWorkflows } from "../use-live-data.js";
 import { addStep } from "./form-state.js";
-import { closedDocument, documentStatus, reduceDocument } from "./workflow-document.js";
+import { closedDocument, documentStatus, problemCheck, reduceDocument, type Checked } from "./workflow-document.js";
 
 const byId = (a: WorkflowEntry, b: WorkflowEntry) => a.id.localeCompare(b.id);
 
@@ -17,7 +17,7 @@ export function useWorkflowDocument() {
   const entries = useWorkflows();
   const [state, dispatch] = useReducer(reduceDocument, closedDocument);
   // Problems belong to the Workflow and check they were made for: another Workflow's are never shown while they load.
-  const [checked, setChecked] = useState<{ key: string; problems: WorkflowProblem[] }>({ key: "", problems: [] });
+  const [checked, setChecked] = useState<Checked>({ key: "", inventory: undefined, problems: [], failed: false });
   // Counts saves, so the file is checked again after every one, even a save that left the file as it was.
   const [saves, setSaves] = useState(0);
   // A Workflow's problems also depend on the Inventory (a skill that is gone, a tool that is not available).
@@ -39,11 +39,14 @@ export function useWorkflowDocument() {
   useEffect(() => {
     if (!state.id) return;
     let current = true;
+    const answer = (problems: WorkflowProblem[], failed = false) => {
+      if (current) setChecked({ key: checkKey, inventory, problems, failed });
+    };
     api.workflows
       .validate(state.id)
-      .then((v) => current && setChecked({ key: checkKey, problems: v?.problems ?? [] }))
+      .then((v) => answer(v?.problems ?? []))
       // Validation is advisory: if it can't run, the editor shows no problems rather than blocking the edit.
-      .catch(() => current && setChecked({ key: checkKey, problems: [] }));
+      .catch(() => answer([], true));
     return () => {
       current = false;
     };
@@ -102,6 +105,8 @@ export function useWorkflowDocument() {
     loads: state.loads,
     status: documentStatus(state),
     problems,
+    /** `problems` are only to be relied on as complete and current when this is "done". */
+    check: problemCheck(checked, checkKey, inventory),
     open: (id: string) => {
       const found = entries.find((w) => w.id === id);
       if (found) dispatch({ type: "opened", entry: found });

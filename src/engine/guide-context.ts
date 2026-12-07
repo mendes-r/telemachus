@@ -14,8 +14,10 @@ export const OpenWorkflowSchema = z.discriminatedUnion("state", [
     /** Not checked against the Workflow schema: a half-made edit is what the Designer may be asking about. */
     draft: z.record(z.string(), z.unknown()),
     unsaved: z.boolean(),
-    /** The problems the editor lists. */
-    problems: z.array(z.object({ rule: z.string(), message: z.string() })),
+    /** Whether the file as it is now has been checked: not yet, yes, or the check failed. */
+    check: z.enum(["pending", "done", "failed"]),
+    /** The problems the editor lists. A `detail` can hold a secret, so only whether there is one is used. */
+    problems: z.array(z.object({ rule: z.string(), message: z.string(), detail: z.string().optional() })),
   }),
 ]);
 
@@ -23,14 +25,9 @@ export type OpenWorkflow = z.infer<typeof OpenWorkflowSchema>;
 
 const list = (items: string[]) => items.map((item) => `- ${item}`).join("\n");
 
-/**
- * Why an MCP server failed to start is whatever it or its transport said, which can quote the values it was started
- * with, `.env` secrets among them. The Designer reads it in the editor; the model is not sent it.
- */
-const withoutStartError = ({ rule, message }: { rule: string; message: string }) =>
-  rule === "mcp-server-unavailable"
-    ? message.replace(/(, which is failed):[\s\S]*$/, "$1 (the editor says why)")
-    : message;
+/** A problem as the model may read it: without its `detail` (see `WorkflowProblem`). */
+const forModel = ({ message, detail }: { message: string; detail?: string }) =>
+  detail ? `${message} (the editor says why)` : message;
 
 function describeOpen(open: OpenWorkflow): string {
   if (open.state === "none") return "No Workflow is open.";
@@ -39,18 +36,27 @@ function describeOpen(open: OpenWorkflow): string {
 ${list(open.problems)}`;
   // Where the canvas draws each Step says nothing about the Workflow.
   const { layout: _layout, ...draft } = open.draft;
-  const problems = open.problems.length
-    ? `The problems the editor lists:\n${list(open.problems.map(withoutStartError))}`
-    : "The editor lists no problems.";
-  const caveat = open.unsaved
-    ? "\n\nThe draft has unsaved edits. The problems were found in the file as last saved, so they don't reflect those edits until the Designer saves."
-    : "";
   return `The Workflow "${open.id}" is open. This is its draft as the editor holds it now:
 
 \`\`\`yaml
 ${stringify(draft)}\`\`\`
 
-${problems}${caveat}`;
+${describeProblems(open)}`;
+}
+
+function describeProblems({ check, problems, unsaved }: Extract<OpenWorkflow, { state: "open" }>): string {
+  // No list then: what the editor still shows may be from before the last Save.
+  if (check === "pending")
+    return "The Workflow has not yet been checked for problems, so you don't know whether it has any. A later question may find the check finished.";
+  if (check === "failed")
+    return "The editor couldn't check this Workflow for problems, so you don't know whether it has any.";
+  const found = problems.length
+    ? `The problems the editor lists:\n${list(problems.map(forModel))}`
+    : "The editor lists no problems.";
+  const caveat = unsaved
+    ? "\n\nThe draft has unsaved edits. The problems were found in the file as last saved, so they don't reflect those edits until the Designer saves."
+    : "";
+  return found + caveat;
 }
 
 /** The Workspace's skills and MCP servers. Only names and descriptions of what is here reach the model. */

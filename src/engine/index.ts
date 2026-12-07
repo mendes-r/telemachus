@@ -14,7 +14,7 @@ import { openCheckpointer } from "./checkpoints.js";
 import { aggregatePerformance, type Performance } from "./performance.js";
 import { WorkspaceGit } from "./workspace-git.js";
 import { Runs, type RunEvent, type RunHandle, type RunRecord } from "./runs.js";
-import { validateWorkflow, type ValidationResult } from "./validation.js";
+import { problemText, validateWorkflow, type ValidationResult } from "./validation.js";
 import {
   createWorkflow,
   deleteWorkflow,
@@ -311,10 +311,10 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
   /** Why each Provider a Workflow uses can't be used, by Provider. */
   const providerProblems = async (wf: Workflow) => {
     const used = new Set(wf.steps.flatMap((s) => [s.model.provider, ...s.evals.map((e) => e.model.provider)]));
-    const problems: Record<string, string> = {};
+    const problems: Record<string, { problem: string; detail?: string }> = {};
     for (const provider of used) {
-      const { usable, problem } = await catalog.usability(provider);
-      if (!usable && problem) problems[provider] = problem;
+      const { usable, problem, detail } = await catalog.usability(provider);
+      if (!usable && problem) problems[provider] = { problem, detail };
     }
     return problems;
   };
@@ -335,7 +335,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     const { problems: _p, issues: _i, ...rest } = entry;
     return issues.length === 0
       ? { ...rest, valid: true }
-      : { ...rest, valid: false, problems: issues.map((i) => i.message), issues };
+      : { ...rest, valid: false, problems: issues.map(problemText), issues };
   };
   const workflows = async () => Promise.all((await listWorkflows(workspaceDir)).map((e) => withInventory(e)));
   const workflowEntry = async (id: string, configOnly = false) => {

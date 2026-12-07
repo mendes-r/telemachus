@@ -93,6 +93,8 @@ export interface HostModel {
 export interface HostStatus {
   /** Why the login can't be used, naming how to sign in; absent when it can. */
   problem?: string;
+  /** What the host's runtime said went wrong, kept apart from `problem` because it is never sent to a model. */
+  detail?: string;
   /** The models the signed-in user may pick; none when signed out. */
   models: HostModel[];
 }
