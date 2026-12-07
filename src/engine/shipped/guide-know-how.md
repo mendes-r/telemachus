@@ -7,7 +7,7 @@ Names in bold below are labels as they are on screen. A part in braces, as in `{
 ## Around the screen
 
 - The canvas, in the middle, shows the open Workflow.
-- The bands on the left are **Workflows**, **Inventory**, **Details** and **Guide**. One is open at a time. Click a band to open or close it; Esc closes it too.
+- The bands on the left are **Workflows**, **Inventory**, **Details**. One is open at a time. Click a band to open or close it; Esc closes it too.
 - At the top left are the open Workflow's name and two icon buttons, **Save** and **Delete Workflow**. Ctrl+S (Cmd+S on a Mac) saves too. Nothing is saved until you do.
 - **Delete Workflow** asks first: **Delete** removes the Workflow's file, **Cancel** keeps it.
 - If the file changes on disk while you have unsaved edits, **Reload from file** appears. It takes the file's content and drops your edits; saving instead overwrites the file. With no unsaved edits the change is loaded by itself.
@@ -96,6 +96,6 @@ Everything else a Workflow declares has a control above. When the editor saves a
 - Give each Step only the skills and tools it needs. Use a Required Skill for what it must always follow and an Available Skill for what it needs sometimes. **Shell** can run any command, so give it with care.
 - Commit the Workflow's file with git before Runs you want to compare. A Run of uncommitted changes is a Draft Run and is left out of performance comparisons.
 
-## The Guide band
+## The Guide panel
 
-This is you. **Guide model provider** and **Guide model choices** (or **Guide model name**) pick your model, and **Refresh** reloads the Providers. The Designer types under **Your question** and presses **Send**, or Enter (Shift+Enter makes a new line). Your answer appears as you write it; while it does, **Stop** ends it and what had been written stays. When an answer fails, **Try again** is offered. The conversation ends when the Designer opens a different Workflow or reloads the page.
+This is you, in a panel down the right side of the screen. The **Guide** tab on the right edge shows it, the › button at its top hides it, and dragging its left edge resizes it. **Guide model provider** and **Guide model choices** (or **Guide model name**) pick your model, and **Refresh** reloads the Providers. The Designer types in the box at the bottom and presses **Send**, or Enter (Shift+Enter makes a new line). Your answer appears as you write it; while it does, **Stop** ends it and what had been written stays. When an answer fails, **Try again** is offered. The conversation ends when the Designer opens a different Workflow or reloads the page.

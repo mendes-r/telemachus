@@ -19,7 +19,7 @@ const browser = {
 };
 
 /**
- * The conversation with the Guide and the model it runs on. Held by the app, not the panel, so closing the band or
+ * The conversation with the Guide and the model it runs on. Held by the app, not the panel, so hiding the panel or
  * visiting Run mode keeps it; `doc` is what is open in the editor, sent as it is then with each question.
  */
 export function useGuide(doc: EditorDocument) {
@@ -29,7 +29,7 @@ export function useGuide(doc: EditorDocument) {
   const open = { type: "workflow", workflowId: doc.id } as const;
   if (reduceConversation(conversation, open) !== conversation) dispatch(open);
   const [choice, setChoice] = useState(() => readChoice(browser));
-  /** What is being typed, kept while the band is closed. */
+  /** What is being typed, kept while the panel is hidden. */
   const [text, setText] = useState("");
 
   /** Ends the request for the latest answer, and with it the model call. A reload ends it by itself. */

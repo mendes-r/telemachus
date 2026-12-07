@@ -256,8 +256,6 @@ export function RunMode({
   return (
     <div className="dock-layout">
       <Dock
-        // Builder mode has one band more, the Guide.
-        spareBand
         bands={[
           { id: "workflows", label: "Workflows", icon: WorkflowsIcon, panel: workflowsPanel },
           {
@@ -309,6 +307,8 @@ export function RunMode({
           </section>
         )}
       </div>
+      {/* Builder mode has the Guide's tab here. Keeping its width means the graph does not move on a mode switch. */}
+      {!opened && <div className="side-panel hidden" aria-hidden="true" />}
     </div>
   );
 }

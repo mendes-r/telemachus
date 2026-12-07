@@ -1,14 +1,17 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const band = (page: Page) => page.getByRole("button", { name: "Guide", exact: true });
-const panel = (page: Page) => page.getByRole("region", { name: "Guide panel" });
+const tab = (page: Page) => page.getByRole("button", { name: "Show Guide panel" });
+const panel = (page: Page) => page.getByRole("complementary", { name: "Guide panel" });
 const conversation = (page: Page) => panel(page).getByRole("log", { name: "Conversation" });
 const question = (page: Page) => panel(page).getByLabel("Your question");
 const send = (page: Page) => panel(page).getByRole("button", { name: "Send", exact: true });
 
 async function openWorkflow(page: Page, name: string) {
-  await page.getByRole("button", { name: "Workflows", exact: true }).click();
-  await page.getByRole("group", { name: "Workflows" }).getByRole("button", { name, exact: true }).click();
+  // With nothing open yet, the Workflows band is already open.
+  const list = page.getByRole("group", { name: "Workflows" });
+  const heading = page.getByRole("button", { name: "Workflows", exact: true });
+  if ((await heading.getAttribute("aria-expanded")) !== "true") await heading.click();
+  await list.getByRole("button", { name, exact: true }).click();
 }
 
 async function pickHaiku(page: Page) {
@@ -23,7 +26,7 @@ async function ask(page: Page, text: string) {
 
 test("nothing is sent until a Provider and model are picked, and the browser remembers them", async ({ page }) => {
   await page.goto("/");
-  await band(page).click();
+  await tab(page).click();
   const provider = panel(page).getByLabel("Guide model provider");
   await expect(provider).toHaveValue("");
   await expect(panel(page).getByLabel("Guide model name")).toHaveCount(0);
@@ -37,7 +40,6 @@ test("nothing is sent until a Provider and model are picked, and the browser rem
   await pickHaiku(page);
   await expect(send(page)).toBeEnabled();
   await page.reload();
-  await band(page).click();
   await expect(provider).toHaveValue("anthropic");
   await expect(panel(page).getByLabel("Guide model choices")).toHaveValue("fake-haiku");
 });
@@ -46,7 +48,7 @@ test("a conversation works with no Workflow open and lasts until a different Wor
   page,
 }) => {
   await page.goto("/");
-  await band(page).click();
+  await tab(page).click();
   await pickHaiku(page);
   await ask(page, "How do I make a Workflow?");
   await expect(conversation(page)).toContainText("Guide answer after 1 question.");
@@ -54,32 +56,29 @@ test("a conversation works with no Workflow open and lasts until a different Wor
   await question(page).press("Enter");
   await expect(conversation(page)).toContainText("Guide answer after 2 questions.");
 
-  // Creating a first Workflow, closing the band and visiting Run mode keep it.
-  await page.getByRole("button", { name: "Workflows", exact: true }).click();
+  // Creating a first Workflow, hiding the panel and visiting Run mode keep it.
   await page.getByLabel("New Workflow name").fill("Guided");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await expect(page.getByTestId("step-step-1")).toBeVisible();
-  await band(page).click();
   await expect(conversation(page)).toContainText("How do I make a Workflow?");
-  await band(page).click();
-  await expect(panel(page)).toHaveCount(0);
+  await panel(page).getByRole("button", { name: "Hide Guide panel" }).click();
+  await expect(conversation(page)).toHaveCount(0);
+  await tab(page).click();
+  await expect(conversation(page)).toContainText("How do I make a Workflow?");
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await expect(page.getByRole("region", { name: "Workflow editor" })).toHaveCount(0);
-  await expect(band(page)).toHaveCount(0);
+  await expect(panel(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Builder" }).click();
-  await band(page).click();
   await expect(conversation(page)).toContainText("Guide answer after 2 questions.");
   // Talking to the Guide changed nothing in the draft.
   await expect(page.getByText("Unsaved changes")).toHaveCount(0);
 
   await openWorkflow(page, "Approved");
-  await band(page).click();
   await expect(conversation(page)).not.toContainText("How do I make a Workflow?");
 
   await ask(page, "Where is Save?");
   await expect(conversation(page)).toContainText("Guide answer after 1 question.");
   await page.reload();
-  await band(page).click();
   await expect(conversation(page)).not.toContainText("Where is Save?");
 });
 
@@ -90,7 +89,7 @@ test("the next question is about the draft as it is on screen, saved or not", as
   await page.getByRole("button", { name: "Details", exact: true }).click();
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("Renamed but not saved");
   await expect(page.getByText("Unsaved changes")).toBeVisible();
-  await band(page).click();
+  await tab(page).click();
   await pickHaiku(page);
   await ask(page, "What is it called?");
   await expect(conversation(page)).toContainText("The draft is called Renamed but not saved.");
@@ -98,7 +97,7 @@ test("the next question is about the draft as it is on screen, saved or not", as
 
 test("a failed question says why in the panel and can be tried again", async ({ page }) => {
   await page.goto("/");
-  await band(page).click();
+  await tab(page).click();
   await panel(page).getByLabel("Guide model provider").selectOption("claude-code");
   await panel(page).getByLabel("Guide model choices").selectOption("fake-sonnet");
   await ask(page, "Where are Evals set?");
@@ -125,7 +124,7 @@ async function pickSlowModel(page: Page) {
 
 test("an answer appears as it is written and Stop ends it, keeping what had arrived", async ({ page }) => {
   await page.goto("/");
-  await band(page).click();
+  await tab(page).click();
   await pickSlowModel(page);
   const stop = panel(page).getByRole("button", { name: "Stop" });
   const before = await cutOffSoFar(page);
@@ -144,16 +143,14 @@ test("an answer appears as it is written and Stop ends it, keeping what had arri
 
 test("switching Workflow or reloading during an answer ends the model call", async ({ page }) => {
   await page.goto("/");
-  await band(page).click();
+  await tab(page).click();
   await pickSlowModel(page);
   await openWorkflow(page, "Approved");
-  await band(page).click();
   const before = await cutOffSoFar(page);
 
   await ask(page, "Explain it slowly");
   await expect(conversation(page)).toContainText("First, open Details.");
   await openWorkflow(page, "Stuck");
-  await band(page).click();
   await expect(conversation(page)).not.toContainText("First, open Details.");
   await expect(panel(page).getByRole("button", { name: "Stop" })).toHaveCount(0);
   expect(await cutOffSoFar(page)).toBe(before + 1);
@@ -161,6 +158,5 @@ test("switching Workflow or reloading during an answer ends the model call", asy
   await ask(page, "Once more, slowly");
   await expect(conversation(page)).toContainText("First, open Details.");
   await page.reload();
-  await band(page).click();
   expect(await cutOffSoFar(page)).toBe(before + 2);
 });

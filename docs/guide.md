@@ -27,7 +27,7 @@ To list the tools, a question starts your MCP servers as the Inventory does.
 
 Telemachus keeps no record of a conversation. It is not a Run, it is left out of Performance, and nothing of it is traced (not to Langfuse, nor to LangSmith when your shell turns LangChain tracing on) or written to your Workspace.
 
-It is held in the browser and ends, along with any answer still being written, when you switch to another Workflow or reload the page. A Workflow created under the name of one you deleted is another Workflow. Closing the band, visiting Run mode, opening the first Workflow and deleting the open one keep it.
+It is held in the browser and ends, along with any answer still being written, when you switch to another Workflow or reload the page. A Workflow created under the name of one you deleted is another Workflow. Hiding the panel, visiting Run mode, opening the first Workflow and deleting the open one keep it.
 
 On `claude-code`, Telemachus turns the SDK's session saving off. On `copilot`, the runtime holds the session under `~/.telemachus/copilot` while it answers, and Telemachus deletes it afterwards; if Telemachus is killed during an answer, it may stay there.
 

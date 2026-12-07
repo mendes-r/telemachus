@@ -31,8 +31,6 @@ const DetailsIcon = (
   </svg>
 );
 
-const GuideIcon = icon("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M9.5 9.5a2.5 2.5 0 1 1 2.5 2.5v2M12 17v.5");
-
 type Selection = { step?: string; transition?: string };
 
 /** Builder mode: create, open, edit, save and delete Workflows on a canvas. */
@@ -161,7 +159,6 @@ export function WorkflowEditor({
               panel: <InventoryScreen onAddStep={draft ? doc.addStep : undefined} />,
             },
             { id: "details", label: "Details", icon: DetailsIcon, panel: details },
-            { id: "guide", label: "Guide", icon: GuideIcon, panel: <GuidePanel guide={guide} /> },
           ]}
           openId={band}
           onChange={setBand}
@@ -228,6 +225,7 @@ export function WorkflowEditor({
             )}
           </ActionBar>
         </section>
+        <GuidePanel guide={guide} />
       </div>
     </ProvidersProvider>
   );

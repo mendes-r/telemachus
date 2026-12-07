@@ -62,7 +62,7 @@ Optional: set `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KE
 
 ## The Guide
 
-Builder mode has a **Guide** band: ask it how to do something in the editor or how to design a Workflow. It only gives instructions for you to carry out: it never changes a Workflow and has no tools. Pick a Provider and model for it first. **Its use is billed by the Provider you choose** (a subscription Provider counts it against your subscription).
+Builder mode has a **Guide** panel on the right (open it with the tab on that edge): ask it how to do something in the editor or how to design a Workflow. It only gives instructions for you to carry out: it never changes a Workflow and has no tools. Pick a Provider and model for it first. **Its use is billed by the Provider you choose** (a subscription Provider counts it against your subscription).
 
 **With each question, the chosen Provider is sent** the open Workflow's draft (unsaved edits included), the problems the editor lists for it, and the names and descriptions of your Workspace's skills and MCP tools. Keep secrets out of what you write in those.
 
