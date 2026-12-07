@@ -6,11 +6,11 @@ The know-how stays true as the UI changes: a test fails when it names a control 
 
 **Blocked by:** 01: Talk to the Guide
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Every Builder mode control and every Workflow setting is covered, each checked against the UI
-- [ ] Settings with no control in the editor are described as YAML-only
-- [ ] Control names are marked in the Markdown so a test can tell them from ordinary text
-- [ ] The test fails when a quoted control is renamed or removed (shown by trying it)
-- [ ] AGENTS.md tells contributors to update the know-how when they change Builder mode
-- [ ] `npm run check` passes
+- [x] Every Builder mode control and every Workflow setting is covered, each checked against the UI
+- [x] Settings with no control in the editor are described as YAML-only
+- [x] Control names are marked in the Markdown so a test can tell them from ordinary text
+- [x] The test fails when a quoted control is renamed or removed (shown by trying it)
+- [x] AGENTS.md tells contributors to update the know-how when they change Builder mode
+- [x] `npm run check` passes
