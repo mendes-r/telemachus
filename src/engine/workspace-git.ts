@@ -35,10 +35,11 @@ export class WorkspaceGit {
   }
 
   /**
-   * The Workflow Version of a Workflow file: the last commit that touched it, or a Draft when the file
-   * has uncommitted changes or was never committed.
+   * The commit status of a file in the Workspace: the last commit that touched it, or a Draft when the file
+   * has uncommitted changes or was never committed. Used for the Workflow file (its Workflow Version) and for
+   * a Step's declared skills, since a Run reads both from the working copy.
    */
-  async workflowVersion(file: string): Promise<{ draft: true } | { draft: false; version: string }> {
+  async fileVersion(file: string): Promise<{ draft: true } | { draft: false; version: string }> {
     const dirty = (await git(this.workspaceDir, "status", "--porcelain", "--", file)).trim() !== "";
     if (dirty) return { draft: true };
     const version = (await git(this.workspaceDir, "log", "-1", "--format=%H", "--", file)).trim();

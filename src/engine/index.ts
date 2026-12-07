@@ -13,7 +13,7 @@ import { RunStore } from "./run-store.js";
 import { openCheckpointer } from "./checkpoints.js";
 import { aggregatePerformance, type Performance } from "./performance.js";
 import { WorkspaceGit } from "./workspace-git.js";
-import { Runs, type RunEvent, type RunHandle, type RunRecord } from "./runs.js";
+import { EngineError, Runs, type RunEvent, type RunHandle, type RunRecord } from "./runs.js";
 import { problemText, validateWorkflow, type ValidationResult } from "./validation.js";
 import {
   createWorkflow,
@@ -27,6 +27,7 @@ import {
 import { type SubscriptionProvider, type Workflow } from "./workflow-schema.js";
 import type { HostAdapter } from "./host.js";
 import { askGuide, type GuideAnswer, type GuideListening, type GuideQuestion } from "./guide.js";
+import { createSkill, saveSkill, skillSiblingFiles } from "./skills-write.js";
 
 export type { GuideAnswer, GuideListening, GuideMessage, GuideQuestion } from "./guide.js";
 export type { OpenWorkflow } from "./guide-context.js";
@@ -120,6 +121,19 @@ export interface Engine {
   createWorkflow(name: string): Promise<WorkflowEntry>;
   /** Writes a Workflow file. Invalid Workflows are saved too; the returned entry carries their problems. */
   saveWorkflow(workflowId: string, workflow: unknown): Promise<WorkflowEntry>;
+  /**
+   * Rewrites a skill's SKILL.md in place with a new name, description and body, keeping every other frontmatter
+   * line unchanged. Nothing is committed. Throws EngineError (`skill-not-editable`) for a multi-line name or
+   * description.
+   */
+  saveSkill(path: string, fields: { name: string; description: string; body: string }): Promise<SkillResource>;
+  /** Other files in a skill's folder, read-only, never touched by `saveSkill`. */
+  skillFiles(path: string): Promise<string[]>;
+  /**
+   * Creates `<location>/<name>/SKILL.md` with an empty body and opens it for editing. Throws EngineError for an
+   * invalid name, an unknown location, or a name already used in any known skills location.
+   */
+  createSkill(fields: { name: string; description: string; location?: string }): Promise<SkillResource>;
   /** Deletes a Workflow file. Throws EngineError if there is no such Workflow. */
   deleteWorkflow(workflowId: string): Promise<void>;
   /** Calls `listener` with the Workflow list whenever Workflow files change on disk, including hand edits. */
@@ -389,6 +403,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     // Not inventory(): that would start every MCP server, and a Run starts only the ones its Steps use.
     workspaceContext: readAgentsMd,
     skills: readSkills,
+    skillResources: readSkills,
     findShell: options.findShell ?? (() => findPosixShell()),
     openCheckpointer: () => openCheckpointer(workspaceDir),
   });
@@ -412,6 +427,19 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     createWorkflow: async (name) => withInventory(await createWorkflow(workspaceDir, name)),
     saveWorkflow: async (id, doc) => withInventory(await saveWorkflow(workspaceDir, id, doc)),
     deleteWorkflow: (id) => deleteWorkflow(workspaceDir, id),
+    saveSkill: async (path, fields) => {
+      await saveSkill(workspaceDir, path, fields);
+      const found = (await readSkills()).find((s) => s.path === path);
+      if (!found) throw new EngineError("unknown-skill", `No skill file "${path}"`);
+      return found;
+    },
+    skillFiles: (path) => skillSiblingFiles(workspaceDir, path),
+    createSkill: async (fields) => {
+      const { path } = await createSkill(workspaceDir, fields);
+      const found = (await readSkills()).find((s) => s.path === path);
+      if (!found) throw new EngineError("unknown-skill", `No skill file "${path}"`);
+      return found;
+    },
     onWorkflowsChange(listener) {
       wfListeners.add(listener);
       if (!wfWatcher && !closed) startWatchingWorkflows();
@@ -434,7 +462,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
         const source = await git.fileAt(record.workflowVersion, file);
         if (source === undefined) continue;
         // Deleted, edited or committed over since: the graph still shows what the Run used, and says so.
-        const now = await git.workflowVersion(file);
+        const now = await git.fileVersion(file);
         const changedSince = now.draft || now.version !== record.workflowVersion;
         return { workflow: parseWorkflow(record.workflowId, source).workflow ?? null, changedSince };
       }

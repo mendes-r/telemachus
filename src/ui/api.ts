@@ -10,6 +10,7 @@ import type {
   RunEvent,
   RunRecord,
   RunWorkflow,
+  SkillResource,
   ValidationResult,
   WorkflowEntry,
 } from "../engine/index.js";
@@ -184,6 +185,16 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
     },
     performance: {
       get: () => request<Performance>("GET", "/api/performance"),
+    },
+    skills: {
+      /** Rewrites a skill's name, description and body in place. Nothing is committed. */
+      save: (path: string, fields: { name: string; description: string; body: string }) =>
+        request<SkillResource>("PUT", "/api/skills", { path, ...fields }),
+      /** Other files in a skill's folder, read-only. */
+      files: (path: string) => request<string[]>("GET", `/api/skills/files?path=${enc(path)}`),
+      /** Creates a new skill and returns it, ready to open for editing. */
+      create: (fields: { name: string; description: string; location?: string }) =>
+        request<SkillResource>("POST", "/api/skills", fields),
     },
   };
 }

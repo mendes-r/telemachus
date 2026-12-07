@@ -1,5 +1,8 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { KNOWN_SKILL_LOCATIONS } from "./skill-editing.js";
+
+export { KNOWN_SKILL_LOCATIONS };
 
 /** A skill found in the Workspace, in the shared Resource shape. */
 export interface SkillResource {
@@ -92,8 +95,6 @@ export function skillsReader(location: string): ResourceReader {
     },
   };
 }
-
-export const KNOWN_SKILL_LOCATIONS = [".github/skills", ".claude/skills", ".agents/skills"];
 
 export const defaultReaders: ResourceReader[] = KNOWN_SKILL_LOCATIONS.map(skillsReader);
 

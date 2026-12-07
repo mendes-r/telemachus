@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -66,6 +67,31 @@ test("a skill dropped on a Step's Available half is declared Available, shown in
   await expect(skills).not.toContainText("house-style");
   await details.getByRole("button", { name: "Remove tool Shell" }).click();
   await expect(page.getByTestId("step-step-1").getByRole("group", { name: "Tools" })).not.toContainText("Shell");
+});
+
+test("a skill can be created and edited from the Inventory, uncommitted", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Inventory" }).click();
+  const panel = page.getByRole("region", { name: "Inventory panel" });
+  await panel.getByRole("button", { name: "New skill" }).click();
+  await panel.getByLabel("Name", { exact: true }).fill("new-skill");
+  await panel.getByLabel("Description", { exact: true }).fill("A new skill");
+  await panel.getByRole("button", { name: "Create", exact: true }).click();
+
+  const details = page.getByRole("region", { name: "Details panel" });
+  await expect(details).toBeVisible();
+  await details.getByLabel("Body").fill("Do the new thing.\n");
+  await details.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(details.getByText("Saved.")).toBeVisible();
+
+  const file = join(workspaceDir(), ".claude/skills/new-skill/SKILL.md");
+  await expect.poll(() => readFileSync(file, "utf8")).toContain("Do the new thing.");
+  const status = execFileSync("git", ["status", "--porcelain"], { cwd: workspaceDir() }).toString();
+  expect(status).toContain("new-skill");
+
+  // Shown in the Inventory at once, and can be dragged onto a Step.
+  await page.getByRole("button", { name: "Inventory" }).click();
+  await expect(panel.getByText("new-skill", { exact: true })).toBeVisible();
 });
 
 test("the toggle switches between Builder and Run mode", async ({ page }) => {
