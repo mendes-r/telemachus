@@ -1,0 +1,252 @@
+// @vitest-environment jsdom
+/**
+ * The Guide's know-how must name controls as Builder mode labels them. In `guide-know-how.md`, bold marks a control's
+ * on-screen label and nothing else. Here Builder mode is rendered, its labels are read off the page, and every bold
+ * name must be one of them, in the part of the screen its `##` section is about.
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { act, createElement, type ReactElement } from "react";
+import { createRoot } from "react-dom/client";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import type { Inventory, ProviderInfo } from "../../src/engine/index.js";
+import { WorkflowSchema } from "../../src/engine/workflow-schema.js";
+import { WorkflowEditor } from "../../src/ui/editor/WorkflowEditor.js";
+import { TransitionPanel } from "../../src/ui/editor/panels.js";
+import { ModeToggle } from "../../src/ui/mode-toggle.js";
+
+// What the server would send. Names in braces stand for the Designer's own, as the know-how writes them.
+const inventory = vi.hoisted(() => ({
+  skills: [{ name: "{name}", description: "A skill", path: "p" }],
+  mcpServers: [{ name: "{server}", status: "available", tools: [{ name: "{tool}", description: "A tool" }] }],
+  conflicts: [],
+  problems: [],
+})) as unknown as Inventory;
+const providers = vi.hoisted(() => [
+  { id: "anthropic", label: "anthropic · API", usable: true, models: [{ id: "listed", name: "Listed" }] },
+]) as unknown as ProviderInfo[];
+
+vi.mock("../../src/ui/use-live-data.js", () => ({
+  useInventory: () => inventory,
+  useLoadedWorkflows: () => [],
+}));
+vi.mock("../../src/ui/editor/providers.js", () => ({
+  ProvidersProvider: ({ children }: { children: unknown }) => children,
+  useProviders: () => ({ list: providers, refresh: () => {} }),
+}));
+
+// A model the list lacks, so both the list and the field to type in are shown.
+const model = { provider: "anthropic", name: "unlisted" };
+// A Workflow that declares one of everything, so every control is on screen.
+const workflow = WorkflowSchema.parse({
+  name: "Sample",
+  inputs: [{ name: "{name}", type: "string" }],
+  steps: [
+    { id: "{step}", instruction: "First.", model },
+    {
+      id: "second",
+      instruction: "Second.",
+      model,
+      skills: { required: ["{name}"], available: ["other"] },
+      mcpTools: [{ server: "{server}", tool: "{tool}" }],
+      files: {},
+      shell: true,
+      reads: ["{step}"],
+      output: { type: "json", schema: { type: "object" } },
+      maxTurns: "unlimited",
+      evals: [{ id: "{id}", type: "judge", rubric: "Good.", model }],
+    },
+    { id: "third", instruction: "Third.", model },
+  ],
+  transitions: [
+    { from: "{step}", to: "second" },
+    { from: "second", to: "third" },
+  ],
+});
+
+type EditorProps = Parameters<typeof WorkflowEditor>[0];
+
+const editor = (open: boolean) =>
+  createElement(WorkflowEditor, {
+    doc: {
+      entries: [],
+      id: open ? "sample" : null,
+      draft: open ? workflow : null,
+      fileChanged: open,
+      loads: 0,
+      status: "",
+      problems: open ? [{ rule: "missing-instruction", step: "second", message: "A problem." }] : [],
+      edit: () => {},
+      addStep: () => {},
+    } as unknown as EditorProps["doc"],
+    guide: {
+      messages: [],
+      choice: model,
+      text: "",
+      pending: true,
+      error: "It failed.",
+      canSend: false,
+    } as unknown as EditorProps["guide"],
+  });
+
+const tidy = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
+
+/** The text a person sees on an element: without what is only decoration. */
+function visibleText(el: Element): string {
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll('[aria-hidden="true"], svg').forEach((hidden) => hidden.remove());
+  return tidy(copy.textContent);
+}
+
+/** The labels of the controls and headings inside `root`, as a person reads them. */
+function labelsIn(root: ParentNode): string[] {
+  const all = (selector: string) => [...root.querySelectorAll(selector)];
+  return [
+    // An icon button, or an x, is named by its tooltip.
+    ...all("button").map((b) => {
+      const text = visibleText(b);
+      return text === "" || text === "×" ? tidy(b.getAttribute("aria-label")) : text;
+    }),
+    // A label's own words, not those of the field inside it.
+    ...all("label").map((l) =>
+      tidy(
+        [...l.childNodes]
+          .filter((n) => n.nodeType === Node.TEXT_NODE)
+          .map((n) => n.textContent)
+          .join(""),
+      ),
+    ),
+    ...all("option, legend, h3, h4, [draggable=true], .tag, .skill-drop").map((el) => tidy(el.textContent)),
+  ].filter(Boolean);
+}
+
+/** Renders `element`, then lets `visit` click through it and say which parts of the page to read. */
+async function screen(element: ReactElement, visit: (page: Page) => Promise<void>) {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  await act(async () => root.render(element));
+  const found = new Set<string>();
+  await visit({
+    async click(name) {
+      const button = [...host.querySelectorAll("button")].find(
+        (b) => (b.getAttribute("aria-label") ?? visibleText(b)) === name || visibleText(b) === name,
+      );
+      if (!button) throw new Error(`Builder mode has no "${name}" button to get to this part of the screen`);
+      await act(async () => button.click());
+    },
+    read(selector) {
+      const parts = selector ? [...host.querySelectorAll(selector)] : [host];
+      if (parts.length === 0) throw new Error(`Nothing on screen matches ${selector}`);
+      for (const part of parts) for (const label of labelsIn(part)) found.add(label);
+    },
+  });
+  await act(async () => root.unmount());
+  host.remove();
+  return found;
+}
+interface Page {
+  click(name: string): Promise<void>;
+  read(selector?: string): void;
+}
+
+/** Each part of Builder mode, by the labels on it. */
+async function builderMode() {
+  const panel = (band: string) => `[aria-label="${band} panel"]`;
+  return {
+    // What is there whichever band is open: the bands, the Workflow's actions, its problems and the mode switch.
+    frame: new Set([
+      ...(await screen(editor(true), async (page) => {
+        page.read(".dock");
+        page.read(".dock-content > :not(.canvas)");
+        await page.click("Delete Workflow");
+        page.read('[role="toolbar"]');
+        await page.click("Hide problems");
+        page.read('[aria-label="Workflow problems"]');
+      })),
+      ...(await screen(createElement(ModeToggle, { mode: "builder", onChange: () => {} }), async (page) =>
+        page.read(),
+      )),
+    ]),
+    canvas: await screen(editor(true), async (page) => page.read(".canvas")),
+    workflows: await screen(editor(false), async (page) => page.read(panel("Workflows"))),
+    inventory: await screen(editor(true), async (page) => {
+      await page.click("Inventory");
+      page.read(panel("Inventory"));
+    }),
+    step: await screen(editor(true), async (page) => {
+      await page.click("second:");
+      page.read(panel("Details"));
+    }),
+    transition: await screen(
+      createElement(TransitionPanel, { workflow, from: "{step}", to: "second", onChange: () => {} }),
+      async (page) => page.read(),
+    ),
+    workflow: await screen(editor(true), async (page) => {
+      await page.click("Details");
+      page.read(panel("Details"));
+    }),
+    guide: await screen(editor(true), async (page) => {
+      await page.click("Guide");
+      page.read(panel("Guide"));
+    }),
+  };
+}
+
+type Part = keyof Awaited<ReturnType<typeof builderMode>>;
+
+/** Which parts of the screen each `##` section of the know-how is about. The frame is in view from all of them. */
+const SECTIONS: Record<string, Part[]> = {
+  "Around the screen": [],
+  "The Workflows band": ["workflows"],
+  "The canvas": ["canvas"],
+  "The Inventory band": ["inventory", "canvas"],
+  "Step settings": ["step"],
+  "Transition settings": ["transition", "step"],
+  "Workflow settings": ["workflow"],
+  "Only in the YAML file": ["inventory", "step", "workflow"],
+  "Designing a Workflow": ["canvas", "inventory", "step", "transition", "workflow"],
+  "The Guide band": ["guide"],
+};
+
+// Not `import.meta.url`: under jsdom it is no file path.
+const knowHow = readFileSync(join(process.cwd(), "src/engine/shipped/guide-know-how.md"), "utf8");
+const sections = knowHow.split(/^## /m).map((text, i) => ({
+  // What comes before the first heading is about the frame.
+  title: i === 0 ? "Around the screen" : text.slice(0, text.indexOf("\n")),
+  // `**` in code is a glob, not bold.
+  named: [...text.replace(/`[^`]*`/g, "").matchAll(/\*\*(.+?)\*\*/g)].map((m) => m[1]),
+}));
+
+let parts: Awaited<ReturnType<typeof builderMode>>;
+
+beforeAll(async () => {
+  Object.assign(globalThis, {
+    IS_REACT_ACT_ENVIRONMENT: true,
+    // The canvas watches its own size.
+    ResizeObserver: class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  });
+  Element.prototype.scrollIntoView = () => {};
+  parts = await builderMode();
+});
+
+describe("the Guide's know-how", () => {
+  it("has only sections this test knows the place of", () => {
+    expect(sections.map((s) => s.title).filter((title) => !(title in SECTIONS))).toEqual([]);
+  });
+
+  it("names controls", () => {
+    expect(sections.flatMap((s) => s.named)).not.toHaveLength(0);
+  });
+
+  it("names each control as Builder mode labels it", () => {
+    const missing = sections.flatMap(({ title, named }) => {
+      const onScreen = new Set([...parts.frame, ...(SECTIONS[title] ?? []).flatMap((p) => [...parts[p]])]);
+      return named.filter((name) => !onScreen.has(name)).map((name) => `"${name}" in "${title}"`);
+    });
+    expect(missing, "Controls the know-how names that are not on screen").toEqual([]);
+  });
+});
