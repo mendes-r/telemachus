@@ -9,8 +9,6 @@ export interface DockBand<Id extends string = string> {
   badge?: number;
   /** Accessible label for the badge, for example "2 pending approvals". Defaults to the count. */
   badgeLabel?: string;
-  /** Width of the open panel: "default" (about 360px) or "wide" (about half the window). */
-  openWidth?: "default" | "wide";
   /** The panel's content, rendered only while the band is open. */
   panel: ReactNode;
 }
@@ -58,11 +56,7 @@ export function Dock<Id extends string>({ bands, openId, onChange }: DockProps<I
         const shown = open || band.id === closing;
         const panelId = `dock-panel-${band.id}`;
         return (
-          <div
-            key={band.id}
-            className={`dock-band${open ? " open" : shown ? " closing" : ""}`}
-            data-width={shown ? (band.openWidth ?? "default") : undefined}
-          >
+          <div key={band.id} className={`dock-band${open ? " open" : shown ? " closing" : ""}`}>
             <button
               type="button"
               className="dock-band-button"

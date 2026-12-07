@@ -92,6 +92,24 @@ export function reduceDocument(state: DocumentState, event: DocumentEvent): Docu
   }
 }
 
+/**
+ * Why Run mode can't be opened for the open Workflow, or null when it can. A Run starts from the saved file, so both
+ * the draft and the file must be free of problems.
+ */
+export function runBlocker(open: {
+  id: string | null;
+  draft: Workflow | null;
+  /** The draft's problems, as validation last reported them. */
+  problems: readonly unknown[];
+  /** Whether the saved file is a valid Workflow; undefined until the file is listed. */
+  savedValid: boolean | undefined;
+}): string | null {
+  if (!open.id) return "Open a Workflow first";
+  if (!open.draft || open.problems.length > 0 || open.savedValid === false)
+    return "Fix this Workflow's problems and save it first";
+  return null;
+}
+
 /** The status the action bar shows. */
 export const documentStatus = (state: DocumentState) =>
   state.failure ?? (state.dirty ? "Unsaved changes" : state.message);

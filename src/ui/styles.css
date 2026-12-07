@@ -244,6 +244,14 @@ code {
   font-weight: 600;
   color: var(--text-secondary);
 }
+.inventory details.block-group > summary {
+  cursor: pointer;
+  list-style-position: inside;
+  margin-bottom: 0.4rem;
+}
+.inventory details.block-group > summary h3 {
+  display: inline;
+}
 .inventory .block-group.unavailable h3 {
   opacity: 0.6;
 }
@@ -363,12 +371,18 @@ code {
 }
 button.remove {
   min-height: 0;
-  height: 20px;
-  width: 20px;
+  height: 22px;
+  width: 22px;
   padding: 0;
   border: 0;
   background: transparent;
+  font-size: 16px;
   line-height: 1;
+}
+button.remove:hover,
+button.remove:focus-visible {
+  background: var(--status-failed);
+  color: var(--work-area);
 }
 .react-flow__edge-path {
   stroke: var(--edge);
@@ -413,7 +427,7 @@ button.remove {
   flex-direction: column;
   width: 36px;
   overflow: hidden;
-  border-left: 1px solid var(--frame-muted);
+  border-right: 1px solid var(--frame-muted);
 }
 .dock-band-button {
   display: flex;
@@ -454,9 +468,6 @@ button.remove {
 .dock-band.open {
   width: 320px;
 }
-.dock-band.open[data-width="wide"] {
-  width: 50vw;
-}
 /*
  * A closing band is already a collapsed one: its icon and label are in place from the first frame, and the panel
  * sits beside them, unchanged, while the band narrows over it.
@@ -476,9 +487,6 @@ button.remove {
 /* The panel keeps its full width while the band slides, so its content doesn't reflow. */
 .dock-band .dock-panel {
   width: 319px;
-}
-.dock-band[data-width="wide"] .dock-panel {
-  width: calc(50vw - 1px);
 }
 @media (prefers-reduced-motion: reduce) {
   .dock-band {
@@ -617,8 +625,14 @@ button.remove {
 }
 
 /* Run action bar */
-.dock-content > .run-view {
+.run-with-panel {
   flex: 1;
+  display: flex;
+  align-items: stretch;
+}
+.run-with-panel > .run-view {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
 }
@@ -657,6 +671,70 @@ button.remove {
 }
 .step-node.selected[class*="step-status-"] {
   outline: 3px solid var(--accent);
+}
+
+/* Operator Questions: a round tag with a mouth on the Step's corner; lit while the Run waits for an answer. */
+.step-node {
+  position: relative;
+}
+.question-tag {
+  position: absolute;
+  top: -13px;
+  right: -13px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  background: var(--frame);
+  color: var(--text);
+}
+.question-tag.asking {
+  border-color: var(--status-waiting);
+  background: var(--status-waiting);
+  color: var(--work-area);
+  animation: question-pulse 1.2s ease-in-out infinite;
+}
+@keyframes question-pulse {
+  50% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+  0% {
+    box-shadow: 0 0 0 0 var(--status-waiting);
+  }
+}
+
+/* Run mode: fluorescent green marks the Start button and where the flow is. */
+:root[data-mode="run"] {
+  --neon: #39ff14;
+}
+:root[data-mode="run"] .action-bar .action-circle.start,
+:root[data-mode="run"] .start-popup button[type="submit"] {
+  background: var(--neon);
+  border-color: var(--neon);
+  color: #04200a;
+  box-shadow: 0 0 10px var(--neon);
+}
+/* Hovered, the button goes dark like the others, so its icon turns green to stay visible. */
+:root[data-mode="run"] .action-bar .action-circle.start:hover:not(:disabled) {
+  background: var(--frame-muted);
+  color: var(--neon);
+}
+:root[data-mode="run"] .step-node.step-status-running {
+  border-color: var(--neon);
+  box-shadow:
+    0 0 0 1px var(--neon),
+    0 0 18px var(--neon);
+}
+:root[data-mode="run"] .step-node-status.status-running {
+  color: var(--neon);
+}
+@media (prefers-reduced-motion: reduce) {
+  .question-tag.asking {
+    animation: none;
+  }
 }
 
 /* Form alignment: label above field, every field the full width of its container. */
@@ -735,12 +813,22 @@ button.remove {
   clip-path: inset(50%);
   margin: 0;
 }
-.dock-content > :not(.canvas):not(.action-bar-anchor):not(h2) {
+/* :where() keeps the popup's exclusion from raising the specificity, so later rules (Run view) still win. */
+.dock-content > :not(.canvas):not(.action-bar-anchor):not(h2):not(:where(.problems-popup, .run-with-panel)) {
   margin-left: 1.5rem;
   margin-right: 1.5rem;
 }
-.dock-content > .run-view {
-  margin-top: 1rem;
+.run-with-panel > .run-view {
+  margin: var(--dock-head) 1.5rem 0;
+}
+/* The Run's name and buttons sit top left, where the heading was. */
+.run-view > h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  margin: 0;
 }
 .canvas[data-readonly="false"] {
   flex: 1;
@@ -897,6 +985,61 @@ input[type="radio"] {
   font-weight: 600;
   white-space: nowrap;
 }
+/*
+ * The open Workflow's problems: top right, in red over a see-through tint so the canvas still shows behind it. Builder mode's white background needs a deeper red for the text to stay readable.
+ */
+.problems-popup {
+  --problem-line: #ff1744;
+  --problem-text: #d5002f;
+  position: absolute;
+  top: 8px;
+  right: 15px;
+  z-index: 6;
+  max-width: min(480px, calc(100% - 30px));
+  max-height: 45vh;
+  overflow: auto;
+  padding: 10px 14px;
+  margin: 0;
+  color: var(--problem-text);
+  background: rgb(255 23 68 / 0.08);
+  backdrop-filter: blur(2px);
+  border: 2px solid var(--problem-line);
+  font-size: 14px;
+}
+:root[data-mode="run"] .problems-popup {
+  --problem-text: #ff4d6d;
+}
+.problems-popup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.problems-popup ul {
+  margin: 8px 0 0;
+  padding-left: 1.2rem;
+}
+.problems-popup li + li {
+  margin-top: 4px;
+}
+.dock-content .problems-popup button {
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--problem-line);
+  border-radius: 0;
+  font: inherit;
+}
+.dock-content .problems-popup-fold {
+  padding: 1px 8px;
+  font-size: 12px;
+}
+.dock-content .problems-popup .problems-popup-step {
+  border: none;
+  padding: 0;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
 /* At the top of the window, a tooltip has to open downwards. */
 .action-bar-anchor.titled .action-circle[data-tooltip]::after {
   top: calc(100% + 0.5rem);
@@ -914,7 +1057,7 @@ input[type="radio"] {
 .mode-toggle {
   position: fixed;
   bottom: 16px;
-  left: calc(50% - 54px);
+  left: calc(50% + 54px);
   translate: -50% 0;
   z-index: 10;
   display: grid;
@@ -982,6 +1125,359 @@ input[type="radio"] {
 .action-bar-anchor {
   bottom: 56px;
 }
-.dock-content > .run-view {
+.run-with-panel > .run-view {
   padding-bottom: 6.5rem;
+}
+/* With the panel, only the graph is left beside it, and it takes all the room. */
+.run-with-panel > .run-view.watched {
+  margin: var(--dock-head) 0 0;
+  padding-bottom: 0;
+}
+.run-view.watched > p {
+  margin: 0 15px 0.5rem;
+}
+.run-view.watched > .canvas {
+  flex: 1;
+  height: auto;
+  min-height: 360px;
+}
+/* Run panel: a narrow live feed down the right side, as tall as the window while the Run view scrolls. */
+.run-panel {
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100vh;
+  border-left: 1px solid var(--line);
+  background: var(--frame);
+  color: var(--on-frame);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.run-panel.hidden {
+  width: 32px;
+}
+.run-panel-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 7px;
+  z-index: 1;
+  cursor: col-resize;
+  touch-action: none;
+}
+.run-panel-resize:hover,
+.run-panel-resize:focus-visible {
+  background: var(--accent);
+}
+.run-panel-notices > p,
+.run-panel-notices > section {
+  padding: 0 0.5rem;
+}
+.run-panel-notices pre {
+  max-height: 20rem;
+  overflow: auto;
+  white-space: pre;
+}
+.run-panel.hidden > button {
+  flex: 1;
+  padding: 0;
+  border: 0;
+}
+.run-panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.25rem 0.5rem;
+  border-bottom: 1px solid var(--frame-muted);
+}
+.run-panel h3 {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.run-panel p {
+  margin: 0.35rem 0;
+}
+.run-panel-feed {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.run-panel-feed ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.run-panel .feed-step {
+  width: 100%;
+  text-align: left;
+  font-weight: 700;
+  border: 0;
+  border-bottom: 1px solid var(--frame-muted);
+}
+.feed-body {
+  padding: 0 0.5rem;
+}
+.feed-reply {
+  white-space: pre-wrap;
+}
+.feed-call {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--text-secondary);
+}
+.feed-call svg {
+  flex-shrink: 0;
+}
+.feed-call[data-failed] {
+  color: var(--status-failed);
+}
+.feed-note,
+.feed-question {
+  color: var(--text-secondary);
+}
+.feed-answer {
+  padding-left: 0.5rem;
+  border-left: 2px solid var(--accent);
+}
+/* Only the newest three lines of reasoning: the text hangs from the bottom of the box and its top is cut off. */
+.feed-reasoning {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 4.2em;
+  overflow: hidden;
+  line-height: 1.4;
+  font-style: italic;
+  opacity: 0.6;
+}
+.feed-reasoning p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.run-panel-latest {
+  margin: 0.25rem 0.5rem;
+}
+.run-panel-waiting {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 60%;
+  overflow-y: auto;
+  padding: 0.5rem;
+  border-top: 2px solid var(--status-waiting);
+}
+.run-panel-waiting pre {
+  max-height: 12rem;
+  overflow: auto;
+  margin: 0;
+  white-space: pre-wrap;
+}
+.run-panel-waiting textarea {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+}
+.run-panel-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+.run-panel-actions button {
+  min-height: 0;
+  padding: 0.15rem 0.6rem;
+  font-size: 0.75rem;
+}
+
+/* Performance band: the open Run, its totals first and then each Step. */
+.performance small {
+  display: block;
+  color: var(--text-secondary);
+}
+.performance h3 {
+  margin: 1rem 0 0.5rem;
+}
+.perf-head,
+.perf-step-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.perf-status {
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.perf-status[data-status="succeeded"] {
+  color: var(--status-succeeded);
+}
+.perf-status[data-status="failed"] {
+  color: var(--status-failed);
+}
+.perf-status[data-status="running"] {
+  color: var(--status-running);
+}
+.perf-status[data-status="paused"] {
+  color: var(--status-waiting);
+}
+.perf-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.25rem;
+  margin: 0.5rem 0;
+}
+.perf-figures dt {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+.perf-figures dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.perf-figures.large {
+  margin-top: 1rem;
+}
+.perf-figures.large dd {
+  font-size: 1.25rem;
+}
+.perf-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.perf-steps li {
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+}
+.perf-share {
+  height: 4px;
+  margin-top: 0.35rem;
+  background: var(--frame-muted);
+}
+.perf-share span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.perf-score {
+  margin: 0.25rem 0;
+}
+
+/* Run Inputs, asked under the Workflow's name when its start button is pressed. */
+.start-popup {
+  position: absolute;
+  top: var(--dock-head);
+  left: 15px;
+  z-index: 6;
+  box-sizing: border-box;
+  width: 280px;
+  max-height: 70vh;
+  overflow: auto;
+  padding: 0.75rem;
+  background: var(--frame);
+  color: var(--on-frame);
+  border: 1px solid var(--line);
+}
+.start-popup form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.start-popup label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.start-popup button {
+  align-self: flex-end;
+}
+
+.run-history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.run-history li {
+  margin-bottom: 0.5rem;
+}
+.run-history-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.run-history .run-history-open {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.run-history-open small {
+  display: block;
+  font-weight: 400;
+}
+.run-history .run-history-delete {
+  flex-shrink: 0;
+  background: transparent;
+  color: var(--on-frame);
+  border: 1px solid var(--line);
+}
+.run-history .run-history-delete svg {
+  width: 16px;
+  height: 16px;
+}
+.run-history-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  padding: 0.35rem 0;
+  overflow-wrap: anywhere;
+}
+.run-history-confirm span {
+  flex-basis: 100%;
+}
+
+.perf-log ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.perf-log pre {
+  max-height: 10rem;
+  overflow: auto;
+  margin: 0.25rem 0;
+  padding: 0.35rem;
+  background: var(--work-area);
+  color: var(--text);
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.perf-log summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.perf-log summary[data-failed] {
+  color: var(--status-failed);
+}
+.perf-log details > ul,
+.perf-log details > details {
+  margin-left: 0.75rem;
+}
+.perf-problem {
+  margin-bottom: 0.75rem;
+  padding-left: 0.5rem;
+  border-left: 2px solid var(--status-failed);
+  overflow-wrap: anywhere;
+}
+.perf-problem p {
+  margin: 0.25rem 0;
 }
