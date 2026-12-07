@@ -1,6 +1,6 @@
 # Telemachus
 
-Telemachus extends an existing AI workspace with workflows whose order is enforced, not merely described. It reads the workspace's own resources where they already live and adds only what it needs to define, run and measure workflows.
+Telemachus extends an existing AI workspace with workflows whose order is enforced, not merely described: the graph decides, the model works. It reads the workspace's own resources where they already live and adds only what it needs to define, run and measure workflows.
 
 ## Language
 
@@ -29,8 +29,8 @@ The committed state of a **Workflow** that a **Run** used. Performance is compar
 _Avoid_: Revision, release
 
 **Step**:
-One node of a **Workflow**: an instruction, a model, and the skills and MCP tools that are the only **Resources** available while it is active.
-_Avoid_: Node, stage, task, agent
+One node of a **Workflow**: an instruction, a model, and the skills and MCP tools that are the only **Resources** available while it is active. Telemachus starts it when a **Transition** leads to it: no model starts, briefs or judges a **Step**, and none chooses the next one. So a **Step** is not a sub-agent.
+_Avoid_: Node, stage, task, agent, sub-agent
 
 **Turn**:
 One model call within a **Step**, plus the tool calls it requested. Not a chat exchange: one reply can take several Turns. A **Step** repeats Turns until it produces its **Output** or reaches its Turn limit, which the **Designer** sets for each **Step** or leaves unlimited. A **Step** that reaches the limit without an **Output** fails the **Run**. The Turns each **Step** took are measured.
