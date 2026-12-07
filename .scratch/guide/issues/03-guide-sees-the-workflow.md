@@ -6,11 +6,13 @@ With each question it is given the open draft including unsaved edits, the draft
 
 **Blocked by:** 01: Talk to the Guide
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] An edit made but not saved is reflected in the next question
-- [ ] The draft's validation problems are given to the Guide, as the editor shows them
-- [ ] Skill and MCP tool names and descriptions are given to it; AGENTS.md, other repository files and `.env` values are not
-- [ ] With no Workflow open, or a file that isn't a valid Workflow, the Guide still answers and knows which of the two it is
-- [ ] README says that the draft and the skill and MCP tool descriptions are sent to the chosen Provider
-- [ ] `npm run check` and `npm run test:e2e` pass
+- [x] An edit made but not saved is reflected in the next question
+- [x] The draft's validation problems are given to the Guide, as the editor shows them
+- [x] Skill and MCP tool names and descriptions are given to it; AGENTS.md, other repository files and `.env` values are not
+- [x] With no Workflow open, or a file that isn't a valid Workflow, the Guide still answers and knows which of the two it is
+- [x] README says that the draft and the skill and MCP tool descriptions are sent to the chosen Provider
+- [x] `npm run check` and `npm run test:e2e` pass
+
+**Notes:** The editor's problems come from the file as last saved, so with unsaved edits the Guide is told they do not cover those edits. One thing the editor shows is not passed on: the error text of an MCP server that failed to start, which can quote `.env` values.

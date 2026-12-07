@@ -10,6 +10,7 @@ import {
   writeChoice,
   type ModelChoice,
 } from "./conversation.js";
+import { openWorkflow, type EditorDocument } from "./open-workflow.js";
 
 // Reaching for localStorage can itself throw, so it is only done inside the calls that catch.
 const browser = {
@@ -19,9 +20,10 @@ const browser = {
 
 /**
  * The conversation with the Guide and the model it runs on. Held by the app, not the panel, so closing the band or
- * visiting Run mode keeps it; `workflowId` is the Workflow open in the editor.
+ * visiting Run mode keeps it; `doc` is what is open in the editor, sent as it is then with each question.
  */
-export function useGuide(workflowId: string | null) {
+export function useGuide(doc: EditorDocument) {
+  const workflowId = doc.id;
   const [conversation, dispatch] = useReducer(reduceConversation, newConversation);
   // During render, so a newly opened Workflow is never shown beside the old conversation.
   if (workflowId !== null && workflowId !== conversation.workflowId) dispatch({ type: "workflow", workflowId });
@@ -42,7 +44,8 @@ export function useGuide(workflowId: string | null) {
       const onText = (delta: string) => {
         if (!signal.aborted) dispatch({ type: "delta", conversation: id, delta });
       };
-      const { reply } = await api.guide.ask({ model: choice, messages }, { onText, signal });
+      const question = { model: choice, messages, workflow: openWorkflow(doc) };
+      const { reply } = await api.guide.ask(question, { onText, signal });
       if (!signal.aborted) dispatch({ type: "answered", conversation: id, reply });
     } catch (e) {
       if (!signal.aborted) dispatch({ type: "failed", conversation: id, message: errorMessage(e) });

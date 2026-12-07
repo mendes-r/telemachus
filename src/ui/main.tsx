@@ -15,7 +15,7 @@ function App() {
   // Held here so the open Workflow, unsaved edits included, survives switching modes.
   const doc = useWorkflowDocument();
   // Held here for the same reason: the conversation with the Guide survives switching modes.
-  const guide = useGuide(doc.id);
+  const guide = useGuide(doc);
   useEffect(() => {
     document.documentElement.dataset.mode = mode;
   }, [mode]);

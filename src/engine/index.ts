@@ -29,6 +29,7 @@ import type { HostAdapter } from "./host.js";
 import { askGuide, type GuideAnswer, type GuideListening, type GuideQuestion } from "./guide.js";
 
 export type { GuideAnswer, GuideListening, GuideMessage, GuideQuestion } from "./guide.js";
+export type { OpenWorkflow } from "./guide-context.js";
 
 export type { ProviderInfo } from "./provider-catalog.js";
 
@@ -397,7 +398,17 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     inventory,
     workflows,
     providers: (opts) => catalog.list(opts),
-    askGuide: (question, listening) => askGuide(catalog, question, listening),
+    // Not inventory(): that also reads AGENTS.md, which the Guide is not given.
+    askGuide: (question, listening) =>
+      askGuide(
+        catalog,
+        async () => ({
+          skills: await readSkills(),
+          mcpServers: (await readMcpServers(workspaceDir, env, { cache: mcpCache })).mcpServers,
+        }),
+        question,
+        listening,
+      ),
     createWorkflow: async (name) => withInventory(await createWorkflow(workspaceDir, name)),
     saveWorkflow: async (id, doc) => withInventory(await saveWorkflow(workspaceDir, id, doc)),
     deleteWorkflow: (id) => deleteWorkflow(workspaceDir, id),
