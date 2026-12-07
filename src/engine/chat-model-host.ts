@@ -1,3 +1,4 @@
+import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { HumanMessage, SystemMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
 import { tool } from "@langchain/core/tools";
@@ -24,8 +25,23 @@ const reasoningOf = (chunk: { content: unknown; additional_kwargs?: Record<strin
     .join("");
 };
 
+/**
+ * LangChain adds its LangSmith tracer, when the shell asks for tracing (`LANGSMITH_TRACING` and the like), to every
+ * call that has no handler of that tracer's name. This does nothing under that name, so such a call isn't traced.
+ * Turning tracing off around the call doesn't work: `stream` starts a context of its own.
+ */
+class NoLangSmith extends BaseCallbackHandler {
+  name = "langchain_tracer";
+}
+
+export interface ChatModelHostOptions {
+  /** False to keep the calls out of LangSmith. */
+  langSmith?: boolean;
+}
+
 /** The API Providers: Telemachus drives the model loop itself over a LangChain chat model. */
-export function chatModelHost(model: BaseChatModel): HostAdapter {
+export function chatModelHost(model: BaseChatModel, { langSmith = true }: ChatModelHostOptions = {}): HostAdapter {
+  const callbacks = langSmith ? {} : { callbacks: [new NoLangSmith()] };
   return {
     async startSession(request) {
       const offered = request.tools.map((t) =>
@@ -44,7 +60,7 @@ export function chatModelHost(model: BaseChatModel): HostAdapter {
             let reply: any;
             let text = "";
             try {
-              for await (const chunk of await callable.stream(messages, { signal: request.signal })) {
+              for await (const chunk of await callable.stream(messages, { signal: request.signal, ...callbacks })) {
                 reply = reply === undefined ? chunk : concat(reply, chunk);
                 request.reasoning(reasoningOf(chunk));
                 const delta = textOf(chunk.content);

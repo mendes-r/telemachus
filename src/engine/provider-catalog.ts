@@ -1,5 +1,5 @@
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { chatModelHost } from "./chat-model-host.js";
+import { chatModelHost, type ChatModelHostOptions } from "./chat-model-host.js";
 import type { HostAdapter, HostModel, HostStatus } from "./host.js";
 import { costUsd, type Pricing } from "./measurements.js";
 import type { Env, ModelSpec } from "./providers.js";
@@ -63,8 +63,11 @@ export interface ProviderCatalog {
   usability(provider: string, options?: { fresh?: boolean }): Promise<Usability>;
   /** The environment variables an API Provider lacks. Reads the environment only: never asks a host. */
   missingKeys(provider: string): string[];
-  /** What runs a Step or Eval judge on the Provider. Throws when the Provider has no host. */
-  adapterFor(spec: ModelSpec): HostAdapter;
+  /**
+   * What runs a Step or Eval judge on the Provider. Throws when the Provider has no host. With `langSmith: false`,
+   * LangChain does not trace an API Provider's calls even when the shell asks it to.
+   */
+  adapterFor(spec: ModelSpec, options?: ChatModelHostOptions): HostAdapter;
   costOf(spec: ModelSpec, usage: Usage): Cost;
 }
 
@@ -235,9 +238,9 @@ export function createProviderCatalog(options: ProviderCatalogOptions): Provider
       const entry = entryOf(provider);
       return entry?.kind === "api" ? missingEnv(entry) : [];
     },
-    adapterFor(spec) {
+    adapterFor(spec, hostOptions) {
       const entry = entryOf(spec.provider);
-      if (entry?.kind === "api") return chatModelHost(options.chatModelFactory(spec));
+      if (entry?.kind === "api") return chatModelHost(options.chatModelFactory(spec), hostOptions);
       const host = hosts[spec.provider as SubscriptionProvider];
       if (!host) throw new Error(`Provider "${spec.provider}" is not available`);
       return host;

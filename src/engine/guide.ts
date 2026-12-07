@@ -71,10 +71,10 @@ ${knowHow}
 ${context}`;
 
 /** The host seam only sends the Designer's side, so a follow-up carries the conversation in its one message. */
-function opening(messages: GuideMessage[]): string {
+function transcript(messages: GuideMessage[]): string {
   if (messages.length === 1) return messages[0].text;
-  const transcript = messages.map((m) => `${m.role === "designer" ? "Designer" : "Guide"}: ${m.text}`);
-  return ["Our conversation so far:", ...transcript, "Answer my last message."].join("\n\n");
+  const said = messages.map((m) => `${m.role === "designer" ? "Designer" : "Guide"}: ${m.text}`);
+  return ["Our conversation so far:", ...said, "Answer my last message."].join("\n\n");
 }
 
 /** Why the Provider can't be used, if it can't. Checked afresh then, so signing in needs no restart and no wait. */
@@ -105,10 +105,11 @@ export async function askGuide(
   let run;
   try {
     run = await runTurns({
-      host: catalog.adapterFor({ provider, model: name }),
+      // Nothing of a conversation with the Guide is traced, whatever the shell asks of LangChain.
+      host: catalog.adapterFor({ provider, model: name }, { langSmith: false }),
       model: question.model,
       systemPrompt: systemPrompt(knowHow, context),
-      opening: [opening(question.messages)],
+      opening: [transcript(question.messages)],
       // None, so there is nothing it can do but answer.
       tools: [],
       turnLimit: 1,
