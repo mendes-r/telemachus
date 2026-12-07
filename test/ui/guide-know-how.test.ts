@@ -17,7 +17,14 @@ import { ModeToggle } from "../../src/ui/mode-toggle.js";
 
 // What the server would send. Names in braces stand for the Designer's own, as the know-how writes them.
 const inventory = vi.hoisted(() => ({
-  skills: [{ name: "{name}", description: "A skill", path: "p" }],
+  skills: [
+    {
+      name: "{name}",
+      description: "A skill",
+      path: "p",
+      content: "---\nname: {name}\ndescription: A skill\n---\nBody.\n",
+    },
+  ],
   mcpServers: [{ name: "{server}", status: "available", tools: [{ name: "{tool}", description: "A tool" }] }],
   conflicts: [],
   problems: [],
@@ -128,11 +135,13 @@ async function screen(element: ReactElement, visit: (page: Page) => Promise<void
   const found = new Set<string>();
   await visit({
     async click(name) {
-      const button = [...host.querySelectorAll("button")].find(
+      // Most clickable controls are buttons; a skill block in the Inventory is a clickable list item instead, so
+      // dragging it still starts from the item itself, not from a nested button.
+      const button = [...host.querySelectorAll('button, [role="button"]')].find(
         (b) => (b.getAttribute("aria-label") ?? visibleText(b)) === name || visibleText(b) === name,
       );
-      if (!button) throw new Error(`Builder mode has no "${name}" button to get to this part of the screen`);
-      await act(async () => button.click());
+      if (!button) throw new Error(`Builder mode has no "${name}" control to get to this part of the screen`);
+      await act(async () => (button as HTMLElement).click());
     },
     read(selector) {
       const parts = selector ? [...host.querySelectorAll(selector)] : [host];
@@ -173,6 +182,13 @@ async function builderMode() {
     inventory: await screen(editor(true), async (page) => {
       await page.click("Inventory");
       page.read(panel("Inventory"));
+      await page.click("New skill");
+      page.read(panel("Inventory"));
+    }),
+    skill: await screen(editor(true), async (page) => {
+      await page.click("Inventory");
+      await page.click("{name}");
+      page.read(panel("Details"));
     }),
     step: await screen(editor(true), async (page) => {
       await page.click("second:");
@@ -202,6 +218,7 @@ const SECTIONS: Record<string, Part[]> = {
   "The canvas": ["canvas"],
   "The Inventory band": ["inventory", "canvas"],
   "Step settings": ["step"],
+  "Skill settings": ["skill"],
   "Transition settings": ["transition", "step"],
   "Workflow settings": ["workflow"],
   "Only in the YAML file": ["inventory", "step", "workflow"],
