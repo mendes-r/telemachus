@@ -1,0 +1,85 @@
+import type { GuideMessage } from "../../engine/index.js";
+import { PROVIDERS } from "../../engine/workflow-schema.js";
+
+/** The one conversation with the Guide, held in the browser only: a reload ends it. */
+export interface Conversation {
+  /** Tells this conversation from the ones before it, so a late answer is not added to another. */
+  id: number;
+  /** The Workflow last open during it. A different one starts a new conversation. */
+  workflowId: string | null;
+  messages: GuideMessage[];
+  /** The last message is a question still being answered. */
+  pending: boolean;
+  /** Why the last question got no answer. */
+  error: string | null;
+}
+
+export const newConversation: Conversation = { id: 0, workflowId: null, messages: [], pending: false, error: null };
+
+export type ConversationEvent =
+  /** The Workflow open in the editor; null when none is. */
+  | { type: "workflow"; workflowId: string | null }
+  | { type: "asked"; text: string }
+  /** The unanswered question is sent again. */
+  | { type: "retried" }
+  | { type: "answered"; conversation: number; reply: string }
+  | { type: "failed"; conversation: number; message: string };
+
+export function reduceConversation(state: Conversation, event: ConversationEvent): Conversation {
+  switch (event.type) {
+    case "workflow": {
+      const { workflowId } = event;
+      if (workflowId === null || workflowId === state.workflowId) return state;
+      return state.workflowId === null
+        ? { ...state, workflowId }
+        : { ...newConversation, id: state.id + 1, workflowId };
+    }
+    case "asked":
+      if (state.pending) return state;
+      return {
+        ...state,
+        messages: [...state.messages, { role: "designer", text: event.text }],
+        pending: true,
+        error: null,
+      };
+    case "retried":
+      return state.error === null ? state : { ...state, pending: true, error: null };
+    case "answered":
+      if (event.conversation !== state.id) return state;
+      return { ...state, messages: [...state.messages, { role: "guide", text: event.reply }], pending: false };
+    case "failed":
+      if (event.conversation !== state.id) return state;
+      return { ...state, pending: false, error: event.message };
+  }
+}
+
+/** The Provider and model picked for the Guide; both empty until the Designer picks. */
+export interface ModelChoice {
+  provider: string;
+  name: string;
+}
+
+const NO_CHOICE: ModelChoice = { provider: "", name: "" };
+const CHOICE_KEY = "telemachus.guide.model";
+
+/** The choice this browser remembers. It is never written to a Workflow or the Workspace. */
+export function readChoice(storage: Pick<Storage, "getItem">): ModelChoice {
+  try {
+    const { provider, name } = JSON.parse(storage.getItem(CHOICE_KEY) ?? "null") ?? NO_CHOICE;
+    const supported = (PROVIDERS as readonly string[]).includes(provider);
+    return supported && typeof name === "string" ? { provider, name } : NO_CHOICE;
+  } catch {
+    return NO_CHOICE;
+  }
+}
+
+export function writeChoice(storage: Pick<Storage, "setItem">, choice: ModelChoice): void {
+  try {
+    storage.setItem(CHOICE_KEY, JSON.stringify(choice));
+  } catch {
+    // Storage is blocked or full: the choice lasts until the page is reloaded.
+  }
+}
+
+export const canSend = (choice: ModelChoice, text: string, pending: boolean) =>
+  !pending && choice.provider !== "" && choice.name.trim() !== "" && text.trim() !== "";

@@ -256,6 +256,8 @@ export function RunMode({
   return (
     <div className="dock-layout">
       <Dock
+        // Builder mode has one band more, the Guide.
+        spareBand
         bands={[
           { id: "workflows", label: "Workflows", icon: WorkflowsIcon, panel: workflowsPanel },
           {

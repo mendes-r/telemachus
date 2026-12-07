@@ -1,5 +1,5 @@
 // Test-only entry: serves the built UI over a fixture Workspace, with the scripted fake model (no API keys).
-import { AIMessage, AIMessageChunk } from "@langchain/core/messages";
+import { AIMessage, AIMessageChunk, type BaseMessage } from "@langchain/core/messages";
 import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -94,17 +94,28 @@ const panelled = new FakeHost(
   ]).flat(),
 );
 const inputs = new FakeHost([{ text: "Released." }]);
+// The Guide on claude-code: its first question hits the limit, and the next try is answered.
+const guideOnClaude = new FakeHost([{ limit: { reason: "Weekly limit reached" } }, { text: "Open the Details band." }]);
+// The Guide on an API Provider says how many questions it was shown, so a follow-up can be seen to carry the earlier.
+const guideModel = new ScriptedChatModel(
+  Array.from({ length: 10 }, () => (messages: BaseMessage[]) => {
+    const asked = String(messages.at(-1)!.content).match(/^Designer: /gm)?.length ?? 1;
+    return new AIMessage(`Guide answer after ${asked} question${asked === 1 ? "" : "s"}.`);
+  }),
+);
 const startLimited = limited.startSession.bind(limited);
 const claudeCode = Object.assign(limited, {
   // The Asking Workflow gets its own script; every other Workflow runs on the limit script.
   startSession: (request: SessionRequest) =>
-    request.systemPrompt.includes("Ask first.")
-      ? asking.startSession(request)
-      : request.systemPrompt.includes("Release it.")
-        ? inputs.startSession(request)
-        : request.systemPrompt.includes("Panel ")
-          ? panelled.startSession(request)
-          : startLimited(request),
+    request.systemPrompt.startsWith("You are the Guide")
+      ? guideOnClaude.startSession(request)
+      : request.systemPrompt.includes("Ask first.")
+        ? asking.startSession(request)
+        : request.systemPrompt.includes("Release it.")
+          ? inputs.startSession(request)
+          : request.systemPrompt.includes("Panel ")
+            ? panelled.startSession(request)
+            : startLimited(request),
   status: async () => ({
     models: [
       { id: "fake-opus", name: "Fake Opus" },
@@ -126,7 +137,7 @@ const engine = await openEngine({
   hosts: { "claude-code": claudeCode, copilot },
   workspaceDir: ws.dir,
   env: { ANTHROPIC_API_KEY: "k", AZURE_OPENAI_API_KEY: "k" },
-  chatModelFactory: (spec) => (spec.model === "m-stuck" ? stuck : model),
+  chatModelFactory: (spec) => (spec.model === "m-stuck" ? stuck : spec.model === "fake-haiku" ? guideModel : model),
 });
 const app = createApp(engine);
 const root = join(process.cwd(), "dist", "ui");

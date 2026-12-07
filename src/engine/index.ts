@@ -26,6 +26,9 @@ import {
 } from "./workflows.js";
 import { type SubscriptionProvider, type Workflow } from "./workflow-schema.js";
 import type { HostAdapter } from "./host.js";
+import { askGuide, type GuideAnswer, type GuideQuestion } from "./guide.js";
+
+export type { GuideAnswer, GuideMessage, GuideQuestion } from "./guide.js";
 
 export type { ProviderInfo } from "./provider-catalog.js";
 
@@ -110,6 +113,8 @@ export interface Engine {
    * Never calls a model.
    */
   providers(options?: { fresh?: boolean }): Promise<ProviderInfo[]>;
+  /** Puts a Designer's question to the Guide. Nothing about it is recorded, traced or written to disk. */
+  askGuide(question: GuideQuestion): Promise<GuideAnswer>;
   /** Creates a starter Workflow named `name` and returns it. */
   createWorkflow(name: string): Promise<WorkflowEntry>;
   /** Writes a Workflow file. Invalid Workflows are saved too; the returned entry carries their problems. */
@@ -392,6 +397,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     inventory,
     workflows,
     providers: (opts) => catalog.list(opts),
+    askGuide: (question) => askGuide(catalog, question),
     createWorkflow: async (name) => withInventory(await createWorkflow(workspaceDir, name)),
     saveWorkflow: async (id, doc) => withInventory(await saveWorkflow(workspaceDir, id, doc)),
     deleteWorkflow: (id) => deleteWorkflow(workspaceDir, id),

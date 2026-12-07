@@ -14,7 +14,7 @@ Telemachus adds **enforced Workflows** to an AI Workspace: a git repository that
 
 ## Try the demo
 
-The demo needs no API keys. It uses a rule-based stand-in for the model over a throwaway copy of a sample Workspace. The Provider picker also offers `claude-code`; a Step that names it runs on your own Claude Code login, not on the stand-in model.
+The demo needs no API keys. It uses a rule-based stand-in for the model over a throwaway copy of a sample Workspace. The Provider picker also offers `claude-code`; a Step or a Guide that uses it runs on your own Claude Code login, not on the stand-in model. On any other Provider the Guide only gets the stand-in, which says it can't really answer.
 
 ```
 make demo
@@ -59,6 +59,10 @@ Open <http://localhost:4300> (`PORT=... make demo` to change it). Pick the _Rele
 6. **Run it** in Run mode: pick the Workflow and press the green triangle beside its name, which asks for any Run Inputs first. A panel on the right follows each Step as it works; answer its questions and approve Outputs there. The Run works on a branch named `telemachus/run-<id>` in its own worktree under `.telemachus/worktrees`. When it finishes, review the diff (under _Changes_ in the panel) and merge the branch yourself with your usual git workflow.
 
 Optional: set `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` to send traces to Langfuse over OpenTelemetry.
+
+## The Guide
+
+Builder mode has a **Guide** band: ask it how to do something in the editor or how to design a Workflow. It only gives instructions for you to carry out: it never changes a Workflow and has no tools. Pick a Provider and model for it first; there is no default, and your browser remembers the choice. Any Provider above works, and **its use is billed by the Provider you choose** (a subscription Provider counts it against your subscription). Telemachus keeps no record of the conversation: it is not a Run, nothing of it is traced or written to your Workspace, and it ends when you switch to another Workflow or reload the page. What it knows about the editor is basic for now ([`guide-know-how.md`](src/engine/shipped/guide-know-how.md)), and it does not yet see your Workflow. Not verified: the Guide has been exercised only against fakes, not a real model.
 
 ## Development
 

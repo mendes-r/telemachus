@@ -3,7 +3,11 @@ import { streamSSE } from "hono/streaming";
 import { EngineError, type Engine, type EngineErrorCode, type RunEvent } from "../engine/index.js";
 
 /** HTTP status of every typed engine error. Adding an error code without a status is a compile error. */
-const STATUS: Record<EngineErrorCode, 400 | 404 | 409> = {
+const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
+  "invalid-question": 400,
+  "provider-unusable": 400,
+  "limit-reached": 429,
+  "model-failed": 502,
   "unknown-workflow": 404,
   "unknown-run": 404,
   "invalid-workflow": 400,
@@ -55,6 +59,10 @@ export function createApp(engine: Engine): Hono {
   // Every supported Provider's label, kind, state and models, for the Provider and model pickers.
   // `?fresh=1` skips the cache, for the Refresh button.
   app.get("/api/providers", async (c) => c.json(await engine.providers({ fresh: c.req.query("fresh") === "1" })));
+  // One question to the Guide, with the conversation so far. The server keeps none of it.
+  app.post("/api/guide", (c) =>
+    guarded(c, async () => c.json(await engine.askGuide(await c.req.json().catch(() => ({}))))),
+  );
   app.get("/api/workflows", async (c) => c.json(await engine.workflows()));
   // One `workflows` event per change of Workflow files on disk, hand edits included.
   app.get("/api/workflows/events", (c) => sse(c, "workflows", (listener) => engine.onWorkflowsChange(listener)));

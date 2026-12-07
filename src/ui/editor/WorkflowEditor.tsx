@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ActionBar, ActionCircle } from "../action-bar.js";
 import { Dock } from "../dock.js";
+import { GuidePanel } from "../guide/guide-panel.js";
+import type { useGuide } from "../guide/use-guide.js";
 import { InventoryScreen } from "../inventory.js";
 import { ProblemsPopup } from "../problems-popup.js";
 import { useInventory, useLoadedWorkflows } from "../use-live-data.js";
@@ -29,10 +31,18 @@ const DetailsIcon = (
   </svg>
 );
 
+const GuideIcon = icon("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M9.5 9.5a2.5 2.5 0 1 1 2.5 2.5v2M12 17v.5");
+
 type Selection = { step?: string; transition?: string };
 
 /** Builder mode: create, open, edit, save and delete Workflows on a canvas. */
-export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocument> }) {
+export function WorkflowEditor({
+  doc,
+  guide,
+}: {
+  doc: ReturnType<typeof useWorkflowDocument>;
+  guide: ReturnType<typeof useGuide>;
+}) {
   const { draft } = doc;
   const inventory = useInventory() ?? null;
   // With no Workflow open, the Workflows band starts open so one can be chosen or created.
@@ -151,6 +161,7 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
               panel: <InventoryScreen onAddStep={draft ? doc.addStep : undefined} />,
             },
             { id: "details", label: "Details", icon: DetailsIcon, panel: details },
+            { id: "guide", label: "Guide", icon: GuideIcon, panel: <GuidePanel guide={guide} /> },
           ]}
           openId={band}
           onChange={setBand}

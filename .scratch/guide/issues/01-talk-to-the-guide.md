@@ -14,16 +14,16 @@ It starts with basic know-how about the editor, kept in a Markdown file shipped 
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A Guide band in Builder mode, and none in Run mode
-- [ ] No message can be sent until a Provider and model are picked; the choice survives a page reload
-- [ ] A question gets an answer, and a follow-up is answered with the earlier messages in view
-- [ ] Works for an API Provider and for a subscription Provider (both against fakes), with no tools offered
-- [ ] Works with no Workflow open; the conversation is kept or cleared as described above
-- [ ] A missing key, a missing sign-in, a reached subscription limit or a failed model call is shown in the panel, and the Designer can try again
-- [ ] No Run record, trace or file results from a conversation, and no Workflow draft is changed by one
-- [ ] The know-how reaches the model from the Markdown file and is included in a built Telemachus
-- [ ] In `make demo`, the stand-in model says it can't really answer
-- [ ] README says what the Guide is and that its use is billed by the chosen Provider
-- [ ] `npm run check` and `npm run test:e2e` pass
+- [x] A Guide band in Builder mode, and none in Run mode
+- [x] No message can be sent until a Provider and model are picked; the choice survives a page reload
+- [x] A question gets an answer, and a follow-up is answered with the earlier messages in view
+- [x] Works for an API Provider and for a subscription Provider (both against fakes), with no tools offered
+- [x] Works with no Workflow open; the conversation is kept or cleared as described above
+- [x] A missing key, a missing sign-in, a reached subscription limit or a failed model call is shown in the panel, and the Designer can try again
+- [x] No Run record, trace or file results from a conversation, and no Workflow draft is changed by one
+- [x] The know-how reaches the model from the Markdown file and is included in a built Telemachus
+- [x] In `make demo`, the stand-in model says it can't really answer
+- [x] README says what the Guide is and that its use is billed by the chosen Provider
+- [x] `npm run check` and `npm run test:e2e` pass

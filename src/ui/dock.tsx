@@ -21,10 +21,15 @@ export interface DockProps<Id extends string> {
   /** The id of the open band, or null when every band is collapsed. The parent owns this. */
   openId: Id | null;
   onChange: (openId: Id | null) => void;
+  /**
+   * Keeps the width of one more closed band, empty. For a mode with a band fewer than the other, so the content starts
+   * at the same place in both and the canvas does not move on a mode switch.
+   */
+  spareBand?: boolean;
 }
 
 /** A column of thin bands on the right. At most one is open; an open panel sits beside the content, never over it. */
-export function Dock<Id extends string>({ bands, openId, onChange }: DockProps<Id>) {
+export function Dock<Id extends string>({ bands, openId, onChange, spareBand }: DockProps<Id>) {
   const buttons = useRef(new Map<Id, HTMLButtonElement>());
   // A band that was just collapsed, or replaced by another, stays rendered until its slide-out ends. It is worked out
   // during render so the panel is never removed and put back.
@@ -82,6 +87,7 @@ export function Dock<Id extends string>({ bands, openId, onChange }: DockProps<I
           </div>
         );
       })}
+      {spareBand && <div className="dock-band" aria-hidden="true" />}
     </aside>
   );
 }

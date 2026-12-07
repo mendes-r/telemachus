@@ -1,5 +1,7 @@
 import type {
   EngineErrorCode,
+  GuideAnswer,
+  GuideQuestion,
   Inventory,
   PendingApproval,
   Performance,
@@ -82,6 +84,10 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Every supported Provider's label, kind, state and models. `fresh` skips the server's 30 second cache. */
       list: (options: { fresh?: boolean } = {}) =>
         request<ProviderInfo[]>("GET", options.fresh ? "/api/providers?fresh=1" : "/api/providers"),
+    },
+    guide: {
+      /** One question to the Guide, with the conversation so far. */
+      ask: (question: GuideQuestion) => request<GuideAnswer>("POST", "/api/guide", question),
     },
     inventory: {
       get: () => request<Inventory>("GET", "/api/inventory"),

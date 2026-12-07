@@ -1482,3 +1482,26 @@ input[type="radio"] {
 .perf-problem p {
   margin: 0.25rem 0;
 }
+
+/* The Guide's conversation: replies are plain text, shown as written. */
+.guide-conversation {
+  margin: 0.75rem 0;
+}
+.guide-hint {
+  color: var(--text-secondary);
+}
+.guide-message {
+  margin-bottom: 0.75rem;
+}
+.guide-message p {
+  margin: 0.2rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.guide-message.designer p {
+  padding: 0.35rem 0.6rem;
+  background: var(--surface);
+}
+.guide-error {
+  color: var(--status-failed);
+}
