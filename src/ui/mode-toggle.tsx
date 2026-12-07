@@ -12,14 +12,18 @@ export function ModeToggle({
   mode,
   onChange,
   pendingApprovals = 0,
-  runDisabled = false,
+  runDisabled = null,
 }: {
   mode: Mode;
   onChange(mode: Mode): void;
   pendingApprovals?: number;
-  /** Run mode needs an open Workflow: until there is one, the Run button can't be pressed. Its badge still shows. */
-  runDisabled?: boolean;
+  /**
+   * Why Run mode can't be opened yet (no Workflow open, or it has problems), shown as the Run button's tooltip. While
+   * set, the button can't be pressed; its badge still shows.
+   */
+  runDisabled?: string | null;
 }) {
+  const blocked = runDisabled !== null && mode !== "run";
   return (
     <div role="group" aria-label="Mode" className="mode-toggle" data-mode={mode}>
       <button aria-pressed={mode === "builder"} onClick={() => onChange("builder")}>
@@ -27,8 +31,8 @@ export function ModeToggle({
       </button>
       <button
         aria-pressed={mode === "run"}
-        disabled={runDisabled && mode !== "run"}
-        title={runDisabled && mode !== "run" ? "Open a Workflow first" : undefined}
+        disabled={blocked}
+        title={blocked ? runDisabled : undefined}
         onClick={() => onChange("run")}
       >
         Run

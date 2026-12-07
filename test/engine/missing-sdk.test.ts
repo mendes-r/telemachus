@@ -28,6 +28,6 @@ describe("a Provider whose SDK is not installed", () => {
 
   it("still fails loudly when the SDK is installed but broken", async () => {
     const broken = () => Promise.reject(new Error("syntax error in the SDK"));
-    expect((await claudeCodeHost({ importSdk: broken }).status!()).problem).toContain("syntax error in the SDK");
+    expect((await claudeCodeHost({ importSdk: broken }).status!()).detail).toContain("syntax error in the SDK");
   });
 });

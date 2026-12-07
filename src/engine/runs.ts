@@ -14,6 +14,7 @@ import type { EvalResult } from "./scoring.js";
 import type { SkillDef } from "./interpreter.js";
 import type { RunStore } from "./run-store.js";
 import type { RunWorktree, WorkspaceGit } from "./workspace-git.js";
+import type { SkillResource } from "./resources.js";
 import { ANSWERING_BY_DEFAULT, type RunInputDecl, type Workflow } from "./workflow-schema.js";
 import type { WorkflowEntry } from "./workflows.js";
 
@@ -28,7 +29,17 @@ export type RunEvent =
   | { type: "skill-loaded"; step: string; skill: string; how: "required" | "on-demand" }
   | { type: "skill-refused"; step: string; skill: string }
   | { type: "activity"; step: string; text: string }
-  | { type: "tool-call"; step: string; tool: string; args: unknown; result: string; refused?: boolean }
+  /** The model's reasoning as it streams, for those watching: never saved. An empty `text` says it is over. */
+  | { type: "reasoning"; step: string; text: string }
+  | {
+      type: "tool-call";
+      step: string;
+      tool: string;
+      args: unknown;
+      result: string;
+      refused?: boolean;
+      failed?: boolean;
+    }
   | { type: "step-output"; step: string; output: string }
   | { type: "attempt-failed"; step: string; attempt: number; maxAttempts: number; errors: string[]; output: string }
   /** `limit` marks a pause for a subscription limit, the only pause that can be resumed. */
@@ -103,14 +114,20 @@ export interface RunRecord {
   workflowName: string;
   /** Commit of the Workflow file the Run used. Absent for a Draft Run. */
   workflowVersion?: string;
-  /** True when the Workflow file had uncommitted changes at start: a Draft Run has no Workflow Version. */
+  /** True when the Workflow file, or a skill a Step declares, had uncommitted changes at start: a Draft Run has no Workflow Version. */
   draft?: boolean;
+  /** Which of the two made the Run a Draft, for the Draft badge's tooltip. Absent when `draft` is not true. */
+  draftReason?: "workflow" | "skill";
+  /** The declared skill whose SKILL.md was uncommitted or untracked, when `draftReason` is "skill". */
+  draftSkill?: string;
   /** The Workflow file the Run used, relative to the Workspace root. Absent on Runs recorded before it was kept. */
   workflowFile?: string;
   /** A Draft Run's Workflow as it was at start, since a Draft has no Workflow Version to read it back from. */
   draftWorkflow?: Workflow;
   inputs: Record<string, RunInputValue>;
   status: RunStatus;
+  /** The Telemachus process that last drove the Run. Absent in records saved before it was kept. */
+  pid?: number;
   startedAt: string;
   finishedAt?: string;
   error?: string;
@@ -162,9 +179,18 @@ export type EngineErrorCode =
   | "not-resumable"
   | "run-not-active"
   | "comment-required"
+  | "invalid-question"
+  | "provider-unusable"
+  | "limit-reached"
+  | "model-failed"
+  | "unknown-skill"
+  | "skill-not-editable"
+  | "invalid-skill-name"
+  | "invalid-skill-location"
+  | "skill-exists"
   | McpUsageErrorCode;
 
-/** A problem the Operator can fix; raised before a Run starts. */
+/** A problem the person asking can fix: raised before a Run starts, or when the Guide can't answer. */
 export class EngineError extends Error {
   constructor(
     readonly code: EngineErrorCode,
@@ -172,6 +198,17 @@ export class EngineError extends Error {
     readonly problems: string[] = [],
   ) {
     super(message);
+  }
+}
+
+/** Whether another process, still alive, is the one named. Signal 0 only asks; EPERM means it exists. */
+function drivenElsewhere(pid: number | undefined): boolean {
+  if (pid === undefined || pid === process.pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 }
 
@@ -234,6 +271,8 @@ export class Runs {
       workflow(id: string): Promise<WorkflowEntry | undefined>;
       workspaceContext(): Promise<{ path: string; content: string }[]>;
       skills(): Promise<SkillDef[]>;
+      /** Every skill in the Inventory, with its path, used to find a Step's declared skills on disk for Draft detection. */
+      skillResources(): Promise<SkillResource[]>;
       /** Locates a POSIX shell; undefined when there is none. */
       findShell(): string | undefined;
       /** Opens the durable graph checkpointer; called once, on first use. */
@@ -288,10 +327,31 @@ export class Runs {
 
   /** Where the Run's Workflow can be read back from: its Workflow Version, or a snapshot when it is a Draft. */
   private async versionFields(file: string | undefined, workflow: Workflow) {
-    const version = file ? await this.deps.git.workflowVersion(file) : { draft: true as const };
-    return version.draft
-      ? { draft: true, draftWorkflow: workflow }
-      : { draft: false, workflowVersion: version.version };
+    const version = file ? await this.deps.git.fileVersion(file) : { draft: true as const };
+    if (version.draft) return { draft: true as const, draftWorkflow: workflow, draftReason: "workflow" as const };
+    const draftSkill = await this.firstUncommittedDeclaredSkill(workflow);
+    if (draftSkill !== undefined)
+      return { draft: true as const, draftWorkflow: workflow, draftReason: "skill" as const, draftSkill };
+    return { draft: false as const, workflowVersion: version.version };
+  }
+
+  /**
+   * The name of the first declared skill (Required or Available, of any Step) whose SKILL.md is uncommitted or
+   * untracked, since a Run reads skills from the working copy, not from a commit. Skills a Step doesn't declare,
+   * and other files in a skill's folder, don't count. Undefined when every declared skill is committed.
+   */
+  private async firstUncommittedDeclaredSkill(workflow: Workflow): Promise<string | undefined> {
+    const names = [...new Set(workflow.steps.flatMap((s) => [...s.skills.required, ...s.skills.available]))];
+    if (names.length === 0) return undefined;
+    const resources = await this.deps.skillResources();
+    for (const name of names) {
+      const resource = resources.find((r) => r.name === name);
+      // Not in the Inventory: validation reports this, Draft detection has nothing to check.
+      if (!resource) continue;
+      const status = await this.deps.git.fileVersion(resource.path);
+      if (status.draft) return name;
+    }
+    return undefined;
   }
 
   /**
@@ -360,11 +420,12 @@ export class Runs {
       signal: abort.signal,
     });
     const entry: LiveRun = { record, questions, listeners, abort, emit: (event) => emit(event) };
+    record.pid = process.pid;
     this.live.set(record.id, entry);
     this.deps.changed?.();
     const emit: Listener = (event) => {
       if (abort.signal.aborted) return; // a cancelled Run's lingering work says nothing more
-      record.events.push(event);
+      if (event.type !== "reasoning") record.events.push(event);
       if (event.type === "step-output") record.outputs[event.step] = event.output;
       if (event.type === "step-measured") {
         recordStep(record.measurements, event.step, event.measure);
@@ -635,6 +696,28 @@ export class Runs {
     while (this.live.size > 0) await Promise.allSettled([...this.live.values()].map((l) => l.done));
   }
 
+  /**
+   * Fails every Run left "running" by a Telemachus that has since stopped: nothing will ever finish it, so it could be
+   * neither cancelled nor deleted. Called once, before any Run is started. A Run another live process drives is left.
+   */
+  async recover(): Promise<void> {
+    for (const record of await this.deps.store.list()) {
+      if (record.status !== "running" || drivenElsewhere(record.pid)) continue;
+      record.status = "failed";
+      record.error = "Telemachus stopped while this Run was going";
+      record.finishedAt = new Date().toISOString();
+      record.events.push({ type: "run-finished", status: "failed", error: record.error });
+      // Whatever the Run had changed goes on its branch, as when a Run ends normally.
+      if (record.branch && record.worktree && record.baseCommit)
+        await this.deps.git.commitChanges(record as RunRecord & RunWorktree, `Run ${record.id}`).catch(() => {});
+      await this.deps.store.save(record);
+      // A Run that never checkpointed has nothing to drop, and the database says so by throwing.
+      await this.checkpointer()
+        .deleteThread(record.id)
+        .catch(() => {});
+    }
+  }
+
   /** Releases the checkpoint database. Paused Runs stay paused on disk. */
   close(): void {
     this.saver?.close?.();
@@ -666,6 +749,21 @@ export class Runs {
     await this.deps.git.discard(record);
     record.discarded = true;
     await this.deps.store.save(record);
+    this.deps.changed?.();
+  }
+
+  /**
+   * Takes a finished Run out of history. Its branch is kept, so nothing the Operator has yet to merge is lost:
+   * `discard` is what removes a branch. A worktree that can't be removed without losing changes is left in place.
+   */
+  async delete(id: string): Promise<void> {
+    const record = await this.get(id);
+    if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
+    if (this.live.has(id) || record.status === "running" || record.status === "paused")
+      throw new EngineError("run-active", `Run "${id}" is not finished: cancel it first`);
+    if (!record.discarded && record.branch && record.worktree && record.baseCommit)
+      await this.deps.git.removeWorktree(record as RunRecord & RunWorktree).catch(() => {});
+    await this.deps.store.delete(id);
     this.deps.changed?.();
   }
 

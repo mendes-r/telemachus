@@ -1,9 +1,13 @@
 import { Hono, type Context } from "hono";
-import { streamSSE } from "hono/streaming";
+import { stream, streamSSE } from "hono/streaming";
 import { EngineError, type Engine, type EngineErrorCode, type RunEvent } from "../engine/index.js";
 
 /** HTTP status of every typed engine error. Adding an error code without a status is a compile error. */
-const STATUS: Record<EngineErrorCode, 400 | 404 | 409> = {
+const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
+  "invalid-question": 400,
+  "provider-unusable": 400,
+  "limit-reached": 429,
+  "model-failed": 502,
   "unknown-workflow": 404,
   "unknown-run": 404,
   "invalid-workflow": 400,
@@ -25,7 +29,18 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409> = {
   "not-awaiting-answer": 409,
   "not-resumable": 409,
   "run-not-active": 409,
+  "unknown-skill": 404,
+  "skill-not-editable": 400,
+  "invalid-skill-name": 400,
+  "invalid-skill-location": 400,
+  "skill-exists": 409,
 };
+
+/** One line of the Guide's streamed answer, as JSON: pieces of its text, then the whole answer or why there is none. */
+export type GuideLine =
+  | { type: "text"; delta: string }
+  | { type: "answer"; reply: string }
+  | { type: "failed"; status: number; code?: EngineErrorCode; error: string };
 
 /** Thin HTTP adapter over the engine: parses requests, maps typed errors to statuses, streams events. */
 export function createApp(engine: Engine): Hono {
@@ -55,6 +70,29 @@ export function createApp(engine: Engine): Hono {
   // Every supported Provider's label, kind, state and models, for the Provider and model pickers.
   // `?fresh=1` skips the cache, for the Refresh button.
   app.get("/api/providers", async (c) => c.json(await engine.providers({ fresh: c.req.query("fresh") === "1" })));
+  // One question to the Guide, with the conversation so far. The server keeps none of it. The answer is streamed as it
+  // is written, and hanging up ends the model call: that is how the browser stops one.
+  app.post("/api/guide", async (c) => {
+    const question = await c.req.json().catch(() => ({}));
+    const { signal } = c.req.raw;
+    c.header("Content-Type", "application/x-ndjson");
+    return stream(c, async (out) => {
+      const write = (line: GuideLine) => out.write(`${JSON.stringify(line)}\n`);
+      try {
+        const onText = (delta: string) => void write({ type: "text", delta });
+        await write({ type: "answer", ...(await engine.askGuide(question, { onText, signal })) });
+      } catch (e) {
+        // Nobody is left to tell.
+        if (signal.aborted) return;
+        if (e instanceof EngineError)
+          await write({ type: "failed", status: STATUS[e.code], code: e.code, error: e.message });
+        else {
+          console.error(e);
+          await write({ type: "failed", status: 500, error: "Request failed (500)" });
+        }
+      }
+    });
+  });
   app.get("/api/workflows", async (c) => c.json(await engine.workflows()));
   // One `workflows` event per change of Workflow files on disk, hand edits included.
   app.get("/api/workflows/events", (c) => sse(c, "workflows", (listener) => engine.onWorkflowsChange(listener)));
@@ -69,6 +107,41 @@ export function createApp(engine: Engine): Hono {
     guarded(c, async () => {
       await engine.deleteWorkflow(c.req.param("id"));
       return c.json({ ok: true });
+    }),
+  );
+  app.put("/api/skills", (c) =>
+    guarded(c, async () => {
+      const body = (await c.req.json().catch(() => ({}))) as {
+        path?: unknown;
+        name?: unknown;
+        description?: unknown;
+        body?: unknown;
+      };
+      return c.json(
+        await engine.saveSkill(String(body.path ?? ""), {
+          name: String(body.name ?? ""),
+          description: String(body.description ?? ""),
+          body: String(body.body ?? ""),
+        }),
+      );
+    }),
+  );
+  app.get("/api/skills/files", async (c) => c.json(await engine.skillFiles(c.req.query("path") ?? "")));
+  app.post("/api/skills", (c) =>
+    guarded(c, async () => {
+      const body = (await c.req.json().catch(() => ({}))) as {
+        name?: unknown;
+        description?: unknown;
+        location?: unknown;
+      };
+      return c.json(
+        await engine.createSkill({
+          name: String(body.name ?? ""),
+          description: String(body.description ?? ""),
+          ...(typeof body.location === "string" ? { location: body.location } : {}),
+        }),
+        201,
+      );
     }),
   );
   app.get("/api/workflows/:id/validation", async (c) => {
@@ -97,6 +170,12 @@ export function createApp(engine: Engine): Hono {
     const run = await engine.getRun(c.req.param("id"));
     return run ? c.json(run) : c.json({ error: "No such Run" }, 404);
   });
+  app.delete("/api/runs/:id", (c) =>
+    guarded(c, async () => {
+      await engine.deleteRun(c.req.param("id"));
+      return c.json({ ok: true });
+    }),
+  );
   app.get("/api/runs/:id/workflow", async (c) => {
     const found = await engine.runWorkflow(c.req.param("id"));
     return found ? c.json(found) : c.json({ error: "No such Run" }, 404);

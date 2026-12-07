@@ -8,6 +8,8 @@ import {
 
 /** One scripted Turn: what the model says and which of Telemachus's tools it calls, or the subscription limit. */
 export interface FakeTurn {
+  /** Reasoning the model streams before its reply. */
+  reasoning?: string;
   text?: string;
   calls?: { name: string; args?: unknown }[];
   /** The adapter never announces this reply's calls with `replyCalls`: each call is judged on its own. */
@@ -48,6 +50,7 @@ export class FakeHost implements HostAdapter {
           const turn = this.script.shift();
           if (!turn) throw new Error("FakeHost: script exhausted");
           this.turns++;
+          if (turn.reasoning) request.reasoning(turn.reasoning);
           if (turn.text) request.text(turn.text);
           if (turn.usage) request.usage(turn.usage);
           request.replyEnded();

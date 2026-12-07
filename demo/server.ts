@@ -28,8 +28,8 @@ const engine = await openEngine({
   workspaceDir: dir,
   env: { ANTHROPIC_API_KEY: "demo" },
   chatModelFactory: () => new DemoModel({}),
-  // Only so the Provider picker can offer claude-code. A Step that names it runs on your own Claude Code login,
-  // not on the stand-in model.
+  // Only so the Provider picker can offer claude-code. A Step or a Guide that uses it runs on your own Claude Code
+  // login, not on the stand-in model.
   hosts: { "claude-code": claudeCodeHost() },
 });
 const app = createApp(engine);

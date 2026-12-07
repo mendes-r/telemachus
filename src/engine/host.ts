@@ -1,7 +1,7 @@
 /**
  * The seam every model loop goes through. Telemachus owns the system prompt, the tools, Turn counting, the Output and
  * the measurements. A host adapter only runs the model loop: it starts a session, sends messages, reports Turns, usage
- * and streamed text, and stops when asked.
+ * and streamed text and reasoning, and stops when asked.
  */
 export interface HostTool {
   name: string;
@@ -66,6 +66,8 @@ export interface SessionRequest {
   replyEnded(): void;
   /** Streamed text of a reply. */
   text(delta: string): void;
+  /** Streamed reasoning of a reply, only if the host sends it at no extra cost. Shown live and never kept. */
+  reasoning(delta: string): void;
   /** Tokens spent since the last report. Added up, and accepted even after the session was told to stop. */
   usage(usage: HostUsage): void;
 }
@@ -91,6 +93,8 @@ export interface HostModel {
 export interface HostStatus {
   /** Why the login can't be used, naming how to sign in; absent when it can. */
   problem?: string;
+  /** What the host's runtime said went wrong, kept apart from `problem` because it is never sent to a model. */
+  detail?: string;
   /** The models the signed-in user may pick; none when signed out. */
   models: HostModel[];
 }

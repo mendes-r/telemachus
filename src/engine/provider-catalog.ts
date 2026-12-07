@@ -1,8 +1,9 @@
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { chatModelHost } from "./chat-model-host.js";
+import { chatModelHost, type ChatModelHostOptions } from "./chat-model-host.js";
 import type { HostAdapter, HostModel, HostStatus } from "./host.js";
 import { costUsd, type Pricing } from "./measurements.js";
 import type { Env, ModelSpec } from "./providers.js";
+import { problemText } from "./validation.js";
 import { PROVIDERS, type Provider, type SubscriptionProvider } from "./workflow-schema.js";
 
 /** How long an API Provider's model list may take before the field falls back to a typed name. */
@@ -32,6 +33,8 @@ export interface Usability {
   usable: boolean;
   /** Why it can't be used, naming the fix. */
   problem?: string;
+  /** What a host's runtime said about it; see `HostStatus`. */
+  detail?: string;
   /** The environment variables an API Provider lacks, when that is why. */
   missing?: string[];
 }
@@ -60,8 +63,11 @@ export interface ProviderCatalog {
   usability(provider: string, options?: { fresh?: boolean }): Promise<Usability>;
   /** The environment variables an API Provider lacks. Reads the environment only: never asks a host. */
   missingKeys(provider: string): string[];
-  /** What runs a Step or Eval judge on the Provider. Throws when the Provider has no host. */
-  adapterFor(spec: ModelSpec): HostAdapter;
+  /**
+   * What runs a Step or Eval judge on the Provider. Throws when the Provider has no host. With `langSmith: false`,
+   * LangChain does not trace an API Provider's calls even when the shell asks it to.
+   */
+  adapterFor(spec: ModelSpec, options?: ChatModelHostOptions): HostAdapter;
   costOf(spec: ModelSpec, usage: Usage): Cost;
 }
 
@@ -177,8 +183,8 @@ export function createProviderCatalog(options: ProviderCatalogOptions): Provider
     const sub = provider as SubscriptionProvider; // the entry says it is a subscription Provider
     const host = hosts[sub];
     if (!host) return { usable: false, problem: `Provider "${provider}" is not available yet` };
-    const { problem } = await hostStatus(sub, host, fresh);
-    return problem ? { usable: false, problem } : { usable: true };
+    const { problem, detail } = await hostStatus(sub, host, fresh);
+    return problem ? { usable: false, problem, ...(detail ? { detail } : {}) } : { usable: true };
   };
 
   const listApiModels = async (provider: Provider, lister: Lister): Promise<HostModel[]> => {
@@ -203,7 +209,10 @@ export function createProviderCatalog(options: ProviderCatalogOptions): Provider
       label: entry.kind === "api" ? `${id} · API` : `${id} · subscription (SDK)`,
     };
     const usability = await usabilityOf(id, fresh);
-    if (!usability.usable) return { ...base, usable: false, problem: usability.problem, models: [] };
+    if (!usability.usable) {
+      const problem = usability.problem && problemText({ message: usability.problem, detail: usability.detail });
+      return { ...base, usable: false, problem, models: [] };
+    }
     if (entry.kind === "subscription") {
       const sub = id as SubscriptionProvider; // the entry says it is a subscription Provider
       // Already asked, for the usability above.
@@ -229,9 +238,9 @@ export function createProviderCatalog(options: ProviderCatalogOptions): Provider
       const entry = entryOf(provider);
       return entry?.kind === "api" ? missingEnv(entry) : [];
     },
-    adapterFor(spec) {
+    adapterFor(spec, hostOptions) {
       const entry = entryOf(spec.provider);
-      if (entry?.kind === "api") return chatModelHost(options.chatModelFactory(spec));
+      if (entry?.kind === "api") return chatModelHost(options.chatModelFactory(spec), hostOptions);
       const host = hosts[spec.provider as SubscriptionProvider];
       if (!host) throw new Error(`Provider "${spec.provider}" is not available`);
       return host;

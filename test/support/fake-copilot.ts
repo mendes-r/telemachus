@@ -22,7 +22,7 @@ export const reply =
   };
 
 /** Stands in for `CopilotClient`: records how it was configured and plays one script per prompt. */
-export function fakeCopilot(scripts: Script[] = [], { authenticated = true } = {}) {
+export function fakeCopilot(scripts: Script[] = [], { authenticated = true, disconnectFails = false } = {}) {
   const fake = {
     options: [] as Record<string, any>[],
     sessions: [] as {
@@ -83,7 +83,10 @@ export function fakeCopilot(scripts: Script[] = [], { authenticated = true } = {
               aborted = true;
               setImmediate(() => emit("session.idle", { aborted: true }));
             },
-            disconnect: async () => void (record.disconnected = true),
+            disconnect: async () => {
+              record.disconnected = true;
+              if (disconnectFails) throw new Error("the runtime is gone");
+            },
           };
         },
       };

@@ -153,6 +153,9 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
       ],
     },
     includePartialMessages: true,
+    // Newer models think without showing it unless asked. The flag changes only what is shown, never how much the
+    // model thinks or what it costs; the SDK's `thinking` option would also set the thinking mode.
+    extraArgs: { "thinking-display": "summarized" },
     abortController: abort,
     // A backstop only: the engine's own count must be reached first.
     ...(request.turnLimit === undefined ? {} : { maxTurns: request.turnLimit + 1 }),
@@ -206,6 +209,8 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
             report(u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), 0);
           } else if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
             request.text(event.delta.text);
+          } else if (event.type === "content_block_delta" && event.delta.type === "thinking_delta") {
+            request.reasoning(event.delta.thinking);
           } else if (event.type === "message_delta") {
             report(0, event.usage.output_tokens);
           } else if (event.type === "message_stop") {
@@ -293,7 +298,10 @@ const isSignedIn = (account: AccountInfo | undefined) =>
     SUBSCRIPTION_TOKENS.includes(account.tokenSource ?? ""));
 
 /** Asks Claude Code who is signed in and what it offers. No user message is ever sent, so no model is called. */
-async function probe(load: () => Promise<Sdk>, env: Env): Promise<{ problem?: string; models: HostModel[] }> {
+async function probe(
+  load: () => Promise<Sdk>,
+  env: Env,
+): Promise<{ problem?: string; detail?: string; models: HostModel[] }> {
   const input = userInput();
   let running: ReturnType<ClaudeQuery> | undefined;
   let timer: NodeJS.Timeout | undefined;
@@ -308,7 +316,7 @@ async function probe(load: () => Promise<Sdk>, env: Env): Promise<{ problem?: st
   } catch (e) {
     if (e instanceof SdkMissingError) return { problem: e.message, models: [] };
     const why = e instanceof Error ? e.message : String(e);
-    return { problem: `${NOT_SIGNED_IN} (Checking failed: ${why})`, models: [] };
+    return { problem: `${NOT_SIGNED_IN} Checking failed`, detail: why, models: [] };
   } finally {
     clearTimeout(timer);
     input.close();

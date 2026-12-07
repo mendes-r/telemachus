@@ -14,6 +14,13 @@ README.md is the first thing a new user reads: a short summary, how to try the d
 
 Keep it short. Detail belongs in `docs/` or the ADRs, linked from the README. Check each command and path you write by running it or reading the code, and say plainly what is not verified.
 
+## Keep the Guide's know-how current
+
+[`guide-know-how.md`](src/engine/shipped/guide-know-how.md) is all the Guide knows about the editor. Update it in the same change whenever you add, rename, move or remove anything in Builder mode, or change a Workflow setting or what it does.
+
+- Bold marks an on-screen label, exactly as shown, and nothing else. `test/ui/guide-know-how.test.ts` renders Builder mode and fails on a bold name that isn't in its section's part of the screen. A new `##` section is added to the test's `SECTIONS`.
+- The test checks names only, and says nothing about a control you added or about behaviour: read the prose against your change.
+
 ## Working here
 
 - `npm run check` (lint, typecheck, tests, build) must pass. `npm run test:e2e` for UI changes.

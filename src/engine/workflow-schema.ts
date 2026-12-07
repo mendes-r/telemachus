@@ -74,7 +74,8 @@ export const StepSchema = z.object({
   /** Offers the ask_operator tool: the Step may ask the Operator a question and wait for the answer. Absent means it can't ask. */
   questions: z.boolean().optional(),
   id: z.string().min(1),
-  instruction: z.string().min(1),
+  /** May be empty in the file, so a Workflow mid-edit still loads; validation reports it and a Run won't start. */
+  instruction: z.string(),
   /** The MCP tools this Step may call; nothing else is offered. */
   mcpTools: z.array(McpToolRefSchema).default([]),
   /** Earlier Steps' Outputs this Step explicitly asks for, by Step id. */

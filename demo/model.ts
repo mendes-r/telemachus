@@ -2,6 +2,7 @@
 import { AIMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
 import { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { ChatResult } from "@langchain/core/outputs";
+import { GUIDE_OPENING } from "../src/engine/guide.js";
 
 const text = (m: BaseMessage) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content));
 const field = (messages: BaseMessage[], key: string) =>
@@ -34,6 +35,12 @@ export class DemoModel extends BaseChatModel {
     const output = (step: string) =>
       all.split(`Output of Step "${step}":\n`).slice(1).at(-1)?.split('Output of Step "')[0] ?? "";
     const version = field(messages, "version") || "x.y.z";
+
+    // Before the Step rules: the Guide's know-how and the Designer's question may use their words.
+    if (text(messages[0]).startsWith(GUIDE_OPENING))
+      return new AIMessage(
+        "This is the demo's stand-in model, a set of rules rather than a real model, so it can't really answer. Run Telemachus on your own Workspace and pick a real model for the Guide.",
+      );
 
     if (all.includes("GATHER the changes")) {
       if (!toolResult) {

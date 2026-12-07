@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { RunEvent, RunRecord, RunWorkflow } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { api, errorMessage } from "./api.js";
-import { reduceRun } from "./run-model.js";
+import { followStream, reduceRun, type RunStream } from "./run-model.js";
 import { useLoadedWorkflows } from "./use-live-data.js";
 
 /** What the Operator can do to a Run. Each resolves true when it worked; on failure the reason is `actionError`. */
@@ -12,8 +12,6 @@ export interface RunActions {
   resume(): Promise<boolean>;
   /** Answers the Operator Question a Step is waiting on. */
   answer(text: string): Promise<boolean>;
-  /** Says whether the Operator is answering Operator Questions. */
-  setAnswering(answering: boolean): Promise<boolean>;
   cancel(): Promise<boolean>;
 }
 
@@ -28,17 +26,17 @@ export function useRun(runId: string) {
   const [generation, setGeneration] = useState(0);
   const streamKey = `${runId}:${generation}`;
 
-  // State belongs to the stream or Run it was loaded for; a change of key reads as empty until the replay arrives.
-  const [stream, setStream] = useState<{ key: string; events: RunEvent[] }>({ key: streamKey, events: NO_EVENTS });
+  // Events belong to the Run they were loaded for; another Run reads as empty until its replay arrives.
+  const [stream, setStream] = useState<RunStream & { runId: string }>();
   useEffect(() => {
     const stop = api.runs.events(runId, (event) => {
-      setStream((s) => ({ key: streamKey, events: s.key === streamKey ? [...s.events, event] : [event] }));
+      setStream((s) => ({ runId, ...followStream(s?.runId === runId ? s : undefined, streamKey, event) }));
       // Not on run-paused: a replayed pause may be followed by a decision. The server ends the stream itself.
       if (event.type === "run-finished") stop();
     });
     return stop;
   }, [runId, streamKey]);
-  const events = stream.key === streamKey ? stream.events : NO_EVENTS;
+  const events = stream?.runId === runId ? stream.events : NO_EVENTS;
 
   const [header, setHeader] = useState<{ runId: string; run: RunRecord }>();
   useEffect(() => {
@@ -101,7 +99,6 @@ export function useRun(runId: string) {
     approve: () => act(() => api.runs.approve(runId)),
     reject: (comment) => act(() => api.runs.reject(runId, comment)),
     resume: () => act(() => api.runs.resume(runId)),
-    setAnswering: (answering) => act(() => api.runs.setAnswering(runId, answering)),
     cancel: () => act(() => api.runs.cancel(runId)),
   };
 

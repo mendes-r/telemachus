@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from "react";
+import type { SkillResource } from "../../engine/index.js";
 import { ActionBar, ActionCircle } from "../action-bar.js";
 import { Dock } from "../dock.js";
+import { GuidePanel } from "../guide/guide-panel.js";
+import type { useGuide } from "../guide/use-guide.js";
 import { InventoryScreen } from "../inventory.js";
+import { ProblemsPopup } from "../problems-popup.js";
 import { useInventory, useLoadedWorkflows } from "../use-live-data.js";
 import { edgeId, WorkflowCanvas } from "./canvas.js";
 import { ProvidersProvider } from "./providers.js";
 import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
+import { SkillPanel } from "./skill-panel.js";
+import { useSkillDocument } from "./use-skill-document.js";
 import type { useWorkflowDocument } from "./use-workflow-document.js";
 import { WorkflowList } from "./workflow-list.js";
 
@@ -28,12 +34,25 @@ const DetailsIcon = (
   </svg>
 );
 
-type Selection = { step?: string; transition?: string };
+type Selection = { step?: string; transition?: string; skill?: string };
 
 /** Builder mode: create, open, edit, save and delete Workflows on a canvas. */
-export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocument> }) {
+export function WorkflowEditor({
+  doc,
+  guide,
+}: {
+  doc: ReturnType<typeof useWorkflowDocument>;
+  guide: ReturnType<typeof useGuide>;
+}) {
   const { draft } = doc;
   const inventory = useInventory() ?? null;
+  const skillDoc = useSkillDocument();
+  // Set while leaving a skill with unsaved edits is pending confirmation; runs the navigation once confirmed.
+  const [confirmDiscard, setConfirmDiscard] = useState<(() => void) | null>(null);
+  const guarded = (action: () => void) => {
+    if (skillDoc.path && skillDoc.dirty) setConfirmDiscard(() => action);
+    else action();
+  };
   // With no Workflow open, the Workflows band starts open so one can be chosen or created.
   const [band, setBand] = useState<string | null>(doc.id ? null : "workflows");
   // With no Workflows at all, the name field for a new one has focus.
@@ -53,10 +72,20 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
   const setSelection = (next: Selection | null) => setView({ loads: doc.loads, selection: next, confirmingDelete });
   const setConfirmingDelete = (next: boolean) => setView({ loads: doc.loads, selection, confirmingDelete: next });
   const select = (next: Selection | null) => {
-    setSelection(next);
-    // Selecting a Step or Transition opens Details, unless the Inventory is open: it stays open while Resources are
-    // dragged onto Steps. Clicking empty canvas leaves the dock as it is.
-    if (next && band !== "inventory") setBand("details");
+    guarded(() => {
+      if (skillDoc.path) skillDoc.close();
+      setSelection(next);
+      // Selecting a Step or Transition always opens Details, whichever band was open. Clicking empty canvas leaves
+      // the dock as it is.
+      if (next) setBand("details");
+    });
+  };
+  const selectSkill = (skill: SkillResource) => {
+    guarded(() => {
+      setSelection({ skill: skill.path });
+      void skillDoc.openSkill(skill);
+      setBand("details");
+    });
   };
 
   // Cmd+S / Ctrl+S saves the open Workflow. The listener always calls the latest save.
@@ -82,31 +111,21 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
   const openName = draft?.name ?? doc.entry?.workflow?.name ?? openId ?? "";
   const fileProblems = doc.entry?.problems ?? [];
 
-  const details = !draft ? (
+  const details = selection?.skill ? (
+    <SkillPanel doc={skillDoc} />
+  ) : !draft ? (
     openId ? (
       <>
-        <p>This file is not a valid Workflow, so it can't be edited here. It reloads when you fix it in your editor.</p>
-        <ul aria-label="File problems" className="problem-list">
-          {fileProblems.map((p) => (
-            <li key={p}>{p}</li>
-          ))}
-        </ul>
+        <p>
+          This file is not a valid Workflow, so it can't be edited here. It reloads when you fix it in your editor. Its
+          problems are listed at the top left.
+        </p>
       </>
     ) : (
       <p>Open a Workflow to see its settings.</p>
     )
   ) : (
     <>
-      {doc.problems.length > 0 && (
-        <ul aria-label="Validation problems" className="problem-list">
-          {doc.problems.map((p) => (
-            <li key={p.message}>
-              {p.step ? <strong>{p.step}: </strong> : null}
-              {p.message}
-            </li>
-          ))}
-        </ul>
-      )}
       {step && (
         <StepPanel
           workflow={draft}
@@ -133,9 +152,85 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
   return (
     <ProvidersProvider>
       <div className="dock-layout">
+        {confirmDiscard && (
+          <div className="discard-confirm" role="alertdialog" aria-label="Discard skill changes">
+            <p>Discard unsaved changes to this skill?</p>
+            <button
+              type="button"
+              onClick={() => {
+                const run = confirmDiscard;
+                setConfirmDiscard(null);
+                skillDoc.close();
+                run();
+              }}
+            >
+              Discard
+            </button>
+            <button type="button" autoFocus onClick={() => setConfirmDiscard(null)}>
+              Cancel
+            </button>
+          </div>
+        )}
+        <Dock
+          bands={[
+            {
+              id: "workflows",
+              label: "Workflows",
+              icon: WorkflowsIcon,
+              panel: (
+                <WorkflowList
+                  entries={doc.entries.map((w) => ({ id: w.id, name: w.workflow?.name ?? w.id, valid: w.valid }))}
+                  openId={openId}
+                  onOpen={(id) =>
+                    guarded(() => {
+                      if (skillDoc.path) skillDoc.close();
+                      doc.open(id);
+                      setBand(null);
+                    })
+                  }
+                  onCreate={(name) =>
+                    new Promise<void>((resolve) =>
+                      guarded(() => {
+                        if (skillDoc.path) skillDoc.close();
+                        void doc.create(name).then(() => {
+                          setBand(null);
+                          resolve();
+                        });
+                      }),
+                    )
+                  }
+                  focusNewName={focusNewName}
+                />
+              ),
+            },
+            {
+              id: "inventory",
+              label: "Inventory",
+              icon: InventoryIcon,
+              panel: (
+                <InventoryScreen
+                  onAddStep={draft ? doc.addStep : undefined}
+                  onSkillClick={selectSkill}
+                  onSkillCreated={selectSkill}
+                />
+              ),
+            },
+            { id: "details", label: "Details", icon: DetailsIcon, panel: details },
+          ]}
+          openId={band}
+          onChange={setBand}
+        />
         <section aria-label="Workflow editor" className="dock-content">
           <h2>Workflow editor</h2>
-          {openId && !draft && <p role="alert">This file cannot be shown on the canvas: {fileProblems.join("; ")}</p>}
+          {openId && (
+            <ProblemsPopup
+              problems={draft ? doc.problems : fileProblems.map((message) => ({ message }))}
+              heading={
+                draft ? "this Workflow can't run until they are fixed" : "this file can't be shown on the canvas"
+              }
+              onSelectStep={draft ? (id) => select({ step: id }) : undefined}
+            />
+          )}
           {openId && draft && (
             <WorkflowCanvas
               key={openId}
@@ -187,39 +282,7 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
             )}
           </ActionBar>
         </section>
-        <Dock
-          bands={[
-            {
-              id: "workflows",
-              label: "Workflows",
-              icon: WorkflowsIcon,
-              panel: (
-                <WorkflowList
-                  entries={doc.entries.map((w) => ({ id: w.id, name: w.workflow?.name ?? w.id, valid: w.valid }))}
-                  openId={openId}
-                  onOpen={(id) => {
-                    doc.open(id);
-                    setBand(null);
-                  }}
-                  onCreate={async (name) => {
-                    await doc.create(name);
-                    setBand(null);
-                  }}
-                  focusNewName={focusNewName}
-                />
-              ),
-            },
-            {
-              id: "inventory",
-              label: "Inventory",
-              icon: InventoryIcon,
-              panel: <InventoryScreen onAddStep={draft ? doc.addStep : undefined} />,
-            },
-            { id: "details", label: "Details", icon: DetailsIcon, panel: details },
-          ]}
-          openId={band}
-          onChange={setBand}
-        />
+        <GuidePanel guide={guide} />
       </div>
     </ProvidersProvider>
   );

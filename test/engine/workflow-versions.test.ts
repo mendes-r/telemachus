@@ -22,6 +22,18 @@ steps:
 `;
 const FILE = ".telemachus/workflows/work.yaml";
 
+const skillMd = (name: string, description = "A skill", body = "Do the thing.\n") =>
+  `---\nname: ${name}\ndescription: ${description}\n---\n${body}`;
+
+const WORKFLOW_WITH_SKILL = `
+name: Work
+steps:
+  - id: work
+    instruction: Do the work.
+    model: { name: m }
+    skills: { required: [house] }
+`;
+
 const engineFor = () =>
   openEngine({
     workspaceDir: ws.dir,
@@ -62,6 +74,61 @@ it("marks a never-committed Workflow file Draft", async () => {
   const record = await (await (await engineFor()).startRun("work", {})).done;
   expect(record.draft).toBe(true);
   expect(record.workflowVersion).toBeUndefined();
+});
+
+describe("a Run is a Draft when a skill its Steps declare is uncommitted", () => {
+  it("is not a Draft when the declared skill is committed", async () => {
+    ws = createFixtureWorkspace({
+      [FILE]: WORKFLOW_WITH_SKILL,
+      ".claude/skills/house/SKILL.md": skillMd("house"),
+    });
+    const record = await (await (await engineFor()).startRun("work", {})).done;
+    expect(record.draft).toBe(false);
+    expect(record.workflowVersion).toBeDefined();
+  });
+
+  it("is a Draft when the declared skill has uncommitted changes", async () => {
+    ws = createFixtureWorkspace({
+      [FILE]: WORKFLOW_WITH_SKILL,
+      ".claude/skills/house/SKILL.md": skillMd("house"),
+    });
+    writeFileSync(join(ws.dir, ".claude/skills/house/SKILL.md"), skillMd("house", "A skill", "Edited.\n"));
+    const record = await (await (await engineFor()).startRun("work", {})).done;
+    expect(record.draft).toBe(true);
+    expect(record.draftReason).toBe("skill");
+    expect(record.draftSkill).toBe("house");
+    expect(record.workflowVersion).toBeUndefined();
+  });
+
+  it("is a Draft when the declared skill is new and untracked", async () => {
+    ws = createFixtureWorkspace({ [FILE]: WORKFLOW_WITH_SKILL });
+    mkdirSync(join(ws.dir, ".claude/skills/house"), { recursive: true });
+    writeFileSync(join(ws.dir, ".claude/skills/house/SKILL.md"), skillMd("house"));
+    const record = await (await (await engineFor()).startRun("work", {})).done;
+    expect(record.draft).toBe(true);
+    expect(record.draftReason).toBe("skill");
+  });
+
+  it("is not a Draft when an edited skill is not declared by any Step", async () => {
+    ws = createFixtureWorkspace({
+      [FILE]: WORKFLOW,
+      ".claude/skills/other/SKILL.md": skillMd("other"),
+    });
+    writeFileSync(join(ws.dir, ".claude/skills/other/SKILL.md"), skillMd("other", "A skill", "Edited.\n"));
+    const record = await (await (await engineFor()).startRun("work", {})).done;
+    expect(record.draft).toBe(false);
+  });
+
+  it("is not a Draft when an extra file in a declared skill's folder is edited, only SKILL.md itself", async () => {
+    ws = createFixtureWorkspace({
+      [FILE]: WORKFLOW_WITH_SKILL,
+      ".claude/skills/house/SKILL.md": skillMd("house"),
+      ".claude/skills/house/reference.md": "notes",
+    });
+    writeFileSync(join(ws.dir, ".claude/skills/house/reference.md"), "edited notes");
+    const record = await (await (await engineFor()).startRun("work", {})).done;
+    expect(record.draft).toBe(false);
+  });
 });
 
 it("keeps the Workflow Version and Draft flag in Run history", async () => {

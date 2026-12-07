@@ -24,6 +24,8 @@ export interface TurnTool extends HostTool {
 export type TurnEvent =
   | { type: "turn"; turn: number }
   | { type: "text"; delta: string }
+  /** An empty `delta` says the reasoning is over. */
+  | { type: "reasoning"; delta: string }
   | { type: "refused"; tool: string; args: unknown; result: string };
 
 export interface TurnsRequest {
@@ -110,6 +112,9 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
   };
   const endsStep = (name: string) => known.get(name)?.offered === true && known.get(name)!.tool.endsStep === true;
 
+  /** Reasoning was reported and its reply has not ended yet. */
+  let reasoning = false;
+
   const request: SessionRequest = {
     model: req.model.name,
     systemPrompt: req.systemPrompt,
@@ -155,10 +160,17 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
       return true;
     },
     replyEnded() {
+      if (reasoning) emit?.({ type: "reasoning", delta: "" });
+      reasoning = false;
       if (chat) chat.replyEnd = Date.now();
     },
     text(delta) {
       emit?.({ type: "text", delta });
+    },
+    reasoning(delta) {
+      if (!delta) return;
+      reasoning = true;
+      emit?.({ type: "reasoning", delta });
     },
     usage(spent) {
       usage.estimatedCostUsd += spent.estimatedCostUsd ?? 0;

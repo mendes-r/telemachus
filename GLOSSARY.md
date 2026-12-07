@@ -7,11 +7,11 @@ Telemachus extends an existing AI workspace with workflows whose order is enforc
 ### The workspace
 
 **Workspace**:
-A git repository that holds AI resources (AGENTS.md, skills, MCP servers) in their usual places. Telemachus adds to it and never takes ownership of it.
+A git repository that holds AI resources (AGENTS.md, skills, MCP servers) in their usual places. Telemachus adds to it and never takes ownership of it. A skill may be created or edited from Telemachus itself, in place, but only when the **Designer** saves it; every other **Resource** stays read-only.
 _Avoid_: AI workspace, project, repo (when meaning the resources)
 
 **Resource**:
-One AI building block found in the **Workspace**: an AGENTS.md file, a skill, or an MCP server configuration. It stays in its original location and format.
+One AI building block found in the **Workspace**: an AGENTS.md file, a skill, or an MCP server configuration. It stays in its original location and format. A skill is the one kind of **Resource** Telemachus may write, in place, and only when the **Designer** saves it.
 _Avoid_: Asset, artifact, component
 
 ### Workflows
@@ -88,7 +88,7 @@ A value a **Workflow** declares it needs before a **Run** can start. Only the fi
 _Avoid_: Prompt, parameters, arguments
 
 **Draft Run**:
-A **Run** of a **Workflow** with uncommitted changes. It has no **Workflow Version** and is left out of performance comparisons.
+A **Run** of a **Workflow** with uncommitted changes, or with an uncommitted or never-committed skill that one of its **Steps** declares as a **Required Skill** or **Available Skill**. It has no **Workflow Version** and is left out of performance comparisons.
 _Avoid_: Test run, dry run
 
 ### People
@@ -107,6 +107,14 @@ _Avoid_: User, runner
 The view for designing **Workflows**. It is a view, not a role: switching modes never changes what anyone may do.
 _Avoid_: Editor mode, design mode
 
+**Guide**:
+The help in **Builder mode** that a **Designer** converses with to find their way around the editor and to design a **Workflow**. It only gives instructions for the **Designer** to carry out: it never changes a **Workflow** and has no tools. It is not a **Step**, and a conversation with it is not a **Run**.
+_Avoid_: Bot, assistant, agent, copilot
+
 **Run mode**:
 The view for starting, watching and reviewing **Runs**. A **Designer** may use it as freely as an **Operator**.
 _Avoid_: Runner, runner mode, operator mode
+
+**Run panel**:
+The part of **Run mode**, beside the graph, that follows one **Run** **Step** by **Step** and holds what it waits on from the **Operator**. It is not a chat: the **Operator** cannot speak unasked.
+_Avoid_: Chat, sidebar, console

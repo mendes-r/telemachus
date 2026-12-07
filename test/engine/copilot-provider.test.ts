@@ -293,7 +293,9 @@ describe("signing in to Copilot", () => {
       ghToken: async () => undefined,
       signInTimeoutMs: 20,
     });
-    expect((await host.status!()).problem).toContain("Checking failed: timed out");
+    const failed = await host.status!();
+    expect(failed.problem).toContain("Checking failed");
+    expect(failed.detail).toBe("timed out");
     await expect.poll(() => copilot.stopped).toBe(1);
     hang = false;
     expect((await host.status!()).problem).toBeUndefined();

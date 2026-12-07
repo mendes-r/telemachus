@@ -3,6 +3,7 @@ import { type Workflow } from "./workflow-schema.js";
 
 export type ProblemRule =
   | "duplicate-step"
+  | "missing-instruction"
   | "unknown-step"
   | "duplicate-transition"
   | "guard-without-schema"
@@ -22,11 +23,21 @@ export type ProblemRule =
 /** A problem with a Workflow, tied to the Step, Transition or Run Input it concerns. */
 export interface WorkflowProblem {
   rule: ProblemRule;
+  /** What is wrong, in Telemachus's words and the Workflow's names. This much may be sent to a model. */
   message: string;
+  /**
+   * What explains it, taken from `.mcp.json`, `.env` or another program's error output, any of which can hold a
+   * secret. The Designer reads it after `message`. It is never sent to a model, so it is never written into `message`.
+   */
+  detail?: string;
   step?: string;
   transition?: { from: string; to: string };
   input?: string;
 }
+
+/** All of a problem, for a person to read. */
+export const problemText = ({ message, detail }: { message: string; detail?: string }) =>
+  detail ? `${message}: ${detail}` : message;
 
 export interface ValidationResult {
   valid: boolean;
@@ -37,7 +48,7 @@ export interface ValidationResult {
 export interface ValidationInventory {
   skills: string[];
   /** Why a Provider can't be used (no key, not signed in, not available), by Provider, from the catalog. */
-  providerProblems?: Record<string, string>;
+  providerProblems?: Record<string, { problem: string; detail?: string }>;
   /** `tools` is undefined when the server was not started: its tools are then checked when a Run starts it. */
   mcpServers: (Omit<McpServerResource, "tools"> & { tools?: McpServerResource["tools"] })[];
 }
@@ -66,6 +77,12 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
   for (const step of wf.steps) {
     if (ids.has(step.id)) add({ rule: "duplicate-step", step: step.id, message: `Duplicate step id "${step.id}"` });
     ids.add(step.id);
+    if (step.instruction.trim() === "")
+      add({
+        rule: "missing-instruction",
+        step: step.id,
+        message: `Step "${step.id}" has no instruction: write what it should do`,
+      });
   }
 
   const out = new Map<string, string[]>();
@@ -150,7 +167,8 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
         add({
           rule: "provider-unusable",
           step: step.id,
-          message: `Step "${step.id}" uses Provider "${step.model.provider}": ${stepProblem}`,
+          message: `Step "${step.id}" uses Provider "${step.model.provider}": ${stepProblem.problem}`,
+          detail: stepProblem.detail,
         });
       for (const e of step.evals) {
         // The Step's own message already says it for the same Provider.
@@ -160,7 +178,8 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
           add({
             rule: "provider-unusable",
             step: step.id,
-            message: `Eval "${e.id}" of Step "${step.id}" uses Provider "${e.model.provider}": ${problem}`,
+            message: `Eval "${e.id}" of Step "${step.id}" uses Provider "${e.model.provider}": ${problem.problem}`,
+            detail: problem.detail,
           });
       }
       for (const name of [...step.skills.required, ...step.skills.available])
@@ -182,13 +201,15 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
           add({
             rule: "mcp-needs-setup",
             step: step.id,
-            message: `Step "${step.id}" uses MCP server "${server}", which needs setup${found.reason ? `: ${found.reason}` : ""}`,
+            message: `Step "${step.id}" uses MCP server "${server}", which needs setup`,
+            detail: found.reason,
           });
         else if (found.status !== "available")
           add({
             rule: "mcp-server-unavailable",
             step: step.id,
-            message: `Step "${step.id}" uses MCP server "${server}", which is ${found.status}${found.reason ? `: ${found.reason}` : ""}`,
+            message: `Step "${step.id}" uses MCP server "${server}", which is ${found.status}`,
+            detail: found.reason,
           });
         else if (found.tools && !found.tools.some((t) => t.name === tool))
           add({

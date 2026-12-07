@@ -1,15 +1,17 @@
 // Test-only entry: serves the built UI over a fixture Workspace, with the scripted fake model (no API keys).
-import { AIMessage, AIMessageChunk } from "@langchain/core/messages";
+import { AIMessage, AIMessageChunk, type BaseMessage } from "@langchain/core/messages";
 import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
+import { GUIDE_OPENING } from "../src/engine/guide.js";
 import { openEngine, type SessionRequest } from "../src/engine/index.js";
 import { createApp } from "../src/server/app.js";
 import { FakeHost } from "../test/support/fake-host.js";
 import { createFixtureWorkspace } from "../test/support/fixture-workspace.js";
 import { ScriptedChatModel } from "../test/support/scripted-chat-model.js";
+import { StreamingChatModel, untilAborted } from "../test/support/streaming-chat-model.js";
 
 const ws = createFixtureWorkspace({
   ".claude/skills/house-style/SKILL.md": `---
@@ -47,20 +49,22 @@ name: Asking
 steps:
   - { id: only, instruction: Ask first., questions: true, model: { provider: claude-code, name: m } }
 `,
-  // Its Step asks too, but the Operator stops answering while it waits.
-  ".telemachus/workflows/unattended.yaml": `
-name: Unattended
+  // Two Steps: the first loads a skill and finishes, the second asks a question, for the Run panel.
+  ".telemachus/workflows/panelled.yaml": `
+name: Panelled
 steps:
-  - { id: only, instruction: Ask later., questions: true, model: { provider: claude-code, name: m } }
-`,
-  // Its Operator is away for the first Step, comes back while the Run waits for approval, and answers the second.
-  ".telemachus/workflows/handover.yaml": `
-name: Handover
-steps:
-  - { id: first, instruction: Handover one., questions: true, model: { provider: claude-code, name: m } }
-  - { id: second, instruction: Handover two., questions: true, model: { provider: claude-code, name: m } }
+  - { id: outline, instruction: Panel outline., skills: { required: [house-style] }, model: { provider: claude-code, name: m } }
+  - { id: write, instruction: Panel write., questions: true, model: { provider: claude-code, name: m } }
 transitions:
-  - { from: first, to: second, guard: { type: operator-approval } }
+  - { from: outline, to: write }
+`,
+  // Declares a Run Input, asked for before it starts.
+  ".telemachus/workflows/inputs.yaml": `
+name: Inputs
+inputs:
+  - { name: version, type: string, required: true }
+steps:
+  - { id: only, instruction: Release it., model: { provider: claude-code, name: m } }
 `,
   // Its subscription Provider reaches its limit once.
   ".telemachus/workflows/limited.yaml": `
@@ -83,28 +87,52 @@ const asking = new FakeHost([
   { calls: [{ name: "ask_operator", args: { question: "Which version should the notes name?" } }] },
   { text: "Notes name the answer." },
 ]);
-const unattended = new FakeHost([
-  { calls: [{ name: "ask_operator", args: { question: "Which colour?" } }] },
-  { calls: [{ name: "ask_operator", args: { question: "And which size?" } }] },
-  { text: "Assumed blue." },
-]);
-const handover = new FakeHost([
-  { calls: [{ name: "ask_operator", args: { question: "Which shade?" } }] },
-  { text: "Assumed teal." },
-  { calls: [{ name: "ask_operator", args: { question: "Which font?" } }] },
-  { text: "Font answered." },
-]);
+// One script per Run of the Panelled Workflow, and two tests run it.
+const panelled = new FakeHost(
+  Array.from({ length: 2 }, () => [
+    { text: "The outline." },
+    { calls: [{ name: "ask_operator", args: { question: "Which tone?" } }] },
+    { text: "Written plainly." },
+  ]).flat(),
+);
+const inputs = new FakeHost([{ text: "Released." }]);
+// The Guide on claude-code: its first question hits the limit, and the next try is answered.
+const guideOnClaude = new FakeHost([{ limit: { reason: "Weekly limit reached" } }, { text: "Open the Details band." }]);
+// The Guide on an API Provider says how many questions it was shown, so a follow-up can be seen to carry the earlier.
+// Asked what the open Workflow is called, it says the name of the draft it was given.
+const guideModel = new ScriptedChatModel(
+  Array.from({ length: 10 }, () => (messages: BaseMessage[]) => {
+    if (String(messages.at(-1)!.content).includes("What is it called?")) {
+      const name = String(messages[0]!.content).match(/^name: (.*)$/m)?.[1];
+      return new AIMessage(`The draft is called ${name}.`);
+    }
+    const asked = String(messages.at(-1)!.content).match(/^Designer: /gm)?.length ?? 1;
+    return new AIMessage(`Guide answer after ${asked} question${asked === 1 ? "" : "s"}.`);
+  }),
+);
+// The Guide on "fake-claude" writes as it goes. Asked to write slowly, it never finishes by itself; asked anything
+// else, it says how many of those calls have been ended, so a stopped call can be seen to have really stopped.
+let cutOff = 0;
+const slowGuide = new StreamingChatModel(async function* (messages, signal) {
+  const asked = String(messages.at(-1)!.content);
+  if (!/slowly[^\n]*(\n\nAnswer my last message\.)?$/.test(asked)) return yield `Calls cut off: ${cutOff}.`;
+  yield "First, open Details.";
+  await untilAborted(signal);
+  cutOff++;
+});
 const startLimited = limited.startSession.bind(limited);
 const claudeCode = Object.assign(limited, {
   // The Asking Workflow gets its own script; every other Workflow runs on the limit script.
   startSession: (request: SessionRequest) =>
-    request.systemPrompt.includes("Ask first.")
-      ? asking.startSession(request)
-      : request.systemPrompt.includes("Ask later.")
-        ? unattended.startSession(request)
-        : request.systemPrompt.includes("Handover")
-          ? handover.startSession(request)
-          : startLimited(request),
+    request.systemPrompt.startsWith(GUIDE_OPENING)
+      ? guideOnClaude.startSession(request)
+      : request.systemPrompt.includes("Ask first.")
+        ? asking.startSession(request)
+        : request.systemPrompt.includes("Release it.")
+          ? inputs.startSession(request)
+          : request.systemPrompt.includes("Panel ")
+            ? panelled.startSession(request)
+            : startLimited(request),
   status: async () => ({
     models: [
       { id: "fake-opus", name: "Fake Opus" },
@@ -126,7 +154,8 @@ const engine = await openEngine({
   hosts: { "claude-code": claudeCode, copilot },
   workspaceDir: ws.dir,
   env: { ANTHROPIC_API_KEY: "k", AZURE_OPENAI_API_KEY: "k" },
-  chatModelFactory: (spec) => (spec.model === "m-stuck" ? stuck : model),
+  chatModelFactory: (spec) =>
+    ({ "m-stuck": stuck, "fake-haiku": guideModel, "fake-claude": slowGuide })[spec.model] ?? model,
 });
 const app = createApp(engine);
 const root = join(process.cwd(), "dist", "ui");

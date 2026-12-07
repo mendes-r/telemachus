@@ -1,5 +1,8 @@
 import type {
   EngineErrorCode,
+  GuideAnswer,
+  GuideListening,
+  GuideQuestion,
   Inventory,
   PendingApproval,
   Performance,
@@ -7,10 +10,12 @@ import type {
   RunEvent,
   RunRecord,
   RunWorkflow,
+  SkillResource,
   ValidationResult,
   WorkflowEntry,
 } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
+import type { GuideLine } from "../server/app.js";
 
 /** A request the server refused. `code` is the engine's typed error when the failure was one. */
 export class ApiError extends Error {
@@ -39,6 +44,20 @@ export interface ApiDeps {
 
 type ErrorBody = { error?: string; code?: EngineErrorCode; problems?: string[] };
 
+/** The lines of a response body, each as it arrives. */
+async function* lines(body: ReadableStream<Uint8Array>) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let rest = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    const parts = (rest + decoder.decode(value, { stream: true })).split("\n");
+    rest = parts.pop()!;
+    yield* parts;
+  }
+}
+
 /**
  * The only place that knows the server's URLs, request bodies and error envelope. Every call resolves to the
  * engine's own types and rejects with an ApiError when the server refuses it. Streams return their unsubscribe function.
@@ -46,17 +65,33 @@ type ErrorBody = { error?: string; code?: EngineErrorCode; problems?: string[] }
 export function createApi({ fetch, EventSource }: ApiDeps) {
   const enc = encodeURIComponent;
 
-  async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async function respond(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
     const res = await fetch(path, {
       method,
       headers: body === undefined ? undefined : { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
     });
     if (!res.ok) {
       const e = (await res.json().catch(() => undefined)) as ErrorBody | undefined;
       throw new ApiError(res.status, e?.error ?? `Request failed (${res.status})`, e?.code, e?.problems);
     }
-    return (await res.json()) as T;
+    return res;
+  }
+
+  const request = async <T>(method: string, path: string, body?: unknown) =>
+    (await (await respond(method, path, body)).json()) as T;
+
+  /** `onText` is called with each piece of the answer as it is written; aborting `signal` ends the model call. */
+  async function askGuide(question: GuideQuestion, { onText, signal }: GuideListening = {}): Promise<GuideAnswer> {
+    const res = await respond("POST", "/api/guide", question, signal);
+    for await (const text of lines(res.body!)) {
+      const line = JSON.parse(text) as GuideLine;
+      if (line.type === "text") onText?.(line.delta);
+      else if (line.type === "answer") return { reply: line.reply };
+      else throw new ApiError(line.status, line.error, line.code);
+    }
+    throw new ApiError(res.status, "The answer was cut off before it was finished.");
   }
 
   /**
@@ -82,6 +117,10 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Every supported Provider's label, kind, state and models. `fresh` skips the server's 30 second cache. */
       list: (options: { fresh?: boolean } = {}) =>
         request<ProviderInfo[]>("GET", options.fresh ? "/api/providers?fresh=1" : "/api/providers"),
+    },
+    guide: {
+      /** One question to the Guide, with the conversation so far. */
+      ask: askGuide,
     },
     inventory: {
       get: () => request<Inventory>("GET", "/api/inventory"),
@@ -121,6 +160,8 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       workflow: (id: string) => request<RunWorkflow>("GET", `/api/runs/${enc(id)}/workflow`),
       /** The unified diff of a finished Run's branch. Rejects with code `run-discarded` once the branch is discarded. */
       diff: async (id: string) => (await request<{ diff: string }>("GET", `/api/runs/${enc(id)}/diff`)).diff,
+      /** Takes a finished Run out of history, keeping its branch. */
+      remove: async (id: string) => void (await request("DELETE", `/api/runs/${enc(id)}`)),
       discard: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/discard`)),
       approve: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/approve`)),
       /** Rejects the Output with a comment, which the Step receives as feedback. */
@@ -144,6 +185,16 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
     },
     performance: {
       get: () => request<Performance>("GET", "/api/performance"),
+    },
+    skills: {
+      /** Rewrites a skill's name, description and body in place. Nothing is committed. */
+      save: (path: string, fields: { name: string; description: string; body: string }) =>
+        request<SkillResource>("PUT", "/api/skills", { path, ...fields }),
+      /** Other files in a skill's folder, read-only. */
+      files: (path: string) => request<string[]>("GET", `/api/skills/files?path=${enc(path)}`),
+      /** Creates a new skill and returns it, ready to open for editing. */
+      create: (fields: { name: string; description: string; location?: string }) =>
+        request<SkillResource>("POST", "/api/skills", fields),
     },
   };
 }
