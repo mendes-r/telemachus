@@ -11,6 +11,19 @@ const textOf = (content: unknown): string => {
   return "";
 };
 
+/**
+ * The reasoning a chunk carries, for a model that sends it unasked: thinking blocks in the content, or the
+ * `reasoning_content` that Ollama and OpenAI-compatible servers add beside it. Nothing is asked of the model for it.
+ */
+const reasoningOf = (chunk: { content: unknown; additional_kwargs?: Record<string, unknown> }): string => {
+  const extra = chunk.additional_kwargs?.reasoning_content;
+  if (typeof extra === "string") return extra;
+  if (!Array.isArray(chunk.content)) return "";
+  return chunk.content
+    .map((p) => (p as { thinking?: string; reasoning?: string }).thinking ?? p?.reasoning ?? "")
+    .join("");
+};
+
 /** The API Providers: Telemachus drives the model loop itself over a LangChain chat model. */
 export function chatModelHost(model: BaseChatModel): HostAdapter {
   return {
@@ -33,6 +46,7 @@ export function chatModelHost(model: BaseChatModel): HostAdapter {
             try {
               for await (const chunk of await callable.stream(messages, { signal: request.signal })) {
                 reply = reply === undefined ? chunk : concat(reply, chunk);
+                request.reasoning(reasoningOf(chunk));
                 const delta = textOf(chunk.content);
                 if (!delta) continue;
                 text += delta;

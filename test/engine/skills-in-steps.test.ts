@@ -96,3 +96,14 @@ it("rejects a Run whose Step names a skill that is not in the Inventory", async 
   const { engine } = await setup("    skills: { required: [ghost] }", [new AIMessage("done")]);
   await expect(engine.startRun("skilled", {})).rejects.toMatchObject({ code: "invalid-workflow" });
 });
+
+it("answers a request for a Required Skill with a reminder, not a refusal", async () => {
+  const { model, engine } = await setup("    skills: { required: [planning] }", [
+    load("planning"),
+    new AIMessage("done"),
+  ]);
+  const record = await (await engine.startRun("skilled", {})).done;
+
+  expect(record.events.filter((e: RunEvent) => e.type === "skill-refused")).toEqual([]);
+  expect(text(model.calls[1]!.messages.at(-1))).toMatch(/already loaded/);
+});

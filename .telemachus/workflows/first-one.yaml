@@ -1,0 +1,68 @@
+name: First One
+layout:
+  Asker:
+    x: -353.98398393296236
+    y: -34.45373953391632
+  Implementer:
+    x: -13.537738176523888
+    y: -16.351594251881124
+  PR:
+    x: 331.90850757991456
+    y: -173.65300973025936
+steps:
+  - id: Asker
+    instruction: Recive an intent to implement something and grill the operator to
+      get the specs using the to-spec skill and create the tickets using the
+      to-tickets skill. Give to the next step the location of the tickets
+    model:
+      provider: claude-code
+      name: claude-haiku-4-5-20251001
+    files:
+      write: true
+      paths:
+        - "**"
+    questions: true
+    skills:
+      required:
+        - grill-with-docs
+      available:
+        - to-spec
+        - to-tickets
+        - retro
+    maxTurns: unlimited
+    onExhausted: pause
+  - id: Implementer
+    instruction: |-
+      Implement the tickets receiven.
+      Give to the next step a small summary of the changes
+    model:
+      provider: claude-code
+      name: claude-haiku-4-5-20251001
+    files:
+      write: true
+      paths:
+        - "**"
+    shell: true
+    skills:
+      required:
+        - implement-spec
+      available:
+        - tdd
+        - implement
+        - code-review
+  - id: PR
+    instruction: Create a PR with a single line summary of the implementation
+    model:
+      provider: claude-code
+      name: claude-haiku-4-5-20251001
+    files:
+      write: false
+      paths:
+        - "**"
+    shell: true
+    questions: true
+transitions:
+  - from: Asker
+    to: Implementer
+  - from: Implementer
+    to: PR

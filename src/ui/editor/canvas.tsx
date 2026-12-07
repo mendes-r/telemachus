@@ -47,6 +47,10 @@ type StepNodeData = {
   tools: string[];
   problems: string[];
   status?: StepStatus;
+  /** The Step may ask the Operator questions. */
+  questions: boolean;
+  /** The Step is waiting for the Operator's answer to a question right now. */
+  asking: boolean;
 };
 
 const partIcon = (d: string) => (
@@ -118,6 +122,29 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
       className={`step-node${data.problems.length ? " has-problems" : ""}${selected ? " selected" : ""}${data.status ? ` step-status-${data.status}` : ""}`}
     >
       <Handle type="target" position={Position.Left} />
+      {(data.questions || data.asking) && (
+        <span
+          className={`question-tag${data.asking ? " asking" : ""}`}
+          role="img"
+          aria-label={data.asking ? "Waiting for the Operator's answer" : "Can ask the Operator questions"}
+          title={data.asking ? "Waiting for the Operator's answer" : "Can ask the Operator questions"}
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            width="16"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          >
+            <path d="M3 12c3-3 5-3.5 9-1.5 4-2 6-1.5 9 1.5-3 6-6 7.5-9 7.5S6 18 3 12z" />
+            <path d="M3 12c4 1.5 14 1.5 18 0" />
+          </svg>
+        </span>
+      )}
       <div className="step-node-title">
         <strong>
           {data.problems.length > 0 && (
@@ -229,6 +256,8 @@ export interface CanvasProps {
   readOnly?: boolean;
   selectedStep?: string | null;
   selectedTransition?: string | null;
+  /** The Step a Run is waiting on an Operator's answer from. */
+  askingStep?: string | null;
   /** Status of each Step, shown on the Step when given (a Run's graph). */
   stepStatus?: Record<string, StepStatus>;
   onChange?: (workflow: Workflow) => void;
@@ -270,6 +299,8 @@ export function WorkflowCanvas(props: CanvasProps) {
       tools: toolLabels(s),
       problems: problems.filter((p) => p.step === s.id).map((p) => p.message),
       status: props.stepStatus?.[s.id],
+      questions: !!s.questions,
+      asking: props.askingStep === s.id,
     },
   }));
   // Every Transition is routed around every Step, from where the Steps are now and the sizes they were drawn at.

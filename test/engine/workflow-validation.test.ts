@@ -66,6 +66,17 @@ it("reports a Guard on a Transition whose source Step has no JSON Output schema,
   ]);
 });
 
+it("reports a Step with no instruction as a problem of that Step, and still reads the Workflow", async () => {
+  const result = await validate(`name: W\nsteps:\n  - id: a\n    instruction: ""\n    model: { name: m }\n`);
+  expect(result?.valid).toBe(false);
+  expect(result?.problems).toEqual([expect.objectContaining({ rule: "missing-instruction", step: "a" })]);
+});
+
+it("treats an instruction of only whitespace as missing", async () => {
+  const result = await validate(`name: W\nsteps:\n  - id: a\n    instruction: "  "\n    model: { name: m }\n`);
+  expect(result?.problems.map((p) => p.rule)).toEqual(["missing-instruction"]);
+});
+
 it("reports Transitions to unknown Steps and duplicate Step ids", async () => {
   const result = await validate(`name: W\nsteps:${step("a")}${step("a")}\ntransitions:\n  - { from: a, to: ghost }\n`);
   expect(result?.problems).toContainEqual(expect.objectContaining({ rule: "duplicate-step", step: "a" }));

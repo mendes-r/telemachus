@@ -5,6 +5,7 @@ import {
   closedDocument,
   documentStatus,
   reduceDocument,
+  runBlocker,
   type DocumentEvent,
   type DocumentState,
 } from "../../src/ui/editor/workflow-document.js";
@@ -12,8 +13,8 @@ import {
 const yaml = (instruction: string) =>
   `name: W\nsteps:\n  - { id: a, instruction: ${JSON.stringify(instruction)}, model: { name: m } }\n`;
 const valid = (instruction = "Do A.", id = "w") => parseWorkflow(id, yaml(instruction));
-/** A file that fails the schema (an empty instruction), so it holds no Workflow. */
-const broken = (id = "w") => parseWorkflow(id, yaml(""));
+/** A file that fails the schema (a Step's model has no name), so it holds no Workflow. */
+const broken = (id = "w") => parseWorkflow(id, yaml("Do A.").replace("name: m", 'name: ""'));
 
 const run = (events: DocumentEvent[], from: DocumentState = closedDocument) => events.reduce(reduceDocument, from);
 const draftOf = (entry: WorkflowEntry) => entry.workflow!;
@@ -35,7 +36,7 @@ describe("opening", () => {
     expect(entry.workflow).toBeUndefined();
     const state = run([{ type: "opened", entry }]);
     expect(state).toMatchObject({ id: "w", draft: null, dirty: false });
-    expect(state.baseline).toContain("instruction");
+    expect(state.baseline).toContain("model");
   });
 });
 
@@ -188,5 +189,24 @@ describe("deleting", () => {
     const state = reduceDocument(opened, { type: "deleted" });
     expect(state).toMatchObject({ id: null, draft: null, dirty: false });
     expect(state.loads).toBe(opened.loads + 1);
+  });
+});
+
+describe("opening Run mode", () => {
+  const draft = draftOf(valid());
+  it("needs an open Workflow", () => {
+    expect(runBlocker({ id: null, draft: null, problems: [], savedValid: undefined })).toBe("Open a Workflow first");
+  });
+  it("is refused while the draft has problems", () => {
+    expect(runBlocker({ id: "w", draft, problems: [{ message: "x" }], savedValid: true })).toMatch(/problems/);
+  });
+  it("is refused while the saved file is not valid, even when the draft is fixed", () => {
+    expect(runBlocker({ id: "w", draft, problems: [], savedValid: false })).toMatch(/save it/);
+  });
+  it("is refused for a file that can't be read as a Workflow", () => {
+    expect(runBlocker({ id: "w", draft: null, problems: [], savedValid: false })).not.toBeNull();
+  });
+  it("is allowed once the draft and the saved file have no problems", () => {
+    expect(runBlocker({ id: "w", draft, problems: [], savedValid: true })).toBeNull();
   });
 });

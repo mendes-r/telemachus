@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { RunRecord } from "./runs.js";
 
@@ -38,6 +38,11 @@ export class RunStore {
     const tmp = `${file}.${randomUUID()}.tmp`;
     await writeFile(tmp, JSON.stringify(record, null, 2));
     await rename(tmp, file);
+  }
+
+  async delete(id: string): Promise<void> {
+    if (!/^[\w-]+$/.test(id)) return;
+    await rm(join(this.dir, `${id}.json`), { force: true });
   }
 
   async get(id: string): Promise<RunRecord | undefined> {

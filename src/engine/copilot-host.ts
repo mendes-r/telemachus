@@ -254,6 +254,9 @@ function send(
         case "assistant.turn_start":
           if (request.turnStarted()) text = "";
           break;
+        case "assistant.reasoning_delta":
+          request.reasoning(event.data.deltaContent);
+          break;
         case "assistant.message_delta":
           request.text(event.data.deltaContent);
           break;

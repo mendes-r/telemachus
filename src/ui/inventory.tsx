@@ -14,10 +14,14 @@ function Block({ dropped, title, children }: { dropped: Dropped; title?: string;
 
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <section className="block-group" aria-label={label}>
-      <h3>{label}</h3>
-      <ul className="block-grid">{children}</ul>
-    </section>
+    <details className="block-group" open>
+      <summary>
+        <h3>{label}</h3>
+      </summary>
+      <ul className="block-grid" aria-label={label}>
+        {children}
+      </ul>
+    </details>
   );
 }
 

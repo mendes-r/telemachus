@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActionBar, ActionCircle } from "../action-bar.js";
 import { Dock } from "../dock.js";
 import { InventoryScreen } from "../inventory.js";
+import { ProblemsPopup } from "../problems-popup.js";
 import { useInventory, useLoadedWorkflows } from "../use-live-data.js";
 import { edgeId, WorkflowCanvas } from "./canvas.js";
 import { ProvidersProvider } from "./providers.js";
@@ -54,9 +55,9 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
   const setConfirmingDelete = (next: boolean) => setView({ loads: doc.loads, selection, confirmingDelete: next });
   const select = (next: Selection | null) => {
     setSelection(next);
-    // Selecting a Step or Transition opens Details, unless the Inventory is open: it stays open while Resources are
-    // dragged onto Steps. Clicking empty canvas leaves the dock as it is.
-    if (next && band !== "inventory") setBand("details");
+    // Selecting a Step or Transition always opens Details, whichever band was open. Clicking empty canvas leaves the
+    // dock as it is.
+    if (next) setBand("details");
   };
 
   // Cmd+S / Ctrl+S saves the open Workflow. The listener always calls the latest save.
@@ -85,28 +86,16 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
   const details = !draft ? (
     openId ? (
       <>
-        <p>This file is not a valid Workflow, so it can't be edited here. It reloads when you fix it in your editor.</p>
-        <ul aria-label="File problems" className="problem-list">
-          {fileProblems.map((p) => (
-            <li key={p}>{p}</li>
-          ))}
-        </ul>
+        <p>
+          This file is not a valid Workflow, so it can't be edited here. It reloads when you fix it in your editor. Its
+          problems are listed at the top left.
+        </p>
       </>
     ) : (
       <p>Open a Workflow to see its settings.</p>
     )
   ) : (
     <>
-      {doc.problems.length > 0 && (
-        <ul aria-label="Validation problems" className="problem-list">
-          {doc.problems.map((p) => (
-            <li key={p.message}>
-              {p.step ? <strong>{p.step}: </strong> : null}
-              {p.message}
-            </li>
-          ))}
-        </ul>
-      )}
       {step && (
         <StepPanel
           workflow={draft}
@@ -133,9 +122,50 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
   return (
     <ProvidersProvider>
       <div className="dock-layout">
+        <Dock
+          bands={[
+            {
+              id: "workflows",
+              label: "Workflows",
+              icon: WorkflowsIcon,
+              panel: (
+                <WorkflowList
+                  entries={doc.entries.map((w) => ({ id: w.id, name: w.workflow?.name ?? w.id, valid: w.valid }))}
+                  openId={openId}
+                  onOpen={(id) => {
+                    doc.open(id);
+                    setBand(null);
+                  }}
+                  onCreate={async (name) => {
+                    await doc.create(name);
+                    setBand(null);
+                  }}
+                  focusNewName={focusNewName}
+                />
+              ),
+            },
+            {
+              id: "inventory",
+              label: "Inventory",
+              icon: InventoryIcon,
+              panel: <InventoryScreen onAddStep={draft ? doc.addStep : undefined} />,
+            },
+            { id: "details", label: "Details", icon: DetailsIcon, panel: details },
+          ]}
+          openId={band}
+          onChange={setBand}
+        />
         <section aria-label="Workflow editor" className="dock-content">
           <h2>Workflow editor</h2>
-          {openId && !draft && <p role="alert">This file cannot be shown on the canvas: {fileProblems.join("; ")}</p>}
+          {openId && (
+            <ProblemsPopup
+              problems={draft ? doc.problems : fileProblems.map((message) => ({ message }))}
+              heading={
+                draft ? "this Workflow can't run until they are fixed" : "this file can't be shown on the canvas"
+              }
+              onSelectStep={draft ? (id) => select({ step: id }) : undefined}
+            />
+          )}
           {openId && draft && (
             <WorkflowCanvas
               key={openId}
@@ -187,39 +217,6 @@ export function WorkflowEditor({ doc }: { doc: ReturnType<typeof useWorkflowDocu
             )}
           </ActionBar>
         </section>
-        <Dock
-          bands={[
-            {
-              id: "workflows",
-              label: "Workflows",
-              icon: WorkflowsIcon,
-              panel: (
-                <WorkflowList
-                  entries={doc.entries.map((w) => ({ id: w.id, name: w.workflow?.name ?? w.id, valid: w.valid }))}
-                  openId={openId}
-                  onOpen={(id) => {
-                    doc.open(id);
-                    setBand(null);
-                  }}
-                  onCreate={async (name) => {
-                    await doc.create(name);
-                    setBand(null);
-                  }}
-                  focusNewName={focusNewName}
-                />
-              ),
-            },
-            {
-              id: "inventory",
-              label: "Inventory",
-              icon: InventoryIcon,
-              panel: <InventoryScreen onAddStep={draft ? doc.addStep : undefined} />,
-            },
-            { id: "details", label: "Details", icon: DetailsIcon, panel: details },
-          ]}
-          openId={band}
-          onChange={setBand}
-        />
       </div>
     </ProvidersProvider>
   );
