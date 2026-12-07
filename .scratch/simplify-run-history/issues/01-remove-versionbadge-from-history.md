@@ -4,10 +4,10 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The `<small>` element containing VersionBadge and inputs JSON is removed from the History component in `src/ui/run-mode.tsx`
-- [ ] All existing tests for the Run history UI pass with the updated structure
-- [ ] Visual styling (color and icon) still communicates Run state clearly
-- [ ] The UI renders cleanly without the removed line
+- [x] The `<small>` element containing VersionBadge and inputs JSON is removed from the History component in `src/ui/run-mode.tsx`
+- [x] All existing tests for the Run history UI pass with the updated structure
+- [x] Visual styling (color and icon) still communicates Run state clearly
+- [x] The UI renders cleanly without the removed line
 
