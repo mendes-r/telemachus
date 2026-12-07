@@ -386,6 +386,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     findShell: options.findShell ?? (() => findPosixShell()),
     openCheckpointer: () => openCheckpointer(workspaceDir),
   });
+  await runs.recover();
   return {
     workspaceDir,
     inventory,

@@ -121,6 +121,8 @@ export interface RunRecord {
   draftWorkflow?: Workflow;
   inputs: Record<string, RunInputValue>;
   status: RunStatus;
+  /** The Telemachus process that last drove the Run. Absent in records saved before it was kept. */
+  pid?: number;
   startedAt: string;
   finishedAt?: string;
   error?: string;
@@ -182,6 +184,17 @@ export class EngineError extends Error {
     readonly problems: string[] = [],
   ) {
     super(message);
+  }
+}
+
+/** Whether another process, still alive, is the one named. Signal 0 only asks; EPERM means it exists. */
+function drivenElsewhere(pid: number | undefined): boolean {
+  if (pid === undefined || pid === process.pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 }
 
@@ -370,6 +383,7 @@ export class Runs {
       signal: abort.signal,
     });
     const entry: LiveRun = { record, questions, listeners, abort, emit: (event) => emit(event) };
+    record.pid = process.pid;
     this.live.set(record.id, entry);
     this.deps.changed?.();
     const emit: Listener = (event) => {
@@ -643,6 +657,28 @@ export class Runs {
   /** Resolves once no Run is in flight: every running Run has finished or paused, and its record is saved. */
   async idle(): Promise<void> {
     while (this.live.size > 0) await Promise.allSettled([...this.live.values()].map((l) => l.done));
+  }
+
+  /**
+   * Fails every Run left "running" by a Telemachus that has since stopped: nothing will ever finish it, so it could be
+   * neither cancelled nor deleted. Called once, before any Run is started. A Run another live process drives is left.
+   */
+  async recover(): Promise<void> {
+    for (const record of await this.deps.store.list()) {
+      if (record.status !== "running" || drivenElsewhere(record.pid)) continue;
+      record.status = "failed";
+      record.error = "Telemachus stopped while this Run was going";
+      record.finishedAt = new Date().toISOString();
+      record.events.push({ type: "run-finished", status: "failed", error: record.error });
+      // Whatever the Run had changed goes on its branch, as when a Run ends normally.
+      if (record.branch && record.worktree && record.baseCommit)
+        await this.deps.git.commitChanges(record as RunRecord & RunWorktree, `Run ${record.id}`).catch(() => {});
+      await this.deps.store.save(record);
+      // A Run that never checkpointed has nothing to drop, and the database says so by throwing.
+      await this.checkpointer()
+        .deleteThread(record.id)
+        .catch(() => {});
+    }
   }
 
   /** Releases the checkpoint database. Paused Runs stay paused on disk. */
