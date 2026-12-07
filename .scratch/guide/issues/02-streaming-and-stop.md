@@ -4,10 +4,10 @@
 
 **Blocked by:** 01: Talk to the Guide
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The answer's text appears while the model is still writing it
-- [ ] Stop is offered only while an answer is being written, and it ends the model call, not just the display
-- [ ] After Stop, the partial answer stays and a new question works
-- [ ] Switching Workflow or reloading during an answer also ends the model call
-- [ ] `npm run check` and `npm run test:e2e` pass
+- [x] The answer's text appears while the model is still writing it
+- [x] Stop is offered only while an answer is being written, and it ends the model call, not just the display
+- [x] After Stop, the partial answer stays and a new question works
+- [x] Switching Workflow or reloading during an answer also ends the model call
+- [x] `npm run check` and `npm run test:e2e` pass
