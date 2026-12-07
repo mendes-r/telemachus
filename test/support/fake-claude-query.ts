@@ -90,6 +90,7 @@ export function fakeClaudeQuery(scripts: FakeScript[], account: object = SIGNED_
 }
 
 interface Reply {
+  thinking?: string;
   text?: string;
   toolUses?: { name: string; input?: unknown }[];
   usage?: { input: number; cacheRead?: number; output: number };
@@ -98,7 +99,7 @@ interface Reply {
 let messageId = 0;
 
 /** The messages of one model call: stream events, and an assistant message per content block. */
-export function* reply({ text, toolUses = [], usage = { input: 0, output: 0 } }: Reply = {}) {
+export function* reply({ thinking, text, toolUses = [], usage = { input: 0, output: 0 } }: Reply = {}) {
   const id = `msg_${++messageId}`;
   const stream = (event: unknown) => ({ type: "stream_event", event, parent_tool_use_id: null });
   const assistant = (block: unknown) => ({
@@ -113,6 +114,7 @@ export function* reply({ text, toolUses = [], usage = { input: 0, output: 0 } }:
       usage: { input_tokens: usage.input, cache_read_input_tokens: usage.cacheRead ?? 0, output_tokens: 1 },
     },
   });
+  if (thinking) yield stream({ type: "content_block_delta", delta: { type: "thinking_delta", thinking } });
   if (text) {
     yield stream({ type: "content_block_delta", delta: { type: "text_delta", text } });
     yield assistant({ type: "text", text });

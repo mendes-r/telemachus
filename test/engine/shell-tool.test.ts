@@ -55,6 +55,8 @@ it("offers the shell tool to a granting Step; commands run in the Run's worktree
   expect(result).toContain("out");
   expect(result).toContain("err");
   expect(result).toMatch(/exit code: 3/i);
+  // A command that did not work is recorded as failed, for the Run panel.
+  expect(record.events).toContainEqual(expect.objectContaining({ type: "tool-call", failed: true }));
   const event = record.events.find((e) => e.type === "tool-call");
   expect(event).toMatchObject({ tool: "run_command", result });
 });

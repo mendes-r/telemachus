@@ -47,20 +47,22 @@ name: Asking
 steps:
   - { id: only, instruction: Ask first., questions: true, model: { provider: claude-code, name: m } }
 `,
-  // Its Step asks too, but the Operator stops answering while it waits.
-  ".telemachus/workflows/unattended.yaml": `
-name: Unattended
+  // Two Steps: the first loads a skill and finishes, the second asks a question, for the Run panel.
+  ".telemachus/workflows/panelled.yaml": `
+name: Panelled
 steps:
-  - { id: only, instruction: Ask later., questions: true, model: { provider: claude-code, name: m } }
-`,
-  // Its Operator is away for the first Step, comes back while the Run waits for approval, and answers the second.
-  ".telemachus/workflows/handover.yaml": `
-name: Handover
-steps:
-  - { id: first, instruction: Handover one., questions: true, model: { provider: claude-code, name: m } }
-  - { id: second, instruction: Handover two., questions: true, model: { provider: claude-code, name: m } }
+  - { id: outline, instruction: Panel outline., skills: { required: [house-style] }, model: { provider: claude-code, name: m } }
+  - { id: write, instruction: Panel write., questions: true, model: { provider: claude-code, name: m } }
 transitions:
-  - { from: first, to: second, guard: { type: operator-approval } }
+  - { from: outline, to: write }
+`,
+  // Declares a Run Input, asked for before it starts.
+  ".telemachus/workflows/inputs.yaml": `
+name: Inputs
+inputs:
+  - { name: version, type: string, required: true }
+steps:
+  - { id: only, instruction: Release it., model: { provider: claude-code, name: m } }
 `,
   // Its subscription Provider reaches its limit once.
   ".telemachus/workflows/limited.yaml": `
@@ -83,27 +85,25 @@ const asking = new FakeHost([
   { calls: [{ name: "ask_operator", args: { question: "Which version should the notes name?" } }] },
   { text: "Notes name the answer." },
 ]);
-const unattended = new FakeHost([
-  { calls: [{ name: "ask_operator", args: { question: "Which colour?" } }] },
-  { calls: [{ name: "ask_operator", args: { question: "And which size?" } }] },
-  { text: "Assumed blue." },
-]);
-const handover = new FakeHost([
-  { calls: [{ name: "ask_operator", args: { question: "Which shade?" } }] },
-  { text: "Assumed teal." },
-  { calls: [{ name: "ask_operator", args: { question: "Which font?" } }] },
-  { text: "Font answered." },
-]);
+// One script per Run of the Panelled Workflow, and two tests run it.
+const panelled = new FakeHost(
+  Array.from({ length: 2 }, () => [
+    { text: "The outline." },
+    { calls: [{ name: "ask_operator", args: { question: "Which tone?" } }] },
+    { text: "Written plainly." },
+  ]).flat(),
+);
+const inputs = new FakeHost([{ text: "Released." }]);
 const startLimited = limited.startSession.bind(limited);
 const claudeCode = Object.assign(limited, {
   // The Asking Workflow gets its own script; every other Workflow runs on the limit script.
   startSession: (request: SessionRequest) =>
     request.systemPrompt.includes("Ask first.")
       ? asking.startSession(request)
-      : request.systemPrompt.includes("Ask later.")
-        ? unattended.startSession(request)
-        : request.systemPrompt.includes("Handover")
-          ? handover.startSession(request)
+      : request.systemPrompt.includes("Release it.")
+        ? inputs.startSession(request)
+        : request.systemPrompt.includes("Panel ")
+          ? panelled.startSession(request)
           : startLimited(request),
   status: async () => ({
     models: [

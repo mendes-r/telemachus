@@ -110,3 +110,7 @@ _Avoid_: Editor mode, design mode
 **Run mode**:
 The view for starting, watching and reviewing **Runs**. A **Designer** may use it as freely as an **Operator**.
 _Avoid_: Runner, runner mode, operator mode
+
+**Run panel**:
+The part of **Run mode**, beside the graph, that follows one **Run** **Step** by **Step** and holds what it waits on from the **Operator**. It is not a chat: the **Operator** cannot speak unasked.
+_Avoid_: Chat, sidebar, console
