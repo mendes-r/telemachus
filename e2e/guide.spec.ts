@@ -83,6 +83,19 @@ test("a conversation works with no Workflow open and lasts until a different Wor
   await expect(conversation(page)).not.toContainText("Where is Save?");
 });
 
+test("the next question is about the draft as it is on screen, saved or not", async ({ page }) => {
+  await page.goto("/");
+  // With nothing open yet, the Workflows band is already open.
+  await page.getByRole("group", { name: "Workflows" }).getByRole("button", { name: "Approved", exact: true }).click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Renamed but not saved");
+  await expect(page.getByText("Unsaved changes")).toBeVisible();
+  await band(page).click();
+  await pickHaiku(page);
+  await ask(page, "What is it called?");
+  await expect(conversation(page)).toContainText("The draft is called Renamed but not saved.");
+});
+
 test("a failed question says why in the panel and can be tried again", async ({ page }) => {
   await page.goto("/");
   await band(page).click();

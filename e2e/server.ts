@@ -97,8 +97,13 @@ const inputs = new FakeHost([{ text: "Released." }]);
 // The Guide on claude-code: its first question hits the limit, and the next try is answered.
 const guideOnClaude = new FakeHost([{ limit: { reason: "Weekly limit reached" } }, { text: "Open the Details band." }]);
 // The Guide on an API Provider says how many questions it was shown, so a follow-up can be seen to carry the earlier.
+// Asked what the open Workflow is called, it says the name of the draft it was given.
 const guideModel = new ScriptedChatModel(
   Array.from({ length: 10 }, () => (messages: BaseMessage[]) => {
+    if (String(messages.at(-1)!.content).includes("What is it called?")) {
+      const name = String(messages[0]!.content).match(/^name: (.*)$/m)?.[1];
+      return new AIMessage(`The draft is called ${name}.`);
+    }
     const asked = String(messages.at(-1)!.content).match(/^Designer: /gm)?.length ?? 1;
     return new AIMessage(`Guide answer after ${asked} question${asked === 1 ? "" : "s"}.`);
   }),

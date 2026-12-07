@@ -94,6 +94,8 @@ export function useWorkflowDocument() {
     entry,
     id: state.id,
     draft: state.draft,
+    /** The draft has edits that are not saved. */
+    dirty: state.dirty,
     /** The file changed on disk while the draft has unsaved edits. */
     fileChanged: state.fileChanged,
     /** Anything tied to the draft is stale once this changes: the draft was replaced by the file's content. */
