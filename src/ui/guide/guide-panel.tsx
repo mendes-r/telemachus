@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { ModelFields } from "../editor/model-fields.js";
+import { hasModel } from "./conversation.js";
 import type { useGuide } from "./use-guide.js";
 
 /** The Guide's dock panel: its model, the conversation, and the field to ask in. */
@@ -38,7 +39,7 @@ export function GuidePanel({ guide }: { guide: ReturnType<typeof useGuide> }) {
       {guide.error && (
         <p role="alert" className="guide-error">
           {guide.error}{" "}
-          <button type="button" disabled={!choice.provider || !choice.name.trim()} onClick={guide.retry}>
+          <button type="button" disabled={!hasModel(choice)} onClick={guide.retry}>
             Try again
           </button>
         </p>

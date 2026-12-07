@@ -7,6 +7,8 @@ export interface Conversation {
   id: number;
   /** The Workflow last open during it. A different one starts a new conversation. */
   workflowId: string | null;
+  /** That Workflow has been deleted since, so another one under its id is a different Workflow. */
+  deleted: boolean;
   messages: GuideMessage[];
   /** A question is being answered. What has been written of the answer so far is the last message. */
   pending: boolean;
@@ -18,10 +20,17 @@ export interface Conversation {
 export const withoutAnswer = (messages: GuideMessage[]) =>
   messages.at(-1)?.role === "guide" ? messages.slice(0, -1) : messages;
 
-export const newConversation: Conversation = { id: 0, workflowId: null, messages: [], pending: false, error: null };
+export const newConversation: Conversation = {
+  id: 0,
+  workflowId: null,
+  deleted: false,
+  messages: [],
+  pending: false,
+  error: null,
+};
 
 export type ConversationEvent =
-  /** The Workflow open in the editor; null when none is. */
+  /** The Workflow open in the editor; null when none is. The editor only closes one by deleting it. */
   | { type: "workflow"; workflowId: string | null }
   | { type: "asked"; text: string }
   /** The question that failed is sent again. */
@@ -37,7 +46,8 @@ export function reduceConversation(state: Conversation, event: ConversationEvent
   switch (event.type) {
     case "workflow": {
       const { workflowId } = event;
-      if (workflowId === null || workflowId === state.workflowId) return state;
+      if (workflowId === null) return state.workflowId === null || state.deleted ? state : { ...state, deleted: true };
+      if (workflowId === state.workflowId && !state.deleted) return state;
       return state.workflowId === null
         ? { ...state, workflowId }
         : { ...newConversation, id: state.id + 1, workflowId };
@@ -105,5 +115,8 @@ export function writeChoice(storage: Pick<Storage, "setItem">, choice: ModelChoi
   }
 }
 
+/** Whether both a Provider and a model have been picked. */
+export const hasModel = (choice: ModelChoice) => choice.provider !== "" && choice.name.trim() !== "";
+
 export const canSend = (choice: ModelChoice, text: string, pending: boolean) =>
-  !pending && choice.provider !== "" && choice.name.trim() !== "" && text.trim() !== "";
+  !pending && hasModel(choice) && text.trim() !== "";

@@ -71,16 +71,16 @@ describe("a conversation with the Guide", () => {
     expect(after(opened("a"), asked("How?"), opened("b"), wrote("Late.")).messages).toEqual([]);
   });
 
-  it("is kept while the first Workflow is opened or created, and when the open one is deleted or reopened", () => {
-    const state = after(
-      asked("How?"),
-      answered("So."),
-      opened("first"),
-      opened("first"),
-      opened(null),
-      opened("first"),
-    );
+  it("is kept while the first Workflow is opened or created, and when the open one is reopened or deleted", () => {
+    const state = after(asked("How?"), answered("So."), opened("first"), opened("first"), opened(null), opened(null));
     expect(state.messages).toHaveLength(2);
+  });
+
+  it("starts again when a Workflow is created under the deleted one's id: it is a different Workflow", () => {
+    const state = after(opened("a"), asked("How?"), answered("So."), opened(null), opened("a"));
+    expect(state).toMatchObject({ id: 1, messages: [] });
+    // And is the new one's from then on.
+    expect([asked("Now?"), opened("a")].reduce(reduceConversation, state).messages).toHaveLength(1);
   });
 
   it("starts again when the Designer switches to a different Workflow, even by way of none", () => {

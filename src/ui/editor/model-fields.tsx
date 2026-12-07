@@ -1,5 +1,6 @@
 import { useState } from "react";
-import type { PROVIDERS } from "../../engine/workflow-schema.js";
+import type { Provider } from "../../engine/workflow-schema.js";
+import type { ModelChoice } from "../guide/conversation.js";
 import { useProviders } from "./providers.js";
 import { modelOnProviderSwitch, modelWarning, providerOptions } from "./pickers.js";
 
@@ -17,14 +18,14 @@ export function ModelFields({
   onChange,
   label,
 }: {
-  value: { provider: string; name: string };
-  onChange: (v: { provider: (typeof PROVIDERS)[number]; name: string }) => void;
+  value: ModelChoice;
+  onChange: (v: ModelChoice & { provider: Provider }) => void;
   label: string;
 }) {
   const { list, error, refresh } = useProviders();
   const [typing, setTyping] = useState<string>();
   const offer = list?.find((p) => p.id === value.provider);
-  const provider = value.provider as (typeof PROVIDERS)[number];
+  const provider = value.provider as Provider;
   const models = offer?.models ?? [];
   const warning = modelWarning(list, value.provider, value.name);
   const listed = models.some((m) => m.id === value.name);
@@ -37,7 +38,7 @@ export function ModelFields({
         <select
           value={value.provider}
           onChange={(e) => {
-            const next = e.target.value as (typeof PROVIDERS)[number];
+            const next = e.target.value as Provider;
             setTyping(undefined);
             onChange({ provider: next, name: modelOnProviderSwitch(list, next, value.name) });
           }}

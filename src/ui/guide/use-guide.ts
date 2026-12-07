@@ -23,10 +23,11 @@ const browser = {
  * visiting Run mode keeps it; `doc` is what is open in the editor, sent as it is then with each question.
  */
 export function useGuide(doc: EditorDocument) {
-  const workflowId = doc.id;
   const [conversation, dispatch] = useReducer(reduceConversation, newConversation);
-  // During render, so a newly opened Workflow is never shown beside the old conversation.
-  if (workflowId !== null && workflowId !== conversation.workflowId) dispatch({ type: "workflow", workflowId });
+  // During render, so a newly opened Workflow is never shown beside the old conversation. Only when it changes
+  // something, or rendering would never end.
+  const open = { type: "workflow", workflowId: doc.id } as const;
+  if (reduceConversation(conversation, open) !== conversation) dispatch(open);
   const [choice, setChoice] = useState(() => readChoice(browser));
   /** What is being typed, kept while the band is closed. */
   const [text, setText] = useState("");

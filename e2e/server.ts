@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
+import { GUIDE_OPENING } from "../src/engine/guide.js";
 import { openEngine, type SessionRequest } from "../src/engine/index.js";
 import { createApp } from "../src/server/app.js";
 import { FakeHost } from "../test/support/fake-host.js";
@@ -123,7 +124,7 @@ const startLimited = limited.startSession.bind(limited);
 const claudeCode = Object.assign(limited, {
   // The Asking Workflow gets its own script; every other Workflow runs on the limit script.
   startSession: (request: SessionRequest) =>
-    request.systemPrompt.startsWith("You are the Guide")
+    request.systemPrompt.startsWith(GUIDE_OPENING)
       ? guideOnClaude.startSession(request)
       : request.systemPrompt.includes("Ask first.")
         ? asking.startSession(request)
