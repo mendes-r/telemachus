@@ -415,6 +415,15 @@ test("Steps are selected together and share a context in a dashed box that follo
 
   // Selecting the box, naming it and deleting it leaves the Steps alone.
   await bound.click({ position: { x: 4, y: 4 } });
+  await expect(bound).toHaveCSS("border-top-style", "solid");
+  // A Step joined to the bound is added to it from the bound's settings, and from its own.
+  await details.getByLabel("Add Step").selectOption("three");
+  await expect(details).toContainText("Steps: one, two, three");
+  await page.getByTestId("step-three").click();
+  await details.getByRole("button", { name: "Remove from Context Bound" }).click();
+  await details.getByRole("button", { name: /^Add to Context Bound/ }).click();
+  await expect(details).toContainText("In Context Bound");
+  await bound.click({ position: { x: 4, y: 4 } });
   await details.getByLabel("Bound name").fill("Plan");
   await expect(bound).toContainText("Plan");
   await details.getByRole("button", { name: "Delete Context Bound" }).click();
@@ -447,15 +456,24 @@ test("a Run draws the Context Bound's box on its graph, and the Run panel says w
   await expect(feed.getByText("Continues the context of Step")).toHaveCount(1);
 });
 
-test("a Step whose model differs inside a Context Bound is warned about, on the Step and in its settings", async ({
+test("a Step whose model differs inside a Context Bound is warned about, on the box and in its settings", async ({
   page,
 }) => {
   const warning = "Different model from the previous Step in this Context Bound: it re-reads the whole context.";
   await page.goto("/");
   await openWorkflow(page, "Remodel");
-  await expect(page.getByTestId("step-build").getByText(warning)).toBeVisible();
-  await expect(page.getByTestId("step-plan").getByText(warning)).toHaveCount(0);
-  await page.getByTestId("step-build").click();
+  const popup = page.getByTestId("bound-warnings-shared");
+  await expect(popup).toContainText("1 warning: the context is re-read");
+  await expect(popup.getByText(warning)).toBeVisible();
+  // It sits in the top right corner of the bound's box.
+  const box = (await page.getByTestId("context-bound-shared").boundingBox())!;
+  const at = (await popup.boundingBox())!;
+  expect(Math.abs(at.x + at.width - (box.x + box.width))).toBeLessThan(3);
+  expect(Math.abs(at.y - box.y)).toBeLessThan(3);
+  await popup.getByRole("button", { name: "Hide warnings" }).click();
+  await expect(popup.getByText(warning)).toHaveCount(0);
+  await popup.getByRole("button", { name: "Show warnings" }).click();
+  await popup.getByRole("button", { name: "build:" }).click();
   await expect(page.getByLabel("Step settings").getByText(warning)).toBeVisible();
 });
 

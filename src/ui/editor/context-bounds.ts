@@ -43,6 +43,32 @@ export function shareContext(wf: Workflow, ids: string[]): Workflow {
   return withBounds(wf, [...bounds, { id: `bound-${n}`, steps }]);
 }
 
+/** The bounds a Step in none can be added to: those a Transition joins it to. */
+export function joinableBounds(wf: Workflow, stepId: string): ContextBound[] {
+  if (boundOf(wf, stepId)) return [];
+  return (wf.contextBounds ?? []).filter((b) =>
+    wf.transitions.some(
+      (t) => (t.from === stepId && b.steps.includes(t.to)) || (t.to === stepId && b.steps.includes(t.from)),
+    ),
+  );
+}
+
+/** The Steps that can be added to a bound. */
+export const joinableSteps = (wf: Workflow, boundId: string): string[] =>
+  wf.steps.map((s) => s.id).filter((id) => joinableBounds(wf, id).some((b) => b.id === boundId));
+
+export function addStepToBound(wf: Workflow, boundId: string, stepId: string): Workflow {
+  if (!joinableBounds(wf, stepId).some((b) => b.id === boundId)) return wf;
+  return withBounds(
+    wf,
+    (wf.contextBounds ?? []).map((b) =>
+      b.id === boundId
+        ? { ...b, steps: wf.steps.map((s) => s.id).filter((id) => id === stepId || b.steps.includes(id)) }
+        : b,
+    ),
+  );
+}
+
 /** An empty name takes the name off. */
 export function renameBound(wf: Workflow, boundId: string, name: string): Workflow {
   return withBounds(

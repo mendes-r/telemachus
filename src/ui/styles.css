@@ -204,11 +204,6 @@ code {
   width: 220px;
   font-size: 12px;
 }
-.step-node-note {
-  margin: 0.25rem 0 0;
-  font-size: 0.8rem;
-  color: var(--status-failed);
-}
 .step-node.selected {
   border-color: var(--accent);
   border-width: 3px;
@@ -1579,6 +1574,7 @@ input[type="radio"] {
   cursor: pointer;
 }
 .context-bound.selected {
+  border-style: solid;
   border-color: var(--accent, currentColor);
 }
 .share-context-reason {
@@ -1592,4 +1588,24 @@ input[type="radio"] {
   font-size: 12px;
   color: var(--text);
   opacity: 0.8;
+}
+
+/* A Context Bound's warnings: the problems popup in yellow, at the top right corner of the bound's box. */
+.bound-warnings {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2000;
+  width: max-content;
+  max-width: 320px;
+  pointer-events: all;
+}
+.problems-popup.warnings {
+  --problem-line: #f5b301;
+  --problem-text: #7a5600;
+  position: static;
+  max-width: none;
+  padding: 4px 10px;
+  background: rgb(255 214 10 / 0.18);
+  font-size: 12px;
 }

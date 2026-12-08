@@ -6,6 +6,7 @@ import {
   MarkerType,
   Position,
   ReactFlow,
+  ViewportPortal,
   type Connection,
   type Edge,
   type EdgeProps,
@@ -19,6 +20,7 @@ import "@xyflow/react/style.css";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { workflowWarnings, type WorkflowProblem } from "../../engine/validation.js";
 import type { TransitionRef, Workflow } from "../../engine/workflow-schema.js";
+import { ProblemsPopup } from "../problems-popup.js";
 import { DRAG_TYPE, endDrag, readDropped } from "./drag.js";
 import { deleteBound, deleteSteps, deleteTransitions, startsFreshContext } from "./context-bounds.js";
 import { addResource, addStep, type SkillKind } from "./form-state.js";
@@ -47,8 +49,6 @@ type StepNodeData = {
   skills: string[];
   tools: string[];
   problems: string[];
-  /** Not a problem: the Workflow still runs. */
-  warnings: string[];
   status?: StepStatus;
   /** The Step may ask the Operator questions. */
   questions: boolean;
@@ -181,11 +181,6 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
         </div>
       </Part>
       <Part label="Model" icon={BodyIcon} items={[data.model]} />
-      {data.warnings.map((w) => (
-        <p key={w} className="step-node-note" role="status">
-          {w}
-        </p>
-      ))}
       <Part label="Tools" icon={ToolsIcon} items={data.tools} />
       <Handle type="source" position={Position.Right} />
     </div>
@@ -317,7 +312,7 @@ export function WorkflowCanvas(props: CanvasProps) {
     };
   }, [flow]);
   // Each Context Bound is a box derived from where its Steps are drawn now; nothing of it is stored.
-  const warnings = workflowWarnings(workflow);
+  const warnings = readOnly ? [] : workflowWarnings(workflow);
   const boundNodes: Node<BoundNodeData>[] = (workflow.contextBounds ?? []).flatMap((b) => {
     const rects = b.steps
       .filter((id) => positions[id])
@@ -359,7 +354,6 @@ export function WorkflowCanvas(props: CanvasProps) {
       skills: [...s.skills.required, ...s.skills.available.map((name) => `${name} (available)`)],
       tools: toolLabels(s),
       problems: problems.filter((p) => p.step === s.id).map((p) => p.message),
-      warnings: readOnly ? [] : warnings.filter((w) => w.step === s.id).map((w) => w.message),
       status: props.stepStatus?.[s.id],
       questions: !!s.questions,
       asking: props.askingStep === s.id,
@@ -512,6 +506,8 @@ export function WorkflowCanvas(props: CanvasProps) {
         edges={edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
+        // Raising a selected node would put a selected Context Bound's box over its own Steps.
+        elevateNodesOnSelect={false}
         onInit={setFlow}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
@@ -527,6 +523,31 @@ export function WorkflowCanvas(props: CanvasProps) {
         fitViewOptions={{ maxZoom: 1 }}
       >
         <Background />
+        {/* Drawn over the Steps, from the top right corner of each bound's box: the box itself is behind them. */}
+        <ViewportPortal>
+          {(workflow.contextBounds ?? []).map((b) => {
+            const node = boundNodes.find((n) => n.id === boundNodeId(b.id));
+            const own = warnings.filter((w) => b.steps.includes(w.step));
+            if (!node || own.length === 0) return null;
+            return (
+              <div
+                key={b.id}
+                className="bound-warnings nodrag nopan"
+                data-testid={`bound-warnings-${b.id}`}
+                style={{
+                  transform: `translate(${node.position.x + node.width!}px, ${node.position.y}px) translateX(-100%)`,
+                }}
+              >
+                <ProblemsPopup
+                  kind="warning"
+                  heading="the context is re-read"
+                  problems={own}
+                  onSelectStep={onSelect && ((step) => onSelect({ step }))}
+                />
+              </div>
+            );
+          })}
+        </ViewportPortal>
         <Controls showInteractive={false} />
       </ReactFlow>
     </div>

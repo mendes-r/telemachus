@@ -89,7 +89,9 @@ it("Claude Code: Steps outside any bound keep no session", async () => {
   ws = workflow(flow("claude-code/m", "claude-code/m", false));
   const deleted: string[] = [];
   const claude = await claudeEngine(claudeScripts([]), deleted);
-  await (await engine!.startRun("w", {})).done;
+  await (
+    await engine!.startRun("w", {})
+  ).done;
   for (const s of claude.sessions) {
     expect(s.options.persistSession).toBe(false);
     expect(s.options.resume).toBeUndefined();
@@ -102,7 +104,9 @@ it("Claude Code: a model change replays the transcript and deletes the kept sess
   const seen: string[] = [];
   const deleted: string[] = [];
   const claude = await claudeEngine(claudeScripts(seen), deleted);
-  await (await engine!.startRun("w", {})).done;
+  await (
+    await engine!.startRun("w", {})
+  ).done;
   expect(claude.sessions[1]!.options.resume).toBeUndefined();
   expect(seen[1]).toContain("PLAN-OUT");
   expect(deleted).toEqual(["sess-1"]);
@@ -194,7 +198,9 @@ it("Copilot: Steps outside any bound delete their session on close", async () =>
   ws = workflow(flow("copilot/m", "copilot/m", false));
   const copilot = fakeCopilot(copilotScripts());
   await copilotEngine(copilot);
-  await (await engine!.startRun("w", {})).done;
+  await (
+    await engine!.startRun("w", {})
+  ).done;
   expect(copilot.resumed).toEqual([]);
   expect(copilot.deleted).toEqual(["s1", "s2"]);
 });
@@ -203,7 +209,9 @@ it("Copilot: a model change replays the transcript and deletes the kept session"
   ws = workflow(flow("copilot/m", "copilot/other"));
   const copilot = fakeCopilot(copilotScripts());
   await copilotEngine(copilot);
-  await (await engine!.startRun("w", {})).done;
+  await (
+    await engine!.startRun("w", {})
+  ).done;
   expect(copilot.resumed).toEqual([]);
   expect(copilot.sessions[1]!.prompts[0]).toContain("PLAN-OUT");
   expect(copilot.deleted).toContain("s1");

@@ -22,7 +22,10 @@ export const reply =
   };
 
 /** Stands in for `CopilotClient`: records how it was configured and plays one script per prompt. */
-export function fakeCopilot(scripts: Script[] = [], { authenticated = true, disconnectFails = false, resumeFails = false } = {}) {
+export function fakeCopilot(
+  scripts: Script[] = [],
+  { authenticated = true, disconnectFails = false, resumeFails = false } = {},
+) {
   const fake = {
     options: [] as Record<string, any>[],
     sessions: [] as {

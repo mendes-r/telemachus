@@ -12,7 +12,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Inventory, ProviderInfo } from "../../src/engine/index.js";
 import { WorkflowSchema } from "../../src/engine/workflow-schema.js";
 import { WorkflowEditor } from "../../src/ui/editor/WorkflowEditor.js";
-import { BoundPanel, StepsPanel } from "../../src/ui/editor/bound-panels.js";
+import { BoundPanel, StepContext, StepsPanel } from "../../src/ui/editor/bound-panels.js";
 import { TransitionPanel } from "../../src/ui/editor/panels.js";
 import { ModeToggle } from "../../src/ui/mode-toggle.js";
 
@@ -207,6 +207,11 @@ async function builderMode() {
     bound: await screen(createElement(BoundPanel, { workflow, boundId: "shared", onChange: () => {} }), async (page) =>
       page.read(),
     ),
+    // A Step in no bound, joined to one.
+    joinable: await screen(
+      createElement(StepContext, { workflow, stepId: "third", onChange: () => {} }),
+      async (page) => page.read(),
+    ),
     workflow: await screen(editor(true), async (page) => {
       await page.click("Details");
       page.read(panel("Details"));
@@ -229,7 +234,7 @@ const SECTIONS: Record<string, Part[]> = {
   "Step settings": ["step"],
   "Skill settings": ["skill"],
   "Transition settings": ["transition", "step"],
-  "Context Bounds": ["bound", "steps", "step", "canvas"],
+  "Context Bounds": ["bound", "joinable", "steps", "step", "canvas"],
   "Workflow settings": ["workflow"],
   "Only in the YAML file": ["inventory", "step", "workflow"],
   "Designing a Workflow": ["canvas", "inventory", "step", "transition", "workflow"],

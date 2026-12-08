@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import { parseWorkflow } from "../../src/engine/workflows.js";
 import type { Workflow } from "../../src/engine/workflow-schema.js";
 import {
+  addStepToBound,
   deleteBound,
   deleteSteps,
   deleteTransitions,
+  joinableBounds,
+  joinableSteps,
   removeStepFromBound,
   renameBound,
   shareContext,
@@ -130,5 +133,29 @@ describe("Transitions entering a bound", () => {
     expect(startsFreshContext(wf, { from: "a", to: "b" })).toBe(true);
     expect(startsFreshContext(wf, { from: "b", to: "c" })).toBe(false);
     expect(startsFreshContext(wf, { from: "c", to: "d" })).toBe(false);
+  });
+});
+
+describe("adding a Step to a bound", () => {
+  const shared = () => shareContext(chain(), ["b", "c"]);
+
+  it("offers the Steps a Transition joins to the bound, whichever way it points", () => {
+    expect(joinableSteps(shared(), "bound-1")).toEqual(["a", "d", "x"]);
+    expect(joinableBounds(shared(), "a").map((b) => b.id)).toEqual(["bound-1"]);
+  });
+
+  it("offers none to a Step that is already in a bound or joined to none", () => {
+    expect(joinableBounds(shared(), "b")).toEqual([]);
+    expect(joinableBounds(shared(), "e")).toEqual([]);
+  });
+
+  it("adds the Step in Step order and keeps the bound's name", () => {
+    const wf = addStepToBound(renameBound(shared(), "bound-1", "Plan"), "bound-1", "a");
+    expect(bound(wf)).toEqual([{ id: "bound-1", name: "Plan", steps: ["a", "b", "c"] }]);
+  });
+
+  it("changes nothing for a Step that can't join", () => {
+    const wf = shared();
+    expect(addStepToBound(wf, "bound-1", "e")).toBe(wf);
   });
 });

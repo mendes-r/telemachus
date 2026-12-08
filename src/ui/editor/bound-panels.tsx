@@ -1,7 +1,10 @@
 import type { Workflow } from "../../engine/workflow-schema.js";
 import {
+  addStepToBound,
   boundOf,
   deleteBound,
+  joinableBounds,
+  joinableSteps,
   removeStepFromBound,
   renameBound,
   shareContext,
@@ -61,7 +64,21 @@ export function StepContext({
           </button>
         </p>
       ) : (
-        <p>Not in a Context Bound. Select two or more joined Steps on the canvas to share a context.</p>
+        <>
+          <p>Not in a Context Bound. Select two or more joined Steps on the canvas to share a context.</p>
+          {joinableBounds(workflow, stepId).map((b) => (
+            <p key={b.id}>
+              <button
+                type="button"
+                aria-label={`Add to Context Bound ${b.name || b.id}`}
+                onClick={() => onChange(addStepToBound(workflow, b.id, stepId))}
+              >
+                Add to Context Bound
+              </button>{" "}
+              <strong>{b.name || b.id}</strong>
+            </p>
+          ))}
+        </>
       )}
     </fieldset>
   );
@@ -71,6 +88,7 @@ export function StepContext({
 export function BoundPanel({ workflow, boundId, onChange }: Props & { boundId: string }) {
   const bound = workflow.contextBounds?.find((b) => b.id === boundId);
   if (!bound) return null;
+  const joinable = joinableSteps(workflow, boundId);
   return (
     <fieldset aria-label="Context Bound settings">
       <legend>Context Bound {bound.name || bound.id}</legend>
@@ -81,6 +99,23 @@ export function BoundPanel({ workflow, boundId, onChange }: Props & { boundId: s
         </label>
       </p>
       <p>Steps: {bound.steps.join(", ")}</p>
+      {joinable.length > 0 ? (
+        <p>
+          <label>
+            Add Step{" "}
+            <select value="" onChange={(e) => onChange(addStepToBound(workflow, boundId, e.target.value))}>
+              <option value="">Choose a Step</option>
+              {joinable.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+          </label>
+        </p>
+      ) : (
+        <p>To add a Step, first join it to one of these by a Transition.</p>
+      )}
       <p>
         <button type="button" onClick={() => onChange(deleteBound(workflow, boundId))}>
           Delete Context Bound
