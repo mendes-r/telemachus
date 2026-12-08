@@ -19,6 +19,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/style.css";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { decidingField, transitionsFrom } from "../../engine/output-fields.js";
 import { workflowWarnings, type WorkflowProblem } from "../../engine/validation.js";
 import type { TransitionRef, Workflow } from "../../engine/workflow-schema.js";
 import { BoundWarnings } from "./bound-warnings.js";
@@ -289,6 +290,13 @@ export const withLayout = (wf: Workflow, layout: Workflow["layout"]): Workflow =
 
 export const edgeId = (from: string, to: string) => `${from}->${to}`;
 
+/** On a Transition out of a branching Step: the value that takes it. */
+function routeLabel(wf: Workflow, t: Workflow["transitions"][number]): string {
+  const source = wf.steps.find((s) => s.id === t.from);
+  const field = source && transitionsFrom(wf, t.from).length > 1 ? decidingField(source) : undefined;
+  return field ? `${field.name}: ${t.when?.join(", ") || "no value yet"}` : "";
+}
+
 export interface CanvasProps {
   workflow: Workflow;
   problems?: WorkflowProblem[];
@@ -408,7 +416,8 @@ export function WorkflowCanvas(props: CanvasProps) {
     const issues = problems.filter((p) => p.transition?.from === t.from && p.transition.to === t.to);
     const lines = [
       startsFreshContext(workflow, t) ? "Starts a fresh context" : "",
-      t.guard ? `Guard: ${t.guard.type === "operator-approval" ? "Operator approval" : "Output schema"}` : "",
+      routeLabel(workflow, t),
+      t.guard ? "Needs approval" : "",
     ].filter(Boolean);
     return {
       id,

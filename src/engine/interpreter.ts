@@ -14,6 +14,7 @@ import { isSpanContextValid, type Span } from "@opentelemetry/api";
 import type { Cost, Usage } from "./provider-catalog.js";
 import { createFileTools } from "./file-tools.js";
 import { createShellTool } from "./shell-tool.js";
+import { objectSchema, routeFor } from "./output-fields.js";
 import type { KeptSessions } from "./kept-sessions.js";
 import {
   ContextOverflowError,
@@ -79,8 +80,6 @@ export interface StepContext {
   cwd: string;
   /** The Workflow's Turn limit. */
   maxTurns: Workflow["maxTurns"];
-  /** Targets of the Step's outgoing Transitions when there is more than one; `next` must be one of them. */
-  branches?: string[];
   /** Present only for a Step that may ask: the attempt's `ask_operator` tool. */
   questions?: AttemptQuestions;
 }
@@ -115,33 +114,22 @@ export interface InterpreterDeps {
   kept?: KeptSessions;
 }
 
-/** Validation errors of a JSON Output against the schema its Step declares; empty when valid. */
+/** How a structured Output differs from the fields its Step declares; empty when it matches. */
 export function validateOutput(step: Step, output: string): string[] {
-  if (step.output.type !== "json") return [];
+  if (step.output.fields.length === 0) return [];
   let value: unknown;
   try {
     value = JSON.parse(output);
   } catch {
     return ["Output is not valid JSON"];
   }
-  const result = z.fromJSONSchema(step.output.schema as Parameters<typeof z.fromJSONSchema>[0]).safeParse(value);
+  const schema = objectSchema(step.output.fields) as Parameters<typeof z.fromJSONSchema>[0];
+  const result = z.fromJSONSchema(schema).safeParse(value);
   if (result.success) return [];
   return result.error.issues.map((i) => `${i.path.length ? i.path.join(".") : "(root)"}: ${i.message}`);
 }
 
 const EXTRACT_TOOL = "extract";
-
-/** The schema a JSON-output Step's Output must match; with several outgoing Transitions it also requires `next`. */
-function outputSchema(step: Step, branches?: string[]) {
-  if (step.output.type !== "json") return undefined;
-  const base = step.output.schema as { properties?: Record<string, unknown>; required?: string[] };
-  if (!branches) return step.output.schema;
-  return {
-    ...base,
-    properties: { ...base.properties, next: { type: "string", enum: branches } },
-    required: [...new Set([...(base.required ?? []), "next"])],
-  };
-}
 
 /** The subscription limit that interrupted a Step. */
 export interface LimitHit {
@@ -252,7 +240,7 @@ export async function runStep(
     );
   else if (ctx.feedback)
     opening.push(
-      (feedbackMessage = `Your previous Output failed validation against this Step's Output schema:\n${ctx.feedback.errors.map((e) => `- ${e}`).join("\n")}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a corrected Output.`),
+      (feedbackMessage = `Your previous Output did not match the Output this Step declares:\n${ctx.feedback.errors.map((e) => `- ${e}`).join("\n")}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a corrected Output.`),
     );
 
   const traced = <T>(name: string, id: string | undefined, fn: (span?: Span) => Promise<T>) =>
@@ -310,14 +298,14 @@ export async function runStep(
     },
   };
 
-  // A JSON-output Step answers by calling `extract`, a tool whose arguments are the Output schema,
+  // A Step with Output fields answers by calling `extract`, a tool whose arguments are those fields,
   // so it can use its declared tools first and its real token usage is reported like any other Step's.
   const extractTool: TurnTool | undefined =
-    step.output.type === "json"
+    step.output.fields.length > 0
       ? {
           name: EXTRACT_TOOL,
           description: "Submit this Step's final Output. Call it once, when you are done.",
-          inputSchema: outputSchema(step, ctx.branches) as Record<string, unknown>,
+          inputSchema: objectSchema(step.output.fields),
           endsStep: true,
           async run(args) {
             const output = JSON.stringify(args, null, 2);
@@ -492,12 +480,10 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
   });
   const graph = new StateGraph(State);
   const targets = (id: string) => workflow.transitions.filter((t) => t.from === id).map((t) => t.to);
-  const guarded = new Set(workflow.transitions.filter((t) => t.guard?.type === "output-schema").map((t) => t.from));
   const approvals = workflow.transitions.filter((t) => t.guard?.type === "operator-approval");
-  const needsApproval = (from: string) => approvals.some((t) => t.from === from);
   const sources = (id: string) => workflow.transitions.filter((t) => t.to === id).map((t) => t.from);
   workflow.steps.forEach((step, i) => {
-    const branches = targets(step.id).length > 1 ? targets(step.id) : undefined;
+    const branches = targets(step.id).length > 1;
     graph.addNode(step.id, async (state: typeof State.State) => {
       const attempt = (state.attempts[step.id] ?? 0) + 1;
       // An attempt the subscription limit interrupted is run again, not counted, and its Step already started.
@@ -561,7 +547,6 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             signal: deps.signal,
             cwd: deps.worktreeDir,
             maxTurns: workflow.maxTurns,
-            ...(branches ? { branches } : {}),
             ...(bound
               ? {
                   contextBound: {
@@ -645,18 +630,11 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           answers: { [step.id]: answers },
         };
       }
-      const errors = guarded.has(step.id) ? validateOutput(step, output) : [];
-      // A Step with several outgoing Transitions must name one of them; a bad `next` is retried like a failed Guard.
-      if (branches) {
-        let chosen: unknown;
-        try {
-          chosen = (JSON.parse(output) as { next?: unknown }).next;
-        } catch {}
-        if (typeof chosen !== "string" || !branches.includes(chosen))
-          errors.push(
-            `"next" must be one of ${branches.map((b) => `"${b}"`).join(", ")}, but was ${JSON.stringify(chosen)}`,
-          );
-      }
+      const errors = validateOutput(step, output);
+      // A branching Step's deciding value picks the Transition. One that takes none is retried like any mismatch.
+      const chosen = branches ? routeFor(workflow, step, output) : undefined;
+      if (branches && chosen === undefined && errors.length === 0)
+        errors.push(`"${step.decidedBy}" has a value that takes no Transition`);
       if (errors.length === 0) {
         deps.emit({ type: "step-output", step: step.id, output });
         measure();
@@ -666,7 +644,8 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           if (result.sessionHandle) await kept.keep(bound.id, host, spec, result.sessionHandle, taken);
           else await kept.drop(host, taken);
         }
-        const keep = needsApproval(step.id);
+        const target = chosen ?? targets(step.id)[0];
+        const keep = approvals.some((t) => t.from === step.id && t.to === target);
         return {
           outputs: { [step.id]: output },
           // A loop can bring the Run back here, so the next visit starts with fresh attempts and totals.
@@ -689,7 +668,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
               }
             : {}),
           previous: step.id,
-          next: branches ? (JSON.parse(output) as { next: string }).next : undefined,
+          next: chosen,
           feedback: { [step.id]: null },
           // An approval rejection can still bring the Run back into this visit, so its answers stay until approval.
           answers: { [step.id]: keep ? answers : [] },

@@ -158,13 +158,13 @@ describe("what stays in Telemachus on a subscription Provider", () => {
     const [first, retry, branch] = host.sessions;
     expect(first.request.tools).toMatchObject([{ name: "extract", endsStep: true }]);
     expect(first.sent).toEqual([[], ["Submit your final Output by calling the extract tool."]]);
-    expect(retry.sent[0].join()).toContain("failed validation");
+    expect(retry.sent[0].join()).toContain("did not match");
     expect(branch.sent[0].join()).toContain('Output of Step "a"');
   });
 
   it("runs no more tools once extract has ended the Step", async () => {
     const { host, engine } = await open(
-      step("    files: { write: true }\n    output: { type: json, schema: { type: object } }\n"),
+      step("    files: { write: true }\n    output: { fields: [{ name: n, type: number, required: false }] }\n"),
       [],
     );
     const results: unknown[] = [];

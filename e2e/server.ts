@@ -59,7 +59,7 @@ steps:
 transitions:
   - { from: draft, to: publish, guard: { type: operator-approval } }
 `,
-  // Its model answers with an Output that breaks the schema, and the Step pauses the Run when it runs out of attempts.
+  // Its model answers with an Output that does not match its fields, and the Step pauses the Run when it runs out of attempts.
   ".telemachus/workflows/stuck.yaml": `
 name: Stuck
 maxAttempts: 1
@@ -67,10 +67,10 @@ steps:
   - id: a
     instruction: Extract.
     model: { name: m-stuck }
-    output: { type: json, schema: { type: object, properties: { title: { type: string } }, required: [title] } }
+    output: { fields: [{ name: title, type: text }] }
   - { id: b, instruction: Use it., model: { name: m } }
 transitions:
-  - { from: a, to: b, guard: { type: output-schema } }
+  - { from: a, to: b }
 `,
   // Its Step asks the Operator a question and waits for the answer.
   ".telemachus/workflows/asking.yaml": `

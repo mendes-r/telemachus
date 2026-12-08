@@ -1,16 +1,17 @@
 import type { McpServerResource } from "./mcp.js";
 import { connectedPieces, modelChanged } from "./bound-shape.js";
-import { type Workflow } from "./workflow-schema.js";
+import { decidingField, decidingValues, FIELD_NAME, transitionsFrom } from "./output-fields.js";
+import { type ItemField, type OutputField, type Step, type Workflow } from "./workflow-schema.js";
 
 export type ProblemRule =
   | "duplicate-step"
   | "missing-instruction"
   | "unknown-step"
   | "duplicate-transition"
-  | "guard-without-schema"
+  | "invalid-field"
   | "unreachable-step"
   | "loop-without-exit"
-  | "branch-without-next"
+  | "undecided-branch"
   | "invalid-input"
   | "unknown-skill"
   | "unknown-mcp-server"
@@ -56,6 +57,74 @@ export interface ValidationInventory {
 
 const INPUT_NAME = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 
+/** What is wrong with the names and options of a Step's Output fields. */
+function fieldProblems(step: Step): string[] {
+  const problems: string[] = [];
+  const check = (fields: (OutputField | ItemField)[], inside: string) => {
+    const seen = new Set<string>();
+    for (const field of fields) {
+      const label = `Step "${step.id}": Output field "${inside}${field.name}"`;
+      if (field.name === "") problems.push(`Step "${step.id}" has an Output field with no name`);
+      else if (!FIELD_NAME.test(field.name))
+        problems.push(`${label} must start with a letter or underscore and use only letters, digits, "_" and "-"`);
+      else if (seen.has(field.name)) problems.push(`${label} is declared twice`);
+      seen.add(field.name);
+      if (field.type === "choice") {
+        const options = field.options ?? [];
+        if (options.length === 0) problems.push(`${label} is a choice with no options`);
+        else if (options.includes("")) problems.push(`${label} has an empty option`);
+        else if (new Set(options).size < options.length) problems.push(`${label} lists an option twice`);
+      }
+      if ("fields" in field && field.type === "list" && field.fields) check(field.fields, `${field.name}.`);
+    }
+  };
+  check(step.output.fields, "");
+  return problems;
+}
+
+/** A Step with several Transitions needs a field that picks one, with every value leading to exactly one. */
+function branchProblems(wf: Workflow, step: Step): WorkflowProblem[] {
+  const rule = "undecided-branch";
+  const field = decidingField(step);
+  if (!field)
+    return [
+      {
+        rule,
+        step: step.id,
+        message: `Step "${step.id}" has several outgoing Transitions: choose the Choice or Yes/no field that decides which is taken`,
+      },
+    ];
+  const problems: WorkflowProblem[] = [];
+  const values = decidingValues(field);
+  const out = transitionsFrom(wf, step.id);
+  for (const value of values) {
+    const taking = out.filter((t) => t.when?.includes(value)).length;
+    if (taking !== 1)
+      problems.push({
+        rule,
+        step: step.id,
+        message: `Step "${step.id}": ${taking === 0 ? "no Transition is" : "more than one Transition is"} taken when ${field.name} is "${value}"`,
+      });
+  }
+  for (const t of out) {
+    const transition = { from: t.from, to: t.to };
+    const unknown = t.when?.find((v) => !values.includes(v));
+    if (unknown !== undefined)
+      problems.push({
+        rule,
+        transition,
+        message: `Transition ${t.from} -> ${t.to} names "${unknown}", which ${field.name} can't be`,
+      });
+    else if (!t.when?.length)
+      problems.push({
+        rule,
+        transition,
+        message: `Transition ${t.from} -> ${t.to} is never taken: give it a value of ${field.name}`,
+      });
+  }
+  return problems;
+}
+
 /** Checks everything about a Workflow that can be known before it runs. Pure: never starts anything. */
 export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory): WorkflowProblem[] {
   const problems: WorkflowProblem[] = [];
@@ -96,13 +165,6 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
           transition,
           message: `Unknown step "${t[side]}" in Transition ${t.from} -> ${t.to}`,
         });
-    const source = wf.steps.find((s) => s.id === t.from);
-    if (t.guard?.type === "output-schema" && source && source.output.type !== "json")
-      add({
-        rule: "guard-without-schema",
-        transition,
-        message: `Step "${t.from}" must declare a json Output schema for an output-schema Guard (Transition ${t.from} -> ${t.to})`,
-      });
     const targets = out.get(t.from) ?? [];
     if (targets.includes(t.to))
       add({ rule: "duplicate-transition", transition, message: `Duplicate Transition from "${t.from}" to "${t.to}"` });
@@ -135,18 +197,8 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
         step: step.id,
         message: `Step "${step.id}" is in a loop with no exit: no path leads to a Step that ends the Run`,
       });
-    if ((out.get(step.id) ?? []).length > 1) {
-      const props =
-        step.output.type === "json"
-          ? (step.output.schema as { properties?: Record<string, unknown> }).properties
-          : undefined;
-      if (!props || !("next" in props))
-        add({
-          rule: "branch-without-next",
-          step: step.id,
-          message: `Step "${step.id}" has several outgoing Transitions, so its Output must be JSON whose schema includes "next"`,
-        });
-    }
+    for (const message of fieldProblems(step)) add({ rule: "invalid-field", step: step.id, message });
+    if ((out.get(step.id) ?? []).length > 1) for (const p of branchProblems(wf, step)) add(p);
   }
 
   const claimed = new Map<string, string>();

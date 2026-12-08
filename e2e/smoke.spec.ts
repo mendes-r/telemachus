@@ -245,23 +245,38 @@ test("a Workflow's Turn limit and attempts can be cleared, retyped and saved to 
   await expect(turns).toHaveValue("25");
 });
 
-test("each Step shows its own JSON schema, not the one last typed for another", async ({ page }) => {
+test("Output fields are built in Details, and one of them decides the next Step", async ({ page }) => {
   await page.goto("/");
-  await page.getByLabel("New Workflow name").fill("Schemas");
+  await page.getByLabel("New Workflow name").fill("Fields");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await page.getByRole("button", { name: "Inventory" }).click();
   await page.getByRole("button", { name: "New Step" }).click();
 
   await page.getByTestId("step-step-1").click();
-  await page.getByLabel("Output type").selectOption("json");
-  await page.getByRole("textbox", { name: "JSON schema" }).fill('{"type":"object","title":"First"}');
+  const output = page.getByRole("region", { name: "Output", exact: true });
+  await expect(output).toContainText("Free text");
+  await output.getByRole("button", { name: "Add field" }).click();
+  // The new field opens with its name selected, so typing replaces it.
+  await expect(output.getByLabel("Name")).toBeFocused();
+  await page.keyboard.type("verdict");
+  await output.getByLabel("Type").selectOption("choice");
+  await expect(output.getByRole("alert")).toContainText("Add at least one option");
+  await output.getByRole("button", { name: "Add option" }).click();
+  await page.keyboard.type("pass");
+  await output.getByRole("button", { name: "Add option" }).click();
+  await page.keyboard.type("revise");
 
+  // A second Step has fields of its own.
   await page.getByTestId("step-step-2").click();
-  await page.getByLabel("Output type").selectOption("json");
-  await expect(page.getByRole("textbox", { name: "JSON schema" })).not.toHaveValue(/First/);
-
+  await expect(output).toContainText("Free text");
   await page.getByTestId("step-step-1").click();
-  await expect(page.getByRole("textbox", { name: "JSON schema" })).toHaveValue(/First/);
+  await expect(output.getByRole("button", { name: /verdict/ })).toBeVisible();
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  const file = readFileSync(join(workspaceDir(), ".telemachus/workflows/fields.yaml"), "utf8");
+  expect(file).toContain("name: verdict");
+  expect(file).toContain("- revise");
 });
 
 test("a Run paused because a Step ran out of attempts has nothing to approve, and can be resumed or cancelled", async ({

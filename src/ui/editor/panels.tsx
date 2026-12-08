@@ -1,10 +1,12 @@
 import { useState } from "react";
 import type { Inventory } from "../../engine/index.js";
+import { decidingField, decidingValues, transitionsFrom } from "../../engine/output-fields.js";
 import { workflowWarnings } from "../../engine/validation.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
 import { StepContext } from "./bound-panels.js";
 import * as form from "./form-state.js";
 import { ModelFields } from "./model-fields.js";
+import { NextStepSection, OutputSection } from "./output-fields.js";
 import { mcpToolOptions, skillOptions } from "./pickers.js";
 
 type Props = { workflow: Workflow; inventory: Inventory | null; onChange: (next: Workflow) => void };
@@ -75,12 +77,9 @@ export function StepPanel({
   // What is typed in a field belongs to the Step it was typed for. Not keyed by Step: a rename moves the selection to
   // the new id, and remounting then would drop focus from the field being typed in.
   const [idEdit, setIdEdit] = useState<{ for: string; text: string } | null>(null);
-  const [schemaEdit, setSchemaEdit] = useState<{ for: string; text: string; error: string } | null>(null);
   if (!step) return null;
   const idText = idEdit?.for === step.id ? idEdit.text : step.id;
   const idProblem = form.stepIdProblem(workflow, step.id, idText);
-  const schemaText = schemaEdit?.for === step.id ? schemaEdit.text : null;
-  const schemaError = schemaEdit?.for === step.id ? schemaEdit.error : "";
   const skills = inventory ? skillOptions(inventory) : [];
   const tools = inventory ? mcpToolOptions(inventory) : [];
   const patch = (p: Partial<typeof step>) => onChange(form.patchStep(workflow, step.id, p));
@@ -91,9 +90,6 @@ export function StepPanel({
       .map((name) => ({ name, kind: "available" as const })),
   ];
   const hasTools = step.mcpTools.length > 0 || !!step.files || !!step.shell;
-  const jsonText =
-    schemaText ??
-    (step.output.type === "json" ? JSON.stringify(step.output.schema, null, 2) : '{\n  "type": "object"\n}');
 
   return (
     <fieldset aria-label="Step settings" className="panel-subject">
@@ -224,50 +220,14 @@ export function StepPanel({
         )}
       </section>
 
-      <fieldset aria-label="Output">
-        <legend>Output</legend>
-        <label>
-          Output type{" "}
-          <select
-            value={step.output.type}
-            onChange={(e) => {
-              if (e.target.value === "text") patch({ output: { type: "text" } });
-              else {
-                const r = form.parseJsonSchemaText(jsonText);
-                patch({ output: { type: "json", schema: r.ok ? r.schema : { type: "object" } } });
-              }
-            }}
-          >
-            <option value="text">text</option>
-            <option value="json">JSON schema</option>
-          </select>
-        </label>
-        {step.output.type === "json" && (
-          <p>
-            <label>
-              JSON schema
-              <textarea
-                className="code"
-                rows={8}
-                aria-invalid={schemaError !== ""}
-                value={jsonText}
-                onChange={(e) => {
-                  const r = form.parseJsonSchemaText(e.target.value);
-                  setSchemaEdit({ for: step.id, text: e.target.value, error: r.ok ? "" : r.error });
-                  if (r.ok) patch({ output: { type: "json", schema: r.schema } });
-                }}
-              />
-            </label>
-            {schemaError && <span role="alert"> {schemaError}</span>}
-          </p>
-        )}
-      </fieldset>
+      <OutputSection key={`output:${step.id}`} workflow={workflow} stepId={step.id} onChange={onChange} />
+      <NextStepSection workflow={workflow} stepId={step.id} onChange={onChange} />
       <StepContext workflow={workflow} stepId={step.id} onChange={onChange} onNotice={onNotice} />
     </fieldset>
   );
 }
 
-/** Transition panel: Guards. */
+/** Transition panel: which way the Run goes, what must happen first, and what is handed on. */
 export function TransitionPanel({
   workflow,
   from,
@@ -275,27 +235,70 @@ export function TransitionPanel({
   onChange,
 }: Omit<Props, "inventory"> & { from: string; to: string }) {
   const t = workflow.transitions.find((x) => x.from === from && x.to === to);
+  const source = workflow.steps.find((s) => s.id === from);
   if (!t) return null;
+  const out = transitionsFrom(workflow, from);
+  const branches = out.length > 1;
+  const field = source && decidingField(source);
+  const fields = source?.output.fields ?? [];
   return (
     <fieldset aria-label="Transition settings" className="panel-subject">
       <legend>
         Transition {from} to {to}
       </legend>
-      <label>
-        Guard{" "}
-        <select
-          value={t.guard?.type ?? ""}
-          onChange={(e) => {
-            const type = e.target.value as "" | "output-schema" | "operator-approval";
-            onChange(form.setGuard(workflow, from, to, type ? { type } : undefined));
-          }}
-        >
-          <option value="">None</option>
-          <option value="output-schema">Output must match its schema</option>
-          <option value="operator-approval">Operator approval</option>
-        </select>
-      </label>
-      {!t.guard && <p>The Run moves on as soon as the Step completes.</p>}
+      <section aria-label="Taken when" className="step-resources">
+        <h4>Taken when</h4>
+        {!branches ? (
+          <p className="none">Always, once {from} finishes.</p>
+        ) : !field ? (
+          <p className="none">
+            Nothing decides yet. Click the Step {from} and set up Next Step to choose between its {out.length}{" "}
+            Transitions.
+          </p>
+        ) : (
+          <>
+            <p className="none">{field.name} is</p>
+            {decidingValues(field).map((value) => {
+              const other = out.find((x) => x.to !== to && x.when?.includes(value));
+              return (
+                <label key={value} className="field-required">
+                  <input
+                    type="checkbox"
+                    checked={!!t.when?.includes(value)}
+                    onChange={(e) => onChange(form.setRoute(workflow, from, value, e.target.checked ? to : ""))}
+                  />{" "}
+                  {value}
+                  {other && <small> (goes to {other.to})</small>}
+                </label>
+              );
+            })}
+          </>
+        )}
+      </section>
+      <section aria-label="Before it is taken" className="step-resources">
+        <h4>Before it is taken</h4>
+        <label className="field-required">
+          <input
+            type="checkbox"
+            checked={!!t.guard}
+            onChange={(e) =>
+              onChange(form.setGuard(workflow, from, to, e.target.checked ? { type: "operator-approval" } : undefined))
+            }
+          />{" "}
+          Operator approval
+        </label>
+        {t.guard && (
+          <p className="none">
+            If rejected, {from} runs again{branches ? " and may go another way" : ""}.
+          </p>
+        )}
+      </section>
+      <section aria-label="Hands on" className="step-resources">
+        <h4>Hands on</h4>
+        <p className="none">
+          {fields.length ? fields.map((f) => f.name).join(", ") : `Whatever ${from} writes, as free text.`}
+        </p>
+      </section>
     </fieldset>
   );
 }

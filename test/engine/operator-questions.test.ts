@@ -270,7 +270,7 @@ transitions:
     const record = await done;
     expect(record.status).toBe("succeeded");
     const retry = told(host.sessions[1].sent[0]);
-    expect(retry).toContain("failed validation");
+    expect(retry).toContain("did not match");
     expect(retry).toContain("Which version?");
     expect(retry).toContain("2.4.0");
   });

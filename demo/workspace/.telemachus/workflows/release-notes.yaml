@@ -19,20 +19,15 @@ steps:
   - id: review
     instruction: >-
       REVIEW the draft against the release-style skill. Copy the draft you reviewed,
-      unchanged, into your Output. Choose next: "draft" to send it back with
-      feedback, or "publish" if it is ready.
+      unchanged, into your Output. Give your verdict.
     model: { name: demo-reviewer }
     skills: { required: [release-style] }
     output:
-      type: json
-      schema:
-        type: object
-        properties:
-          verdict: { type: string, enum: [pass, revise] }
-          feedback: { type: string }
-          draft: { type: string }
-          next: { type: string, enum: [draft, publish] }
-        required: [verdict, feedback, draft, next]
+      fields:
+        - { name: verdict, type: choice, options: [pass, revise], description: "pass if it is ready to publish" }
+        - { name: feedback, type: text }
+        - { name: draft, type: text }
+    decidedBy: verdict
   - id: publish
     instruction: >-
       PUBLISH the approved draft by writing it to RELEASE_NOTES.md, then reply
@@ -46,6 +41,6 @@ steps:
 transitions:
   - { from: gather, to: draft }
   - { from: draft, to: review }
-  - { from: review, to: draft }
-  - { from: review, to: publish, guard: { type: operator-approval } }
+  - { from: review, to: draft, when: [revise] }
+  - { from: review, to: publish, when: [pass], guard: { type: operator-approval } }
   - { from: publish, to: remember }
