@@ -94,6 +94,7 @@ A Context Bound is a set of connected Steps that share one model context. Builde
 - Removing a Step or a Transition can leave a bound's Steps no longer joined. The bound is then split into its joined pieces, a piece left with one Step is removed, and a message at the bottom says what changed.
 - All Steps of a bound must use the same Provider, or the Workflow has a problem. A Step whose model differs from that of the Step before it in the bound shows a warning on its box and in its settings, because it re-reads the whole context.
 - A Transition into a bound from a Step outside it is labelled "Starts a fresh context": the Step it enters inherits nothing.
+- A long bound can outgrow the model's context window. Claude Code and Copilot compact their own context, and the Run panel notes each compaction because the model may have lost detail. An API Provider can't compact, so the Run fails and says which bound and Step outgrew the model; split the bound or use a model with a larger window.
 
 ## Workflow settings
 

@@ -101,6 +101,12 @@ export interface SessionRequest {
   reasoning(delta: string): void;
   /** Tokens spent since the last report. Added up, and accepted even after the session was told to stop. */
   usage(usage: HostUsage): void;
+  /**
+   * The host compacted the conversation because it outgrew the model's context window: the model now sees a summary
+   * of what came before. Call once per compaction, with the context sizes when the host knows them. Only a host that
+   * compacts its own context does; one that can't throws `ContextOverflowError` instead.
+   */
+  compacted(info: { tokensBefore?: number; tokensAfter?: number }): void;
 }
 
 export interface HostSession {
@@ -166,6 +172,17 @@ export const NOT_RUN: ToolResult = { text: "Not run: this reply submits the Step
 
 /** What a host that needs a non-empty first prompt sends. */
 export const BEGIN_MESSAGE = "Begin.";
+
+/**
+ * Thrown by `send` when the conversation is larger than the model's context window and the host can't compact it.
+ * The engine fails the Run with a reason that names the Context Bound and the Step.
+ */
+export class ContextOverflowError extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = "ContextOverflowError";
+  }
+}
 
 /** Thrown by `startSession` or `send` when the subscription's limit is reached: the Run pauses instead of failing. */
 export class LimitReachedError extends Error {

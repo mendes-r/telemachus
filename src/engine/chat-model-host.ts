@@ -3,7 +3,19 @@ import type { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
 import { tool } from "@langchain/core/tools";
 import { concat } from "@langchain/core/utils/stream";
-import type { HostAdapter, TranscriptMessage } from "./host.js";
+import { ContextOverflowError, type HostAdapter, type TranscriptMessage } from "./host.js";
+
+/** Whether an API's error says the request was larger than the model's context window, as the common APIs word it. */
+const overflows = (e: unknown): boolean => {
+  const { code, message } = (e ?? {}) as { code?: unknown; message?: unknown };
+  return (
+    code === "context_length_exceeded" ||
+    (typeof message === "string" &&
+      /context[_ ](length|window)|prompt is too long|too many tokens|maximum context|exceeds? the (model's )?(context|token) limit|input is too long/i.test(
+        message,
+      ))
+  );
+};
 
 const textOf = (content: unknown): string => {
   if (typeof content === "string") return content;
@@ -98,6 +110,8 @@ export function chatModelHost(model: BaseChatModel, { langSmith = true }: ChatMo
                 text += delta;
                 request.text(delta);
               }
+            } catch (e) {
+              throw overflows(e) ? new ContextOverflowError(e instanceof Error ? e.message : String(e)) : e;
             } finally {
               request.usage({
                 inputTokens: reply?.usage_metadata?.input_tokens ?? 0,

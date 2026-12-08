@@ -40,6 +40,13 @@ describe("runFeed", () => {
     expect(sections[1]!.items).toEqual([{ kind: "reply", text: "B-TEXT" }]);
   });
 
+  it("shows each compaction in the Step's section", () => {
+    const [section] = feed([started("a"), { type: "compacted", step: "a", tokensBefore: 190000, tokensAfter: 12000 }]);
+    expect(section!.items).toEqual([
+      { kind: "note", text: "The Provider compacted the context (190k to 12k tokens): the model may have lost detail" },
+    ]);
+  });
+
   it("keeps a failed or cancelled Step open", () => {
     const [section] = feed([started("a"), { type: "run-finished", status: "cancelled" }]);
     expect(section.open).toBe(true);

@@ -28,6 +28,8 @@ export type RunEvent =
   | { type: "step-started"; step: string; continues?: string }
   /** A Turn of the Step's current attempt has started; `turn` counts from 1. */
   | { type: "turn"; step: string; turn: number }
+  /** The Provider compacted the Step's context because it outgrew the model: the model may have lost detail. */
+  | { type: "compacted"; step: string; tokensBefore?: number; tokensAfter?: number }
   | { type: "skill-loaded"; step: string; skill: string; how: "required" | "on-demand" }
   | { type: "skill-refused"; step: string; skill: string }
   | { type: "activity"; step: string; text: string }

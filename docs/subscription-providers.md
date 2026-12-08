@@ -76,6 +76,7 @@ Inside a **Context Bound**, when a Step uses the same Provider and model as the 
 - Only a Step that a later Step of its bound may continue asks its host to keep the session (Claude Code: `persistSession`, then `resume`; Copilot: not deleted on close, then `resumeSession`). Every other Step, and the bound's last Step, still uses a session that isn't persisted and is deleted on close (ADR 0006).
 - A kept session is deleted when the bound's last Step closes, when a Step can't continue it (model change, a rejected Output, a Step entered from outside the bound), and when the Run finishes, fails, is cancelled or pauses. A Run resumed after a pause replays, because the sessions went with the pause. A session left by a crash or a closed engine is not tracked.
 - A model change has the same effect as before: it replays and re-reads the whole context.
+- A long bound can outgrow the model's context window. Claude Code (`compact_boundary`) and Copilot (`session.compaction_complete`, when it succeeds) compact their own context and report it through `SessionRequest.compacted`; the engine records a `compacted` event against the Step, the Run panel shows it, and the context size stored for the bound's next Step is the size after compaction. An API Provider can't compact: its host throws `ContextOverflowError` when the API says the request is too large, and the Run fails with a reason naming the bound and the Step.
 
 To confirm against the real services (only fakes have run; the opt-in smoke tests were not run):
 

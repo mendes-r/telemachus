@@ -1,4 +1,5 @@
 import type { QuestionOutcome } from "../engine/index.js";
+import { compact } from "./format.js";
 import { visitLabel, type RunModel } from "./run-model.js";
 
 export type CallType = "skill" | "tool" | "mcp";
@@ -78,7 +79,13 @@ export function runFeed(model: RunModel): FeedSection[] {
     if (e.type === "turn") replying.delete(section);
     else if (e.type === "skill-loaded") items.push(callItem("skill", e.skill, false));
     else if (e.type === "skill-refused") items.push(callItem("skill", e.skill, true));
-    else if (e.type === "tool-call") {
+    else if (e.type === "compacted") {
+      const sizes =
+        e.tokensBefore !== undefined && e.tokensAfter !== undefined
+          ? ` (${compact(e.tokensBefore)} to ${compact(e.tokensAfter)} tokens)`
+          : "";
+      items.push({ kind: "note", text: `The Provider compacted the context${sizes}: the model may have lost detail` });
+    } else if (e.type === "tool-call") {
       // An MCP tool is offered to the model as `server__tool`.
       const mcp = e.tool.includes("__");
       items.push(callItem(mcp ? "mcp" : "tool", e.tool.replace("__", "/"), !!(e.failed || e.refused)));

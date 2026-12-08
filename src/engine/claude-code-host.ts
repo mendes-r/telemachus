@@ -286,6 +286,12 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
             calls.map((c) => ({ id: c.callId, name: c.name, args: c.args })),
           );
           if (calls.length > 0) request.replyCalls(id, calls);
+        } else if (message.type === "system" && message.subtype === "compact_boundary") {
+          const { pre_tokens, post_tokens } = message.compact_metadata;
+          request.compacted({
+            tokensBefore: pre_tokens,
+            ...(post_tokens !== undefined ? { tokensAfter: post_tokens } : {}),
+          });
         } else if (message.type === "rate_limit_event") {
           // The rejected window is the one to wait for; later events may describe other windows.
           if (message.rate_limit_info.status === "rejected" || limit?.status !== "rejected")

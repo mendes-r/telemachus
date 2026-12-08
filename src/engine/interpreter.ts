@@ -15,7 +15,7 @@ import type { Cost, Usage } from "./provider-catalog.js";
 import { createFileTools } from "./file-tools.js";
 import { createShellTool } from "./shell-tool.js";
 import type { KeptSessions } from "./kept-sessions.js";
-import type { HostAdapter, HostUsage, ToolResult, TranscriptMessage } from "./host.js";
+import { ContextOverflowError, type HostAdapter, type HostUsage, type ToolResult, type TranscriptMessage } from "./host.js";
 import { runTurns, type TurnTool } from "./turn-loop.js";
 import {
   ASKING_PARAGRAPH,
@@ -351,7 +351,10 @@ export async function runStep(
         if (ctx.trace) setTurns(ctx.trace.span, event.turn);
       } else if (event.type === "text") emit({ type: "activity", step: step.id, text: event.delta });
       else if (event.type === "reasoning") emit({ type: "reasoning", step: step.id, text: event.delta });
-      else
+      else if (event.type === "compacted") {
+        const { type, ...sizes } = event;
+        emit({ type, step: step.id, ...sizes });
+      } else
         emit({
           type: "tool-call",
           step: step.id,
@@ -551,9 +554,16 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         );
         setUsage(span, result.usage);
       } catch (e) {
-        fail(span, e);
+        // A Provider that can't compact has nothing to do but stop: say which bound and Step outgrew the model.
+        const error =
+          e instanceof ContextOverflowError
+            ? new Error(
+                `${bound ? `Context Bound "${bound.id}"` : "The context"} outgrew the context window of ${step.model.name} at Step "${step.id}", and ${step.model.provider} can't compact it: ${e.message}`,
+              )
+            : e;
+        fail(span, error);
         await kept?.drop(host, taken);
-        throw e;
+        throw error;
       } finally {
         span.end();
       }

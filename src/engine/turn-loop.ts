@@ -27,7 +27,8 @@ export type TurnEvent =
   | { type: "text"; delta: string }
   /** An empty `delta` says the reasoning is over. */
   | { type: "reasoning"; delta: string }
-  | { type: "refused"; tool: string; args: unknown; result: string };
+  | { type: "refused"; tool: string; args: unknown; result: string }
+  | { type: "compacted"; tokensBefore?: number; tokensAfter?: number };
 
 export interface TurnsRequest {
   host: HostAdapter;
@@ -189,6 +190,15 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
       if (!delta) return;
       reasoning = true;
       emit?.({ type: "reasoning", delta });
+    },
+    compacted({ tokensBefore, tokensAfter }) {
+      // The conversation is now smaller than the last model call said, which a later Step inherits.
+      if (tokensAfter !== undefined) contextTokens = tokensAfter;
+      emit?.({
+        type: "compacted",
+        ...(tokensBefore !== undefined ? { tokensBefore } : {}),
+        ...(tokensAfter !== undefined ? { tokensAfter } : {}),
+      });
     },
     usage(spent) {
       usage.estimatedCostUsd += spent.estimatedCostUsd ?? 0;

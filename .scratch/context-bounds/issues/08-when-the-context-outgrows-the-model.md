@@ -4,9 +4,9 @@
 
 **Blocked by:** 05 (Subscription Providers and model rules), 07 (Run mode and measurement)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Hosts report compaction as an event, and the engine records it in the Run record against the Step.
-- [ ] The Run panel shows each compaction.
-- [ ] Through the engine: a context overflow on a Provider that can't compact fails the Run with a reason naming the bound and the Step.
-- [ ] `npm run check` passes.
+- [x] Hosts report compaction as an event, and the engine records it in the Run record against the Step.
+- [x] The Run panel shows each compaction.
+- [x] Through the engine: a context overflow on a Provider that can't compact fails the Run with a reason naming the bound and the Step.
+- [x] `npm run check` passes.

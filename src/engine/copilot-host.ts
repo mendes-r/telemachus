@@ -320,6 +320,15 @@ function send(
           }
           break;
         }
+        case "session.compaction_complete": {
+          const { success, preCompactionTokens, postCompactionTokens } = event.data;
+          if (!success) break;
+          request.compacted({
+            ...(preCompactionTokens !== undefined ? { tokensBefore: preCompactionTokens } : {}),
+            ...(postCompactionTokens !== undefined ? { tokensAfter: postCompactionTokens } : {}),
+          });
+          break;
+        }
         case "session.error": {
           const { errorType, message } = event.data;
           const limited = errorType === "rate_limit" || errorType === "quota";
