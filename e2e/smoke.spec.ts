@@ -716,6 +716,7 @@ test("the Run panel follows a Run, collapses finished Steps, hides until needed,
 
   await panel.getByRole("button", { name: "Hide Run panel" }).click();
   await expect(panel.getByText("Which tone?")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Show Run panel" })).toHaveText("Steps");
   await panel.getByRole("button", { name: "Show Run panel" }).click();
   await panel.getByLabel("Answer").fill("Plain");
   await panel.getByLabel("Answer").press("Enter");

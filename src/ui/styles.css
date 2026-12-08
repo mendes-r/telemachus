@@ -1255,6 +1255,10 @@ input[type="radio"] {
   font-weight: 700;
   border: 0;
   border-bottom: 1px solid var(--frame-muted);
+  background: transparent;
+}
+.side-panel .feed-step:hover {
+  background: var(--frame-muted);
 }
 .feed-body {
   padding: 0 0.5rem;
@@ -1523,10 +1527,9 @@ input[type="radio"] {
   display: flex;
   justify-content: center;
   align-items: center;
-}
-.side-panel.hidden > button[aria-label="Show Guide panel"] {
   writing-mode: vertical-rl;
 }
+
 .guide-model {
   flex-shrink: 0;
   max-height: 40%;
@@ -1931,11 +1934,6 @@ button.primary:disabled:hover {
 }
 .side-panel .feed-step[aria-expanded="true"]::before {
   rotate: 135deg;
-}
-.run-panel-waiting .side-panel-actions button {
-  min-height: 28px;
-  padding: 0.2rem 0.75rem;
-  font-size: 13px;
 }
 .run-panel-waiting pre {
   flex-shrink: 0;
