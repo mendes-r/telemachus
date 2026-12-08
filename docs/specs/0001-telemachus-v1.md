@@ -2,7 +2,7 @@
 
 ## Problem Statement
 
-Teams that keep AI Resources in git (AGENTS.md, skills and MCP server configs) describe their workflows in Markdown: "first write a plan, then implement only what the plan says, then review". The model reads those instructions and usually follows them, but nothing makes it. It can skip a stage, act outside its remit, or claim work is done when it isn't. The more a team depends on a workflow, the more costly that non-determinism becomes.
+Teams that keep AI Resources in git (AGENTS.md, skills and MCP server configs) describe their workflows in Markdown: "first write a plan, then implement only what the plan says, then review". The model reads those instructions and usually follows them, but nothing makes it: the model itself decides what happens next. It can skip a stage, act outside its remit, or claim work is done when it isn't. Better instructions don't fix this. As long as a model chooses the next stage, the order is a suggestion, and the more a team depends on a workflow, the more costly that non-determinism becomes.
 
 Earlier attempts to fix this failed on conventions. VS Code, Copilot CLI, Claude Code, Cursor and IntelliJ all store Resources differently, and tools that tried to own or sync every format never caught up. Teams also don't want a tool that takes over their Workspace: the Resources must keep working in their IDEs with or without it.
 
@@ -11,6 +11,8 @@ Finally, there is no way to tell whether a workflow is actually performing: what
 ## Solution
 
 Telemachus is a local web app, started from inside a Workspace, that adds enforced **Workflows** to it without taking ownership of anything already there.
+
+Its core idea: **the graph decides, the model works.** Telemachus, not a model, runs the Workflow graph: it starts each Step, checks its Guards and takes the next Transition. Inside a Step, a model works with only the instruction, skills, tools and files the Step gives it. A Step is not a sub-agent: no model starts, briefs or judges another, and none chooses the next Step. The graph runs on LangGraph, used only as a durable state machine whose checkpoints and interrupts let a Run pause for the Operator, survive a restart and resume where it stopped (ADR 0001).
 
 - It **reads Resources in place**: AGENTS.md, skills and MCP configs from every location the common hosts use. It shows them as one **Inventory** and flags conflicts. It never moves or rewrites them.
 - In **Builder mode**, a **Designer** draws a **Workflow** on a canvas: **Steps** joined by **Transitions**. Each Step declares its instruction, model, **Required Skills** and **Available Skills**, MCP tools, the file paths it may touch, its **Outputs**, and its **Evals**. The Workflow is saved as a declarative file under `.telemachus`, next to the Resources, and is versioned with git like everything else.
@@ -196,7 +198,8 @@ Telemachus is a local web app, started from inside a Workspace, that adds enforc
 
 ## Out of Scope
 
-- Hooks and sub-agents as Resources (planned for later).
+- Hooks as Resources (planned for later).
+- Sub-agents as a mechanism, for good: a Step can't start one, and Telemachus never orchestrates with one. Reading a host's sub-agent definitions as a source for a Step's instruction and tools may come later.
 - Containerised Runs and command Guards (for example "tests pass"). These are on the near-term roadmap, as the sandbox and as what command Guards need.
 - A CLI, and starting Runs from an IDE through a Telemachus MCP server.
 - Parallel Steps and fan-out.

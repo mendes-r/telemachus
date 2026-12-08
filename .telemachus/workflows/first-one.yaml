@@ -1,14 +1,14 @@
 name: Matt Flow
 layout:
   Asker:
-    x: -399.98398393296236
-    y: -62.45373953391632
+    x: -463.98398393296236
+    y: -146.45373953391632
   Implementer:
-    x: -13.537738176523888
-    y: -16.351594251881124
+    x: -107.53773817652389
+    y: -122.35159425188112
   PR:
-    x: 331.90850757991456
-    y: -173.65300973025936
+    x: 226.90850757991456
+    y: -99.65300973025936
 steps:
   - id: Asker
     instruction: >-
@@ -39,9 +39,7 @@ steps:
       available:
         - to-spec
         - to-tickets
-        - retro
         - research
-        - prototype
     maxTurns: unlimited
     onExhausted: pause
   - id: Implementer
