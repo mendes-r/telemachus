@@ -53,7 +53,7 @@ function Question({ step, question, actions }: { step: string; question: string;
       <textarea
         aria-label="Answer"
         placeholder="Your answer (Shift+Enter for a new line)"
-        rows={5}
+        rows={4}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
@@ -86,7 +86,11 @@ function Approval({ step, output, actions }: { step: string; output: string; act
         onChange={(e) => setComment(e.target.value)}
       />
       <div className="side-panel-actions">
-        <button type="button" onClick={() => void actions.approve().then((ok) => ok && setComment(""))}>
+        <button
+          type="button"
+
+          onClick={() => void actions.approve().then((ok) => ok && setComment(""))}
+        >
           Approve
         </button>
         <button

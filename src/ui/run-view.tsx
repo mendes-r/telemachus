@@ -4,7 +4,7 @@ import { ActionBar, ActionCircle } from "./action-bar.js";
 import { api, ApiError, errorMessage } from "./api.js";
 import { withLayout, WorkflowCanvas } from "./editor/canvas.js";
 import type { Workflow } from "../engine/workflow-schema.js";
-import { cost, secs } from "./format.js";
+import { cost, duration, when } from "./format.js";
 import { runDetails, visitLabel } from "./run-model.js";
 import { RunPanel } from "./run-panel.js";
 import { useRun } from "./use-run.js";
@@ -15,6 +15,7 @@ function useRunBranch(runId: string, finished: boolean) {
   const [diff, setDiff] = useState<string | null>(null);
   const [discarded, setDiscarded] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
   useEffect(() => {
     setDiff(null);
     setDiscarded(false);
@@ -29,6 +30,7 @@ function useRunBranch(runId: string, finished: boolean) {
       });
   }, [runId, finished]);
   async function discard() {
+    setConfirming(false);
     try {
       await api.runs.discard(runId);
       setDiscarded(true);
@@ -36,21 +38,24 @@ function useRunBranch(runId: string, finished: boolean) {
       setError(errorMessage(e));
     }
   }
-  return { diff, discarded, error, discard };
+  return { diff, discarded, error, discard, confirming, setConfirming };
 }
+
+/** Under a second, milliseconds: rounded to seconds they would all read as nothing. */
+const time = (ms: number) => (ms > 0 && ms < 1000 ? `${Math.round(ms)} ms` : duration(ms));
 
 const row = (label: string, m: Measure) => (
   <tr>
     <th scope="row">{label}</th>
-    <td>{m.inputTokens}</td>
-    <td>{m.inheritedInputTokens ?? 0}</td>
-    <td>{m.outputTokens}</td>
+    <td>{m.inputTokens.toLocaleString()}</td>
+    <td>{(m.inheritedInputTokens ?? 0).toLocaleString()}</td>
+    <td>{m.outputTokens.toLocaleString()}</td>
     <td>{cost(m)}</td>
-    <td>{m.latencyMs} ms</td>
+    <td>{time(m.latencyMs)}</td>
     <td>{m.attempts}</td>
     <td>{m.turns}</td>
     <td>{m.questions}</td>
-    <td>{m.waitedMs} ms</td>
+    <td>{time(m.waitedMs)}</td>
   </tr>
 );
 
@@ -85,6 +90,8 @@ export function RunView({
   // once, on opening. Without it, a Run that waits on the Operator still needs the panel's controls.
   const showPanel = started || (run ? run.status === "running" || run.status === "paused" : !!(pending || question));
   const live = !finished && (pending || question || model.phase === "live" || model.phase === "paused");
+  // Until the first event arrives nothing is known, so no status is claimed.
+  const status = model.phase === "loading" ? "loading…" : model.status;
 
   // What went wrong or is worth knowing about the Run: in the panel when there is one, else under the graph.
   const notices = (
@@ -99,9 +106,9 @@ export function RunView({
       )}
       {finished?.error && <p role="alert">{finished.error}</p>}
       {paused && (
-        <p role="alert">
+        <p role="status" className="run-paused-note">
           Paused at {paused.step}: {paused.reason}
-          {paused.resetsAt && ` (the limit resets ${new Date(paused.resetsAt).toLocaleString()})`}
+          {paused.resetsAt && ` (the limit resets ${when(paused.resetsAt)})`}
         </p>
       )}
     </>
@@ -131,7 +138,10 @@ export function RunView({
       <section aria-label="Run view" className={showPanel ? "run-view watched" : "run-view"}>
         <h2>Run view</h2>
         <p>
-          Status: <strong>{model.status}</strong>
+          Status:{" "}
+          <strong className="run-status" data-status={status}>
+            {status}
+          </strong>
           {run && (
             <>
               {" "}
@@ -147,6 +157,8 @@ export function RunView({
               workflow.steps.map((st) => [st.id, model.stepStatus[st.id] ?? ("not-started" as const)]),
             )}
             askingStep={question?.step}
+            waitingLabel={pending ? undefined : "Paused"}
+            inPage={!showPanel}
             selectedStep={filterStep}
             onSelect={(sel) => {
               setFilterStep(sel?.step && sel.step !== filterStep ? sel.step : null);
@@ -155,28 +167,34 @@ export function RunView({
           />
         )}
         {!showPanel && (
-          <>
+          <div className="run-details">
             {notices}
             {filterStep && <p>Showing details for {filterStep}. Click it again or the empty canvas to show all.</p>}
             {details.questions.length > 0 && (
-              <ul aria-label="Operator Questions">
-                {details.questions.map((e, i) => (
-                  <li key={i}>
-                    {e.step}: {e.question} {e.outcome === "answered" ? `Answer: ${e.answer}` : `(${e.outcome})`} (waited{" "}
-                    {secs(e.waitedMs)})
-                  </li>
-                ))}
-              </ul>
+              <>
+                <h3>Operator Questions</h3>
+                <ul aria-label="Operator Questions">
+                  {details.questions.map((e, i) => (
+                    <li key={i}>
+                      {e.step}: {e.question} {e.outcome === "answered" ? `Answer: ${e.answer}` : `(${e.outcome})`}{" "}
+                      (waited {duration(e.waitedMs)})
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
             {details.approvals.length > 0 && (
-              <ul aria-label="Approvals">
-                {details.approvals.map((e, i) => (
-                  <li key={i}>
-                    {e.step}: {e.decision}
-                    {e.comment ? ` ("${e.comment}")` : ""}
-                  </li>
-                ))}
-              </ul>
+              <>
+                <h3>Approvals</h3>
+                <ul aria-label="Approvals">
+                  {details.approvals.map((e, i) => (
+                    <li key={i}>
+                      {e.step}: {e.decision}
+                      {e.comment ? ` ("${e.comment}")` : ""}
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
             {details.failedAttempts.length > 0 && (
               <>
@@ -190,39 +208,53 @@ export function RunView({
                 </ul>
               </>
             )}
-            <ol aria-label="Steps">
-              {details.visits.map((st, i) => (
-                <li key={i} aria-current={st.state === "active" ? "step" : undefined}>
-                  {visitLabel(st)}: {st.state}
-                  {st.state === "active" && st.turn !== undefined && `, Turn ${st.turn}`}
-                </li>
-              ))}
-            </ol>
-            <h3>Model activity</h3>
-            <pre aria-label="Model activity">{details.activity}</pre>
-            {details.measured.length > 0 && (
-              <table aria-label="Measurements">
-                <thead>
-                  <tr>
-                    <th>Step</th>
-                    <th>Input tokens</th>
-                    <th>Inherited input</th>
-                    <th>Output tokens</th>
-                    <th>Cost</th>
-                    <th>Latency</th>
-                    <th>Attempts</th>
-                    <th>Turns</th>
-                    <th>Questions</th>
-                    <th>Waited</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {details.measured.map((e, i) => (
-                    <Fragment key={i}>{row(e.step, e.measure)}</Fragment>
+            {details.visits.length > 0 && (
+              <>
+                <h3>Steps</h3>
+                <ol aria-label="Steps">
+                  {details.visits.map((st, i) => (
+                    <li key={i} aria-current={st.state === "active" ? "step" : undefined}>
+                      {visitLabel(st)}: {st.state}
+                      {st.state === "active" && st.turn !== undefined && `, Turn ${st.turn}`}
+                    </li>
                   ))}
-                  {!filterStep && row("Run total", details.total)}
-                </tbody>
-              </table>
+                </ol>
+              </>
+            )}
+            {details.activity && (
+              <>
+                <h3>Model activity</h3>
+                <pre aria-label="Model activity">{details.activity}</pre>
+              </>
+            )}
+            {details.measured.length > 0 && (
+              <>
+                <h3>Measurements</h3>
+                <div className="run-table">
+                  <table aria-label="Measurements">
+                    <thead>
+                      <tr>
+                        <th>Step</th>
+                        <th>Input tokens</th>
+                        <th>Inherited input</th>
+                        <th>Output tokens</th>
+                        <th>Cost</th>
+                        <th>Latency</th>
+                        <th>Attempts</th>
+                        <th>Turns</th>
+                        <th>Questions</th>
+                        <th>Waited</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {details.measured.map((e, i) => (
+                        <Fragment key={i}>{row(e.step, e.measure)}</Fragment>
+                      ))}
+                      {!filterStep && row("Run total", details.total)}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
             {details.skillsLoaded.length > 0 && (
               <>
@@ -245,21 +277,49 @@ export function RunView({
                 </div>
               ))}
             {changes}
-          </>
+          </div>
         )}
         <ActionBar label="Run actions" title={run?.workflowName ?? workflow?.name ?? "Run"}>
-          {live && <ActionCircle label="Cancel Run" icon={CancelIcon} onClick={() => void actions.cancel()} />}
+          {live && (
+            <ActionCircle
+              className="cancel"
+              label="Cancel Run"
+              icon={CancelIcon}
+              onClick={() => void actions.cancel()}
+            />
+          )}
           {/* A subscription limit or a Step out of attempts can be resumed; an approval is decided instead. */}
           {live && !pending && !question && paused?.resumable && (
             <button type="button" onClick={() => void actions.resume()}>
               Resume
             </button>
           )}
-          {finished && !branch.discarded && (
-            <button type="button" onClick={() => void branch.discard()}>
-              Discard branch
-            </button>
-          )}
+          {finished &&
+            !branch.discarded &&
+            (branch.confirming ? (
+              <div
+                className="delete-confirm"
+                role="group"
+                aria-label="Confirm discard"
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape") return;
+                  e.preventDefault();
+                  branch.setConfirming(false);
+                }}
+              >
+                <span>Discard this Run's branch and worktree?</span>
+                <button type="button" className="danger" onClick={() => void branch.discard()}>
+                  Discard
+                </button>
+                <button type="button" autoFocus onClick={() => branch.setConfirming(false)}>
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button type="button" onClick={() => branch.setConfirming(true)}>
+                Discard branch
+              </button>
+            ))}
           {actionError && (
             <span className="status-pill" role="alert">
               {actionError}
