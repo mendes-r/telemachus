@@ -41,7 +41,8 @@ const noChatModel = () => {
 };
 
 it("on Claude Code, a Step starts from the transcript of the earlier Step of its bound", async () => {
-  ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": same("claude-code") });
+  // A model change, so the Step replays (the same model resumes: see context-bounds-resume.test.ts).
+  ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": flow(on("claude-code"), on("claude-code", "other")) });
   const seen: string[] = [];
   const a: FakeScript = async function* (claude) {
     seen.push(await claude.nextUser());
@@ -75,7 +76,7 @@ it("on Claude Code, a Step starts from the transcript of the earlier Step of its
 });
 
 it("on Copilot, a Step starts from the transcript of the earlier Step of its bound", async () => {
-  ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": same("copilot") });
+  ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": flow(on("copilot"), on("copilot", "other")) });
   const a: Script = async ({ emit, call }) => {
     emit("assistant.turn_start", { turnId: "t" });
     emit("assistant.message", {

@@ -55,6 +55,17 @@ export interface SessionRequest {
    * Sent again as they are, ahead of whatever `send` is given. Absent for a session that starts from nothing.
    */
   priorMessages?: TranscriptMessage[];
+  /**
+   * The `handle` of a session an earlier Step kept: continue it instead of starting afresh. It already holds the
+   * earlier messages, so `priorMessages` is absent. The session may be gone; `startSession` or the first `send` then
+   * fails, and the engine starts again from the transcript.
+   */
+  resume?: string;
+  /**
+   * Leave the session where `resume` can find it after `close`. Set only for a Step in a Context Bound that a later
+   * Step may continue; every other session is not persisted and is deleted on close (ADR 0006).
+   */
+  keep?: boolean;
   /** The only tools the model may be offered. Every call goes through `callTool`. */
   tools: HostTool[];
   /** Absolute path of the Run's worktree. */
@@ -105,6 +116,12 @@ export interface HostSession {
    * Called before `close`. A host that can't say leaves it out; a Context Bound then carries nothing past its Step.
    */
   transcript?(): TranscriptMessage[];
+  /**
+   * The host's own name for this session, once it has one: what `SessionRequest.resume` takes later. A host that
+   * can't resume leaves it out. Called before `close`.
+   */
+  handle?(): string | undefined;
+  /** Ends the session. Whether the host keeps it for a later resume is decided by `SessionRequest.keep`, not here. */
   close(): Promise<void>;
 }
 
@@ -135,6 +152,8 @@ export interface HostAdapter {
    */
   status?(): Promise<HostStatus>;
   startSession(request: SessionRequest): Promise<HostSession>;
+  /** Deletes a session that was kept (or resumed) and is not wanted any more. Never rejects for a session that is gone. */
+  discard?(handle: string): Promise<void>;
   /** Stops anything long-lived the adapter keeps. Called when the engine closes. */
   close?(): Promise<void>;
 }

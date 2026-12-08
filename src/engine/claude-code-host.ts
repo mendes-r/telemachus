@@ -4,6 +4,7 @@
  */
 import type {
   createSdkMcpServer,
+  deleteSession as sdkDeleteSession,
   query as sdkQuery,
   AccountInfo,
   Options,
@@ -30,6 +31,7 @@ export type ClaudeQuery = typeof sdkQuery;
 interface Sdk {
   query: ClaudeQuery;
   createSdkMcpServer: typeof createSdkMcpServer;
+  deleteSession: typeof sdkDeleteSession;
 }
 
 /** The name of the in-process MCP server that offers Telemachus's tools; the model sees `mcp__tm__<tool>`. */
@@ -153,6 +155,9 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
   const replyOf = new Map<string, string>();
   const options: Options = {
     ...lockdown(env),
+    // Only a session a Context Bound will continue is kept: every other one leaves nothing behind (ADR 0006).
+    persistSession: !!request.keep || !!request.resume,
+    ...(request.resume ? { resume: request.resume } : {}),
     model: request.model,
     systemPrompt: request.systemPrompt,
     cwd: request.cwd,
@@ -197,8 +202,11 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
     request.usage({ inputTokens, outputTokens, estimatedCostUsd });
   };
   let limit: SDKRateLimitInfo | undefined;
+  /** Claude Code's name for this session, read from its messages. */
+  let sessionId: string | undefined;
 
   return {
+    handle: () => sessionId,
     transcript: () => transcript.messages(),
     async send(prompts) {
       if (abort.signal.aborted) return "";
@@ -223,6 +231,7 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
         if (!next) return "";
         if (next.done) throw failure ?? new Error("Claude Code ended the session without a result");
         const message = next.value;
+        if ("session_id" in message && typeof message.session_id === "string") sessionId = message.session_id;
         if (message.type === "stream_event" && message.parent_tool_use_id === null) {
           const event = message.event;
           if (event.type === "message_start") {
@@ -359,19 +368,34 @@ export function claudeCodeHost({
   query,
   env = process.env,
   importSdk = () => import("@anthropic-ai/claude-agent-sdk"),
-}: { query?: ClaudeQuery; env?: Env; importSdk?: () => Promise<Sdk> } = {}): HostAdapter {
+  deleteSession,
+}: {
+  query?: ClaudeQuery;
+  env?: Env;
+  importSdk?: () => Promise<Sdk>;
+  /** Replaced in tests: deletes a kept session. */
+  deleteSession?: typeof sdkDeleteSession;
+} = {}): HostAdapter {
   const open = new Set<HostSession>();
   const load = async (): Promise<Sdk> => {
     const sdk = await loadOptionalSdk(importSdk, MISSING_SDK);
-    return query ? { ...sdk, query } : sdk;
+    return { ...sdk, ...(query ? { query } : {}), ...(deleteSession ? { deleteSession } : {}) };
   };
   return {
+    async discard(handle) {
+      try {
+        await (await load()).deleteSession(handle);
+      } catch {
+        // Already gone, or never written: nothing is left to delete.
+      }
+    },
     async startSession(request) {
       const session = startSession(await load(), env, request);
       open.add(session);
       return {
         send: (messages) => session.send(messages),
         transcript: () => session.transcript?.() ?? [],
+        handle: () => session.handle?.(),
         async close() {
           open.delete(session);
           await session.close();

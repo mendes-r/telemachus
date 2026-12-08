@@ -29,6 +29,7 @@ export interface CopilotClientLike {
   getAuthStatus(): Promise<{ isAuthenticated: boolean }>;
   listModels(): Promise<{ id: string; name: string; policy?: { state: string } }[]>;
   createSession(config: SessionConfig): Promise<CopilotSessionLike>;
+  resumeSession(sessionId: string, config: SessionConfig): Promise<CopilotSessionLike>;
   deleteSession(sessionId: string): Promise<void>;
 }
 
@@ -164,14 +165,18 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
       let replayed = false;
       let session: CopilotSessionLike | undefined;
       const stopLoop = () => void session?.abort().catch(() => {});
-      session = await runtime.createSession(sessionConfig(request, replyOf, stopLoop, transcript));
+      const config = sessionConfig(request, replyOf, stopLoop, transcript);
+      session = request.resume
+        ? await runtime.resumeSession(request.resume, config)
+        : await runtime.createSession(config);
       const open = session;
       const close = async () => {
         try {
           await open.disconnect();
         } finally {
-          // Deleted whatever happens: the runtime keeps a session's messages until then.
-          await runtime.deleteSession(open.sessionId).catch(() => {});
+          // Deleted whatever happens, unless a Context Bound keeps it for its next Step: the runtime keeps a
+          // session's messages until then.
+          if (!request.keep) await runtime.deleteSession(open.sessionId).catch(() => {});
         }
       };
       try {
@@ -183,6 +188,7 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
       }
       return {
         transcript: () => transcript.messages(),
+        handle: () => open.sessionId,
         send(messages) {
           transcript.prompts(messages);
           const prior = replayed ? [] : (request.priorMessages ?? []);
@@ -191,6 +197,10 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
         },
         close,
       };
+    },
+
+    async discard(handle) {
+      await (await client()).deleteSession(handle).catch(() => {});
     },
 
     close: stop,

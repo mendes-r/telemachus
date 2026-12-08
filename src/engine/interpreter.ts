@@ -14,6 +14,7 @@ import { isSpanContextValid, type Span } from "@opentelemetry/api";
 import type { Cost, Usage } from "./provider-catalog.js";
 import { createFileTools } from "./file-tools.js";
 import { createShellTool } from "./shell-tool.js";
+import type { KeptSessions } from "./kept-sessions.js";
 import type { HostAdapter, HostUsage, ToolResult, TranscriptMessage } from "./host.js";
 import { runTurns, type TurnTool } from "./turn-loop.js";
 import {
@@ -52,7 +53,15 @@ export interface StepContext {
    * context; `inside` names the Steps of the bound, whose Outputs are in `prior` already and are not delivered again.
    * Its instruction and skills then arrive as a message that marks the start of the Step, not in the system prompt.
    */
-  contextBound?: { prior: TranscriptMessage[]; inside: string[]; loaded?: Record<string, string> };
+  contextBound?: {
+    prior: TranscriptMessage[];
+    inside: string[];
+    loaded?: Record<string, string>;
+    /** A session an earlier Step kept, which this Step continues instead of replaying `prior`. */
+    resume?: string;
+    /** Whether a later Step of the bound may continue this Step's session. */
+    keep?: boolean;
+  };
   /** Questions the Operator already answered in earlier attempts of this visit; told to the Step so it need not ask again. */
   answers?: OperatorAnswer[];
   /** Span for the Step; model calls and tool calls become children of it. */
@@ -95,6 +104,8 @@ export interface InterpreterDeps {
   signal?: AbortSignal;
   /** The Run's Operator Questions. Without it no Step can ask. */
   questions?: OperatorQuestions;
+  /** Where a Context Bound's kept sessions are tracked; without it every Step in a bound replays the transcript. */
+  kept?: KeptSessions;
 }
 
 /** Validation errors of a JSON Output against the schema its Step declares; empty when valid. */
@@ -148,6 +159,8 @@ export async function runStep(
   turns: number;
   /** What the Step added to the conversation, for a Step in a Context Bound whose host can say. */
   transcript?: TranscriptMessage[];
+  /** The session the host kept for the bound's next Step, when `contextBound.keep` was set. */
+  sessionHandle?: string;
   /** For a Step in a Context Bound: every skill now in the shared context, by name, with the content loaded. */
   loadedSkills?: Record<string, string>;
   limit?: LimitHit;
@@ -321,6 +334,8 @@ export async function runStep(
     systemPrompt: system,
     opening,
     priorMessages: bound?.prior,
+    ...(bound?.resume ? { resume: bound.resume } : {}),
+    ...(bound?.keep ? { keep: true } : {}),
     tools: offered,
     // `load_skill` answers even when not offered, so asking for a skill is always recorded as a refused skill.
     unoffered: [loadSkill],
@@ -345,7 +360,7 @@ export async function runStep(
         });
     },
   });
-  const { usage, turns, limit, transcript } = run;
+  const { usage, turns, limit, transcript, sessionHandle } = run;
   if (limit) return { output: "", usage, turns, limit };
   // Still calling tools on the last Turn: a text Step has no Output, and a JSON Step never submitted one.
   if (run.output === undefined)
@@ -355,6 +370,7 @@ export async function runStep(
     usage,
     turns,
     ...(transcript ? { transcript } : {}),
+    ...(sessionHandle ? { sessionHandle } : {}),
     ...(bound ? { loadedSkills: nowInContext } : {}),
   };
 }
@@ -471,6 +487,16 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
               trace: { telemetry: deps.telemetry, span },
             })
           : undefined;
+      // The Provider and model decide whether the session the bound kept can be continued (ADR 0010). A Step that
+      // starts the bound afresh ends whatever it still kept. The bound's last Step keeps nothing for a later one.
+      const kept = bound ? deps.kept : undefined;
+      const spec = { provider: step.model.provider, model: step.model.name };
+      const taken = !bound || !kept
+        ? undefined
+        : continuing
+          ? await kept.take(bound.id, spec.provider, spec.model)
+          : (await kept.end(bound.id), undefined);
+      const lastOfBound = !!bound && bound.steps[bound.steps.length - 1] === step.id;
       let result: Awaited<ReturnType<typeof runStep>>;
       try {
         result = await runStep(
@@ -497,6 +523,8 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
                     prior: inherited.flatMap((p) => p.messages),
                     inside: bound.steps,
                     loaded: Object.assign({}, ...inherited.map((p) => p.skills ?? {})),
+                    ...(taken ? { resume: taken } : {}),
+                    ...(kept && !lastOfBound ? { keep: true } : {}),
                   },
                 }
               : {}),
@@ -508,6 +536,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         setUsage(span, result.usage);
       } catch (e) {
         fail(span, e);
+        await kept?.drop(host, taken);
         throw e;
       } finally {
         span.end();
@@ -544,6 +573,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       if (limit) {
         // Measured now in case the Run is never resumed. Attempts and feedback stay as they were.
         measure(attempt - 1);
+        await kept?.drop(host, taken);
         // The pause is a node of its own: interrupting here would lose what this attempt spent.
         return {
           spent: { [step.id]: spent },
@@ -590,6 +620,11 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           deps.emit({ type: "step-scored", step: step.id, result });
         }
         // An approval Guard can still send the Run back here, so attempts and totals are kept until it is approved.
+        // The Output is accepted, so the session holds what the transcript holds: the next Step may continue it.
+        if (bound && kept) {
+          if (result.sessionHandle) await kept.keep(bound.id, host, spec, result.sessionHandle, taken);
+          else await kept.drop(host, taken);
+        }
         const keep = needsApproval(step.id);
         return {
           outputs: { [step.id]: output },
@@ -615,6 +650,9 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           limit: null,
         };
       }
+      // The rejected attempt is not in the transcript, so the session that has it is of no use to the next Step.
+      await kept?.drop(host, taken);
+      await kept?.drop(host, result.sessionHandle);
       deps.emit({ type: "attempt-failed", step: step.id, attempt, maxAttempts: step.maxAttempts, errors, output });
       if (attempt >= step.maxAttempts) {
         measure();

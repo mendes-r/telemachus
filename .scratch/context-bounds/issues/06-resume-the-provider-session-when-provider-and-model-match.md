@@ -4,11 +4,11 @@
 
 **Blocked by:** 05 (Subscription Providers and model rules)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Through the engine with the fake hosts: the same Provider and model resumes the previous session and sends no transcript again.
-- [ ] A model change replays. A failed resume falls back to replay, and the Run continues.
-- [ ] A kept session is closed or deleted when the bound's last Step ends, when the Run ends, fails or is cancelled, and when the Run is deleted.
-- [ ] Steps outside any bound still use a session that isn't persisted and is deleted on close.
-- [ ] The subscription-provider docs say what must be confirmed against the real services. The opt-in smoke tests are not run unless the user asks.
-- [ ] `npm run check` passes.
+- [x] Through the engine with the fake hosts: the same Provider and model resumes the previous session and sends no transcript again.
+- [x] A model change replays. A failed resume falls back to replay, and the Run continues.
+- [x] A kept session is closed or deleted when the bound's last Step ends, when the Run ends, fails or is cancelled, and when the Run is deleted.
+- [x] Steps outside any bound still use a session that isn't persisted and is deleted on close.
+- [x] The subscription-provider docs say what must be confirmed against the real services. The opt-in smoke tests are not run unless the user asks.
+- [x] `npm run check` passes.

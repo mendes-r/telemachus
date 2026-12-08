@@ -13,6 +13,7 @@ import { fail, type Telemetry } from "./telemetry.js";
 import type { EvalResult } from "./scoring.js";
 import type { SkillDef } from "./interpreter.js";
 import type { RunStore } from "./run-store.js";
+import { KeptSessions } from "./kept-sessions.js";
 import type { RunWorktree, WorkspaceGit } from "./workspace-git.js";
 import type { SkillResource } from "./resources.js";
 import { ANSWERING_BY_DEFAULT, type RunInputDecl, type Workflow } from "./workflow-schema.js";
@@ -455,6 +456,8 @@ export class Runs {
         record.branch && record.worktree && record.baseCommit
           ? { branch: record.branch, worktree: record.worktree, baseCommit: record.baseCommit }
           : undefined;
+      // Sessions the hosts keep for Context Bounds live only as long as this drive of the Run.
+      const kept = new KeptSessions();
       try {
         emit(resume?.event ?? { type: "run-started" });
         if (!resume && !answeringOf(record)) emit({ type: "answering-changed", answering: false });
@@ -480,6 +483,7 @@ export class Runs {
           signal: abort.signal,
           emit,
           questions,
+          kept,
         });
         const cancelled = new Promise<never>((_, reject) =>
           abort.signal.addEventListener("abort", () => reject(new Error("Run cancelled by the Operator")), {
@@ -530,6 +534,8 @@ export class Runs {
           fail(runSpan, e);
         }
       } finally {
+        // Finished, failed, cancelled or paused: nothing will resume a kept session now (a resumed Run replays).
+        await kept.endAll();
         await host.stop();
       }
       runSpan.end();

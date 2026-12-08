@@ -38,6 +38,13 @@ export interface TurnsRequest {
   opening: string[];
   /** Earlier messages the session starts from; see `SessionRequest.priorMessages`. */
   priorMessages?: TranscriptMessage[];
+  /**
+   * A kept session to continue instead of replaying `priorMessages`. If the host can't resume it, the unit starts
+   * again from `priorMessages`.
+   */
+  resume?: string;
+  /** Ask the host to keep the session after the unit, for a later `resume`. */
+  keep?: boolean;
   /** The only tools the model is offered. A call to any other is refused. */
   tools: TurnTool[];
   /** Tools that answer when called although they are not offered: they record their own refusal. */
@@ -60,6 +67,8 @@ export interface TurnsResult {
   turns: number;
   /** What the session added to the conversation, when the host can say; see `HostSession.transcript`. */
   transcript?: TranscriptMessage[];
+  /** The host's name for the session it kept, when `keep` was asked and the unit has its Output. */
+  sessionHandle?: string;
   /** The subscription limit that interrupted the unit. */
   limit?: { reason: string; resetsAt?: string };
 }
@@ -123,7 +132,7 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
   const request: SessionRequest = {
     model: req.model.name,
     systemPrompt: req.systemPrompt,
-    ...(req.priorMessages?.length ? { priorMessages: req.priorMessages } : {}),
+    ...(req.keep ? { keep: true } : {}),
     tools: req.tools.map(({ name, description, inputSchema, endsStep }) => ({
       name,
       description,
@@ -190,32 +199,69 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
   };
 
   let output: string | undefined;
-  let session: HostSession | undefined;
   let transcript: TranscriptMessage[] | undefined;
-  try {
-    session = await req.host.startSession(request);
-    let prompts = req.opening;
-    while (output === undefined) {
-      const reply = await session.send(prompts);
+  /** The kept session to continue; given up on when it can't be, and the transcript is replayed instead. */
+  let resuming = req.resume;
+  /** The session's name, for a session that is to be kept. */
+  let sessionHandle: string | undefined;
+  /** Throws away a session the host kept, or resumed, that nothing will continue. */
+  const discard = async (handle: string | undefined) => {
+    if (handle) await req.host.discard?.(handle).catch(() => {});
+  };
+  let limited: TurnsResult["limit"];
+  for (;;) {
+    let session: HostSession | undefined;
+    let usable = false;
+    let handle: string | undefined;
+    let resumeFailed = false;
+    delete request.resume;
+    delete request.priorMessages;
+    if (resuming) request.resume = resuming;
+    else if (req.priorMessages?.length) request.priorMessages = req.priorMessages;
+    try {
+      session = await req.host.startSession(request);
+      let prompts = req.opening;
+      while (output === undefined) {
+        const reply = await session.send(prompts);
+        signal?.throwIfAborted();
+        if (ended !== undefined) output = ended;
+        else if (exhausted) break;
+        else if (!ender) output = reply;
+        else if (turns >= turnLimit) break;
+        else prompts = [SUBMIT_PROMPT(ender.name)];
+      }
+      closeChat();
+      transcript = session.transcript?.();
+      usable = output !== undefined;
+    } catch (e) {
+      closeChat(e);
       signal?.throwIfAborted();
-      if (ended !== undefined) output = ended;
-      else if (exhausted) break;
-      else if (!ender) output = reply;
-      else if (turns >= turnLimit) break;
-      else prompts = [SUBMIT_PROMPT(ender.name)];
+      // A host may fail its own session when told to stop; the unit's fate is already decided then.
+      if (ended !== undefined) {
+        output = ended;
+        usable = true;
+      } else if (e instanceof LimitReachedError) limited = { reason: e.message, resetsAt: e.resetsAt };
+      // Nothing was asked of the model yet, so the failure is the resume's: the transcript is the way back.
+      else if (resuming && turns === 0) resumeFailed = true;
+      else if (!exhausted) throw e;
+    } finally {
+      handle = session?.handle?.();
+      await session?.close().catch(() => {});
+      // A kept session stays only for a Step that has its Output; any other, and any resumed one that is done, goes.
+      if (usable && request.keep) sessionHandle = handle;
+      // (The session that was resumed is the caller's to delete: it may be kept again.)
+      else if ((request.keep || request.resume) && handle !== req.resume) await discard(handle);
     }
-    closeChat();
-    transcript = session.transcript?.();
-  } catch (e) {
-    closeChat(e);
-    signal?.throwIfAborted();
-    // A host may fail its own session when told to stop; the unit's fate is already decided then.
-    if (ended !== undefined) output = ended;
-    else if (e instanceof LimitReachedError)
-      return { usage, turns, limit: { reason: e.message, resetsAt: e.resetsAt } };
-    else if (!exhausted) throw e;
-  } finally {
-    await session?.close().catch(() => {});
+    if (!resumeFailed) break;
+    await discard(resuming);
+    resuming = undefined;
   }
-  return { ...(output !== undefined ? { output } : {}), usage, turns, ...(transcript ? { transcript } : {}) };
+  if (limited) return { usage, turns, limit: limited };
+  return {
+    ...(output !== undefined ? { output } : {}),
+    usage,
+    turns,
+    ...(transcript ? { transcript } : {}),
+    ...(sessionHandle ? { sessionHandle } : {}),
+  };
 }
