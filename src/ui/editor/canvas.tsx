@@ -2,6 +2,7 @@ import {
   Background,
   BaseEdge,
   Controls,
+  EdgeLabelRenderer,
   Handle,
   MarkerType,
   Position,
@@ -17,7 +18,7 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/style.css";
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { workflowWarnings, type WorkflowProblem } from "../../engine/validation.js";
 import type { TransitionRef, Workflow } from "../../engine/workflow-schema.js";
 import { ProblemsPopup } from "../problems-popup.js";
@@ -204,26 +205,59 @@ const boundNodeId = (boundId: string) => `${BOUND_PREFIX}${boundId}`;
 const boundIdOf = (nodeId: string) => (nodeId.startsWith(BOUND_PREFIX) ? nodeId.slice(BOUND_PREFIX.length) : undefined);
 const BOUND_PADDING = 24;
 const BOUND_LABEL_ROOM = 28;
+/** Kept between a bound's warnings and the Steps below them, enough for a Step's question tag. */
+const WARNING_GAP = 16;
 
-type RoutedEdgeData = { points: Point[] };
+/** Reports the height its content is drawn at, in canvas units. */
+function Measured({ onHeight, children }: { onHeight: (height: number) => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const report = useRef(onHeight);
+  useLayoutEffect(() => {
+    report.current = onHeight;
+  });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => report.current(el.offsetHeight));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return <div ref={ref}>{children}</div>;
+}
+
+type RoutedEdgeData = { points: Point[]; lines: string[]; invalid: boolean };
 
 /** Corners are drawn soft, as n8n draws its connections. */
 const EDGE_RADIUS = 24;
 
-/** A Transition drawn along its route, which keeps clear of every Step. */
-function RoutedEdge({ data, markerEnd, label, style, interactionWidth }: EdgeProps<Edge<RoutedEdgeData>>) {
+/**
+ * A Transition drawn along its route, which keeps clear of every Step. Its label is HTML so it can wrap: the room between
+ * two Steps is narrower than most labels.
+ */
+function RoutedEdge({ data, markerEnd, style, interactionWidth }: EdgeProps<Edge<RoutedEdgeData>>) {
   const points = data?.points ?? [];
   const at = labelPoint(points);
   return (
-    <BaseEdge
-      path={roundedPath(points, EDGE_RADIUS)}
-      markerEnd={markerEnd}
-      label={label}
-      labelX={at.x}
-      labelY={at.y}
-      style={style}
-      interactionWidth={interactionWidth}
-    />
+    <>
+      <BaseEdge
+        path={roundedPath(points, EDGE_RADIUS)}
+        markerEnd={markerEnd}
+        style={style}
+        interactionWidth={interactionWidth}
+      />
+      {!!data?.lines.length && (
+        <EdgeLabelRenderer>
+          <div
+            className={`edge-label${data.invalid ? " has-problems" : ""}`}
+            style={{ transform: `translate(-50%, -50%) translate(${at.x}px, ${at.y}px)` }}
+          >
+            {data.lines.map((line) => (
+              <div key={line}>{line}</div>
+            ))}
+          </div>
+        </EdgeLabelRenderer>
+      )}
+    </>
   );
 }
 const edgeTypes = { routed: RoutedEdge };
@@ -313,13 +347,16 @@ export function WorkflowCanvas(props: CanvasProps) {
   }, [flow]);
   // Each Context Bound is a box derived from where its Steps are drawn now; nothing of it is stored.
   const warnings = readOnly ? [] : workflowWarnings(workflow);
+  const warningsOf = (steps: string[]) => warnings.filter((w) => steps.includes(w.step));
+  const [warningHeights, setWarningHeights] = useState<Record<string, number>>({});
   const boundNodes: Node<BoundNodeData>[] = (workflow.contextBounds ?? []).flatMap((b) => {
     const rects = b.steps
       .filter((id) => positions[id])
       .map((id) => ({ ...positions[id]!, ...(sizes[id] ?? UNMEASURED) }));
     if (rects.length === 0) return [];
     const left = Math.min(...rects.map((r) => r.x)) - BOUND_PADDING;
-    const top = Math.min(...rects.map((r) => r.y)) - BOUND_PADDING - BOUND_LABEL_ROOM;
+    const warned = warningsOf(b.steps).length > 0 ? (warningHeights[b.id] ?? 0) + WARNING_GAP : 0;
+    const top = Math.min(...rects.map((r) => r.y)) - Math.max(BOUND_PADDING + BOUND_LABEL_ROOM, warned);
     const right = Math.max(...rects.map((r) => r.x + r.width)) + BOUND_PADDING;
     const bottom = Math.max(...rects.map((r) => r.y + r.height)) + BOUND_PADDING;
     return [
@@ -383,20 +420,17 @@ export function WorkflowCanvas(props: CanvasProps) {
   const edges: Edge<RoutedEdgeData>[] = workflow.transitions.map((t) => {
     const id = edgeId(t.from, t.to);
     const issues = problems.filter((p) => p.transition?.from === t.from && p.transition.to === t.to);
-    const label = [
+    const lines = [
       startsFreshContext(workflow, t) ? "Starts a fresh context" : "",
-      t.guard ? `guard: ${t.guard.type === "operator-approval" ? "operator approval" : "output schema"}` : "",
+      t.guard ? `Guard: ${t.guard.type === "operator-approval" ? "Operator approval" : "Output schema"}` : "",
       ...issues.map((i) => i.message),
-    ]
-      .filter(Boolean)
-      .join(" | ");
+    ].filter(Boolean);
     return {
       id,
       type: "routed",
       source: t.from,
       target: t.to,
-      data: { points: routes.get(id) ?? [] },
-      label: label || undefined,
+      data: { points: routes.get(id) ?? [], lines, invalid: issues.length > 0 },
       selected: props.selectedTransition === id,
       markerEnd: { type: MarkerType.Arrow, width: 14, height: 14, strokeWidth: 1.5, color: "var(--edge)" },
       className: issues.length ? "has-problems" : undefined,
@@ -527,7 +561,7 @@ export function WorkflowCanvas(props: CanvasProps) {
         <ViewportPortal>
           {(workflow.contextBounds ?? []).map((b) => {
             const node = boundNodes.find((n) => n.id === boundNodeId(b.id));
-            const own = warnings.filter((w) => b.steps.includes(w.step));
+            const own = warningsOf(b.steps);
             if (!node || own.length === 0) return null;
             return (
               <div
@@ -538,12 +572,14 @@ export function WorkflowCanvas(props: CanvasProps) {
                   transform: `translate(${node.position.x + node.width!}px, ${node.position.y}px) translateX(-100%)`,
                 }}
               >
-                <ProblemsPopup
-                  kind="warning"
-                  heading="the context is re-read"
-                  problems={own}
-                  onSelectStep={onSelect && ((step) => onSelect({ step }))}
-                />
+                <Measured onHeight={(height) => setWarningHeights((all) => ({ ...all, [b.id]: height }))}>
+                  <ProblemsPopup
+                    kind="warning"
+                    heading="the context is re-read"
+                    problems={own}
+                    onSelectStep={onSelect && ((step) => onSelect({ step }))}
+                  />
+                </Measured>
               </div>
             );
           })}

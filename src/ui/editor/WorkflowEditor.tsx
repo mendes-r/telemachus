@@ -124,7 +124,7 @@ export function WorkflowEditor({
       <>
         <p>
           This file is not a valid Workflow, so it can't be edited here. It reloads when you fix it in your editor. Its
-          problems are listed at the top left.
+          problems are listed at the top right.
         </p>
       </>
     ) : (
@@ -166,6 +166,7 @@ export function WorkflowEditor({
             <p>Discard unsaved changes to this skill?</p>
             <button
               type="button"
+              className="danger"
               onClick={() => {
                 const run = confirmDiscard;
                 setConfirmDiscard(null);
@@ -190,6 +191,7 @@ export function WorkflowEditor({
                 <WorkflowList
                   entries={doc.entries.map((w) => ({ id: w.id, name: w.workflow?.name ?? w.id, valid: w.valid }))}
                   openId={openId}
+                  loading={loaded === undefined}
                   onOpen={(id) =>
                     guarded(() => {
                       if (skillDoc.path) skillDoc.close();
@@ -224,7 +226,12 @@ export function WorkflowEditor({
                 />
               ),
             },
-            { id: "details", label: "Details", icon: DetailsIcon, panel: details },
+            {
+              id: "details",
+              label: "Details",
+              icon: DetailsIcon,
+              panel: <div className="details-form">{details}</div>,
+            },
           ]}
           openId={band}
           onChange={setBand}
@@ -239,6 +246,11 @@ export function WorkflowEditor({
               }
               onSelectStep={draft ? (id) => select({ step: id }) : undefined}
             />
+          )}
+          {!openId && (
+            <p className="canvas-empty">
+              No Workflow open. Choose one in the Workflows panel on the left, or create one there.
+            </p>
           )}
           {openId && draft && (
             <WorkflowCanvas
@@ -269,7 +281,7 @@ export function WorkflowEditor({
                   }}
                 >
                   <span>Delete {openName}?</span>
-                  <button type="button" onClick={() => void doc.remove()}>
+                  <button type="button" className="danger" onClick={() => void doc.remove()}>
                     Delete
                   </button>
                   <button type="button" autoFocus onClick={() => setConfirmingDelete(false)}>
