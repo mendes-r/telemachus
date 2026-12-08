@@ -1423,10 +1423,6 @@ input[type="radio"] {
   height: 100%;
   background: var(--accent);
 }
-.perf-score {
-  margin: 0.25rem 0;
-}
-
 /* Run Inputs, asked under the Workflow's name when its start button is pressed. */
 .start-popup {
   position: absolute;

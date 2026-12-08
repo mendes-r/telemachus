@@ -4,4 +4,6 @@
 
 **Blocked by:** 02
 
-**Status:** future
+**Status:** resolved
+
+Dropped without being built: Evals were removed.

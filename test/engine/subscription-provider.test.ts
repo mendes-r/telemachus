@@ -185,7 +185,7 @@ describe("what stays in Telemachus on a subscription Provider", () => {
   });
 
   it("stops the host at the Turn limit and fails the Run", async () => {
-    const { host, record } = await run(step("    files: { write: true }\n    maxTurns: 3\n"), writes(10));
+    const { host, record } = await run(step("    files: { write: true }\nmaxTurns: 3\n"), writes(10));
     expect(record.status).toBe("failed");
     expect(record.error).toBe('Step "a" used all 3 Turns without producing its Output');
     expect(host.turns).toBe(3);
@@ -195,7 +195,7 @@ describe("what stays in Telemachus on a subscription Provider", () => {
   });
 
   it("fails the same way when the host throws on being stopped", async () => {
-    const { host, engine } = await open(step("    maxTurns: 1\n"), []);
+    const { host, engine } = await open(step("maxTurns: 1\n"), []);
     host.startSession = async (request) => ({
       send: async () => {
         while (request.turnStarted());
@@ -210,7 +210,7 @@ describe("what stays in Telemachus on a subscription Provider", () => {
   it("lets an unlimited Step run, and measures its Turns and tokens but no money", async () => {
     const usage = { inputTokens: 10, outputTokens: 2 };
     const { host, record } = await run(
-      step("    files: { write: true }\n    maxTurns: unlimited\n"),
+      step("    files: { write: true }\nmaxTurns: unlimited\n"),
       [...writes(30).map((t) => ({ ...t, usage })), { text: "ok", usage }],
       { pricing: { sonnet: { inputPerMTok: 1_000_000, outputPerMTok: 1_000_000 } } },
     );
@@ -238,7 +238,7 @@ describe("what stays in Telemachus on a subscription Provider", () => {
 
   it("stops the host when the Run is cancelled, and closes the adapter with the engine", async () => {
     const forever = Array.from({ length: 5000 }, (_, i) => writeTurn(i % 5));
-    const { host, engine } = await open(step("    files: { write: true }\n    maxTurns: unlimited\n"), forever);
+    const { host, engine } = await open(step("    files: { write: true }\nmaxTurns: unlimited\n"), forever);
     const handle = await engine.startRun("w", {});
     await vi.waitFor(() => expect(host.turns).toBeGreaterThan(2), { timeout: 5000 });
     await engine.cancelRun(handle.id);
@@ -252,28 +252,9 @@ describe("what stays in Telemachus on a subscription Provider", () => {
   });
 });
 
-describe("an Eval judged on a subscription Provider", () => {
-  it("records its score", async () => {
-    const yaml = step(`    evals:\n      - { id: tidy, type: judge, rubric: Is it tidy?, model: ${model} }\n`);
-    const { host, record } = await run(yaml, [
-      { text: "Done." },
-      { text: '{"score": 0.5, "reason": "Half."}', usage: { inputTokens: 9, outputTokens: 3, estimatedCostUsd: 0.25 } },
-    ]);
-    expect(record.scores.a).toMatchObject([{ id: "tidy", score: 0.5, reason: "Half." }]);
-    expect(record.scores.a[0]).toMatchObject({
-      usage: { inputTokens: 9, outputTokens: 3, estimatedCostUsd: 0.25 },
-      cost: { costUsd: 0, estimatedCostUsd: 0.25, credits: 0 },
-    });
-    const judge = host.sessions[1];
-    expect(judge.request.tools).toEqual([]);
-    expect(judge.sent[0][0]).toContain("Is it tidy?");
-    expect(judge.closed).toBe(true);
-  });
-});
-
 describe("a subscription Provider with no adapter", () => {
   it("is a problem on the Workflow, which can't be run but can be saved", async () => {
-    const yaml = step("    evals:\n      - { id: e, type: judge, rubric: r, model: { provider: copilot, name: g } }\n");
+    const yaml = step();
     const { engine } = await open(yaml, [], { hosts: {} });
     const [entry] = await engine.workflows();
     expect(entry.valid).toBe(false);
@@ -282,7 +263,7 @@ describe("a subscription Provider with no adapter", () => {
       step: "a",
       message: `${who} uses Provider "${provider}": Provider "${provider}" is not available yet`,
     });
-    expect(entry.issues).toEqual([problem("claude-code", 'Step "a"'), problem("copilot", 'Eval "e" of Step "a"')]);
+    expect(entry.issues).toEqual([problem("claude-code", 'Step "a"')]);
     await expect(engine.startRun("w", {})).rejects.toMatchObject({ code: "invalid-workflow" });
     expect((await engine.saveWorkflow("w", entry.workflow)).workflow?.steps[0].model.provider).toBe("claude-code");
   });

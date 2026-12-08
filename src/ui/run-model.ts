@@ -164,7 +164,6 @@ export interface RunDetails {
   measured: Of<"step-measured">[];
   /** The sum of `measured`. */
   total: Measure;
-  scores: Of<"step-scored">[];
   skillsLoaded: Of<"skill-loaded">[];
 }
 
@@ -173,7 +172,7 @@ const ofType = <T extends RunEvent["type"]>(events: RunEvent[], type: T) =>
 
 export function runDetails(model: RunModel, step: string | null): RunDetails {
   const shown = step ? model.events.filter((e) => "step" in e && e.step === step) : model.events;
-  // A measurement taken at a limit pause is part of the Step's next one.
+  // A measurement taken at a resumable pause is part of the Step's next one.
   const measured = ofType(shown, "step-measured").filter(
     (e, i, all) => !e.partial || !all.slice(i + 1).some((later) => later.step === e.step),
   );
@@ -201,7 +200,6 @@ export function runDetails(model: RunModel, step: string | null): RunDetails {
       questions: sum((m) => m.questions),
       waitedMs: sum((m) => m.waitedMs),
     },
-    scores: ofType(shown, "step-scored"),
     skillsLoaded: ofType(shown, "skill-loaded"),
   };
 }

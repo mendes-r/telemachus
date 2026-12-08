@@ -76,9 +76,6 @@ export function StepPanel({
   // the new id, and remounting then would drop focus from the field being typed in.
   const [idEdit, setIdEdit] = useState<{ for: string; text: string } | null>(null);
   const [schemaEdit, setSchemaEdit] = useState<{ for: string; text: string; error: string } | null>(null);
-  // Eval ids work the same way, keyed by the Step and the Eval id they were typed for. Eval rows are keyed by position
-  // so a rename doesn't remount the row and drop focus.
-  const [evalIdEdit, setEvalIdEdit] = useState<{ step: string; eval: string; text: string } | null>(null);
   if (!step) return null;
   const idText = idEdit?.for === step.id ? idEdit.text : step.id;
   const idProblem = form.stepIdProblem(workflow, step.id, idText);
@@ -87,7 +84,6 @@ export function StepPanel({
   const skills = inventory ? skillOptions(inventory) : [];
   const tools = inventory ? mcpToolOptions(inventory) : [];
   const patch = (p: Partial<typeof step>) => onChange(form.patchStep(workflow, step.id, p));
-  const others = workflow.steps.filter((s) => s.id !== step.id);
   const declaredSkills = [
     ...step.skills.required.map((name) => ({ name, kind: "required" as const })),
     ...step.skills.available
@@ -95,7 +91,6 @@ export function StepPanel({
       .map((name) => ({ name, kind: "available" as const })),
   ];
   const hasTools = step.mcpTools.length > 0 || !!step.files || !!step.shell;
-  const unread = others.filter((o) => !step.reads.includes(o.id));
   const jsonText =
     schemaText ??
     (step.output.type === "json" ? JSON.stringify(step.output.schema, null, 2) : '{\n  "type": "object"\n}');
@@ -272,116 +267,6 @@ export function StepPanel({
           </p>
         )}
       </fieldset>
-
-      <section aria-label="Outputs read" className="step-resources">
-        <h4>Outputs read by name</h4>
-        {step.reads.length === 0 && <p className="none">None.</p>}
-        <ul>
-          {step.reads.map((r) => (
-            <li key={r}>
-              <span>{r}</span>
-              {!others.some((o) => o.id === r) && <strong> (no such Step)</strong>}
-              <RemoveButton
-                label={`Stop reading ${r}`}
-                onClick={() => onChange(form.toggleRead(workflow, step.id, r, false))}
-              />
-            </li>
-          ))}
-        </ul>
-        {unread.length > 0 && (
-          <select
-            aria-label="Read the Output of"
-            value=""
-            onChange={(e) => e.target.value && onChange(form.toggleRead(workflow, step.id, e.target.value, true))}
-          >
-            <option value="">+ Read another Step's Output</option>
-            {unread.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.id}
-              </option>
-            ))}
-          </select>
-        )}
-      </section>
-
-      <p>
-        <WholeNumberField
-          label="Maximum attempts"
-          value={step.maxAttempts}
-          scope={step.id}
-          onChange={(n) => patch({ maxAttempts: n })}
-        />{" "}
-        <WholeNumberField
-          label="Maximum Turns"
-          value={step.maxTurns}
-          scope={step.id}
-          onChange={(n) => patch({ maxTurns: n })}
-        />{" "}
-        <button
-          type="button"
-          aria-pressed={step.maxTurns === "unlimited"}
-          onClick={() => onChange(form.setUnlimitedTurns(workflow, step.id, step.maxTurns !== "unlimited"))}
-        >
-          Unlimited
-        </button>{" "}
-        <label>
-          When attempts run out{" "}
-          <select value={step.onExhausted} onChange={(e) => patch({ onExhausted: e.target.value as "fail" | "pause" })}>
-            <option value="fail">fail the Run</option>
-            <option value="pause">pause for the Operator</option>
-          </select>
-        </label>
-      </p>
-
-      <fieldset aria-label="Evals">
-        <legend>Evals</legend>
-        {step.evals.map((ev, i) => {
-          const evalIdText = evalIdEdit?.step === step.id && evalIdEdit.eval === ev.id ? evalIdEdit.text : ev.id;
-          const evalIdProblem = form.evalIdProblem(workflow, step.id, ev.id, evalIdText);
-          return (
-            <div key={i} role="group" aria-label={`Eval ${ev.id}`}>
-              <label>
-                Eval id{" "}
-                <input
-                  value={evalIdText}
-                  aria-invalid={evalIdProblem !== null}
-                  onChange={(e) => {
-                    const text = e.target.value;
-                    setEvalIdEdit({ step: step.id, eval: ev.id, text });
-                    if (form.evalIdProblem(workflow, step.id, ev.id, text) !== null || text === ev.id) return;
-                    onChange(form.patchEval(workflow, step.id, ev.id, { id: text }));
-                    setEvalIdEdit({ step: step.id, eval: text, text });
-                  }}
-                  onBlur={() => setEvalIdEdit(null)}
-                />
-              </label>
-              {evalIdProblem && <span role="alert"> {evalIdProblem}</span>}{" "}
-              <label>
-                Eval type <strong>{ev.type}</strong>
-              </label>
-              <br />
-              <label>
-                Rubric
-                <br />
-                <textarea
-                  rows={3}
-                  cols={60}
-                  value={ev.rubric}
-                  onChange={(e) => onChange(form.patchEval(workflow, step.id, ev.id, { rubric: e.target.value }))}
-                />
-              </label>
-              <br />
-              <ModelFields
-                label="Judge model"
-                value={ev.model}
-                onChange={(model) => onChange(form.patchEval(workflow, step.id, ev.id, { model }))}
-              />{" "}
-              <button onClick={() => onChange(form.removeEval(workflow, step.id, ev.id))}>Remove Eval {ev.id}</button>
-            </div>
-          );
-        })}
-        <button onClick={() => onChange(form.addEval(workflow, step.id))}>Add Eval</button>
-      </fieldset>
       <StepContext workflow={workflow} stepId={step.id} onChange={onChange} onNotice={onNotice} />
     </fieldset>
   );
@@ -427,48 +312,80 @@ export function TransitionPanel({
   );
 }
 
-/** Workflow panel: Run Inputs. */
+/** Workflow panel: the limits every Step gets, and the Run Inputs. */
 export function WorkflowPanel({ workflow, onChange }: Props) {
   return (
-    <fieldset aria-label="Run Inputs">
-      <legend>Run Inputs</legend>
-      {workflow.inputs.length === 0 && <p>No Run Inputs declared.</p>}
-      {workflow.inputs.map((i, k) => (
-        <div key={k} role="group" aria-label={`Run Input ${k + 1}`}>
-          <label>
-            Input name{" "}
-            <input value={i.name} onChange={(e) => onChange(form.patchInput(workflow, k, { name: e.target.value }))} />
-          </label>{" "}
-          <label>
-            Input type{" "}
-            <select
-              value={i.type}
-              onChange={(e) => onChange(form.patchInput(workflow, k, { type: e.target.value as typeof i.type }))}
-            >
-              <option>string</option>
-              <option>number</option>
-              <option>boolean</option>
-            </select>
-          </label>{" "}
-          <label>
-            Input description{" "}
-            <input
-              value={i.description ?? ""}
-              onChange={(e) => onChange(form.patchInput(workflow, k, { description: e.target.value || undefined }))}
-            />
-          </label>{" "}
-          <label>
-            <input
-              type="checkbox"
-              checked={i.required}
-              onChange={(e) => onChange(form.patchInput(workflow, k, { required: e.target.checked }))}
-            />{" "}
-            Required
-          </label>{" "}
-          <button onClick={() => onChange(form.removeInput(workflow, k))}>Remove Input {i.name}</button>
-        </div>
-      ))}
-      <button onClick={() => onChange(form.addInput(workflow))}>Add Run Input</button>
-    </fieldset>
+    <>
+      <fieldset aria-label="Step limits">
+        <legend>Step limits</legend>
+        <p>
+          <WholeNumberField
+            label="Maximum attempts"
+            value={workflow.maxAttempts}
+            scope="workflow"
+            onChange={(n) => onChange({ ...workflow, maxAttempts: n })}
+          />
+        </p>
+        <p>
+          <WholeNumberField
+            label="Maximum Turns"
+            value={workflow.maxTurns}
+            scope="workflow"
+            onChange={(n) => onChange({ ...workflow, maxTurns: n })}
+          />{" "}
+          <button
+            type="button"
+            aria-pressed={workflow.maxTurns === "unlimited"}
+            onClick={() => onChange(form.setUnlimitedTurns(workflow, workflow.maxTurns !== "unlimited"))}
+          >
+            Unlimited
+          </button>
+        </p>
+        <small>Each Step gets these for itself.</small>
+      </fieldset>
+      <fieldset aria-label="Run Inputs">
+        <legend>Run Inputs</legend>
+        {workflow.inputs.length === 0 && <p>No Run Inputs declared.</p>}
+        {workflow.inputs.map((i, k) => (
+          <div key={k} role="group" aria-label={`Run Input ${k + 1}`}>
+            <label>
+              Input name{" "}
+              <input
+                value={i.name}
+                onChange={(e) => onChange(form.patchInput(workflow, k, { name: e.target.value }))}
+              />
+            </label>{" "}
+            <label>
+              Input type{" "}
+              <select
+                value={i.type}
+                onChange={(e) => onChange(form.patchInput(workflow, k, { type: e.target.value as typeof i.type }))}
+              >
+                <option>string</option>
+                <option>number</option>
+                <option>boolean</option>
+              </select>
+            </label>{" "}
+            <label>
+              Input description{" "}
+              <input
+                value={i.description ?? ""}
+                onChange={(e) => onChange(form.patchInput(workflow, k, { description: e.target.value || undefined }))}
+              />
+            </label>{" "}
+            <label>
+              <input
+                type="checkbox"
+                checked={i.required}
+                onChange={(e) => onChange(form.patchInput(workflow, k, { required: e.target.checked }))}
+              />{" "}
+              Required
+            </label>{" "}
+            <button onClick={() => onChange(form.removeInput(workflow, k))}>Remove Input {i.name}</button>
+          </div>
+        ))}
+        <button onClick={() => onChange(form.addInput(workflow))}>Add Run Input</button>
+      </fieldset>
+    </>
   );
 }

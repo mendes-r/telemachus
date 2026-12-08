@@ -62,11 +62,10 @@ transitions:
   // Its model answers with an Output that breaks the schema, and the Step pauses the Run when it runs out of attempts.
   ".telemachus/workflows/stuck.yaml": `
 name: Stuck
+maxAttempts: 1
 steps:
   - id: a
     instruction: Extract.
-    maxAttempts: 1
-    onExhausted: pause
     model: { name: m-stuck }
     output: { type: json, schema: { type: object, properties: { title: { type: string } }, required: [title] } }
   - { id: b, instruction: Use it., model: { name: m } }

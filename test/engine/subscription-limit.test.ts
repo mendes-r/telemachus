@@ -19,7 +19,7 @@ const WORKFLOW = `
 name: Two
 steps:
   - { id: a, instruction: First., model: ${model} }
-  - { id: b, instruction: Second., maxAttempts: 1, files: { write: true }, model: ${model} }
+  - { id: b, instruction: Second., files: { write: true }, model: ${model} }
 transitions:
   - { from: a, to: b }
 `;
@@ -57,7 +57,7 @@ describe("a subscription limit", () => {
     expect(record.status).toBe("paused");
     expect(record.pendingResume).toEqual({ step: "b", ...limit });
     expect(record.error).toBe("Five-hour limit reached");
-    expect(record.events.at(-1)).toEqual({ type: "run-paused", step: "b", limit: true, ...limit });
+    expect(record.events.at(-1)).toEqual({ type: "run-paused", step: "b", resumable: true, ...limit });
     // The interrupted attempt's tokens and Turns are measured, but it is not counted as an attempt.
     expect(record.measurements.steps.b).toMatchObject({ inputTokens: 20, turns: 2, attempts: 0 });
   });
@@ -105,7 +105,7 @@ describe("a subscription limit", () => {
     const yaml = `
 name: Guarded
 steps:
-  - { id: a, instruction: Decide., maxAttempts: 2, model: ${model}, output: { type: json, schema: { type: object, properties: { n: { type: number } }, required: [n] } } }
+  - { id: a, instruction: Decide., model: ${model}, output: { type: json, schema: { type: object, properties: { n: { type: number } }, required: [n] } } }
   - { id: b, instruction: Use it., model: ${model} }
 transitions:
   - { from: a, to: b, guard: { type: output-schema } }
@@ -125,63 +125,10 @@ transitions:
     expect(record.pendingResume).toBeUndefined();
     await expect(engine.resumeRun(id)).rejects.toMatchObject({ code: "not-resumable" });
   });
-
-  it("records an Eval that hits the limit as an error, since the Step's Output is already accepted", async () => {
-    const yaml = `
-name: Judged
-steps:
-  - id: a
-    instruction: Work.
-    model: ${model}
-    evals:
-      - { id: e, type: judge, rubric: r, model: ${model} }
-`;
-    const { record } = await start(
-      [
-        { text: "Done.", usage },
-        { usage: { inputTokens: 5, outputTokens: 2 }, limit },
-      ],
-      yaml,
-    );
-    expect(record.status).toBe("succeeded");
-    expect(record.scores.a).toMatchObject([{ id: "e", error: limit.reason, limited: true }]);
-    expect(record.scores.a[0]).toMatchObject({ usage: { inputTokens: 5, outputTokens: 2 }, turns: 1 });
-    expect(record.events).toContainEqual({
-      type: "step-scored",
-      step: "a",
-      result: record.scores.a[0],
-    });
-    // The judge's tokens and Turn count towards the Step's Measure, even when it hit the limit.
-    expect(record.measurements.steps.a).toMatchObject({ inputTokens: 15, outputTokens: 3, turns: 2 });
-  });
-
-  it("measures a judge that scores, on a subscription Provider", async () => {
-    const yaml = `
-name: Judged
-steps:
-  - id: a
-    instruction: Work.
-    model: ${model}
-    evals:
-      - { id: e, type: judge, rubric: r, model: ${model} }
-`;
-    const verdict = '{"score": 0.5, "reason": "ok"}';
-    const { record } = await start(
-      [
-        { text: "Done.", usage },
-        { text: verdict, usage: { inputTokens: 7, outputTokens: 4 } },
-      ],
-      yaml,
-    );
-    expect(record.scores.a).toMatchObject([{ id: "e", score: 0.5, reason: "ok" }]);
-    expect(record.scores.a[0]).toMatchObject({ usage: { inputTokens: 7, outputTokens: 4 }, turns: 1 });
-    expect(record.measurements.steps.a).toMatchObject({ inputTokens: 17, outputTokens: 5, turns: 2 });
-    expect(record.measurements.total).toMatchObject({ inputTokens: 17, turns: 2 });
-  });
 });
 
 describe("Resume", () => {
-  it("is refused for an approval pause, an exhausted-attempts pause and a finished Run", async () => {
+  it("is refused for an approval pause and a finished Run", async () => {
     const approval = `
 name: Approval
 steps:
@@ -199,19 +146,6 @@ transitions:
     await expect(first.engine.resumeRun(first.id)).rejects.toMatchObject({ code: "not-resumable" });
     await expect(first.engine.resumeRun("nope")).rejects.toMatchObject({ code: "unknown-run" });
     await first.engine.close();
-    ws.cleanup();
-
-    const exhausted = `
-name: Stuck
-steps:
-  - { id: a, instruction: A., maxAttempts: 1, onExhausted: pause, model: ${model}, output: { type: json, schema: { type: object, properties: { n: { type: number } }, required: [n] } } }
-  - { id: b, instruction: B., model: ${model} }
-transitions:
-  - { from: a, to: b, guard: { type: output-schema } }
-`;
-    const second = await start([{ calls: [{ name: "extract", args: {} }] }], exhausted);
-    expect(second.record.status).toBe("paused");
-    await expect(second.engine.resumeRun(second.id)).rejects.toMatchObject({ code: "not-resumable" });
   });
 
   it("is offered over HTTP, once", async () => {
@@ -233,7 +167,7 @@ describe("the Run view of a limit pause", () => {
     const { record } = await start(hitInB);
     const view = reduceRun(record.events);
     expect(view.phase).toBe("paused");
-    expect(view.paused).toMatchObject({ limit: true, resetsAt: RESETS });
+    expect(view.paused).toMatchObject({ resumable: true, resetsAt: RESETS });
     expect(view.stepStatus.b).toBe("waiting");
     const resumed = reduceRun([...record.events, { type: "run-resumed", step: "b" }]);
     expect(resumed.phase).toBe("live");

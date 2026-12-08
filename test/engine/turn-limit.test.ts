@@ -1,7 +1,7 @@
 import { AIMessage } from "@langchain/core/messages";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openEngine } from "../../src/engine/index.js";
-import { StepSchema } from "../../src/engine/workflow-schema.js";
+import { WorkflowSchema } from "../../src/engine/workflow-schema.js";
 import { parseWorkflow, toFileForm } from "../../src/engine/workflows.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
@@ -44,7 +44,7 @@ async function runWith(yaml: string, script: AIMessage[]) {
 
 describe("a Step's Turn limit", () => {
   it("fails the Run, naming the Step and the limit, when a text Step is still calling tools at its limit", async () => {
-    const { model, record } = await runWith(step("    maxTurns: 3\n"), callsForever(10));
+    const { model, record } = await runWith(step("maxTurns: 3\n"), callsForever(10));
     expect(record.status).toBe("failed");
     expect(record.error).toBe('Step "a" used all 3 Turns without producing its Output');
     expect(model.calls).toHaveLength(3);
@@ -59,7 +59,7 @@ describe("a Step's Turn limit", () => {
   });
 
   it("makes no further model calls once an unlimited Step's Run is cancelled", async () => {
-    ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": step("    maxTurns: unlimited\n") });
+    ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": step("maxTurns: unlimited\n") });
     let calls = 0;
     const forever = () => callTool(calls++);
     const model = new ScriptedChatModel(Array.from({ length: 5000 }, () => forever));
@@ -86,23 +86,23 @@ describe("the maxTurns setting in a Workflow file", () => {
   const parse = (extra: string) => parseWorkflow("w", step(extra));
 
   it("is a whole number of at least 1", () => {
-    expect(parse("    maxTurns: 40\n").workflow?.steps[0].maxTurns).toBe(40);
+    expect(parse("maxTurns: 40\n").workflow?.maxTurns).toBe(40);
     for (const bad of ["0", "-3", "2.5", '"many"']) {
-      const entry = parse(`    maxTurns: ${bad}\n`);
+      const entry = parse(`maxTurns: ${bad}\n`);
       expect(entry.valid, bad).toBe(false);
       expect(entry.problems?.join(";"), bad).toContain("maxTurns");
     }
   });
 
   it("also accepts unlimited, and writes it to the file while leaving 25 out", () => {
-    const written = (extra: string) => toFileForm(parse(extra).workflow!).steps as Record<string, unknown>[];
-    expect(parse("    maxTurns: unlimited\n").workflow?.steps[0].maxTurns).toBe("unlimited");
-    expect(written("    maxTurns: unlimited\n")[0].maxTurns).toBe("unlimited");
-    expect(written("    maxTurns: 25\n")[0]).not.toHaveProperty("maxTurns");
+    const written = (extra: string) => toFileForm(parse(extra).workflow!);
+    expect(parse("maxTurns: unlimited\n").workflow?.maxTurns).toBe("unlimited");
+    expect(written("maxTurns: unlimited\n").maxTurns).toBe("unlimited");
+    expect(written("maxTurns: 25\n")).not.toHaveProperty("maxTurns");
   });
 
   it("defaults to 25 when absent", () => {
-    expect(parse("").workflow?.steps[0].maxTurns).toBe(25);
-    expect(StepSchema.shape.maxTurns.parse(undefined)).toBe(25);
+    expect(parse("").workflow?.maxTurns).toBe(25);
+    expect(WorkflowSchema.shape.maxTurns.parse(undefined)).toBe(25);
   });
 });

@@ -70,7 +70,7 @@ describe("runLog", () => {
       [
         "Run failed",
         'Step "pr" used all 5 Turns without producing its Output',
-        "Raise the Step's Turn limit, or give it a smaller job.",
+        "Raise the Workflow's Turn limit, or give the Step a smaller job.",
       ],
     ]);
     expect(problems[0].step).toBe("pr");

@@ -92,11 +92,11 @@ it("an undeclared `next` cannot be acted on: the Step is retried with feedback",
   expect(feedback).toContain("skip");
 });
 
-it("a Step that keeps choosing an undeclared `next` fails the Run", async () => {
+it("a Step that keeps choosing an undeclared `next` pauses the Run", async () => {
   const mt = new ScriptedChatModel([choose("x"), choose("x"), choose("x")]);
   const engine = await setup(BRANCH, { "m-t": mt, "m-f": new ScriptedChatModel([]), "m-s": new ScriptedChatModel([]) });
   const record = await (await engine.startRun("p", {})).done;
-  expect(record.status).toBe("failed");
+  expect(record.status).toBe("paused");
   expect(record.error).toContain("triage");
   expect(path(record.events)).toEqual(["triage"]);
 });
