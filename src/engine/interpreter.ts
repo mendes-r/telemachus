@@ -52,7 +52,7 @@ export interface StepContext {
    * context; `inside` names the Steps of the bound, whose Outputs are in `prior` already and are not delivered again.
    * Its instruction and skills then arrive as a message that marks the start of the Step, not in the system prompt.
    */
-  contextBound?: { prior: TranscriptMessage[]; inside: string[] };
+  contextBound?: { prior: TranscriptMessage[]; inside: string[]; loaded?: Record<string, string> };
   /** Questions the Operator already answered in earlier attempts of this visit; told to the Step so it need not ask again. */
   answers?: OperatorAnswer[];
   /** Span for the Step; model calls and tool calls become children of it. */
@@ -76,6 +76,8 @@ export interface InterpreterDeps {
   hostFor: HostFor;
   workspaceContext: StepContext["workspaceContext"];
   skills: SkillDef[];
+  /** Reads the Inventory's skills as they are now; a Step in a Context Bound uses it to see a skill changed since an earlier Step. */
+  skillsNow?(): Promise<SkillDef[]>;
   runInputs: Record<string, string | number | boolean>;
   toolsFor?(step: Step): StructuredToolInterface[];
   costOf(spec: { provider: string; model: string }, usage: Usage): Cost;
@@ -146,19 +148,34 @@ export async function runStep(
   turns: number;
   /** What the Step added to the conversation, for a Step in a Context Bound whose host can say. */
   transcript?: TranscriptMessage[];
+  /** For a Step in a Context Bound: every skill now in the shared context, by name, with the content loaded. */
+  loadedSkills?: Record<string, string>;
   limit?: LimitHit;
 }> {
   const inventory = new Map<string, SkillDef>();
   for (const s of ctx.skills ?? []) if (!inventory.has(s.name)) inventory.set(s.name, s);
   const find = (names: string[]) => names.flatMap((n) => inventory.get(n) ?? []);
+  const bound = ctx.contextBound;
   const required = find(step.skills.required);
+  // A skill an earlier Step of the bound loaded is in the shared context already, unless it has changed since.
+  const inContext = (k: SkillDef) => bound?.loaded?.[k.name] === k.content;
+  const toLoad = required.filter((k) => !inContext(k));
+  const alreadyLoaded = required.filter(inContext);
   const available = find(step.skills.available.filter((n) => !step.skills.required.includes(n)));
 
   const context = ctx.workspaceContext.map((a) => `## ${a.path}\n${a.content}`).join("\n\n");
-  const requiredText = required.map((k) => `## Skill: ${k.name}\n${k.content}`).join("\n\n");
+  const requiredText = toLoad.map((k) => `## Skill: ${k.name}\n${k.content}`).join("\n\n");
   const availableText = available.map((k) => `- ${k.name}: ${k.description}`).join("\n");
-  const bound = ctx.contextBound;
-  const requiredSection = requiredText && `# Required Skills\n${requiredText}`;
+  const requiredSection =
+    (requiredText || alreadyLoaded.length > 0) &&
+    [
+      "# Required Skills",
+      requiredText,
+      alreadyLoaded.length > 0 &&
+        `Already loaded earlier in this conversation, unchanged: ${alreadyLoaded.map((k) => k.name).join(", ")}.`,
+    ]
+      .filter(Boolean)
+      .join("\n");
   const availableSection =
     availableText &&
     `# Available Skills\nLoad one with the load_skill tool when it would help. No other skills can be loaded.\n${availableText}`;
@@ -185,7 +202,7 @@ export async function runStep(
   )
     .filter(Boolean)
     .join("\n\n");
-  for (const k of required) emit({ type: "skill-loaded", step: step.id, skill: k.name, how: "required" });
+  for (const k of toLoad) emit({ type: "skill-loaded", step: step.id, skill: k.name, how: "required" });
 
   const opening: string[] = [];
   if (bound)
@@ -241,6 +258,8 @@ export async function runStep(
   });
 
   const loaded = new Set<string>();
+  const nowInContext: Record<string, string> = { ...bound?.loaded };
+  for (const k of toLoad) nowInContext[k.name] = k.content;
   const loadSkill: TurnTool = {
     name: "load_skill",
     description: "Load one of this Step's Available Skills by name.",
@@ -256,8 +275,11 @@ export async function runStep(
           emit({ type: "skill-refused", step: step.id, skill: wanted });
           return { text: `Skill "${wanted}" is not available in this Step.`, isError: true };
         }
+        if (!loaded.has(skill.name) && inContext(skill))
+          return { text: `Skill "${wanted}" is already loaded earlier in this conversation and has not changed.` };
         if (!loaded.has(skill.name)) {
           loaded.add(skill.name);
+          nowInContext[skill.name] = skill.content;
           emit({ type: "skill-loaded", step: step.id, skill: skill.name, how: "on-demand" });
         }
         return { text: skill.content };
@@ -328,7 +350,16 @@ export async function runStep(
   // Still calling tools on the last Turn: a text Step has no Output, and a JSON Step never submitted one.
   if (run.output === undefined)
     throw new Error(`Step "${step.id}" used all ${step.maxTurns} Turns without producing its Output`);
-  return { output: run.output, usage, turns, ...(transcript ? { transcript } : {}) };
+  // The feedback names the failed attempt's Output, so it is not kept: later Steps never see a rejected attempt. It is
+  // the last of the opening prompts, which come first in the transcript.
+  const kept = transcript && ctx.feedback ? transcript.filter((_, i) => i !== opening.length - 1) : transcript;
+  return {
+    output: run.output,
+    usage,
+    turns,
+    ...(kept ? { transcript: kept } : {}),
+    ...(bound ? { loadedSkills: nowInContext } : {}),
+  };
 }
 
 /** Whether the answer of a built-in file or shell tool says the call did not work. MCP tools throw instead. */
@@ -396,7 +427,9 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
     /** The Step the Run is going back into after a failed Guard. */
     retry: Annotation<string | null>({ reducer: (_, b) => b, default: () => null }),
     /** Per Context Bound, each Step's own part of the shared transcript, in the order the Steps ran. */
-    contexts: Annotation<Record<string, { step: string; messages: TranscriptMessage[] }[]>>({
+    contexts: Annotation<
+      Record<string, { step: string; messages: TranscriptMessage[]; skills?: Record<string, string> }[]>
+    >({
       reducer: (a, b) => ({ ...a, ...b }),
       default: () => ({}),
     }),
@@ -447,7 +480,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           step,
           {
             workspaceContext: deps.workspaceContext,
-            skills: deps.skills,
+            skills: bound && deps.skillsNow ? await deps.skillsNow() : deps.skills,
             tools: deps.toolsFor?.(step),
             fileTools: [
               ...(step.files ? createFileTools(deps.worktreeDir, step.files) : []),
@@ -461,7 +494,15 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             signal: deps.signal,
             cwd: deps.worktreeDir,
             ...(branches ? { branches } : {}),
-            ...(bound ? { contextBound: { prior: inherited.flatMap((p) => p.messages), inside: bound.steps } } : {}),
+            ...(bound
+              ? {
+                  contextBound: {
+                    prior: inherited.flatMap((p) => p.messages),
+                    inside: bound.steps,
+                    loaded: Object.assign({}, ...inherited.map((p) => p.skills ?? {})),
+                  },
+                }
+              : {}),
             ...(asking ? { questions: asking } : {}),
           },
           host,
@@ -559,7 +600,14 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           attempts: { [step.id]: keep ? attempt : 0 },
           spent: { [step.id]: keep ? spent : noSpend() },
           ...(bound && result.transcript
-            ? { contexts: { [bound.id]: [...inherited, { step: step.id, messages: result.transcript }] } }
+            ? {
+                contexts: {
+                  [bound.id]: [
+                    ...inherited,
+                    { step: step.id, messages: result.transcript, skills: result.loadedSkills },
+                  ],
+                },
+              }
             : {}),
           previous: step.id,
           next: branches ? (JSON.parse(output) as { next: string }).next : undefined,

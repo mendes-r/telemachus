@@ -17,7 +17,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/style.css";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
-import type { WorkflowProblem } from "../../engine/validation.js";
+import { workflowWarnings, type WorkflowProblem } from "../../engine/validation.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
 import { DRAG_TYPE, endDrag, readDropped } from "./drag.js";
 import { deleteBound, deleteSteps, deleteTransitions, startsFreshContext } from "./context-bounds.js";
@@ -47,6 +47,8 @@ type StepNodeData = {
   skills: string[];
   tools: string[];
   problems: string[];
+  /** Not a problem: the Workflow still runs. */
+  warnings: string[];
   status?: StepStatus;
   /** The Step may ask the Operator questions. */
   questions: boolean;
@@ -179,6 +181,11 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
         </div>
       </Part>
       <Part label="Model" icon={BodyIcon} items={[data.model]} />
+      {data.warnings.map((w) => (
+        <p key={w} className="step-node-note" role="status">
+          {w}
+        </p>
+      ))}
       <Part label="Tools" icon={ToolsIcon} items={data.tools} />
       <Handle type="source" position={Position.Right} />
     </div>
@@ -310,6 +317,7 @@ export function WorkflowCanvas(props: CanvasProps) {
     };
   }, [flow]);
   // Each Context Bound is a box derived from where its Steps are drawn now; nothing of it is stored.
+  const warnings = workflowWarnings(workflow);
   const boundNodes: Node<BoundNodeData>[] = (workflow.contextBounds ?? []).flatMap((b) => {
     const rects = b.steps
       .filter((id) => positions[id])
@@ -351,6 +359,7 @@ export function WorkflowCanvas(props: CanvasProps) {
       skills: [...s.skills.required, ...s.skills.available.map((name) => `${name} (available)`)],
       tools: toolLabels(s),
       problems: problems.filter((p) => p.step === s.id).map((p) => p.message),
+      warnings: readOnly ? [] : warnings.filter((w) => w.step === s.id).map((w) => w.message),
       status: props.stepStatus?.[s.id],
       questions: !!s.questions,
       asking: props.askingStep === s.id,

@@ -422,6 +422,18 @@ test("Steps are selected together and share a context in a dashed box that follo
   await expect(page.getByTestId("step-two")).toBeVisible();
 });
 
+test("a Step whose model differs inside a Context Bound is warned about, on the Step and in its settings", async ({
+  page,
+}) => {
+  const warning = "Different model from the previous Step in this Context Bound: it re-reads the whole context.";
+  await page.goto("/");
+  await openWorkflow(page, "Remodel");
+  await expect(page.getByTestId("step-build").getByText(warning)).toBeVisible();
+  await expect(page.getByTestId("step-plan").getByText(warning)).toHaveCount(0);
+  await page.getByTestId("step-build").click();
+  await expect(page.getByLabel("Step settings").getByText(warning)).toBeVisible();
+});
+
 test("Run mode fills the screen with the open Workflow, with Steps where Builder mode left them", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("New Workflow name").fill("Moved");

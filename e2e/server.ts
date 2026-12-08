@@ -41,6 +41,16 @@ transitions:
   - { from: one, to: two }
   - { from: two, to: three }
 `,
+  ".telemachus/workflows/remodel.yaml": `
+name: Remodel
+steps:
+  - { id: plan, instruction: Plan., model: { name: m } }
+  - { id: build, instruction: Build., model: { name: other } }
+transitions:
+  - { from: plan, to: build }
+contextBounds:
+  - { id: shared, steps: [plan, build] }
+`,
   ".telemachus/workflows/approved.yaml": `
 name: Approved
 steps:
