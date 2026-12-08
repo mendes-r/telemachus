@@ -792,6 +792,29 @@ test("a Workflow with Run Inputs asks for them under its name before it starts",
   await expect(page.getByRole("complementary", { name: "Run panel" })).toBeVisible();
 });
 
+test("a finished Run's branch is discarded only after confirming", async ({ page }) => {
+  await page.goto("/");
+  await openWorkflow(page, "Approved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: /^Runs/ }).click();
+  await page
+    .getByRole("region", { name: "Run history" })
+    .getByRole("button", { name: /^Panelled / })
+    .first()
+    .click();
+
+  const actions = page.getByRole("toolbar", { name: "Run actions" });
+  const discard = actions.getByRole("button", { name: "Discard branch" });
+  await discard.click();
+  await actions.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(discard).toBeVisible();
+
+  await discard.click();
+  await actions.getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(page.getByText("Branch discarded.")).toBeVisible();
+  await expect(discard).toHaveCount(0);
+});
+
 test("a finished Run can be deleted from history, after confirming", async ({ page }) => {
   await page.goto("/");
   await openWorkflow(page, "Approved");

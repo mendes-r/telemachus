@@ -179,8 +179,9 @@ export function runDetails(model: RunModel, step: string | null): RunDetails {
   const sum = (f: (m: Measure) => number) => measured.reduce((n, e) => n + f(e.measure), 0);
   return {
     visits: step ? model.visits.filter((v) => v.id === step) : model.visits,
+    // Streamed pieces join as they are; where the next Step starts talking, a blank line keeps them apart.
     activity: ofType(shown, "activity")
-      .map((e) => e.text)
+      .map((e, i, all) => (i > 0 && all[i - 1]!.step !== e.step ? `\n\n${e.text}` : e.text))
       .join(""),
     approvals: ofType(shown, "approval-decided"),
     questions: ofType(shown, "question-answered"),

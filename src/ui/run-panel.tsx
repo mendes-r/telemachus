@@ -63,7 +63,7 @@ function Question({ step, question, actions }: { step: string; question: string;
         }}
       />
       <div className="side-panel-actions">
-        <button type="button" onClick={send} disabled={text.trim() === ""}>
+        <button type="button" className="primary" onClick={send} disabled={text.trim() === ""}>
           Send answer
         </button>
       </div>
@@ -86,7 +86,11 @@ function Approval({ step, output, actions }: { step: string; output: string; act
         onChange={(e) => setComment(e.target.value)}
       />
       <div className="side-panel-actions">
-        <button type="button" onClick={() => void actions.approve().then((ok) => ok && setComment(""))}>
+        <button
+          type="button"
+          className="primary"
+          onClick={() => void actions.approve().then((ok) => ok && setComment(""))}
+        >
           Approve
         </button>
         <button

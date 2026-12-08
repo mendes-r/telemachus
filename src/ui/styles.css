@@ -864,7 +864,10 @@ button.remove:focus-visible {
   margin-right: 1.5rem;
 }
 .run-with-panel > .run-view {
-  margin: var(--dock-head) 1.5rem 0;
+  margin: var(--dock-head) 0 0;
+}
+.run-view > p {
+  margin: 0 15px 0.5rem;
 }
 /* The Run's name and buttons sit top left, where the heading was. */
 .run-view > h2 {
@@ -1169,11 +1172,7 @@ input[type="radio"] {
 }
 /* With the panel, only the graph is left beside it, and it takes all the room. */
 .run-with-panel > .run-view.watched {
-  margin: var(--dock-head) 0 0;
   padding-bottom: 0;
-}
-.run-view.watched > p {
-  margin: 0 15px 0.5rem;
 }
 .run-view.watched > .canvas {
   flex: 1;
@@ -1220,7 +1219,6 @@ input[type="radio"] {
 .run-panel-notices pre {
   max-height: 20rem;
   overflow: auto;
-  white-space: pre;
 }
 .side-panel.hidden > button {
   flex: 1;
@@ -1358,16 +1356,16 @@ input[type="radio"] {
   font-size: 0.8rem;
   font-weight: 600;
 }
-.perf-status[data-status="succeeded"] {
+.run-status[data-status="succeeded"] {
   color: var(--status-succeeded);
 }
-.perf-status[data-status="failed"] {
+.run-status[data-status="failed"] {
   color: var(--status-failed);
 }
-.perf-status[data-status="running"] {
+.run-status[data-status="running"] {
   color: var(--status-running);
 }
-.perf-status[data-status="paused"] {
+.run-status[data-status="paused"] {
   color: var(--status-waiting);
 }
 .perf-figures {
@@ -1831,4 +1829,169 @@ button.primary:disabled:hover {
   border: 0;
   color: var(--text-secondary);
   font-size: 12px;
+}
+
+/* Run view of a Run opened from history: the graph, then its record as a page to read. */
+.run-view:not(.watched) > .canvas {
+  flex-shrink: 0;
+  height: max(360px, 50vh);
+  border-bottom: 1px solid var(--frame-muted);
+}
+/* This graph ends above the mode switch, so its controls need not step over it. */
+.run-view:not(.watched) > .canvas .react-flow__controls {
+  bottom: 0;
+}
+.run-details {
+  padding: 0.75rem 15px 0;
+}
+.run-details h3 {
+  margin: 1.5rem 0 0.5rem;
+}
+.run-details > h3:first-child {
+  margin-top: 0;
+}
+.run-details :is(p, ul, ol) {
+  max-width: 75ch;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.run-details :is(ul, ol) {
+  padding-left: 1.25rem;
+}
+.run-details section {
+  margin: 0;
+}
+.run-details pre {
+  max-height: 20rem;
+  overflow: auto;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  background: var(--frame);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.run-details pre,
+.run-panel-notices pre {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+/* A diff keeps its lines, and scrolls sideways for the long ones. */
+.run-details pre[aria-label="Run diff"],
+.run-panel-notices pre {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.run-table {
+  overflow-x: auto;
+}
+.run-table table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.run-table :is(th, td) {
+  padding: 0.3rem 0 0.3rem 1.5rem;
+  border-bottom: 1px solid var(--frame-muted);
+  text-align: right;
+}
+.run-table tr > :first-child {
+  padding-left: 0;
+  text-align: left;
+}
+.run-table thead th {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+/* A pause is something to act on, not an error. */
+.run-paused-note {
+  color: var(--status-waiting);
+}
+:root[data-mode="run"] ::placeholder {
+  color: var(--text-secondary);
+}
+/* Cancel ends the Run for good, so it is marked as destructive. */
+.action-bar.action-bar button.cancel {
+  color: var(--status-failed);
+}
+.run-view .action-bar.action-bar .status-pill[role="alert"] {
+  color: var(--status-failed);
+}
+
+/* Run panel: each Step opens and closes, and what waits on the Operator has full-size controls. */
+.side-panel .feed-step::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 0.6rem 1px 0;
+  border: solid var(--text-secondary);
+  border-width: 2px 2px 0 0;
+  rotate: 45deg;
+}
+.side-panel .feed-step[aria-expanded="true"]::before {
+  rotate: 135deg;
+}
+.run-panel-waiting .side-panel-actions button {
+  min-height: 28px;
+  padding: 0.2rem 0.75rem;
+  font-size: 13px;
+}
+.run-panel-waiting pre {
+  flex-shrink: 0;
+  padding: 0.35rem 0.6rem;
+  background: var(--work-area);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* Runs band: Runs waiting for approval and the history are the same kind of row. */
+.run-approvals {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.run-approvals li + li {
+  margin-top: 0.35rem;
+}
+.run-approvals button {
+  width: 100%;
+  border-color: var(--status-waiting);
+  text-align: left;
+}
+/* A Run still going has nothing to delete, and keeps the same width as the others. */
+.run-history-row:not(:has(.run-history-delete)) {
+  padding-right: calc(28px + 0.35rem);
+}
+.run-history .run-history-open[aria-current="true"] {
+  background: var(--frame-muted);
+  border-color: var(--on-frame);
+}
+.run-history-confirm button.danger {
+  background: var(--status-failed);
+  border-color: var(--status-failed);
+  color: var(--frame);
+}
+
+/* Run Inputs */
+.start-popup small {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.start-popup label:has(> input[type="checkbox"]) {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.start-popup label:has(> input[type="checkbox"]) > small {
+  flex-basis: 100%;
+}
+.start-popup p {
+  margin: 0.5rem 0 0;
+  overflow-wrap: anywhere;
+}
+.start-popup p:first-child {
+  margin-top: 0;
 }

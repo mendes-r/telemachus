@@ -224,7 +224,7 @@ describe("runDetails", () => {
 
   it("covers the whole Run, with the model's text in order and totals summed", () => {
     const d = runDetails(model, null);
-    expect(d.activity).toBe("HelloWorld");
+    expect(d.activity).toBe("Hello\n\nWorld");
     expect(d.visits.map((v) => v.id)).toEqual(["a", "b"]);
     expect(d.measured).toHaveLength(2);
     expect(d.total).toEqual({
