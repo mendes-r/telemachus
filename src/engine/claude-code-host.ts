@@ -156,13 +156,18 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
     model: request.model,
     systemPrompt: request.systemPrompt,
     cwd: request.cwd,
-    mcpServers: offered.size > 0 ? { [SERVER]: toolServer(
-            sdk,
-            request,
-            replyOf,
-            () => (stepEnded = true),
-            (callId, name, text) => transcript.toolResult(callId ?? `call-${name}`, name, text),
-          ) } : {},
+    mcpServers:
+      offered.size > 0
+        ? {
+            [SERVER]: toolServer(
+              sdk,
+              request,
+              replyOf,
+              () => (stepEnded = true),
+              (callId, name, text) => transcript.toolResult(callId ?? `call-${name}`, name, text),
+            ),
+          }
+        : {},
     allowedTools: [...offered].map((name) => PREFIX + name),
     hooks: {
       PostToolUse: [

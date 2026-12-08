@@ -23,7 +23,8 @@ export type RunStatus = "running" | "paused" | "succeeded" | "failed" | "cancell
 
 export type RunEvent =
   | { type: "run-started" }
-  | { type: "step-started"; step: string }
+  /** `continues` names the Step whose Context Bound context this Step carries on from; absent when it starts fresh. */
+  | { type: "step-started"; step: string; continues?: string }
   /** A Turn of the Step's current attempt has started; `turn` counts from 1. */
   | { type: "turn"; step: string; turn: number }
   | { type: "skill-loaded"; step: string; skill: string; how: "required" | "on-demand" }

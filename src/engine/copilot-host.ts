@@ -187,7 +187,13 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
           transcript.prompts(messages);
           const prior = replayed ? [] : (request.priorMessages ?? []);
           replayed = true;
-          return send(open, request, replyOf, prior.length > 0 ? [replayText(prior), ...messages] : messages, transcript);
+          return send(
+            open,
+            request,
+            replyOf,
+            prior.length > 0 ? [replayText(prior), ...messages] : messages,
+            transcript,
+          );
         },
         close,
       };

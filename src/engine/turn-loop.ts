@@ -58,6 +58,8 @@ export interface TurnsResult {
   /** Raw usage: callers get cost from the Provider catalog. */
   usage: Required<HostUsage>;
   turns: number;
+  /** How big the conversation was after the last model call: what that call was sent and what it said back. */
+  contextTokens: number;
   /** What the session added to the conversation, when the host can say; see `HostSession.transcript`. */
   transcript?: TranscriptMessage[];
   /** The subscription limit that interrupted the unit. */
@@ -82,6 +84,7 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
   const ender = req.tools.find((t) => t.endsStep);
   const usage: Required<HostUsage> = { inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, credits: 0 };
   let turns = 0;
+  let contextTokens = 0;
   let ended: string | undefined;
   /** The host asked for a Turn past the limit. */
   let exhausted = false;
@@ -181,6 +184,7 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
     usage(spent) {
       usage.estimatedCostUsd += spent.estimatedCostUsd ?? 0;
       usage.credits += spent.credits ?? 0;
+      if (spent.inputTokens > 0) contextTokens = spent.inputTokens + spent.outputTokens;
       for (const total of [usage, chat?.usage]) {
         if (!total) continue;
         total.inputTokens += spent.inputTokens;
@@ -212,10 +216,16 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
     // A host may fail its own session when told to stop; the unit's fate is already decided then.
     if (ended !== undefined) output = ended;
     else if (e instanceof LimitReachedError)
-      return { usage, turns, limit: { reason: e.message, resetsAt: e.resetsAt } };
+      return { usage, turns, contextTokens, limit: { reason: e.message, resetsAt: e.resetsAt } };
     else if (!exhausted) throw e;
   } finally {
     await session?.close().catch(() => {});
   }
-  return { ...(output !== undefined ? { output } : {}), usage, turns, ...(transcript ? { transcript } : {}) };
+  return {
+    ...(output !== undefined ? { output } : {}),
+    usage,
+    turns,
+    contextTokens,
+    ...(transcript ? { transcript } : {}),
+  };
 }

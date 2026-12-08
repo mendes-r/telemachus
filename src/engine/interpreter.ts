@@ -146,6 +146,8 @@ export async function runStep(
   output: string;
   usage: Required<HostUsage>;
   turns: number;
+  /** How big the conversation was when the Step's last model call ended. */
+  contextTokens: number;
   /** What the Step added to the conversation, for a Step in a Context Bound whose host can say. */
   transcript?: TranscriptMessage[];
   /** For a Step in a Context Bound: every skill now in the shared context, by name, with the content loaded. */
@@ -345,8 +347,8 @@ export async function runStep(
         });
     },
   });
-  const { usage, turns, limit, transcript } = run;
-  if (limit) return { output: "", usage, turns, limit };
+  const { usage, turns, limit, transcript, contextTokens } = run;
+  if (limit) return { output: "", usage, turns, contextTokens, limit };
   // Still calling tools on the last Turn: a text Step has no Output, and a JSON Step never submitted one.
   if (run.output === undefined)
     throw new Error(`Step "${step.id}" used all ${step.maxTurns} Turns without producing its Output`);
@@ -357,6 +359,7 @@ export async function runStep(
     output: run.output,
     usage,
     turns,
+    contextTokens,
     ...(kept ? { transcript: kept } : {}),
     ...(bound ? { loadedSkills: nowInContext } : {}),
   };
@@ -381,6 +384,7 @@ export interface ApprovalRequest {
 
 const noSpend = () => ({
   inputTokens: 0,
+  inheritedInputTokens: 0,
   outputTokens: 0,
   latencyMs: 0,
   turns: 0,
@@ -428,7 +432,10 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
     retry: Annotation<string | null>({ reducer: (_, b) => b, default: () => null }),
     /** Per Context Bound, each Step's own part of the shared transcript, in the order the Steps ran. */
     contexts: Annotation<
-      Record<string, { step: string; messages: TranscriptMessage[]; skills?: Record<string, string> }[]>
+      Record<
+        string,
+        { step: string; messages: TranscriptMessage[]; tokens?: number; skills?: Record<string, string> }[]
+      >
     >({
       reducer: (a, b) => ({ ...a, ...b }),
       default: () => ({}),
@@ -450,7 +457,6 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       const attempt = (state.attempts[step.id] ?? 0) + 1;
       // An attempt the subscription limit interrupted is run again, not counted, and its Step already started.
       const resumed = state.limit?.step === step.id;
-      if (attempt === 1 && !resumed) deps.emit({ type: "step-started", step: step.id });
       const host = deps.hostFor({ provider: step.model.provider, model: step.model.name });
       const upstreamIds = [...new Set([...(state.previous ? [state.previous] : []), ...step.reads])].filter(
         (id) => state.outputs[id] !== undefined,
@@ -460,6 +466,12 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       const parts = (bound && state.contexts?.[bound.id]) || [];
       const continuing = !!bound && parts.length > 0 && !!state.previous && bound.steps.includes(state.previous);
       const inherited = continuing ? parts : [];
+      if (attempt === 1 && !resumed)
+        deps.emit({
+          type: "step-started",
+          step: step.id,
+          ...(inherited.length > 0 ? { continues: inherited.at(-1)!.step } : {}),
+        });
       const started = performance.now();
       const span = deps.telemetry.stepSpan(deps.runSpan, { runId: deps.runId, id: step.id, attempt });
       // The answers kept in state from earlier attempts of this visit. Those of this attempt join them when it ends,
@@ -521,6 +533,9 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       const before = state.spent[step.id] ?? noSpend();
       const spent = {
         inputTokens: before.inputTokens + usage.inputTokens,
+        // Each model call of the Step was sent the context it inherited again.
+        inheritedInputTokens:
+          (before.inheritedInputTokens ?? 0) + Math.min(usage.inputTokens, (inherited.at(-1)?.tokens ?? 0) * turns),
         outputTokens: before.outputTokens + usage.outputTokens,
         // Time spent waiting for the Operator is not the Step being slow.
         latencyMs: before.latencyMs + Math.max(0, Math.round(performance.now() - started) - waitedMs),
@@ -538,6 +553,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           ...(isSpanContextValid(span.spanContext()) ? { spanId: span.spanContext().spanId } : {}),
           measure: {
             ...spent,
+            ownInputTokens: spent.inputTokens - spent.inheritedInputTokens,
             // The Provider says which unit its spend counts in; the others are zero.
             ...deps.costOf({ provider: step.model.provider, model: step.model.name }, spent),
             attempts,
@@ -604,7 +620,12 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
                 contexts: {
                   [bound.id]: [
                     ...inherited,
-                    { step: step.id, messages: result.transcript, skills: result.loadedSkills },
+                    {
+                      step: step.id,
+                      messages: result.transcript,
+                      tokens: result.contextTokens,
+                      skills: result.loadedSkills,
+                    },
                   ],
                 },
               }

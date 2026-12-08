@@ -28,6 +28,18 @@ describe("runFeed", () => {
     ]);
   });
 
+  it("says which Step's context a visit continues, and shows only its own part", () => {
+    const sections = feed([
+      started("a"),
+      says("a", "A-TEXT"),
+      output("a"),
+      { type: "step-started", step: "b", continues: "a" },
+      says("b", "B-TEXT"),
+    ]);
+    expect(sections.map((s) => s.continues)).toEqual([undefined, "a"]);
+    expect(sections[1]!.items).toEqual([{ kind: "reply", text: "B-TEXT" }]);
+  });
+
   it("keeps a failed or cancelled Step open", () => {
     const [section] = feed([started("a"), { type: "run-finished", status: "cancelled" }]);
     expect(section.open).toBe(true);

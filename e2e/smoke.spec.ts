@@ -422,6 +422,31 @@ test("Steps are selected together and share a context in a dashed box that follo
   await expect(page.getByTestId("step-two")).toBeVisible();
 });
 
+test("a Run draws the Context Bound's box on its graph, and the Run panel says which context a Step continues", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Bounded");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await startRun(page, "Bounded");
+
+  const runView = page.getByRole("region", { name: "Run view" });
+  await expect(runView.locator("strong").first()).toHaveText("succeeded");
+  const bound = runView.getByTestId("context-bound-shared");
+  await expect(bound).toBeVisible();
+  await expect(bound).toContainText("Shared plan");
+  await expect(bound).toHaveCSS("border-top-style", "dashed");
+
+  const feed = page.getByRole("complementary", { name: "Run panel" });
+  await feed.getByRole("button", { name: "build" }).click();
+  await expect(feed.getByText("Continues the context of Step plan")).toBeVisible();
+  await expect(feed.getByText("The build.")).toBeVisible();
+  // Each section shows its own part only: the plan is not repeated under the Step that continues it.
+  await expect(feed.getByText("The plan.")).toHaveCount(0);
+  await feed.getByRole("button", { name: "plan" }).click();
+  await expect(feed.getByText("Continues the context of Step")).toHaveCount(1);
+});
+
 test("a Step whose model differs inside a Context Bound is warned about, on the Step and in its settings", async ({
   page,
 }) => {
