@@ -22,6 +22,7 @@ import {
 } from "./host.js";
 import { loadOptionalSdk, SdkMissingError } from "./optional-sdk.js";
 import type { Env } from "./providers.js";
+import { replayText, transcriptRecorder } from "./transcript.js";
 
 export type ClaudeQuery = typeof sdkQuery;
 
@@ -62,7 +63,13 @@ const lockdown = (env: Env): Options => ({
 });
 
 /** Telemachus's tools as an in-process MCP server. Their JSON Schemas are passed on as they are. */
-function toolServer(sdk: Sdk, request: SessionRequest, replyOf: Map<string, string>, ended: () => void) {
+function toolServer(
+  sdk: Sdk,
+  request: SessionRequest,
+  replyOf: Map<string, string>,
+  ended: () => void,
+  recorded: (callId: string | undefined, name: string, text: string) => void,
+) {
   const server = sdk.createSdkMcpServer({ name: SERVER, tools: [] });
   server.instance.server.setRequestHandler(ListToolsRequestSchema, () => ({
     tools: request.tools.map((t) => ({
@@ -82,6 +89,7 @@ function toolServer(sdk: Sdk, request: SessionRequest, replyOf: Map<string, stri
       callId,
       callId === undefined ? undefined : replyOf.get(callId),
     );
+    recorded(callId, params.name, result.text);
     if (result.endsStep) ended();
     return { content: [{ type: "text" as const, text: result.text }], ...(result.isError ? { isError: true } : {}) };
   });
@@ -137,6 +145,9 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
   /** A tool result ended the Step, so Claude Code must not call the model again. */
   let stepEnded = false;
   const input = userInput();
+  const transcript = transcriptRecorder();
+  /** The earlier messages are put ahead of the first thing the session is sent, and only that. */
+  let replayed = false;
   const offered = new Set(request.tools.map((t) => t.name));
   /** The reply (model call) each tool call was asked for in. */
   const replyOf = new Map<string, string>();
@@ -145,7 +156,18 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
     model: request.model,
     systemPrompt: request.systemPrompt,
     cwd: request.cwd,
-    mcpServers: offered.size > 0 ? { [SERVER]: toolServer(sdk, request, replyOf, () => (stepEnded = true)) } : {},
+    mcpServers:
+      offered.size > 0
+        ? {
+            [SERVER]: toolServer(
+              sdk,
+              request,
+              replyOf,
+              () => (stepEnded = true),
+              (callId, name, text) => transcript.toolResult(callId ?? `call-${name}`, name, text),
+            ),
+          }
+        : {},
     allowedTools: [...offered].map((name) => PREFIX + name),
     hooks: {
       PostToolUse: [
@@ -182,9 +204,14 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
   let limit: SDKRateLimitInfo | undefined;
 
   return {
+    transcript: () => transcript.messages(),
     async send(prompts) {
       if (abort.signal.aborted) return "";
-      input.push(prompts.length > 0 ? prompts : [BEGIN_MESSAGE]);
+      transcript.prompts(prompts);
+      const opening = prompts.length > 0 ? prompts : [BEGIN_MESSAGE];
+      const prior = replayed ? [] : (request.priorMessages ?? []);
+      replayed = true;
+      input.push(prior.length > 0 ? [replayText(prior), ...opening] : opening);
       running ??= sdk.query({ prompt: input, options });
       messages ??= running[Symbol.asyncIterator]();
       /** Text of the latest reply. */
@@ -244,6 +271,11 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
               },
             ];
           });
+          transcript.reply(
+            id,
+            text,
+            calls.map((c) => ({ id: c.callId, name: c.name, args: c.args })),
+          );
           if (calls.length > 0) request.replyCalls(id, calls);
         } else if (message.type === "rate_limit_event") {
           // The rejected window is the one to wait for; later events may describe other windows.
@@ -344,6 +376,7 @@ export function claudeCodeHost({
       open.add(session);
       return {
         send: (messages) => session.send(messages),
+        transcript: () => session.transcript?.() ?? [],
         async close() {
           open.delete(session);
           await session.close();

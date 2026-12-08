@@ -1,3 +1,4 @@
+import { FakeHost } from "../support/fake-host.js";
 import { AIMessage, AIMessageChunk } from "@langchain/core/messages";
 import { afterEach, expect, it } from "vitest";
 import { openEngine } from "../../src/engine/index.js";
@@ -274,4 +275,288 @@ it("Performance compares a Workflow Version with a bound to one without it, by i
   expect(withBound.steps.b).toMatchObject({ inheritedInputTokens: 150, ownInputTokens: 250 });
   expect(withBound.total).toMatchObject({ inheritedInputTokens: 150, ownInputTokens: 350 });
   expect(without.total).toMatchObject({ inheritedInputTokens: 0, ownInputTokens: 500 });
+});
+
+const say = (s: string) => new AIMessage(s);
+const J = (props: string) =>
+  `\n    output: { type: json, schema: { type: object, properties: { ${props} }, required: [${props.split(":")[0]}] } }`;
+
+it("a retry after a failed Guard sees its feedback, and the failed attempt never reaches later Steps", async () => {
+  const yaml = `name: W
+steps:
+  - id: o
+    instruction: Outside.
+    model: { name: m-o }
+  - id: a
+    instruction: Plan it.
+    maxAttempts: 2
+    model: { name: m-a }${J("plan: { type: number }")}
+  - id: b
+    instruction: Build it.
+    model: { name: m-b }
+transitions:
+  - { from: o, to: a }
+  - { from: a, to: b, guard: { type: output-schema } }
+contextBounds:
+  - { id: g, steps: [a, b] }
+`;
+  const ma = new ScriptedChatModel([extract({ plan: "BAD-ATTEMPT" }), extract({ plan: 7 })]);
+  const mb = new ScriptedChatModel([say("B-DONE")]);
+  const engine = await open(yaml, { "m-o": new ScriptedChatModel([say("O")]), "m-a": ma, "m-b": mb });
+  const record = await (await engine.startRun("w", {})).done;
+  expect(record.error).toBeUndefined();
+  expect(joined(ma, 1)).toContain("BAD-ATTEMPT");
+  const seen = joined(mb);
+  expect(seen).not.toContain("BAD-ATTEMPT");
+  expect(count(seen, "Plan it.")).toBe(1);
+  expect(seen).toContain("7");
+});
+
+it("a retry in the middle of a bound restarts from the context it inherited, not from the failed attempt", async () => {
+  const yaml = `name: W
+steps:
+  - id: a
+    instruction: Plan it.
+    model: { name: m-a }
+  - id: b
+    instruction: Build it.
+    maxAttempts: 2
+    model: { name: m-b }${J("plan: { type: number }")}
+  - id: c
+    instruction: Ship it.
+    model: { name: m-c }
+transitions:
+  - { from: a, to: b }
+  - { from: b, to: c, guard: { type: output-schema } }
+contextBounds:
+  - { id: g, steps: [a, b, c] }
+`;
+  const mb = new ScriptedChatModel([extract({ plan: "BAD-ATTEMPT" }), extract({ plan: 3 })]);
+  const mc = new ScriptedChatModel([say("C")]);
+  const engine = await open(yaml, { "m-a": new ScriptedChatModel([say("A-OUT")]), "m-b": mb, "m-c": mc });
+  expect((await (await engine.startRun("w", {})).done).error).toBeUndefined();
+  expect(joined(mb, 1)).toContain("A-OUT");
+  expect(joined(mb, 1)).toContain("BAD-ATTEMPT"); // as feedback
+  expect(joined(mc)).not.toContain("BAD-ATTEMPT");
+  expect(joined(mc)).toContain("A-OUT");
+});
+
+const APPROVED = `name: W
+steps:
+  - id: a
+    instruction: Plan it.
+    model: { name: m-a }
+  - id: b
+    instruction: Build it.
+    maxAttempts: 2
+    model: { name: m-b }
+  - id: c
+    instruction: Ship it.
+    model: { name: m-c }
+transitions:
+  - { from: a, to: b }
+  - { from: b, to: c, guard: { type: operator-approval } }
+contextBounds:
+  - { id: g, steps: [a, b, c] }
+`;
+
+it("a retry after an Operator rejection has the comment but not the rejected attempt, which later Steps never see", async () => {
+  const mb = new ScriptedChatModel([say("REJECTED-DRAFT"), say("GOOD-DRAFT")]);
+  const mc = new ScriptedChatModel([say("C")]);
+  const engine = await open(APPROVED, { "m-a": new ScriptedChatModel([say("A-OUT")]), "m-b": mb, "m-c": mc });
+  const paused = await (await engine.startRun("w", {})).done;
+  const again = await (await engine.rejectRun(paused.id, "Too vague")).done;
+  expect(again.status).toBe("paused");
+  expect(joined(mb, 1)).toContain("Too vague");
+  expect(joined(mb, 1)).toContain("A-OUT");
+  const done = await (await engine.approveRun(paused.id)).done;
+  expect(done.status).toBe("succeeded");
+  expect(joined(mc)).toContain("GOOD-DRAFT");
+  expect(joined(mc)).not.toContain("REJECTED-DRAFT");
+  expect(joined(mc)).not.toContain("Too vague");
+});
+
+it("a rejection of the bound's first Step restarts it fresh", async () => {
+  const yaml = `name: W
+steps:
+  - id: a
+    instruction: Plan it.
+    maxAttempts: 2
+    model: { name: m-a }
+  - id: b
+    instruction: Build it.
+    model: { name: m-b }
+transitions:
+  - { from: a, to: b, guard: { type: operator-approval } }
+contextBounds:
+  - { id: g, steps: [a, b] }
+`;
+  const ma = new ScriptedChatModel([say("REJECTED-PLAN"), say("GOOD-PLAN")]);
+  const mb = new ScriptedChatModel([say("B")]);
+  const engine = await open(yaml, { "m-a": ma, "m-b": mb });
+  const paused = await (await engine.startRun("w", {})).done;
+  await (
+    await engine.rejectRun(paused.id, "Redo")
+  ).done;
+  await (
+    await engine.approveRun(paused.id)
+  ).done;
+  expect(joined(mb)).toContain("GOOD-PLAN");
+  expect(joined(mb)).not.toContain("REJECTED-PLAN");
+});
+
+it("a Run paused at an approval keeps the bound's context across a restart of the engine", async () => {
+  ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": APPROVED });
+  const opts = (models: Record<string, ScriptedChatModel>) => ({
+    workspaceDir: ws.dir,
+    env: { ANTHROPIC_API_KEY: "k" },
+    chatModelFactory: (spec: { model: string }) => models[spec.model]!,
+  });
+  const first = await openEngine(
+    opts({
+      "m-a": new ScriptedChatModel([say("A-OUT")]),
+      "m-b": new ScriptedChatModel([say("B-OUT")]),
+      "m-c": new ScriptedChatModel([]),
+    }),
+  );
+  const paused = await (await first.startRun("w", {})).done;
+  await first.close();
+  const mc = new ScriptedChatModel([say("C")]);
+  const second = await openEngine(
+    opts({ "m-a": new ScriptedChatModel([]), "m-b": new ScriptedChatModel([]), "m-c": mc }),
+  );
+  const done = await (await second.approveRun(paused.id)).done;
+  expect(done.status).toBe("succeeded");
+  expect(joined(mc)).toContain("A-OUT");
+  expect(joined(mc)).toContain("B-OUT");
+  await second.close();
+});
+
+it("a loop inside a bound continues the growing context", async () => {
+  const yaml = `name: W
+steps:
+  - id: a
+    instruction: Plan it.
+    model: { name: m-a }
+  - id: b
+    instruction: Review it.
+    model: { name: m-b }${J("next: { type: string }")}
+  - id: z
+    instruction: Done.
+    model: { name: m-z }
+transitions:
+  - { from: a, to: b }
+  - { from: b, to: a }
+  - { from: b, to: z }
+contextBounds:
+  - { id: g, steps: [a, b] }
+`;
+  const ma = new ScriptedChatModel([say("PLAN-1"), say("PLAN-2")]);
+  const mb = new ScriptedChatModel([extract({ next: "a" }), extract({ next: "z" })]);
+  const engine = await open(yaml, { "m-a": ma, "m-b": mb, "m-z": new ScriptedChatModel([say("Z")]) });
+  const record = await (await engine.startRun("w", {})).done;
+  expect(record.error).toBeUndefined();
+  expect(joined(ma, 1)).toContain("PLAN-1");
+  expect(joined(mb, 1)).toContain("PLAN-2");
+  expect(joined(mb, 1)).toContain("PLAN-1");
+});
+
+it("a loop to a Step outside any bound starts fresh, and entering a bound from outside starts a fresh context", async () => {
+  const yaml = `name: W
+steps:
+  - id: o
+    instruction: Outside.
+    model: { name: m-o }${J("next: { type: string }")}
+  - id: a
+    instruction: Plan it.
+    model: { name: m-a }
+  - id: b
+    instruction: Build it.
+    model: { name: m-b }
+  - id: z
+    instruction: End.
+    model: { name: m-z }
+transitions:
+  - { from: o, to: a }
+  - { from: o, to: b }
+  - { from: o, to: z }
+  - { from: a, to: b }
+  - { from: b, to: o }
+contextBounds:
+  - { id: g, steps: [a, b] }
+`;
+  // o -> a -> b -> o -> b -> end: the second entry is in the middle, from outside.
+  const mo = new ScriptedChatModel([extract({ next: "a" }), extract({ next: "b" }), extract({ next: "z" })]);
+  const ma = new ScriptedChatModel([say("PLAN-1")]);
+  const mb = new ScriptedChatModel([say("BUILD-1"), say("BUILD-2")]);
+  const engine = await open(yaml, { "m-o": mo, "m-a": ma, "m-b": mb, "m-z": new ScriptedChatModel([say("Z")]) });
+  expect((await (await engine.startRun("w", {})).done).error).toBeUndefined();
+  expect(mb.calls).toHaveLength(2);
+  expect(joined(mb, 1)).not.toContain("PLAN-1");
+  expect(joined(mb, 1)).toContain("Build it.");
+});
+
+it("a branch inside a bound continues the context along the path taken", async () => {
+  const yaml = `name: W
+steps:
+  - id: a
+    instruction: Plan it.
+    model: { name: m-a }${J("next: { type: string }")}
+  - id: x
+    instruction: Left.
+    model: { name: m-x }
+  - id: y
+    instruction: Right.
+    model: { name: m-y }
+transitions:
+  - { from: a, to: x }
+  - { from: a, to: y }
+contextBounds:
+  - { id: g, steps: [a, x, y] }
+`;
+  const mx = new ScriptedChatModel([say("X")]);
+  const my = new ScriptedChatModel([say("Y")]);
+  const engine = await open(yaml, { "m-a": new ScriptedChatModel([extract({ next: "y" })]), "m-x": mx, "m-y": my });
+  expect((await (await engine.startRun("w", {})).done).error).toBeUndefined();
+  expect(mx.calls).toHaveLength(0);
+  expect(joined(my)).toContain("Plan it.");
+  expect(joined(my)).toContain("Right.");
+});
+
+it("a Run paused at a subscription limit keeps the context, so the resumed Step continues from what it inherited", async () => {
+  const model = "{ provider: claude-code, name: sonnet }";
+  const yaml = `name: W
+steps:
+  - { id: a, instruction: Plan it., model: ${model} }
+  - { id: b, instruction: Build it., model: ${model} }
+transitions:
+  - { from: a, to: b }
+contextBounds:
+  - { id: g, steps: [a, b] }
+`;
+  ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": yaml });
+  const host = new FakeHost([
+    { text: "A-OUT" },
+    { text: "HALF-DONE", limit: { reason: "limit", resetsAt: "2030-01-01T10:00:00.000Z" } },
+    { text: "B-OUT" },
+  ]);
+  const opts = {
+    workspaceDir: ws.dir,
+    env: {},
+    chatModelFactory: () => {
+      throw new Error("unused");
+    },
+    hosts: { "claude-code": host },
+  };
+  const first = await openEngine(opts);
+  const paused = await (await first.startRun("w", {})).done;
+  expect(paused.status).toBe("paused");
+  await first.close();
+  const second = await openEngine(opts);
+  const done = await (await second.resumeRun(paused.id)).done;
+  expect(done.status).toBe("succeeded");
+  const resumed = host.sessions[2]!.request.priorMessages!.map((m) => m.text).join("\n");
+  expect(resumed).toContain("A-OUT");
+  expect(resumed).not.toContain("HALF-DONE");
+  await second.close();
 });

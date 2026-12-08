@@ -468,6 +468,7 @@ export class Runs {
           hostFor: (spec) => this.deps.catalog.adapterFor(spec),
           workspaceContext: await this.deps.workspaceContext(),
           skills: await this.deps.skills(),
+          skillsNow: () => this.deps.skills(),
           runInputs: record.inputs,
           toolsFor: (step) => host.toolsFor(step),
           costOf: (spec, usage) => this.deps.catalog.costOf(spec, usage),

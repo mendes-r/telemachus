@@ -11,10 +11,10 @@ See the spec (`../spec.md`), the glossary's **Operator Question**, and ADRs 0007
 
 **Blocked by:** 01 (Tracer bullet)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Through the engine: an Answer given to A is in the context B receives, and absent from what a Step outside the bound receives.
-- [ ] A Step without the asking capability is not offered the tool to ask, even inside a bound where earlier Steps asked.
-- [ ] An unchanged Required Skill isn't loaded a second time. A skill changed between Steps is loaded again.
-- [ ] An Available Skill declared only by an earlier Step can't be loaded by a later one.
-- [ ] `npm run check` passes.
+- [x] Through the engine: an Answer given to A is in the context B receives, and absent from what a Step outside the bound receives.
+- [x] A Step without the asking capability is not offered the tool to ask, even inside a bound where earlier Steps asked.
+- [x] An unchanged Required Skill isn't loaded a second time. A skill changed between Steps is loaded again.
+- [x] An Available Skill declared only by an earlier Step can't be loaded by a later one.
+- [x] `npm run check` passes.

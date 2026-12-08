@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 import { BEGIN_MESSAGE, LimitReachedError, type HostAdapter, type SessionRequest } from "./host.js";
 import { loadOptionalSdk, SdkMissingError } from "./optional-sdk.js";
 import type { Env } from "./providers.js";
+import { replayText, transcriptRecorder } from "./transcript.js";
 
 /** The part of the SDK's `CopilotSession` the adapter uses, so tests can replace it. */
 export interface CopilotSessionLike {
@@ -158,9 +159,12 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
       const runtime = await client();
       /** The reply each tool call was asked for in. */
       const replyOf = new Map<string, string>();
+      const transcript = transcriptRecorder();
+      /** The earlier messages are put ahead of the first thing the session is sent, and only that. */
+      let replayed = false;
       let session: CopilotSessionLike | undefined;
       const stopLoop = () => void session?.abort().catch(() => {});
-      session = await runtime.createSession(sessionConfig(request, replyOf, stopLoop));
+      session = await runtime.createSession(sessionConfig(request, replyOf, stopLoop, transcript));
       const open = session;
       const close = async () => {
         try {
@@ -177,14 +181,34 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
         await close().catch(() => {});
         throw e;
       }
-      return { send: (messages) => send(open, request, replyOf, messages), close };
+      return {
+        transcript: () => transcript.messages(),
+        send(messages) {
+          transcript.prompts(messages);
+          const prior = replayed ? [] : (request.priorMessages ?? []);
+          replayed = true;
+          return send(
+            open,
+            request,
+            replyOf,
+            prior.length > 0 ? [replayText(prior), ...messages] : messages,
+            transcript,
+          );
+        },
+        close,
+      };
     },
 
     close: stop,
   };
 }
 
-function sessionConfig(request: SessionRequest, replyOf: Map<string, string>, stopLoop: () => void): SessionConfig {
+function sessionConfig(
+  request: SessionRequest,
+  replyOf: Map<string, string>,
+  stopLoop: () => void,
+  transcript: ReturnType<typeof transcriptRecorder>,
+): SessionConfig {
   return {
     clientName: "telemachus",
     model: request.model,
@@ -210,6 +234,7 @@ function sessionConfig(request: SessionRequest, replyOf: Map<string, string>, st
       isTerminal: t.endsStep ?? false,
       async handler(args, invocation) {
         const result = await request.callTool(t.name, args, invocation.toolCallId, replyOf.get(invocation.toolCallId));
+        transcript.toolResult(invocation.toolCallId, t.name, result.text);
         // A terminal tool stops the loop by itself; anything else that ends the Step has to be stopped.
         if (result.endsStep && !t.endsStep) stopLoop();
         return { textResultForLlm: result.text, resultType: result.isError ? "failure" : "success" };
@@ -224,6 +249,7 @@ function send(
   request: SessionRequest,
   replyOf: Map<string, string>,
   messages: string[],
+  transcript: ReturnType<typeof transcriptRecorder>,
 ): Promise<string> {
   if (request.signal.aborted) return Promise.resolve("");
   return new Promise((resolve, reject) => {
@@ -269,6 +295,11 @@ function send(
           request.replyEnded();
           // The reply names its tool calls before any of them runs.
           const calls = event.data.toolRequests ?? [];
+          transcript.reply(
+            event.data.messageId,
+            event.data.content,
+            calls.map((c) => ({ id: c.toolCallId, name: c.name, args: c.arguments ?? {} })),
+          );
           if (calls.length > 0) {
             const replyId = event.data.messageId;
             for (const call of calls) replyOf.set(call.toolCallId, replyId);

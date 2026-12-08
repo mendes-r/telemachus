@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Inventory } from "../../engine/index.js";
+import { workflowWarnings } from "../../engine/validation.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
 import * as form from "./form-state.js";
 import { ModelFields } from "./model-fields.js";
@@ -133,6 +134,13 @@ export function StepPanel({
       <p>
         <ModelFields label="Model" value={step.model} onChange={(model) => patch({ model })} />
       </p>
+      {workflowWarnings(workflow)
+        .filter((w) => w.step === step.id)
+        .map((w) => (
+          <p key={w.message} role="status" className="step-warning">
+            {w.message}
+          </p>
+        ))}
 
       <section aria-label="Skills" className="step-resources">
         <h4>Skills</h4>
