@@ -201,10 +201,7 @@ export function StepPanel({
           >
             Operator Questions
           </button>
-          <small>
-            Lets this Step ask the Operator and wait for the answer. Each answer costs a Turn, so a Step that asks a lot
-            needs a higher or unlimited Turn limit.
-          </small>
+          <small>Lets this Step ask the Operator. Each answer costs a Turn.</small>
         </p>
         {step.files && (
           <label>
@@ -285,26 +282,20 @@ export function TransitionPanel({
         Transition {from} to {to}
       </legend>
       <label>
-        <input
-          type="checkbox"
-          checked={t.guard?.type === "output-schema"}
-          onChange={(e) =>
-            onChange(form.setGuard(workflow, from, to, e.target.checked ? { type: "output-schema" } : undefined))
-          }
-        />{" "}
-        Guard: Output must match its schema
+        Guard{" "}
+        <select
+          value={t.guard?.type ?? ""}
+          onChange={(e) => {
+            const type = e.target.value as "" | "output-schema" | "operator-approval";
+            onChange(form.setGuard(workflow, from, to, type ? { type } : undefined));
+          }}
+        >
+          <option value="">None</option>
+          <option value="output-schema">Output must match its schema</option>
+          <option value="operator-approval">Operator approval</option>
+        </select>
       </label>
-      <label>
-        <input
-          type="checkbox"
-          checked={t.guard?.type === "operator-approval"}
-          onChange={(e) =>
-            onChange(form.setGuard(workflow, from, to, e.target.checked ? { type: "operator-approval" } : undefined))
-          }
-        />{" "}
-        Guard: Operator approval
-      </label>
-      <p>{t.guard ? "A Transition carries one Guard." : "No Guard: the Run moves on as soon as the Step completes."}</p>
+      {!t.guard && <p>The Run moves on as soon as the Step completes.</p>}
     </fieldset>
   );
 }

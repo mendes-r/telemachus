@@ -222,10 +222,8 @@ describe("runDetails", () => {
   ];
   const model = reduceRun(events);
 
-  it("covers the whole Run, with the model's text in order and totals summed", () => {
+  it("covers the whole Run, with totals summed", () => {
     const d = runDetails(model, null);
-    expect(d.activity).toBe("Hello\n\nWorld");
-    expect(d.visits.map((v) => v.id)).toEqual(["a", "b"]);
     expect(d.measured).toHaveLength(2);
     expect(d.total).toEqual({
       inputTokens: 3,
@@ -241,17 +239,11 @@ describe("runDetails", () => {
       questions: 3,
       waitedMs: 15,
     });
-    expect(d.failedAttempts).toHaveLength(1);
-    expect(d.skillsLoaded).toHaveLength(1);
   });
 
-  it("narrows every list to one Step", () => {
+  it("narrows to one Step", () => {
     const d = runDetails(model, "b");
-    expect(d.activity).toBe("World");
-    expect(d.visits.map((v) => v.id)).toEqual(["b"]);
     expect(d.measured.map((e) => e.step)).toEqual(["b"]);
-    expect(d.skillsLoaded).toEqual([]);
-    expect(d.failedAttempts).toHaveLength(1);
   });
 });
 

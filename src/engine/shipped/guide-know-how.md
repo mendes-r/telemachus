@@ -72,10 +72,10 @@ Click a skill in the Inventory; it opens in **Details** for editing, separate fr
 
 ## Transition settings
 
-Click a Transition; its settings are in **Details**. It may carry one Guard, a checked fact that must be true before the Run takes it. Ticking one Guard unticks the other.
+Click a Transition; its settings are in **Details**. It may carry one Guard, a checked fact that must be true before the Run takes it. Pick it under **Guard**; **None** removes it.
 
-- **Guard: Output must match its schema**: the Step it comes from needs **Output type** set to **JSON schema**.
-- **Guard: Operator approval**: the Run waits for the Operator to approve the Step's Output.
+- **Output must match its schema**: the Step it comes from needs **Output type** set to **JSON schema**.
+- **Operator approval**: the Run waits for the Operator to approve the Step's Output.
 
 To change which Steps a Transition joins, remove it and drag a new one.
 
@@ -86,9 +86,9 @@ A Context Bound is a set of connected Steps that share one model context. Builde
 - To make one, select two or more Steps joined by Transitions (see "The canvas") and choose **Share context** in **Details**. It is shown once more than one Step is selected, and is disabled, with the reason beside it, when the selected Steps are not joined by Transitions between them, or when one is already in a bound. A Step can be in only one bound.
 - To add a Step to a bound, first join it by a Transition to one of the bound's Steps. Then either click the Step and choose **Add to Context Bound** under Context, or select the bound and pick it under **Add Step**.
 - Click the dashed box to select the bound: its line turns solid. **Details** then shows its **Bound name**, which is optional and shown on the box, and **Delete Context Bound**. Deleting a bound leaves its Steps and Transitions as they are.
-- A single Step's settings show its bound under Context, or say to select two or more joined Steps when it is in none. **Remove from Context Bound** takes just that Step out. A bound left with one Step is removed.
+- A single Step's settings show its bound under Context, or, when it is in none, how to share one. **Remove from Context Bound** takes just that Step out. A bound left with one Step is removed.
 - Removing a Step or a Transition can leave a bound's Steps no longer joined. The bound is then split into its joined pieces, a piece left with one Step is removed, and a message at the bottom says what changed.
-- All Steps of a bound must use the same Provider, or the Workflow has a problem. A Step whose model differs from that of the Step before it in the bound is warned about at the top right corner of the bound's box and in its settings, because it re-reads the whole context.
+- All Steps of a bound must use the same Provider, or the Workflow has a problem. A Step whose model differs from that of the Step before it in the bound is marked with a warning sign in the top right corner of the bound's box (click it to read the warning) and warned about in its settings, because it re-reads the whole context.
 - A Transition into a bound from a Step outside it is labelled "Starts a fresh context": the Step it enters inherits nothing.
 - A long bound can outgrow the model's context window. Claude Code and Copilot compact their own context, and the Run panel notes each compaction because the model may have lost detail. An API Provider can't compact, so the Run fails and says which bound and Step outgrew the model; split the bound or use a model with a larger window.
 
@@ -119,7 +119,7 @@ Everything else a Workflow declares has a control above. When the editor saves a
 - A Step with no Transition leaving it ends the Run. With one, the Run moves on to it.
 - To branch, draw several Transitions from one Step. Exactly one is taken. Set that Step's **Output type** to **JSON schema** with a property called `next`, and say in its **Instruction** when to choose which Step. The value of `next` is the id of the chosen Step.
 - To loop, draw a Transition back to an earlier Step, usually as one branch. Some path out of the loop must reach a Step that ends the Run.
-- Use a Guard where something must be true before going on. **Guard: Output must match its schema** checks the shape of the Output. **Guard: Operator approval** asks a person, who may reject it with a comment. Either way the Step runs again, told why. One that keeps failing its schema pauses the Run once **Maximum attempts** is reached. A model saying it is done is never a Guard.
+- Use a Guard where something must be true before going on. **Output must match its schema** checks the shape of the Output. **Operator approval** asks a person, who may reject it with a comment. Either way the Step runs again, told why. One that keeps failing its schema pauses the Run once **Maximum attempts** is reached. A model saying it is done is never a Guard.
 - Give each Step only the skills and tools it needs. Use a Required Skill for what it must always follow and an Available Skill for what it needs sometimes. **Shell** can run any command, so give it with care.
 - Commit the Workflow's file, and the file of every skill its Steps use, with git before Runs you want to compare. A Run with uncommitted changes in either is a Draft Run and is left out of performance comparisons.
 

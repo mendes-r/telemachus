@@ -1,6 +1,6 @@
 import type { Measure } from "../engine/index.js";
 import { compact, cost, duration, num, when } from "./format.js";
-import { runLog } from "./run-log.js";
+import { runLog, type LogProblem, type RunLog } from "./run-log.js";
 import { runDetails, type RunModel } from "./run-model.js";
 import { usePerformance } from "./use-live-data.js";
 import { useRun } from "./use-run.js";
@@ -48,45 +48,12 @@ const detail = (m: Measure): [string, string][] => [
   ...(m.waitedMs ? ([["Waited for you", duration(m.waitedMs)]] as [string, string][]) : []),
 ];
 
-/** Each measured Step, with a bar for its share of the Run's time: where the time went is seen without reading. */
-function Steps({
-  model,
-  total,
-  links,
-}: {
-  model: RunModel;
-  total: Measure;
-  links: Record<string, string | undefined>;
-}) {
-  const ids = [...new Set(runDetails(model, null).measured.map((e) => e.step))];
+/** What went wrong, and what to change about it. Nothing when nothing did. */
+function Problems({ problems }: { problems: LogProblem[] }) {
+  if (problems.length === 0) return null;
   return (
-    <ul className="perf-steps" aria-label="Step figures">
-      {ids.map((id) => {
-        const { total: m } = runDetails(model, id);
-        return (
-          <li key={id}>
-            <div className="perf-step-head">
-              <strong>{id}</strong>
-              <TraceLink href={links[id]} />
-            </div>
-            <div className="perf-share" title="Share of the Run's time">
-              <span style={{ width: `${total.latencyMs ? (100 * m.latencyMs) / total.latencyMs : 0}%` }} />
-            </div>
-            <Figures figures={[...headline(m), ...detail(m)]} />
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-/** The problems with what to change, then everything each Step ran: to see what went wrong, or was never done. */
-function Log({ model }: { model: RunModel }) {
-  const { problems, steps } = runLog(model);
-  return (
-    <section aria-label="Run log" className="perf-log">
+    <section aria-label="Problems" className="perf-log">
       <h3>Problems</h3>
-      {problems.length === 0 && <p>No errors or refusals. If something is missing, check what each Step ran.</p>}
       <ul>
         {problems.map((p, i) => (
           <li key={i} className="perf-problem">
@@ -99,33 +66,78 @@ function Log({ model }: { model: RunModel }) {
           </li>
         ))}
       </ul>
-      <h3>What each Step ran</h3>
-      {steps.map((s) => (
-        <details key={s.step}>
-          <summary>
-            {s.step} ({s.calls.length} {s.calls.length === 1 ? "call" : "calls"})
-          </summary>
-          <ul>
-            {s.calls.map((c, i) => (
-              <li key={i}>
-                <details>
-                  <summary data-failed={c.failed || undefined}>
-                    <code>{c.tool}</code> {c.what}
-                  </summary>
-                  <pre>{c.result}</pre>
-                </details>
-              </li>
-            ))}
-          </ul>
-          {s.output !== undefined && (
-            <details>
-              <summary>Output</summary>
-              <pre>{s.output}</pre>
-            </details>
-          )}
-        </details>
-      ))}
     </section>
+  );
+}
+
+/**
+ * Each Step once: a bar for its share of the Run's time, its figures, and what it ran, to see what went wrong or was
+ * never done. The figures arrive when the Step finishes.
+ */
+function Steps({
+  model,
+  steps,
+  total,
+  links,
+}: {
+  model: RunModel;
+  steps: RunLog["steps"];
+  total: Measure;
+  links: Record<string, string | undefined>;
+}) {
+  return (
+    <ul className="perf-steps perf-log" aria-label="Step figures">
+      {steps.map(({ step, calls, output }) => {
+        const { measured, total: m } = runDetails(model, step);
+        const result = output !== undefined && (
+          <details>
+            <summary>Output</summary>
+            <pre>{output}</pre>
+          </details>
+        );
+        return (
+          <li key={step}>
+            <div className="perf-step-head">
+              <strong>{step}</strong>
+              <TraceLink href={links[step]} />
+            </div>
+            {measured.length > 0 && (
+              <>
+                <div className="perf-share" title="Share of the Run's time">
+                  <span style={{ width: `${total.latencyMs ? (100 * m.latencyMs) / total.latencyMs : 0}%` }} />
+                </div>
+                <Figures figures={[...headline(m), ...detail(m)]} />
+              </>
+            )}
+            {calls.length === 0 ? (
+              <>
+                <p className="perf-none">No calls</p>
+                {result}
+              </>
+            ) : (
+              <details>
+                <summary>
+                  {calls.length} {calls.length === 1 ? "call" : "calls"}
+                </summary>
+                <ul>
+                  {calls.map((c, i) => (
+                    <li key={i}>
+                      <details>
+                        <summary data-failed={c.failed || undefined}>
+                          <code>{c.tool}</code> {c.what}
+                        </summary>
+                        <pre>{c.result}</pre>
+                      </details>
+                    </li>
+                  ))}
+                </ul>
+                {result}
+              </details>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -135,6 +147,7 @@ function CurrentRun({ runId }: { runId: string }) {
   // Only the Langfuse links come from the Run store's figures; they exist once the Run is saved.
   const stored = usePerformance()?.runs.find((r) => r.runId === runId);
   const { total, measured } = runDetails(model, null);
+  const { problems, steps } = runLog(model);
   return (
     <div className="performance">
       <div className="perf-head">
@@ -156,12 +169,13 @@ function CurrentRun({ runId }: { runId: string }) {
           <Figures figures={detail(total)} />
         </>
       )}
-      <Log model={model} />
-      {measured.length > 0 && (
+      <Problems problems={problems} />
+      {steps.length > 0 && (
         <>
           <h3>Steps</h3>
           <Steps
             model={model}
+            steps={steps}
             total={total}
             links={Object.fromEntries(Object.entries(stored?.steps ?? {}).map(([id, s]) => [id, s.traceUrl]))}
           />

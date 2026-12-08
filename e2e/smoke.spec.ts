@@ -288,11 +288,19 @@ test("a Run pauses at an approval Guard and completes after approval", async ({ 
   const panel = page.getByRole("region", { name: "Pending approval" });
   await expect(panel).toBeVisible();
   await expect(panel.getByLabel("Output awaiting approval from draft")).toHaveText("Draft v1");
-  await expect(page.getByText("Paused at draft")).toBeVisible();
+  // The approval box says why the Run waits, so no pause note repeats it.
+  await expect(page.getByText(/Paused at draft/)).toHaveCount(0);
   // The mode toggle's badge follows the Run through the server's stream, with no polling.
   await expect(page.getByRole("button", { name: /^Run ?1 pending approval$/ })).toBeVisible();
 
+  // The Performance band, open while the Run is approved, follows it too.
+  await page.getByRole("button", { name: "Performance", exact: true }).click();
+  const band = page.getByRole("region", { name: "Performance panel" });
+  await expect(band).toContainText("paused");
+
   await page.getByRole("complementary", { name: "Run panel" }).getByRole("button", { name: "Approve" }).click();
+  await expect(band).toContainText("succeeded");
+  await expect(band.getByRole("list", { name: "Step figures" })).toContainText("publish");
   const runView = page.getByRole("region", { name: "Run view" });
   await expect(runView.locator("strong").first()).toHaveText("succeeded");
   const feed = page.getByRole("complementary", { name: "Run panel" });
@@ -362,7 +370,7 @@ test("Steps are selected together and share a context in a dashed box that follo
 
   await page.getByTestId("step-one").click();
   await expect(share).toHaveCount(0);
-  await expect(details).toContainText("Select two or more joined Steps");
+  await expect(details).toContainText("Shift-click joined Steps");
   await page.getByTestId("step-three").click({ modifiers: ["Shift"] });
   await expect(details).toContainText("2 Steps selected");
   await expect(share).toBeDisabled();
@@ -437,18 +445,23 @@ test("a Step whose model differs inside a Context Bound is warned about, on the 
   const warning = "Different model from the previous Step in this Context Bound: it re-reads the whole context.";
   await page.goto("/");
   await openWorkflow(page, "Remodel");
-  const popup = page.getByTestId("bound-warnings-shared");
-  await expect(popup).toContainText("1 warning: the context is re-read");
-  await expect(popup.getByText(warning)).toBeVisible();
-  // It sits in the top right corner of the bound's box.
+  const warnings = page.getByTestId("bound-warnings-shared");
+  const sign = warnings.getByRole("button", { name: "1 warning: the context is re-read" });
+  // Only a sign until it is opened.
+  await expect(warnings.getByText(warning)).toHaveCount(0);
+  // It sits inside the top right corner of the bound's box, clear of its border and of the Steps.
   const box = (await page.getByTestId("context-bound-shared").boundingBox())!;
-  const at = (await popup.boundingBox())!;
-  expect(Math.abs(at.x + at.width - (box.x + box.width))).toBeLessThan(3);
-  expect(Math.abs(at.y - box.y)).toBeLessThan(3);
-  await popup.getByRole("button", { name: "Hide warnings" }).click();
-  await expect(popup.getByText(warning)).toHaveCount(0);
-  await popup.getByRole("button", { name: "Show warnings" }).click();
-  await popup.getByRole("button", { name: "build:" }).click();
+  const at = (await sign.boundingBox())!;
+  const step = (await page.getByTestId("step-build").boundingBox())!;
+  expect(box.x + box.width - (at.x + at.width)).toBeGreaterThan(2);
+  expect(at.y - box.y).toBeGreaterThan(2);
+  expect(step.y - (at.y + at.height)).toBeGreaterThan(0);
+  await sign.click();
+  await expect(warnings.getByText(warning)).toBeVisible();
+  await sign.click();
+  await expect(warnings.getByText(warning)).toHaveCount(0);
+  await sign.click();
+  await warnings.getByRole("button", { name: "build:" }).click();
   await expect(page.getByLabel("Step settings").getByText(warning)).toBeVisible();
 });
 
@@ -647,15 +660,15 @@ test("the Operator answers a Step's question from the Run view and the Run finis
   await feed.getByRole("button", { name: "only" }).click();
   await expect(feed.getByText("Notes name the answer.")).toBeVisible();
   await expect(waiting).toHaveCount(0);
-  // The graph is all that is left beside the panel; opening the Run again shows its record.
-  await expect(page.getByRole("list", { name: "Operator Questions" })).toHaveCount(0);
+  // Opened again from history, the Run is read in the same panel.
   await page.getByRole("button", { name: "Runs", exact: true }).click();
   await page
     .getByRole("region", { name: "Run history" })
     .getByRole("button", { name: /^Asking / })
     .first()
     .click();
-  await expect(page.getByRole("list", { name: "Operator Questions" })).toContainText("Answer: 2.4.0");
+  await feed.getByRole("button", { name: "only" }).click();
+  await expect(feed.getByText("2.4.0")).toBeVisible();
 });
 
 test("Operator Questions are turned on and off in a Step's details and saved to the file", async ({ page }) => {
@@ -684,7 +697,7 @@ test("Operator Questions are turned on and off in a Step's details and saved to 
   expect(file).toContain("Still the same Step.");
 });
 
-test("the Run panel follows a Run, collapses finished Steps, hides until needed, and is not shown for history", async ({
+test("the Run panel follows a Run, collapses finished Steps, hides until needed, and shows history too", async ({
   page,
 }) => {
   await page.goto("/");
@@ -712,7 +725,6 @@ test("the Run panel follows a Run, collapses finished Steps, hides until needed,
   await expect(panel.getByText("The outline.")).toBeVisible();
   await expect(panel.getByRole("img", { name: "Skill" })).toBeVisible();
   await expect(panel.getByText("house-style")).toBeVisible();
-  await expect(page.getByLabel("Model activity")).toHaveCount(0);
 
   await panel.getByRole("button", { name: "Hide Run panel" }).click();
   await expect(panel.getByText("Which tone?")).toHaveCount(0);
@@ -744,8 +756,8 @@ test("the Run panel follows a Run, collapses finished Steps, hides until needed,
     .getByRole("region", { name: "Run history" })
     .getByRole("button", { name: /^Panelled / })
     .click();
-  await expect(page.getByLabel("Model activity")).toContainText("The outline.");
-  await expect(panel).toHaveCount(0);
+  await panel.getByRole("button", { name: "outline" }).click();
+  await expect(panel.getByText("The outline.")).toBeVisible();
 });
 
 test("the start button stays visible on hover, and the Performance band shows only the open Run", async ({ page }) => {
@@ -771,10 +783,11 @@ test("the start button stays visible on hover, and the Performance band shows on
   await expect(steps).toContainText("write");
   await expect(band).not.toContainText("Approved");
 
-  const log = band.getByRole("region", { name: "Run log" });
-  await expect(log).toContainText("No errors or refusals");
-  await log.getByText(/^write \(1 call\)/).click();
-  await expect(log).toContainText("ask_operator");
+  // Nothing went wrong, so there is no Problems section. What each Step ran is under the Step's own figures.
+  await expect(band.getByRole("region", { name: "Problems" })).toHaveCount(0);
+  const write = steps.getByRole("listitem").filter({ hasText: "write" });
+  await write.getByText("1 call", { exact: true }).click();
+  await expect(write).toContainText("ask_operator");
 });
 
 test("a Workflow with Run Inputs asks for them under its name before it starts", async ({ page }) => {

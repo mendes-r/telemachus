@@ -1167,14 +1167,8 @@ input[type="radio"] {
 .action-bar-anchor {
   bottom: 56px;
 }
-.run-with-panel > .run-view {
-  padding-bottom: 6.5rem;
-}
-/* With the panel, only the graph is left beside it, and it takes all the room. */
-.run-with-panel > .run-view.watched {
-  padding-bottom: 0;
-}
-.run-view.watched > .canvas {
+/* Only the graph is beside the panel, and it takes all the room. */
+.run-view > .canvas {
   flex: 1;
   height: auto;
   min-height: 360px;
@@ -1574,24 +1568,65 @@ input[type="radio"] {
   opacity: 0.8;
 }
 
-/* A Context Bound's warnings: the problems popup in yellow, at the top right corner of the bound's box. */
+/* A Context Bound's warnings: a sign inside the top right corner of the bound's box, and what it opens. */
 .bound-warnings {
+  --warning-line: #f5b301;
+  --warning-text: #7a5600;
   position: absolute;
   top: 0;
   left: 0;
   z-index: 2000;
-  width: max-content;
-  max-width: 320px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  box-sizing: border-box;
+  padding: 8px 8px 0;
+  pointer-events: none;
+  font-size: 12px;
+}
+.bound-warnings > * {
   pointer-events: all;
 }
-.problems-popup.warnings {
-  --problem-line: #f5b301;
-  --problem-text: #7a5600;
-  position: static;
-  max-width: none;
-  padding: 4px 10px;
-  background: rgb(255 214 10 / 0.18);
-  font-size: 12px;
+.bound-warnings .bound-warnings-sign {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 26px;
+  min-height: 26px;
+  height: 26px;
+  padding: 0 4px;
+  justify-content: center;
+  background: var(--work-area);
+  border: 1px solid var(--warning-line);
+  color: var(--warning-text);
+  font-weight: 700;
+}
+.bound-warnings .bound-warnings-sign:hover,
+.bound-warnings .bound-warnings-sign[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--warning-line) 18%, var(--work-area));
+}
+.bound-warnings ul {
+  width: 260px;
+  margin: 0;
+  padding: 6px 10px;
+  list-style: none;
+  background: var(--work-area);
+  border: 1px solid var(--warning-line);
+  color: var(--text);
+}
+.bound-warnings li + li {
+  margin-top: 6px;
+}
+.bound-warnings li button {
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--warning-text);
+  font-weight: 700;
+  text-decoration: underline;
 }
 
 /* States every field and button has. */
@@ -1733,15 +1768,25 @@ button.primary:disabled:hover {
 .details-form button[aria-pressed="true"]:hover {
   background: var(--primary-fill);
 }
+/* One Run Input: name beside type, the description under them, then Required across from Remove. */
 .run-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  column-gap: 0.5rem;
   margin-bottom: 0.75rem;
   padding-bottom: 0.75rem;
   border-bottom: 1px dashed var(--line);
 }
+.run-input > label:nth-of-type(3) {
+  grid-column: 1 / -1;
+}
+.dock-panel .run-input > label:nth-of-type(4) {
+  margin-bottom: 0;
+}
 .run-input > button.quiet {
-  display: block;
+  justify-self: end;
   min-height: 24px;
-  margin-top: 0.25rem;
   padding: 0;
   border: 0;
   background: transparent;
@@ -1834,77 +1879,31 @@ button.primary:disabled:hover {
   font-size: 12px;
 }
 
-/* Run view of a Run opened from history: the graph, then its record as a page to read. */
-.run-view:not(.watched) > .canvas {
-  flex-shrink: 0;
-  height: max(360px, 50vh);
-  border-bottom: 1px solid var(--frame-muted);
-}
-/* This graph ends above the mode switch, so its controls need not step over it. */
-.run-view:not(.watched) > .canvas .react-flow__controls {
-  bottom: 0;
-}
-.run-details {
-  padding: 0.75rem 15px 0;
-}
-.run-details h3 {
-  margin: 1.5rem 0 0.5rem;
-}
-.run-details > h3:first-child {
-  margin-top: 0;
-}
-.run-details :is(p, ul, ol) {
-  max-width: 75ch;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.run-details :is(ul, ol) {
-  padding-left: 1.25rem;
-}
-.run-details section {
-  margin: 0;
-}
-.run-details pre {
-  max-height: 20rem;
-  overflow: auto;
-  margin: 0;
-  padding: 0.5rem 0.75rem;
-  background: var(--frame);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.run-details pre,
-.run-panel-notices pre {
+/* A diff keeps its lines, and scrolls sideways for the long ones. An Output wraps. */
+.run-panel-notices pre,
+.feed-output pre {
   font-family: var(--font-mono);
   font-size: 12px;
 }
-/* A diff keeps its lines, and scrolls sideways for the long ones. */
-.run-details pre[aria-label="Run diff"],
+.feed-output summary {
+  cursor: pointer;
+}
+.feed-output pre {
+  max-height: 20rem;
+  overflow: auto;
+  margin: 0.25rem 0 0;
+  padding: 0.35rem;
+  background: var(--work-area);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .run-panel-notices pre {
   white-space: pre;
   overflow-wrap: normal;
 }
-.run-table {
-  overflow-x: auto;
-}
-.run-table table {
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.run-table :is(th, td) {
-  padding: 0.3rem 0 0.3rem 1.5rem;
-  border-bottom: 1px solid var(--frame-muted);
-  text-align: right;
-}
-.run-table tr > :first-child {
-  padding-left: 0;
-  text-align: left;
-}
-.run-table thead th {
+.perf-none {
+  margin: 0;
   color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
 }
 /* A pause is something to act on, not an error. */
 .run-paused-note {

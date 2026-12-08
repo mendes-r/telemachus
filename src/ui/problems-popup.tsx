@@ -18,24 +18,17 @@ export function ProblemsPopup({
   problems,
   heading,
   onSelectStep,
-  kind = "problem",
 }: {
   problems: PopupProblem[];
   /** What the problems mean here, for example that the Workflow can't run yet. */
   heading: string;
   onSelectStep?: (step: string) => void;
-  /** A warning is drawn in yellow: the Workflow still runs. */
-  kind?: "problem" | "warning";
 }) {
   const [folded, setFolded] = useState(false);
   if (problems.length === 0) return null;
-  const count = `${problems.length} ${problems.length === 1 ? kind : `${kind}s`}`;
+  const count = `${problems.length} ${problems.length === 1 ? "problem" : "problems"}`;
   return (
-    <aside
-      className={`problems-popup${kind === "warning" ? " warnings" : ""}`}
-      aria-label={kind === "warning" ? "Context Bound warnings" : "Workflow problems"}
-      data-folded={folded}
-    >
+    <aside className="problems-popup" aria-label="Workflow problems" data-folded={folded}>
       <div className="problems-popup-head">
         <strong>
           {count}: {heading}
@@ -44,14 +37,14 @@ export function ProblemsPopup({
           type="button"
           className="problems-popup-fold"
           aria-expanded={!folded}
-          aria-label={folded ? `Show ${kind}s` : `Hide ${kind}s`}
+          aria-label={folded ? "Show problems" : "Hide problems"}
           onClick={() => setFolded(!folded)}
         >
           {folded ? "Show" : "Hide"}
         </button>
       </div>
       {!folded && (
-        <ul aria-label={kind === "warning" ? "Warnings" : "Validation problems"}>
+        <ul aria-label="Validation problems">
           {problems.map((p, i) => (
             <li key={`${i}:${p.message}`}>
               {p.step && onSelectStep ? (

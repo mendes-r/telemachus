@@ -223,15 +223,14 @@ export function RunMode({
   const history = useLoadedRuns();
   const [selected, setSelected] = useState<string | null>(openWorkflowId);
   // `nth` counts the openings, so a Run opened again is read afresh: a finished one then shows all its details.
-  const [opened, setOpened] = useState<{ id: string; started: boolean; nth: number } | null>(null);
-  const open = (id: string, started: boolean) => setOpened((o) => ({ id, started, nth: (o?.nth ?? 0) + 1 }));
-  const openExisting = (id: string) => open(id, false);
+  const [opened, setOpened] = useState<{ id: string; nth: number } | null>(null);
+  const open = (id: string) => setOpened((o) => ({ id, nth: (o?.nth ?? 0) + 1 }));
   const [band, setBand] = useState<RunBand | null>(null);
   const entry = workflows.find((w) => w.id === selected);
   const shown = entry?.workflow && withLayout(entry.workflow, entry.id === openWorkflowId ? openLayout : undefined);
 
   const start = useStartRun(entry?.valid ? entry : undefined, (id) => {
-    open(id, true);
+    open(id);
     setBand(null);
   });
 
@@ -265,23 +264,24 @@ export function RunMode({
 
   const runsPanel = (
     <>
-      <section aria-label="Pending approvals" className="pinned">
-        <h3>Pending approvals</h3>
-        {approvals.length === 0 && <p className="field-note">No Runs are waiting for you.</p>}
-        <ul className="run-approvals">
-          {approvals.map((a) => (
-            <li key={a.runId}>
-              <button onClick={() => openExisting(a.runId)}>
-                {a.workflowName}: approve Step {a.step}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {approvals.length > 0 && (
+        <section aria-label="Pending approvals" className="pinned">
+          <h3>Pending approvals</h3>
+          <ul className="run-approvals">
+            {approvals.map((a) => (
+              <li key={a.runId}>
+                <button onClick={() => open(a.runId)}>
+                  {a.workflowName}: approve Step {a.step}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <History
         runs={history}
         openId={opened?.id ?? null}
-        onOpen={openExisting}
+        onOpen={open}
         onDeleted={(id) => setOpened((o) => (o?.id === id ? null : o))}
       />
     </>
@@ -312,13 +312,7 @@ export function RunMode({
       />
       <div className="dock-content">
         {opened ? (
-          <RunView
-            key={opened.nth}
-            runId={opened.id}
-            started={opened.started}
-            openWorkflowId={openWorkflowId}
-            openLayout={openLayout}
-          />
+          <RunView key={opened.nth} runId={opened.id} openWorkflowId={openWorkflowId} openLayout={openLayout} />
         ) : (
           <section aria-label="Run view">
             {entry && shown && <WorkflowCanvas key={entry.id} workflow={shown} readOnly />}
