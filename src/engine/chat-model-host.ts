@@ -1,9 +1,21 @@
 import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { HumanMessage, SystemMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage, SystemMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
 import { tool } from "@langchain/core/tools";
 import { concat } from "@langchain/core/utils/stream";
-import type { HostAdapter } from "./host.js";
+import { ContextOverflowError, type HostAdapter, type TranscriptMessage } from "./host.js";
+
+/** Whether an API's error says the request was larger than the model's context window, as the common APIs word it. */
+const overflows = (e: unknown): boolean => {
+  const { code, message } = (e ?? {}) as { code?: unknown; message?: unknown };
+  return (
+    code === "context_length_exceeded" ||
+    (typeof message === "string" &&
+      /context[_ ](length|window)|prompt is too long|too many tokens|maximum context|exceeds? the (model's )?(context|token) limit|input is too long/i.test(
+        message,
+      ))
+  );
+};
 
 const textOf = (content: unknown): string => {
   if (typeof content === "string") return content;
@@ -23,6 +35,34 @@ const reasoningOf = (chunk: { content: unknown; additional_kwargs?: Record<strin
   return chunk.content
     .map((p) => (p as { thinking?: string; reasoning?: string }).thinking ?? p?.reasoning ?? "")
     .join("");
+};
+
+const toMessage = (m: TranscriptMessage): BaseMessage =>
+  m.role === "user"
+    ? new HumanMessage(m.text)
+    : m.role === "tool"
+      ? new ToolMessage({ content: m.text, tool_call_id: m.toolCallId ?? "", name: m.name })
+      : new AIMessage({
+          content: m.text,
+          tool_calls: (m.toolCalls ?? []).map((c) => ({
+            id: c.id,
+            name: c.name,
+            args: c.args as Record<string, unknown>,
+          })),
+        });
+
+const toTranscript = (m: BaseMessage): TranscriptMessage => {
+  if (m instanceof ToolMessage)
+    return { role: "tool", text: textOf(m.content), toolCallId: m.tool_call_id, ...(m.name ? { name: m.name } : {}) };
+  if (m instanceof HumanMessage) return { role: "user", text: textOf(m.content) };
+  const calls = (m as AIMessage).tool_calls ?? [];
+  return {
+    role: "assistant",
+    text: textOf(m.content),
+    ...(calls.length
+      ? { toolCalls: calls.map((c, i) => ({ id: c.id ?? `call-${i}`, name: c.name, args: c.args })) }
+      : {}),
+  };
 };
 
 /**
@@ -52,8 +92,10 @@ export function chatModelHost(model: BaseChatModel, { langSmith = true }: ChatMo
           ? (model as BaseChatModel & { bindTools: (t: unknown[]) => BaseChatModel }).bindTools(offered)
           : model;
       let replies = 0;
-      const messages: BaseMessage[] = [new SystemMessage(request.systemPrompt)];
+      const prior = request.priorMessages ?? [];
+      const messages: BaseMessage[] = [new SystemMessage(request.systemPrompt), ...prior.map(toMessage)];
       return {
+        transcript: () => messages.slice(1 + prior.length).map(toTranscript),
         async send(prompts) {
           messages.push(...prompts.map((p) => new HumanMessage(p)));
           while (request.turnStarted()) {
@@ -68,6 +110,8 @@ export function chatModelHost(model: BaseChatModel, { langSmith = true }: ChatMo
                 text += delta;
                 request.text(delta);
               }
+            } catch (e) {
+              throw overflows(e) ? new ContextOverflowError(e instanceof Error ? e.message : String(e)) : e;
             } finally {
               request.usage({
                 inputTokens: reply?.usage_metadata?.input_tokens ?? 0,

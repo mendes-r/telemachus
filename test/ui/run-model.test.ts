@@ -7,6 +7,8 @@ import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
 const measure = (n: number) => ({
   inputTokens: n,
+  inheritedInputTokens: 0,
+  ownInputTokens: n,
   outputTokens: n * 2,
   costUsd: n / 100,
   estimatedCostUsd: 0,
@@ -238,6 +240,8 @@ describe("runDetails", () => {
     expect(d.measured).toHaveLength(2);
     expect(d.total).toEqual({
       inputTokens: 3,
+      inheritedInputTokens: 0,
+      ownInputTokens: 3,
       outputTokens: 6,
       costUsd: 0.03,
       estimatedCostUsd: 0,

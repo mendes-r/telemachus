@@ -13,6 +13,7 @@ import { fail, type Telemetry } from "./telemetry.js";
 import type { EvalResult } from "./scoring.js";
 import type { SkillDef } from "./interpreter.js";
 import type { RunStore } from "./run-store.js";
+import { KeptSessions } from "./kept-sessions.js";
 import type { RunWorktree, WorkspaceGit } from "./workspace-git.js";
 import type { SkillResource } from "./resources.js";
 import { ANSWERING_BY_DEFAULT, type RunInputDecl, type Workflow } from "./workflow-schema.js";
@@ -23,9 +24,12 @@ export type RunStatus = "running" | "paused" | "succeeded" | "failed" | "cancell
 
 export type RunEvent =
   | { type: "run-started" }
-  | { type: "step-started"; step: string }
+  /** `continues` names the Step whose Context Bound context this Step carries on from; absent when it starts fresh. */
+  | { type: "step-started"; step: string; continues?: string }
   /** A Turn of the Step's current attempt has started; `turn` counts from 1. */
   | { type: "turn"; step: string; turn: number }
+  /** The Provider compacted the Step's context because it outgrew the model: the model may have lost detail. */
+  | { type: "compacted"; step: string; tokensBefore?: number; tokensAfter?: number }
   | { type: "skill-loaded"; step: string; skill: string; how: "required" | "on-demand" }
   | { type: "skill-refused"; step: string; skill: string }
   | { type: "activity"; step: string; text: string }
@@ -455,6 +459,8 @@ export class Runs {
         record.branch && record.worktree && record.baseCommit
           ? { branch: record.branch, worktree: record.worktree, baseCommit: record.baseCommit }
           : undefined;
+      // Sessions the hosts keep for Context Bounds live only as long as this drive of the Run.
+      const kept = new KeptSessions();
       try {
         emit(resume?.event ?? { type: "run-started" });
         if (!resume && !answeringOf(record)) emit({ type: "answering-changed", answering: false });
@@ -467,6 +473,7 @@ export class Runs {
           hostFor: (spec) => this.deps.catalog.adapterFor(spec),
           workspaceContext: await this.deps.workspaceContext(),
           skills: await this.deps.skills(),
+          skillsNow: () => this.deps.skills(),
           runInputs: record.inputs,
           toolsFor: (step) => host.toolsFor(step),
           costOf: (spec, usage) => this.deps.catalog.costOf(spec, usage),
@@ -479,6 +486,7 @@ export class Runs {
           signal: abort.signal,
           emit,
           questions,
+          kept,
         });
         const cancelled = new Promise<never>((_, reject) =>
           abort.signal.addEventListener("abort", () => reject(new Error("Run cancelled by the Operator")), {
@@ -529,6 +537,8 @@ export class Runs {
           fail(runSpan, e);
         }
       } finally {
+        // Finished, failed, cancelled or paused: nothing will resume a kept session now (a resumed Run replays).
+        await kept.endAll();
         await host.stop();
       }
       runSpan.end();

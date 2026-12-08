@@ -22,7 +22,10 @@ export const reply =
   };
 
 /** Stands in for `CopilotClient`: records how it was configured and plays one script per prompt. */
-export function fakeCopilot(scripts: Script[] = [], { authenticated = true, disconnectFails = false } = {}) {
+export function fakeCopilot(
+  scripts: Script[] = [],
+  { authenticated = true, disconnectFails = false, resumeFails = false } = {},
+) {
   const fake = {
     options: [] as Record<string, any>[],
     sessions: [] as {
@@ -34,6 +37,8 @@ export function fakeCopilot(scripts: Script[] = [], { authenticated = true, disc
       disconnected: boolean;
     }[],
     deleted: [] as string[],
+    /** The ids of the sessions that were resumed. */
+    resumed: [] as string[],
     authChecks: 0,
     stopped: 0,
     models: [] as { id: string; name: string; policy?: { state: string } }[],
@@ -45,7 +50,15 @@ export function fakeCopilot(scripts: Script[] = [], { authenticated = true, disc
         getAuthStatus: async () => (fake.authChecks++, { isAuthenticated: authenticated }),
         listModels: async () => fake.models,
         deleteSession: async (id) => void fake.deleted.push(id),
-        createSession: async (config): Promise<CopilotSessionLike> => {
+        resumeSession: async (id, config) => {
+          if (resumeFails) throw new Error(`Session not found: ${id}`);
+          fake.resumed.push(id);
+          return open(config, id);
+        },
+        createSession: async (config) => open(config),
+      };
+      async function open(config: unknown, resumeId?: string): Promise<CopilotSessionLike> {
+        {
           const record = {
             config: config as unknown as Record<string, any>,
             prompts: [] as string[],
@@ -59,7 +72,7 @@ export function fakeCopilot(scripts: Script[] = [], { authenticated = true, disc
           const emit: Emit = (type, data = {}, extra = {}) => [...handlers].forEach((h) => h({ type, data, ...extra }));
           let aborted = false;
           return {
-            sessionId: `s${fake.sessions.length}`,
+            sessionId: resumeId ?? `s${fake.sessions.length}`,
             rpc: { options: { update: async (u) => void record.updates.push(u) } },
             on(handler) {
               handlers.push(handler);
@@ -88,8 +101,8 @@ export function fakeCopilot(scripts: Script[] = [], { authenticated = true, disc
               if (disconnectFails) throw new Error("the runtime is gone");
             },
           };
-        },
-      };
+        }
+      }
     },
   };
   return fake;

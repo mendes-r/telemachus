@@ -36,6 +36,12 @@ const headline = (m: Measure): [string, string][] => [
 
 /** The figures one only looks for when something stands out. */
 const detail = (m: Measure): [string, string][] => [
+  ...(m.inheritedInputTokens
+    ? ([["Inherited input", `${compact(m.inheritedInputTokens)} in · ${compact(m.ownInputTokens)} own`]] as [
+        string,
+        string,
+      ][])
+    : []),
   ["Turns", num(m.turns)],
   ["Attempts", num(m.attempts)],
   ...(m.questions ? ([["Questions", num(m.questions)]] as [string, string][]) : []),

@@ -43,6 +43,7 @@ const row = (label: string, m: Measure) => (
   <tr>
     <th scope="row">{label}</th>
     <td>{m.inputTokens}</td>
+    <td>{m.inheritedInputTokens ?? 0}</td>
     <td>{m.outputTokens}</td>
     <td>{cost(m)}</td>
     <td>{m.latencyMs} ms</td>
@@ -205,6 +206,7 @@ export function RunView({
                   <tr>
                     <th>Step</th>
                     <th>Input tokens</th>
+                    <th>Inherited input</th>
                     <th>Output tokens</th>
                     <th>Cost</th>
                     <th>Latency</th>

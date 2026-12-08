@@ -68,6 +68,22 @@ Before anyone else is given Telemachus:
 3. Decide what Telemachus says if either answer is no. The `claude-code` and `copilot` Providers can be switched off without affecting the API ones, which stay the keyed fallback.
 4. Remember that organisation-managed Claude Code policy still applies to host-run **Steps**.
 
+## Context Bounds: resuming a kept session
+
+Inside a **Context Bound**, when a Step uses the same Provider and model as the Step before it, the engine resumes the session that Step left instead of replaying the stored transcript ([ADR 0010](adr/0010-telemachus-owns-the-context-of-a-context-bound.md)). The Step's start-of-Step message is sent into that session. The transcript stays the source of truth: a model change, a session that can't be resumed, or a resume that fails before the model is called replays it instead, and the Run continues.
+
+- The engine decides; a host only reports a session handle and deletes on request ([ADR 0008](adr/0008-host-adapters-map-sdk-events-the-engine-decides.md)).
+- Only a Step that a later Step of its bound may continue asks its host to keep the session (Claude Code: `persistSession`, then `resume`; Copilot: not deleted on close, then `resumeSession`). Every other Step, and the bound's last Step, still uses a session that isn't persisted and is deleted on close (ADR 0006).
+- A kept session is deleted when the bound's last Step closes, when a Step can't continue it (model change, a rejected Output, a Step entered from outside the bound), and when the Run finishes, fails, is cancelled or pauses. A Run resumed after a pause replays, because the sessions went with the pause. A session left by a crash or a closed engine is not tracked.
+- A model change has the same effect as before: it replays and re-reads the whole context.
+- A long bound can outgrow the model's context window. Claude Code (`compact_boundary`) and Copilot (`session.compaction_complete`, when it succeeds) compact their own context and report it through `SessionRequest.compacted`; the engine records a `compacted` event against the Step, the Run panel shows it, and the context size stored for the bound's next Step is the size after compaction. An API Provider can't compact: its host throws `ContextOverflowError` when the API says the request is too large, and the Run fails with a reason naming the bound and the Step.
+
+To confirm against the real services (only fakes have run; the opt-in smoke tests were not run):
+
+- Claude Code: that `resume` with `persistSession` on continues the session with the same `session_id` (the engine copes with a new id), that a resumed session keeps the Step's new MCP tools and system prompt as given, and that `deleteSession` removes the session file.
+- Copilot: that `resumeSession` accepts the same config as `createSession` (including `customTools` and `systemMessage: replace`), that a session disconnected without deleting can be resumed later, and that a missing session rejects.
+- Whether a resumed session really avoids re-billing the earlier context (cache reads) compared with replaying.
+
 ## Installing without the SDKs
 
 Both SDKs are optional dependencies, and each ships a large native runtime (about 412 MB for Claude and 193 MB for Copilot on macOS arm64). A normal `npm install` still installs them. To leave them out of a checkout you only run, not build:

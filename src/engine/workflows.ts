@@ -97,6 +97,7 @@ export function toFileForm(wf: Workflow): Record<string, unknown> {
   if (wf.layout && Object.keys(wf.layout).length) out.layout = wf.layout;
   out.steps = wf.steps.map(step);
   if (wf.transitions.length) out.transitions = wf.transitions;
+  if (wf.contextBounds?.length) out.contextBounds = wf.contextBounds;
   return out;
 }
 

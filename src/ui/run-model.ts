@@ -189,6 +189,8 @@ export function runDetails(model: RunModel, step: string | null): RunDetails {
     measured,
     total: {
       inputTokens: sum((m) => m.inputTokens),
+      inheritedInputTokens: sum((m) => m.inheritedInputTokens ?? 0),
+      ownInputTokens: sum((m) => m.ownInputTokens ?? m.inputTokens),
       outputTokens: sum((m) => m.outputTokens),
       costUsd: sum((m) => m.costUsd),
       estimatedCostUsd: sum((m) => m.estimatedCostUsd),

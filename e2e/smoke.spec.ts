@@ -359,6 +359,124 @@ test("dragging from the Inventory adds a Step, which is still there after a mode
   await expect(page.getByTestId("step-step-2")).toBeVisible();
 });
 
+test("a Context Bound is drawn as a named dashed box around its Steps and follows them when they move", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Bounded");
+  const bound = page.getByTestId("context-bound-shared");
+  await expect(bound).toBeVisible();
+  await expect(bound).toContainText("Shared plan");
+  await expect(bound).toHaveCSS("border-top-style", "dashed");
+  const before = (await bound.boundingBox())!;
+  const step = page.getByTestId("step-build");
+  const at = (await step.boundingBox())!;
+  await page.mouse.move(at.x + 40, at.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 40, at.y + 210, { steps: 10 });
+  await page.mouse.up();
+  const after = (await bound.boundingBox())!;
+  expect(after.height).toBeGreaterThan(before.height + 100);
+});
+
+test("Steps are selected together and share a context in a dashed box that follows them", async ({ page }) => {
+  await page.goto("/");
+  await openWorkflow(page, "Sharing");
+  const details = page.getByRole("region", { name: "Details panel" });
+  const share = details.getByRole("button", { name: "Share context" });
+
+  await page.getByTestId("step-one").click();
+  await expect(share).toHaveCount(0);
+  await expect(details).toContainText("Select two or more joined Steps");
+  await page.getByTestId("step-three").click({ modifiers: ["Shift"] });
+  await expect(details).toContainText("2 Steps selected");
+  await expect(share).toBeDisabled();
+  await expect(details).toContainText("joined by Transitions");
+
+  await page.getByTestId("step-two").click();
+  await page.getByTestId("step-one").click({ modifiers: ["Shift"] });
+  await expect(share).toBeEnabled();
+  await share.click();
+  const bound = page.getByTestId("context-bound-bound-1");
+  await expect(bound).toBeVisible();
+  await expect(bound).toHaveCSS("border-top-style", "dashed");
+  // The Step panel names the bound.
+  await page.getByLabel("Workflow canvas").click({ position: { x: 5, y: 5 } });
+  await page.getByTestId("step-two").click();
+  await expect(details).toContainText("In Context Bound");
+
+  const before = (await bound.boundingBox())!;
+  const at = (await page.getByTestId("step-two").boundingBox())!;
+  await page.mouse.move(at.x + 40, at.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 40, at.y + 210, { steps: 10 });
+  await page.mouse.up();
+  expect((await bound.boundingBox())!.height).toBeGreaterThan(before.height + 100);
+
+  // Selecting the box, naming it and deleting it leaves the Steps alone.
+  await bound.click({ position: { x: 4, y: 4 } });
+  await expect(bound).toHaveCSS("border-top-style", "solid");
+  // A Step joined to the bound is added to it from the bound's settings, and from its own.
+  await details.getByLabel("Add Step").selectOption("three");
+  await expect(details).toContainText("Steps: one, two, three");
+  await page.getByTestId("step-three").click();
+  await details.getByRole("button", { name: "Remove from Context Bound" }).click();
+  await details.getByRole("button", { name: /^Add to Context Bound/ }).click();
+  await expect(details).toContainText("In Context Bound");
+  await bound.click({ position: { x: 4, y: 4 } });
+  await details.getByLabel("Bound name").fill("Plan");
+  await expect(bound).toContainText("Plan");
+  await details.getByRole("button", { name: "Delete Context Bound" }).click();
+  await expect(bound).toHaveCount(0);
+  await expect(page.getByTestId("step-two")).toBeVisible();
+});
+
+test("a Run draws the Context Bound's box on its graph, and the Run panel says which context a Step continues", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Bounded");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await startRun(page, "Bounded");
+
+  const runView = page.getByRole("region", { name: "Run view" });
+  await expect(runView.locator("strong").first()).toHaveText("succeeded");
+  const bound = runView.getByTestId("context-bound-shared");
+  await expect(bound).toBeVisible();
+  await expect(bound).toContainText("Shared plan");
+  await expect(bound).toHaveCSS("border-top-style", "dashed");
+
+  const feed = page.getByRole("complementary", { name: "Run panel" });
+  await feed.getByRole("button", { name: "build" }).click();
+  await expect(feed.getByText("Continues the context of Step plan")).toBeVisible();
+  await expect(feed.getByText("The build.")).toBeVisible();
+  // Each section shows its own part only: the plan is not repeated under the Step that continues it.
+  await expect(feed.getByText("The plan.")).toHaveCount(0);
+  await feed.getByRole("button", { name: "plan" }).click();
+  await expect(feed.getByText("Continues the context of Step")).toHaveCount(1);
+});
+
+test("a Step whose model differs inside a Context Bound is warned about, on the box and in its settings", async ({
+  page,
+}) => {
+  const warning = "Different model from the previous Step in this Context Bound: it re-reads the whole context.";
+  await page.goto("/");
+  await openWorkflow(page, "Remodel");
+  const popup = page.getByTestId("bound-warnings-shared");
+  await expect(popup).toContainText("1 warning: the context is re-read");
+  await expect(popup.getByText(warning)).toBeVisible();
+  // It sits in the top right corner of the bound's box.
+  const box = (await page.getByTestId("context-bound-shared").boundingBox())!;
+  const at = (await popup.boundingBox())!;
+  expect(Math.abs(at.x + at.width - (box.x + box.width))).toBeLessThan(3);
+  expect(Math.abs(at.y - box.y)).toBeLessThan(3);
+  await popup.getByRole("button", { name: "Hide warnings" }).click();
+  await expect(popup.getByText(warning)).toHaveCount(0);
+  await popup.getByRole("button", { name: "Show warnings" }).click();
+  await popup.getByRole("button", { name: "build:" }).click();
+  await expect(page.getByLabel("Step settings").getByText(warning)).toBeVisible();
+});
+
 test("Run mode fills the screen with the open Workflow, with Steps where Builder mode left them", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("New Workflow name").fill("Moved");

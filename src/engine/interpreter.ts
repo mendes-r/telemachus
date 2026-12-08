@@ -14,7 +14,14 @@ import { isSpanContextValid, type Span } from "@opentelemetry/api";
 import type { Cost, Usage } from "./provider-catalog.js";
 import { createFileTools } from "./file-tools.js";
 import { createShellTool } from "./shell-tool.js";
-import type { HostAdapter, HostUsage, ToolResult } from "./host.js";
+import type { KeptSessions } from "./kept-sessions.js";
+import {
+  ContextOverflowError,
+  type HostAdapter,
+  type HostUsage,
+  type ToolResult,
+  type TranscriptMessage,
+} from "./host.js";
 import { runTurns, type TurnTool } from "./turn-loop.js";
 import {
   ASKING_PARAGRAPH,
@@ -47,6 +54,20 @@ export interface StepContext {
   upstream?: { step: string; output: string }[];
   /** Why this Step's previous attempt was rejected by its Guard. */
   feedback?: { output: string; errors: string[]; operatorComment?: string };
+  /**
+   * Present for a Step in a Context Bound. `prior` is the transcript it continues, empty when it starts a fresh
+   * context; `inside` names the Steps of the bound, whose Outputs are in `prior` already and are not delivered again.
+   * Its instruction and skills then arrive as a message that marks the start of the Step, not in the system prompt.
+   */
+  contextBound?: {
+    prior: TranscriptMessage[];
+    inside: string[];
+    loaded?: Record<string, string>;
+    /** A session an earlier Step kept, which this Step continues instead of replaying `prior`. */
+    resume?: string;
+    /** Whether a later Step of the bound may continue this Step's session. */
+    keep?: boolean;
+  };
   /** Questions the Operator already answered in earlier attempts of this visit; told to the Step so it need not ask again. */
   answers?: OperatorAnswer[];
   /** Span for the Step; model calls and tool calls become children of it. */
@@ -70,6 +91,8 @@ export interface InterpreterDeps {
   hostFor: HostFor;
   workspaceContext: StepContext["workspaceContext"];
   skills: SkillDef[];
+  /** Reads the Inventory's skills as they are now; a Step in a Context Bound uses it to see a skill changed since an earlier Step. Required, so leaving it out can't silently skip a changed skill. */
+  skillsNow(): Promise<SkillDef[]>;
   runInputs: Record<string, string | number | boolean>;
   toolsFor?(step: Step): StructuredToolInterface[];
   costOf(spec: { provider: string; model: string }, usage: Usage): Cost;
@@ -87,6 +110,8 @@ export interface InterpreterDeps {
   signal?: AbortSignal;
   /** The Run's Operator Questions. Without it no Step can ask. */
   questions?: OperatorQuestions;
+  /** Where a Context Bound's kept sessions are tracked; without it every Step in a bound replays the transcript. */
+  kept?: KeptSessions;
 }
 
 /** Validation errors of a JSON Output against the schema its Step declares; empty when valid. */
@@ -138,31 +163,75 @@ export async function runStep(
   output: string;
   usage: Required<HostUsage>;
   turns: number;
+  /** How big the context was when the Step's last model call ended. */
+  contextTokens: number;
+  /** What the Step added to the context, for a Step in a Context Bound whose host can say. */
+  transcript?: TranscriptMessage[];
+  /** The session the host kept for the bound's next Step, when `contextBound.keep` was set. */
+  sessionHandle?: string;
+  /** For a Step in a Context Bound: every skill now in the shared context, by name, with the content loaded. */
+  loadedSkills?: Record<string, string>;
   limit?: LimitHit;
 }> {
   const inventory = new Map<string, SkillDef>();
   for (const s of ctx.skills ?? []) if (!inventory.has(s.name)) inventory.set(s.name, s);
   const find = (names: string[]) => names.flatMap((n) => inventory.get(n) ?? []);
+  const bound = ctx.contextBound;
   const required = find(step.skills.required);
+  // A skill an earlier Step of the bound loaded is in the shared context already, unless it has changed since.
+  const inContext = (k: SkillDef) => bound?.loaded?.[k.name] === k.content;
+  const toLoad = required.filter((k) => !inContext(k));
+  const alreadyLoaded = required.filter(inContext);
   const available = find(step.skills.available.filter((n) => !step.skills.required.includes(n)));
 
   const context = ctx.workspaceContext.map((a) => `## ${a.path}\n${a.content}`).join("\n\n");
-  const requiredText = required.map((k) => `## Skill: ${k.name}\n${k.content}`).join("\n\n");
+  const requiredText = toLoad.map((k) => `## Skill: ${k.name}\n${k.content}`).join("\n\n");
   const availableText = available.map((k) => `- ${k.name}: ${k.description}`).join("\n");
-  const system = [
-    context && `# Workspace Context\n${context}`,
-    requiredText && `# Required Skills\n${requiredText}`,
+  const requiredSection =
+    (requiredText || alreadyLoaded.length > 0) &&
+    [
+      "# Required Skills",
+      requiredText,
+      alreadyLoaded.length > 0 &&
+        `Already loaded earlier in this context, unchanged: ${alreadyLoaded.map((k) => k.name).join(", ")}.`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  const availableSection =
     availableText &&
-      `# Available Skills\nLoad one with the load_skill tool when it would help. No other skills can be loaded.\n${availableText}`,
-    ctx.questions && ASKING_PARAGRAPH,
-    `# Your instruction\n${step.instruction}`,
-    !ctx.questions && NO_OPERATOR_LINE,
-  ]
+    `# Available Skills\nLoad one with the load_skill tool when it would help. No other skills can be loaded.\n${availableText}`;
+  const instructionSection = `# Your instruction\n${step.instruction}`;
+  const upstream = (ctx.upstream ?? []).filter((u) => !bound?.inside.includes(u.step));
+  const upstreamText = upstream.map((u) => `Output of Step "${u.step}":\n${u.output}`).join("\n\n");
+  // In a Context Bound the system prompt holds only what is the same for every Step (held once, not per Step); what is
+  // the Step's own arrives as a message marking where it starts.
+  const system = (
+    bound
+      ? [
+          context && `# Workspace Context\n${context}`,
+          ctx.questions && ASKING_PARAGRAPH,
+          !ctx.questions && NO_OPERATOR_LINE,
+        ]
+      : [
+          context && `# Workspace Context\n${context}`,
+          requiredSection,
+          availableSection,
+          ctx.questions && ASKING_PARAGRAPH,
+          instructionSection,
+          !ctx.questions && NO_OPERATOR_LINE,
+        ]
+  )
     .filter(Boolean)
     .join("\n\n");
-  for (const k of required) emit({ type: "skill-loaded", step: step.id, skill: k.name, how: "required" });
+  for (const k of toLoad) emit({ type: "skill-loaded", step: step.id, skill: k.name, how: "required" });
 
   const opening: string[] = [];
+  if (bound)
+    opening.push(
+      [`# Start of Step "${step.id}"`, requiredSection, availableSection, instructionSection, upstreamText]
+        .filter(Boolean)
+        .join("\n\n"),
+    );
   if (ctx.runInputs && Object.keys(ctx.runInputs).length > 0) {
     opening.push(
       `Run Inputs:\n${Object.entries(ctx.runInputs)
@@ -170,20 +239,19 @@ export async function runStep(
         .join("\n")}`,
     );
   }
-  if (ctx.upstream && ctx.upstream.length > 0) {
-    opening.push(ctx.upstream.map((u) => `Output of Step "${u.step}":\n${u.output}`).join("\n\n"));
-  }
+  if (!bound && upstreamText) opening.push(upstreamText);
   if (ctx.answers && ctx.answers.length > 0)
     opening.push(
       `Earlier in this Step, you asked the Operator and were told:\n${ctx.answers.map((a) => `Question: ${a.question}\nAnswer: ${a.answer}`).join("\n\n")}`,
     );
+  let feedbackMessage: string | undefined;
   if (ctx.feedback?.operatorComment !== undefined)
     opening.push(
-      `The Operator rejected your previous Output with this comment:\n${ctx.feedback.operatorComment}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a new Output that addresses the comment.`,
+      (feedbackMessage = `The Operator rejected your previous Output with this comment:\n${ctx.feedback.operatorComment}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a new Output that addresses the comment.`),
     );
   else if (ctx.feedback)
     opening.push(
-      `Your previous Output failed validation against this Step's Output schema:\n${ctx.feedback.errors.map((e) => `- ${e}`).join("\n")}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a corrected Output.`,
+      (feedbackMessage = `Your previous Output failed validation against this Step's Output schema:\n${ctx.feedback.errors.map((e) => `- ${e}`).join("\n")}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a corrected Output.`),
     );
 
   const traced = <T>(name: string, id: string | undefined, fn: (span?: Span) => Promise<T>) =>
@@ -212,6 +280,8 @@ export async function runStep(
   });
 
   const loaded = new Set<string>();
+  const nowInContext: Record<string, string> = { ...bound?.loaded };
+  for (const k of toLoad) nowInContext[k.name] = k.content;
   const loadSkill: TurnTool = {
     name: "load_skill",
     description: "Load one of this Step's Available Skills by name.",
@@ -227,8 +297,11 @@ export async function runStep(
           emit({ type: "skill-refused", step: step.id, skill: wanted });
           return { text: `Skill "${wanted}" is not available in this Step.`, isError: true };
         }
+        if (!loaded.has(skill.name) && inContext(skill))
+          return { text: `Skill "${wanted}" is already loaded earlier in this context and has not changed.` };
         if (!loaded.has(skill.name)) {
           loaded.add(skill.name);
+          nowInContext[skill.name] = skill.content;
           emit({ type: "skill-loaded", step: step.id, skill: skill.name, how: "on-demand" });
         }
         return { text: skill.content };
@@ -269,6 +342,9 @@ export async function runStep(
     model: step.model,
     systemPrompt: system,
     opening,
+    priorMessages: bound?.prior,
+    ...(bound?.resume ? { resume: bound.resume } : {}),
+    ...(bound?.keep ? { keep: true } : {}),
     tools: offered,
     // `load_skill` answers even when not offered, so asking for a skill is always recorded as a refused skill.
     unoffered: [loadSkill],
@@ -282,7 +358,10 @@ export async function runStep(
         if (ctx.trace) setTurns(ctx.trace.span, event.turn);
       } else if (event.type === "text") emit({ type: "activity", step: step.id, text: event.delta });
       else if (event.type === "reasoning") emit({ type: "reasoning", step: step.id, text: event.delta });
-      else
+      else if (event.type === "compacted") {
+        const { type, ...sizes } = event;
+        emit({ type, step: step.id, ...sizes });
+      } else
         emit({
           type: "tool-call",
           step: step.id,
@@ -293,12 +372,26 @@ export async function runStep(
         });
     },
   });
-  const { usage, turns, limit } = run;
-  if (limit) return { output: "", usage, turns, limit };
+  const { usage, turns, limit, transcript, contextTokens, sessionHandle } = run;
+  if (limit) return { output: "", usage, turns, contextTokens, limit };
   // Still calling tools on the last Turn: a text Step has no Output, and a JSON Step never submitted one.
   if (run.output === undefined)
     throw new Error(`Step "${step.id}" used all ${step.maxTurns} Turns without producing its Output`);
-  return { output: run.output, usage, turns };
+  // The feedback names the failed attempt's Output, so it is not kept: later Steps never see a rejected attempt. It is
+  // found by its text, not by where it sits among the opening prompts.
+  const kept =
+    transcript && feedbackMessage !== undefined
+      ? transcript.filter((m) => !(m.role === "user" && m.text === feedbackMessage))
+      : transcript;
+  return {
+    output: run.output,
+    usage,
+    turns,
+    contextTokens,
+    ...(kept ? { transcript: kept } : {}),
+    ...(sessionHandle ? { sessionHandle } : {}),
+    ...(bound ? { loadedSkills: nowInContext } : {}),
+  };
 }
 
 /** Whether the answer of a built-in file or shell tool says the call did not work. MCP tools throw instead. */
@@ -320,6 +413,7 @@ export interface ApprovalRequest {
 
 const noSpend = () => ({
   inputTokens: 0,
+  inheritedInputTokens: 0,
   outputTokens: 0,
   latencyMs: 0,
   turns: 0,
@@ -365,6 +459,16 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
     }),
     /** The Step the Run is going back into after a failed Guard. */
     retry: Annotation<string | null>({ reducer: (_, b) => b, default: () => null }),
+    /** Per Context Bound, each Step's own part of the shared transcript, in the order the Steps ran. */
+    contexts: Annotation<
+      Record<
+        string,
+        { step: string; messages: TranscriptMessage[]; tokens?: number; skills?: Record<string, string> }[]
+      >
+    >({
+      reducer: (a, b) => ({ ...a, ...b }),
+      default: () => ({}),
+    }),
     /** The Step that ran last: the only direct predecessor of whichever Step runs next. */
     previous: Annotation<string | undefined>({ reducer: (_a, b) => b, default: () => undefined }),
     next: Annotation<string | undefined>({ reducer: (_a, b) => b, default: () => undefined }),
@@ -382,11 +486,21 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       const attempt = (state.attempts[step.id] ?? 0) + 1;
       // An attempt the subscription limit interrupted is run again, not counted, and its Step already started.
       const resumed = state.limit?.step === step.id;
-      if (attempt === 1 && !resumed) deps.emit({ type: "step-started", step: step.id });
       const host = deps.hostFor({ provider: step.model.provider, model: step.model.name });
       const upstreamIds = [...new Set([...(state.previous ? [state.previous] : []), ...step.reads])].filter(
         (id) => state.outputs[id] !== undefined,
       );
+      // A Step reached from a Step of its own bound continues that bound's transcript; any other way in starts afresh.
+      const bound = workflow.contextBounds?.find((b) => b.steps.includes(step.id));
+      const parts = (bound && state.contexts?.[bound.id]) || [];
+      const continuing = !!bound && parts.length > 0 && !!state.previous && bound.steps.includes(state.previous);
+      const inherited = continuing ? parts : [];
+      if (attempt === 1 && !resumed)
+        deps.emit({
+          type: "step-started",
+          step: step.id,
+          ...(inherited.length > 0 ? { continues: inherited.at(-1)!.step } : {}),
+        });
       const started = performance.now();
       const span = deps.telemetry.stepSpan(deps.runSpan, { runId: deps.runId, id: step.id, attempt });
       // The answers kept in state from earlier attempts of this visit. Those of this attempt join them when it ends,
@@ -401,19 +515,31 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
               trace: { telemetry: deps.telemetry, span },
             })
           : undefined;
+      // The Provider and model decide whether the session the bound kept can be continued (ADR 0010). A Step that
+      // starts the bound afresh ends whatever it still kept. The bound's last Step keeps nothing for a later one.
+      const kept = bound ? deps.kept : undefined;
+      const spec = { provider: step.model.provider, model: step.model.name };
+      const taken =
+        !bound || !kept
+          ? undefined
+          : continuing
+            ? await kept.take(bound.id, spec.provider, spec.model)
+            : (await kept.end(bound.id), undefined);
+      const lastOfBound = !!bound && bound.steps[bound.steps.length - 1] === step.id;
       let result: Awaited<ReturnType<typeof runStep>>;
       try {
         result = await runStep(
           step,
           {
             workspaceContext: deps.workspaceContext,
-            skills: deps.skills,
+            skills: bound ? await deps.skillsNow() : deps.skills,
             tools: deps.toolsFor?.(step),
             fileTools: [
               ...(step.files ? createFileTools(deps.worktreeDir, step.files) : []),
               ...(step.shell && deps.shellPath ? [createShellTool(deps.worktreeDir, deps.shellPath)] : []),
             ],
-            ...(i === 0 ? { runInputs: deps.runInputs } : {}),
+            // A Step that continues its bound's context already holds the Run Inputs, which its first Step was given.
+            ...(i === 0 && !continuing ? { runInputs: deps.runInputs } : {}),
             ...(earlier.length > 0 ? { answers: [...earlier] } : {}),
             upstream: upstreamIds.map((id) => ({ step: id, output: state.outputs[id] })),
             ...(state.feedback[step.id] ? { feedback: state.feedback[step.id]! } : {}),
@@ -421,6 +547,18 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             signal: deps.signal,
             cwd: deps.worktreeDir,
             ...(branches ? { branches } : {}),
+            ...(bound
+              ? {
+                  contextBound: {
+                    prior: inherited.flatMap((p) => p.messages),
+                    inside: bound.steps,
+                    loaded: Object.assign({}, ...inherited.map((p) => p.skills ?? {})),
+                    ...(taken ? { resume: taken } : {}),
+                    // A retry's session holds the feedback on a rejected attempt, which the transcript leaves out.
+                    ...(kept && !lastOfBound && !state.feedback[step.id] ? { keep: true } : {}),
+                  },
+                }
+              : {}),
             ...(asking ? { questions: asking } : {}),
           },
           host,
@@ -428,8 +566,16 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         );
         setUsage(span, result.usage);
       } catch (e) {
-        fail(span, e);
-        throw e;
+        // A Provider that can't compact has nothing to do but stop: say which bound and Step outgrew the model.
+        const error =
+          e instanceof ContextOverflowError
+            ? new Error(
+                `${bound ? `Context Bound "${bound.id}"` : "The context"} outgrew the context window of ${step.model.name} at Step "${step.id}", and ${step.model.provider} can't compact it: ${e.message}`,
+              )
+            : e;
+        fail(span, error);
+        await kept?.drop(host, taken);
+        throw error;
       } finally {
         span.end();
       }
@@ -439,6 +585,14 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       const before = state.spent[step.id] ?? noSpend();
       const spent = {
         inputTokens: before.inputTokens + usage.inputTokens,
+        // An estimate, not a count: the model is reading the context it inherited on every call of the Step, so the
+        // size the previous Step's last call ended at (`tokens`) times this Step's Turns, capped at what the Step was
+        // billed. That holds whether the transcript was sent again or a kept session was resumed (the Provider reports
+        // the resumed context as input, as cache reads for Claude Code). It is too high when the Provider compacts
+        // during the Step, and not exact when the transcript is replayed as rendered text (a subscription host) or
+        // after a model change, since the new model counts the same text differently.
+        inheritedInputTokens:
+          (before.inheritedInputTokens ?? 0) + Math.min(usage.inputTokens, (inherited.at(-1)?.tokens ?? 0) * turns),
         outputTokens: before.outputTokens + usage.outputTokens,
         // Time spent waiting for the Operator is not the Step being slow.
         latencyMs: before.latencyMs + Math.max(0, Math.round(performance.now() - started) - waitedMs),
@@ -456,6 +610,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           ...(isSpanContextValid(span.spanContext()) ? { spanId: span.spanContext().spanId } : {}),
           measure: {
             ...spent,
+            ownInputTokens: spent.inputTokens - spent.inheritedInputTokens,
             // The Provider says which unit its spend counts in; the others are zero.
             ...deps.costOf({ provider: step.model.provider, model: step.model.name }, spent),
             attempts,
@@ -465,6 +620,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       if (limit) {
         // Measured now in case the Run is never resumed. Attempts and feedback stay as they were.
         measure(attempt - 1);
+        await kept?.drop(host, taken);
         // The pause is a node of its own: interrupting here would lose what this attempt spent.
         return {
           spent: { [step.id]: spent },
@@ -511,12 +667,32 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           deps.emit({ type: "step-scored", step: step.id, result });
         }
         // An approval Guard can still send the Run back here, so attempts and totals are kept until it is approved.
+        // The Output is accepted, so the session holds what the transcript holds: the next Step may continue it.
+        if (bound && kept) {
+          if (result.sessionHandle) await kept.keep(bound.id, host, spec, result.sessionHandle, taken);
+          else await kept.drop(host, taken);
+        }
         const keep = needsApproval(step.id);
         return {
           outputs: { [step.id]: output },
           // A loop can bring the Run back here, so the next visit starts with fresh attempts and totals.
           attempts: { [step.id]: keep ? attempt : 0 },
           spent: { [step.id]: keep ? spent : noSpend() },
+          ...(bound && result.transcript
+            ? {
+                contexts: {
+                  [bound.id]: [
+                    ...inherited,
+                    {
+                      step: step.id,
+                      messages: result.transcript,
+                      tokens: result.contextTokens,
+                      skills: result.loadedSkills,
+                    },
+                  ],
+                },
+              }
+            : {}),
           previous: step.id,
           next: branches ? (JSON.parse(output) as { next: string }).next : undefined,
           feedback: { [step.id]: null },
@@ -526,6 +702,9 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           limit: null,
         };
       }
+      // The rejected attempt is not in the transcript, so the session that has it is of no use to the next Step.
+      await kept?.drop(host, taken);
+      await kept?.drop(host, result.sessionHandle);
       deps.emit({ type: "attempt-failed", step: step.id, attempt, maxAttempts: step.maxAttempts, errors, output });
       if (attempt >= step.maxAttempts) {
         measure();
@@ -570,6 +749,11 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           answers: { [t.from]: [] },
           retry: null,
         };
+      // The rejected attempt is gone from the shared context too: the Step starts again from what it inherited.
+      const rejected = workflow.contextBounds?.find((b) => b.steps.includes(t.from));
+      const kept = rejected && state.contexts?.[rejected.id];
+      const dropped =
+        rejected && kept?.at(-1)?.step === t.from ? { contexts: { [rejected.id]: kept.slice(0, -1) } } : {};
       // The rejected Output was an attempt; going back into the Step is another one, unless attempts ran out.
       const attempt = state.attempts[t.from] ?? 1;
       if (attempt >= source.maxAttempts) {
@@ -579,6 +763,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       }
       return {
         feedback: { [t.from]: { output: state.outputs[t.from], errors: [], operatorComment: decision.comment ?? "" } },
+        ...dropped,
         retry: t.from,
       };
     });

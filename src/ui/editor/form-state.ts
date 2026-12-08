@@ -121,6 +121,8 @@ export function renameStep(wf: Workflow, from: string, to: string): Workflow {
     })),
   };
   if (layout) next.layout = layout;
+  if (wf.contextBounds)
+    next.contextBounds = wf.contextBounds.map((b) => ({ ...b, steps: b.steps.map((s) => (s === from ? to : s)) }));
   return next;
 }
 
@@ -262,7 +264,7 @@ export function removeInput(wf: Workflow, index: number): Workflow {
  * added to the Workflow schema fails until a panel (and this list) covers it.
  */
 export const PANEL_FIELDS = {
-  workflow: ["name", "inputs", "layout", "steps", "transitions"],
+  workflow: ["name", "inputs", "layout", "steps", "transitions", "contextBounds"],
   input: ["name", "type", "description", "required"],
   step: [
     "files",

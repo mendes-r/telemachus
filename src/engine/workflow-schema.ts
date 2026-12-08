@@ -102,6 +102,13 @@ export const StepSchema = z.object({
     .default({ required: [], available: [] }),
 });
 
+/** Connected Steps that share one model context. The box a canvas draws around them is derived, never stored. */
+export const ContextBoundSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().optional(),
+  steps: z.array(z.string().min(1)),
+});
+
 /** The Workflow file's shape. Rules across Steps and Transitions live in validation.ts. */
 export const WorkflowSchema = z.object({
   name: z.string().min(1),
@@ -110,8 +117,14 @@ export const WorkflowSchema = z.object({
   layout: z.record(z.string(), z.object({ x: z.number(), y: z.number() })).optional(),
   steps: z.array(StepSchema).min(1),
   transitions: z.array(TransitionSchema).default([]),
+  /** Absent means every Step starts from its upstream Outputs alone. */
+  contextBounds: z.array(ContextBoundSchema).optional(),
 });
 
+/** The ends of a Transition, which is how one is told apart from another. */
+export type TransitionRef = { from: string; to: string };
+
+export type ContextBound = z.infer<typeof ContextBoundSchema>;
 export type Workflow = z.infer<typeof WorkflowSchema>;
 export type RunInputDecl = z.infer<typeof RunInputSchema>;
 export type Eval = z.infer<typeof EvalSchema>;
