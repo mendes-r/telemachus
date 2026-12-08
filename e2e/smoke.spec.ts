@@ -386,8 +386,8 @@ test("Steps are selected together and share a context in a dashed box that follo
   const share = details.getByRole("button", { name: "Share context" });
 
   await page.getByTestId("step-one").click();
-  await expect(share).toBeDisabled();
-  await expect(details).toContainText("Select two or more Steps");
+  await expect(share).toHaveCount(0);
+  await expect(details).toContainText("Select two or more joined Steps");
   await page.getByTestId("step-three").click({ modifiers: ["Shift"] });
   await expect(details).toContainText("2 Steps selected");
   await expect(share).toBeDisabled();

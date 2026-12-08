@@ -121,6 +121,9 @@ export const WorkflowSchema = z.object({
   contextBounds: z.array(ContextBoundSchema).optional(),
 });
 
+/** The ends of a Transition, which is how one is told apart from another. */
+export type TransitionRef = { from: string; to: string };
+
 export type ContextBound = z.infer<typeof ContextBoundSchema>;
 export type Workflow = z.infer<typeof WorkflowSchema>;
 export type RunInputDecl = z.infer<typeof RunInputSchema>;

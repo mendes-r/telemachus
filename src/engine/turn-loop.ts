@@ -66,9 +66,9 @@ export interface TurnsResult {
   /** Raw usage: callers get cost from the Provider catalog. */
   usage: Required<HostUsage>;
   turns: number;
-  /** How big the conversation was after the last model call: what that call was sent and what it said back. */
+  /** How big the context was after the last model call: what that call was sent and what it said back. */
   contextTokens: number;
-  /** What the session added to the conversation, when the host can say; see `HostSession.transcript`. */
+  /** What the session added to the context, when the host can say; see `HostSession.transcript`. */
   transcript?: TranscriptMessage[];
   /** The host's name for the session it kept, when `keep` was asked and the unit has its Output. */
   sessionHandle?: string;
@@ -192,7 +192,7 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
       emit?.({ type: "reasoning", delta });
     },
     compacted({ tokensBefore, tokensAfter }) {
-      // The conversation is now smaller than the last model call said, which a later Step inherits.
+      // The context is now smaller than the last model call said, which a later Step inherits.
       if (tokensAfter !== undefined) contextTokens = tokensAfter;
       emit?.({
         type: "compacted",

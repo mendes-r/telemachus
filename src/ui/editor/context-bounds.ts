@@ -1,4 +1,5 @@
-import type { ContextBound, Workflow } from "../../engine/workflow-schema.js";
+import { connectedPieces } from "../../engine/bound-shape.js";
+import type { ContextBound, TransitionRef, Workflow } from "../../engine/workflow-schema.js";
 
 /**
  * Pure edits behind Context Bounds in Builder mode. A bound is saved as `contextBounds`: a list of `{ id, name?, steps }`.
@@ -21,32 +22,14 @@ const label = (b: ContextBound) => `Context Bound "${b.name || b.id}"`;
 export const boundOf = (wf: Workflow, stepId: string): ContextBound | undefined =>
   wf.contextBounds?.find((b) => b.steps.includes(stepId));
 
-/** The groups of `ids` that Transitions between them join, in either direction. */
-function connectedPieces(wf: Workflow, ids: string[]): string[][] {
-  const left = new Set(ids);
-  const pieces: string[][] = [];
-  for (const start of ids) {
-    if (!left.has(start)) continue;
-    left.delete(start);
-    const piece = [start];
-    for (let i = 0; i < piece.length; i++) {
-      for (const t of wf.transitions) {
-        const next = t.from === piece[i] ? t.to : t.to === piece[i] ? t.from : undefined;
-        if (next !== undefined && left.delete(next)) piece.push(next);
-      }
-    }
-    pieces.push(ids.filter((id) => piece.includes(id)));
-  }
-  return pieces;
-}
-
 /** Why `ids` can't share a context, or null when they can. */
 export function shareContextProblem(wf: Workflow, ids: string[]): string | null {
   const steps = [...new Set(ids)].filter((id) => wf.steps.some((s) => s.id === id));
   if (steps.length < 2) return "Select two or more Steps to share a context.";
   const taken = steps.find((id) => boundOf(wf, id));
   if (taken) return `Step "${taken}" is already in ${label(boundOf(wf, taken)!)}. A Step can be in only one.`;
-  if (connectedPieces(wf, steps).length > 1) return "The selected Steps must be joined by Transitions between them.";
+  if (connectedPieces(wf.transitions, steps).length > 1)
+    return "The selected Steps must be joined by Transitions between them.";
   return null;
 }
 
@@ -91,7 +74,7 @@ export function repairBounds(wf: Workflow): Edited {
   const notes: string[] = [];
   const bounds = wf.contextBounds.flatMap((b) => {
     const pieces = connectedPieces(
-      wf,
+      wf.transitions,
       b.steps.filter((id) => exists.has(id)),
     );
     const kept = pieces.filter((p) => p.length >= 2);
@@ -123,7 +106,7 @@ export function deleteSteps(wf: Workflow, ids: string[]): Edited {
 }
 
 /** Deletes Transitions, then repairs the bounds they were joining. */
-export function deleteTransitions(wf: Workflow, edges: { from: string; to: string }[]): Edited {
+export function deleteTransitions(wf: Workflow, edges: TransitionRef[]): Edited {
   return repairBounds({
     ...wf,
     transitions: wf.transitions.filter((t) => !edges.some((e) => e.from === t.from && e.to === t.to)),
@@ -141,7 +124,7 @@ export function removeStepFromBound(wf: Workflow, stepId: string): Edited {
 }
 
 /** Whether the Transition enters a bound from a Step outside it, so the Step it enters starts a fresh context. */
-export function startsFreshContext(wf: Workflow, t: { from: string; to: string }): boolean {
+export function startsFreshContext(wf: Workflow, t: TransitionRef): boolean {
   const into = boundOf(wf, t.to);
   return !!into && !into.steps.includes(t.from);
 }

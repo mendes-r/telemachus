@@ -88,9 +88,9 @@ To change which Steps a Transition joins, remove it and drag a new one.
 
 A Context Bound is a set of connected Steps that share one model context. Builder mode draws a dashed box around its Steps and moves it with them.
 
-- To make one, select two or more Steps joined by Transitions (see "The canvas") and choose **Share context** in **Details**. It is disabled, with the reason beside it, when fewer than two Steps are selected, when the selected Steps are not joined by Transitions between them, or when one is already in a bound. A Step can be in only one bound.
+- To make one, select two or more Steps joined by Transitions (see "The canvas") and choose **Share context** in **Details**. It is shown once more than one Step is selected, and is disabled, with the reason beside it, when the selected Steps are not joined by Transitions between them, or when one is already in a bound. A Step can be in only one bound.
 - Click the dashed box to select the bound. **Details** then shows its **Bound name**, which is optional and shown on the box, and **Delete Context Bound**. Deleting a bound leaves its Steps and Transitions as they are.
-- A Step's own settings show its bound under Context. **Remove from Context Bound** takes just that Step out. A bound left with one Step is removed.
+- A single Step's settings show its bound under Context, or say to select two or more joined Steps when it is in none. **Remove from Context Bound** takes just that Step out. A bound left with one Step is removed.
 - Removing a Step or a Transition can leave a bound's Steps no longer joined. The bound is then split into its joined pieces, a piece left with one Step is removed, and a message at the bottom says what changed.
 - All Steps of a bound must use the same Provider, or the Workflow has a problem. A Step whose model differs from that of the Step before it in the bound shows a warning on its box and in its settings, because it re-reads the whole context.
 - A Transition into a bound from a Step outside it is labelled "Starts a fresh context": the Step it enters inherits nothing.

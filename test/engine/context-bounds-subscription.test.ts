@@ -66,7 +66,7 @@ it("on Claude Code, a Step starts from the transcript of the earlier Step of its
   expect(record.error).toBeUndefined();
   expect(record.outputs.b).toBe("B-DONE");
   const [first, second] = seen as [string, string];
-  expect(first).not.toContain("Earlier in this conversation");
+  expect(first).not.toContain("Earlier context");
   expect(second).toContain("Plan it.");
   expect(second).toContain("Planning.");
   expect(second).toContain("PLAN-OUT");
@@ -109,7 +109,7 @@ it("on Copilot, a Step starts from the transcript of the earlier Step of its bou
   expect(record.error).toBeUndefined();
   expect(record.outputs.b).toBe("B-DONE");
   const second = copilot.sessions[1]!.prompts[0]!;
-  expect(copilot.sessions[0]!.prompts[0]).not.toContain("Earlier in this conversation");
+  expect(copilot.sessions[0]!.prompts[0]).not.toContain("Earlier context");
   expect(second).toContain("Plan it.");
   expect(second).toContain("Planning.");
   expect(second).toContain("PLAN-OUT");

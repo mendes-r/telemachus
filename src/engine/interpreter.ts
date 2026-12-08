@@ -15,7 +15,13 @@ import type { Cost, Usage } from "./provider-catalog.js";
 import { createFileTools } from "./file-tools.js";
 import { createShellTool } from "./shell-tool.js";
 import type { KeptSessions } from "./kept-sessions.js";
-import { ContextOverflowError, type HostAdapter, type HostUsage, type ToolResult, type TranscriptMessage } from "./host.js";
+import {
+  ContextOverflowError,
+  type HostAdapter,
+  type HostUsage,
+  type ToolResult,
+  type TranscriptMessage,
+} from "./host.js";
 import { runTurns, type TurnTool } from "./turn-loop.js";
 import {
   ASKING_PARAGRAPH,
@@ -85,8 +91,8 @@ export interface InterpreterDeps {
   hostFor: HostFor;
   workspaceContext: StepContext["workspaceContext"];
   skills: SkillDef[];
-  /** Reads the Inventory's skills as they are now; a Step in a Context Bound uses it to see a skill changed since an earlier Step. */
-  skillsNow?(): Promise<SkillDef[]>;
+  /** Reads the Inventory's skills as they are now; a Step in a Context Bound uses it to see a skill changed since an earlier Step. Required, so leaving it out can't silently skip a changed skill. */
+  skillsNow(): Promise<SkillDef[]>;
   runInputs: Record<string, string | number | boolean>;
   toolsFor?(step: Step): StructuredToolInterface[];
   costOf(spec: { provider: string; model: string }, usage: Usage): Cost;
@@ -157,9 +163,9 @@ export async function runStep(
   output: string;
   usage: Required<HostUsage>;
   turns: number;
-  /** How big the conversation was when the Step's last model call ended. */
+  /** How big the context was when the Step's last model call ended. */
   contextTokens: number;
-  /** What the Step added to the conversation, for a Step in a Context Bound whose host can say. */
+  /** What the Step added to the context, for a Step in a Context Bound whose host can say. */
   transcript?: TranscriptMessage[];
   /** The session the host kept for the bound's next Step, when `contextBound.keep` was set. */
   sessionHandle?: string;
@@ -187,7 +193,7 @@ export async function runStep(
       "# Required Skills",
       requiredText,
       alreadyLoaded.length > 0 &&
-        `Already loaded earlier in this conversation, unchanged: ${alreadyLoaded.map((k) => k.name).join(", ")}.`,
+        `Already loaded earlier in this context, unchanged: ${alreadyLoaded.map((k) => k.name).join(", ")}.`,
     ]
       .filter(Boolean)
       .join("\n");
@@ -238,13 +244,14 @@ export async function runStep(
     opening.push(
       `Earlier in this Step, you asked the Operator and were told:\n${ctx.answers.map((a) => `Question: ${a.question}\nAnswer: ${a.answer}`).join("\n\n")}`,
     );
+  let feedbackMessage: string | undefined;
   if (ctx.feedback?.operatorComment !== undefined)
     opening.push(
-      `The Operator rejected your previous Output with this comment:\n${ctx.feedback.operatorComment}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a new Output that addresses the comment.`,
+      (feedbackMessage = `The Operator rejected your previous Output with this comment:\n${ctx.feedback.operatorComment}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a new Output that addresses the comment.`),
     );
   else if (ctx.feedback)
     opening.push(
-      `Your previous Output failed validation against this Step's Output schema:\n${ctx.feedback.errors.map((e) => `- ${e}`).join("\n")}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a corrected Output.`,
+      (feedbackMessage = `Your previous Output failed validation against this Step's Output schema:\n${ctx.feedback.errors.map((e) => `- ${e}`).join("\n")}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a corrected Output.`),
     );
 
   const traced = <T>(name: string, id: string | undefined, fn: (span?: Span) => Promise<T>) =>
@@ -291,7 +298,7 @@ export async function runStep(
           return { text: `Skill "${wanted}" is not available in this Step.`, isError: true };
         }
         if (!loaded.has(skill.name) && inContext(skill))
-          return { text: `Skill "${wanted}" is already loaded earlier in this conversation and has not changed.` };
+          return { text: `Skill "${wanted}" is already loaded earlier in this context and has not changed.` };
         if (!loaded.has(skill.name)) {
           loaded.add(skill.name);
           nowInContext[skill.name] = skill.content;
@@ -371,8 +378,11 @@ export async function runStep(
   if (run.output === undefined)
     throw new Error(`Step "${step.id}" used all ${step.maxTurns} Turns without producing its Output`);
   // The feedback names the failed attempt's Output, so it is not kept: later Steps never see a rejected attempt. It is
-  // the last of the opening prompts, which come first in the transcript.
-  const kept = transcript && ctx.feedback ? transcript.filter((_, i) => i !== opening.length - 1) : transcript;
+  // found by its text, not by where it sits among the opening prompts.
+  const kept =
+    transcript && feedbackMessage !== undefined
+      ? transcript.filter((m) => !(m.role === "user" && m.text === feedbackMessage))
+      : transcript;
   return {
     output: run.output,
     usage,
@@ -509,11 +519,12 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       // starts the bound afresh ends whatever it still kept. The bound's last Step keeps nothing for a later one.
       const kept = bound ? deps.kept : undefined;
       const spec = { provider: step.model.provider, model: step.model.name };
-      const taken = !bound || !kept
-        ? undefined
-        : continuing
-          ? await kept.take(bound.id, spec.provider, spec.model)
-          : (await kept.end(bound.id), undefined);
+      const taken =
+        !bound || !kept
+          ? undefined
+          : continuing
+            ? await kept.take(bound.id, spec.provider, spec.model)
+            : (await kept.end(bound.id), undefined);
       const lastOfBound = !!bound && bound.steps[bound.steps.length - 1] === step.id;
       let result: Awaited<ReturnType<typeof runStep>>;
       try {
@@ -521,13 +532,14 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           step,
           {
             workspaceContext: deps.workspaceContext,
-            skills: bound && deps.skillsNow ? await deps.skillsNow() : deps.skills,
+            skills: bound ? await deps.skillsNow() : deps.skills,
             tools: deps.toolsFor?.(step),
             fileTools: [
               ...(step.files ? createFileTools(deps.worktreeDir, step.files) : []),
               ...(step.shell && deps.shellPath ? [createShellTool(deps.worktreeDir, deps.shellPath)] : []),
             ],
-            ...(i === 0 ? { runInputs: deps.runInputs } : {}),
+            // A Step that continues its bound's context already holds the Run Inputs, which its first Step was given.
+            ...(i === 0 && !continuing ? { runInputs: deps.runInputs } : {}),
             ...(earlier.length > 0 ? { answers: [...earlier] } : {}),
             upstream: upstreamIds.map((id) => ({ step: id, output: state.outputs[id] })),
             ...(state.feedback[step.id] ? { feedback: state.feedback[step.id]! } : {}),
@@ -573,7 +585,12 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       const before = state.spent[step.id] ?? noSpend();
       const spent = {
         inputTokens: before.inputTokens + usage.inputTokens,
-        // Each model call of the Step was sent the context it inherited again.
+        // An estimate, not a count: the model is reading the context it inherited on every call of the Step, so the
+        // size the previous Step's last call ended at (`tokens`) times this Step's Turns, capped at what the Step was
+        // billed. That holds whether the transcript was sent again or a kept session was resumed (the Provider reports
+        // the resumed context as input, as cache reads for Claude Code). It is too high when the Provider compacts
+        // during the Step, and not exact when the transcript is replayed as rendered text (a subscription host) or
+        // after a model change, since the new model counts the same text differently.
         inheritedInputTokens:
           (before.inheritedInputTokens ?? 0) + Math.min(usage.inputTokens, (inherited.at(-1)?.tokens ?? 0) * turns),
         outputTokens: before.outputTokens + usage.outputTokens,

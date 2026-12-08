@@ -18,7 +18,7 @@ import {
 import "@xyflow/react/style.css";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { workflowWarnings, type WorkflowProblem } from "../../engine/validation.js";
-import type { Workflow } from "../../engine/workflow-schema.js";
+import type { TransitionRef, Workflow } from "../../engine/workflow-schema.js";
 import { DRAG_TYPE, endDrag, readDropped } from "./drag.js";
 import { deleteBound, deleteSteps, deleteTransitions, startsFreshContext } from "./context-bounds.js";
 import { addResource, addStep, type SkillKind } from "./form-state.js";
@@ -196,10 +196,7 @@ type BoundNodeData = { label?: string };
 /** The dashed box around the Steps of a Context Bound. It sits behind the Steps; clicking it selects the bound. */
 function BoundNode({ id, data, selected }: NodeProps<Node<BoundNodeData>>) {
   return (
-    <div
-      className={`context-bound${selected ? " selected" : ""}`}
-      data-testid={`context-bound-${id.slice(BOUND_PREFIX.length)}`}
-    >
+    <div className={`context-bound${selected ? " selected" : ""}`} data-testid={`context-bound-${boundIdOf(id)}`}>
       {data.label && <span className="context-bound-name">{data.label}</span>}
     </div>
   );
@@ -207,6 +204,9 @@ function BoundNode({ id, data, selected }: NodeProps<Node<BoundNodeData>>) {
 const nodeTypes = { step: StepNode, bound: BoundNode };
 
 const BOUND_PREFIX = "bound:";
+/** The node id a Context Bound is drawn under, and the bound id a node id stands for (`undefined` for a Step). */
+const boundNodeId = (boundId: string) => `${BOUND_PREFIX}${boundId}`;
+const boundIdOf = (nodeId: string) => (nodeId.startsWith(BOUND_PREFIX) ? nodeId.slice(BOUND_PREFIX.length) : undefined);
 const BOUND_PADDING = 24;
 const BOUND_LABEL_ROOM = 28;
 
@@ -329,7 +329,7 @@ export function WorkflowCanvas(props: CanvasProps) {
     const bottom = Math.max(...rects.map((r) => r.y + r.height)) + BOUND_PADDING;
     return [
       {
-        id: `${BOUND_PREFIX}${b.id}`,
+        id: boundNodeId(b.id),
         type: "bound",
         position: { x: left, y: top },
         width: right - left,
@@ -411,7 +411,7 @@ export function WorkflowCanvas(props: CanvasProps) {
 
   const onNodesChange = (changes: Parameters<OnNodesChange<Node<StepNodeData | BoundNodeData>>>[0]) => {
     for (const c of changes) {
-      if (c.type !== "dimensions" || c.id.startsWith(BOUND_PREFIX) || !c.dimensions) continue;
+      if (c.type !== "dimensions" || boundIdOf(c.id) !== undefined || !c.dimensions) continue;
       const size = c.dimensions;
       setSizes((all) => ({ ...all, [c.id]: size }));
     }
@@ -423,10 +423,10 @@ export function WorkflowCanvas(props: CanvasProps) {
     let stepSelect = false;
     let boundSelect: string | undefined;
     for (const c of changes) {
-      if (c.type === "select" && c.id.startsWith(BOUND_PREFIX)) {
-        if (c.selected) boundSelect = c.id.slice(BOUND_PREFIX.length);
-      } else if (c.id.startsWith(BOUND_PREFIX)) {
-        if (c.type === "remove") next = deleteBound(next, c.id.slice(BOUND_PREFIX.length));
+      const boundId = boundIdOf(c.id);
+      if (boundId !== undefined) {
+        if (c.type === "select" && c.selected) boundSelect = boundId;
+        else if (c.type === "remove") next = deleteBound(next, boundId);
       } else if (c.type === "position" && c.position) {
         next = { ...next, layout: { ...positions, ...next.layout, [c.id]: c.position } };
       } else if (c.type === "remove") {
@@ -452,7 +452,7 @@ export function WorkflowCanvas(props: CanvasProps) {
   const onEdgesChange = (changes: Parameters<OnEdgesChange>[0]) => {
     if (readOnly || !onChange) return;
     let next = workflow;
-    const removed: { from: string; to: string }[] = [];
+    const removed: TransitionRef[] = [];
     for (const c of changes) {
       if (c.type === "remove") {
         removed.push(...workflow.transitions.filter((t) => edgeId(t.from, t.to) === c.id));

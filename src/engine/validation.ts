@@ -1,4 +1,5 @@
 import type { McpServerResource } from "./mcp.js";
+import { connectedPieces, modelChanged } from "./bound-shape.js";
 import { type Workflow } from "./workflow-schema.js";
 
 export type ProblemRule =
@@ -178,16 +179,7 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
       wrong(`${label} mixes Providers (${providers.join(", ")}): every Step in a bound must use the same Provider`);
     if (known.length >= 2 && known.length === members.length) {
       // Connected when Transitions between its own Steps join them all, in either direction.
-      const seen = new Set([known[0]!]);
-      for (let grew = true; grew;) {
-        grew = false;
-        for (const t of wf.transitions)
-          if (known.includes(t.from) && known.includes(t.to) && seen.has(t.from) !== seen.has(t.to)) {
-            seen.add(t.from).add(t.to);
-            grew = true;
-          }
-      }
-      if (seen.size < known.length)
+      if (connectedPieces(wf.transitions, known).length > 1)
         wrong(`${label} is not connected: its Steps must be joined by Transitions between them`);
     }
   }
@@ -275,7 +267,7 @@ export function workflowWarnings(wf: Workflow): WorkflowWarning[] {
       const own = model(step);
       const changed = wf.transitions.some((t) => {
         const before = t.to === step && t.from !== step && bound.steps.includes(t.from) ? model(t.from) : undefined;
-        return !!own && !!before && (before.provider !== own.provider || before.name !== own.name);
+        return !!own && !!before && modelChanged(before, own);
       });
       if (changed && !warnings.some((w) => w.step === step)) warnings.push({ step, message: MODEL_CHANGE_WARNING });
     }

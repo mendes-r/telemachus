@@ -1,6 +1,6 @@
 # Context Bounds: Steps that share one model context
 
-Status: ready-for-agent
+Status: built (tickets 01-08 resolved); see "As built" at the end for where it differs from what was first planned
 
 ## Problem Statement
 
@@ -88,9 +88,9 @@ Telemachus owns the shared context: it stores the bound's transcript with the Ru
 49. As an Operator, I want the Run panel to show each Step's own part only, with "Continues the context of Step A", so that the panel doesn't repeat the transcript at every Step.
 50. As a Designer, I want each Step's input tokens split into inherited and own, so that I can see what the shared context costs or saves.
 51. As a Designer, I want a Step's Turn limit and measured Turns to count only its own Turns, so that joining a bound doesn't eat into a Step's limit.
-52. As a Designer, I want adding or removing a bound to show up in Performance between Workflow Versions, so that I can judge whether it helped.
-53. As a Designer, I want an Eval to judge only a Step's own part, so that scores stay comparable whether or not the Step is in a bound.
-54. As an Operator, I want the bound's transcript kept with the Run record and deleted with the Run, so that I can review it and get rid of it in one place.
+52. As a Designer, I want adding or removing a bound to show up in Performance between Workflow Versions, so that I can judge whether it helped. (As built: Performance shows each Version's inherited and own input tokens; it does not flag that a bound was added or removed between Versions.)
+53. As a Designer, I want an Eval to judge only a Step's own part, so that scores stay comparable whether or not the Step is in a bound. (As built: the judge is sent the Step's instruction and Output only.)
+54. As an Operator, I want the bound's transcript kept with the Run and deleted with the Run, so that I can get rid of it in one place. (As built: it is not shown anywhere, and a finished Run has no transcript to inspect; see "As built".)
 55. As an Operator, I want the transcript stored only in the git-ignored Run records, so that file contents it holds never end up committed.
 
 ## Implementation Decisions
@@ -101,14 +101,14 @@ Telemachus owns the shared context: it stores the bound's transcript with the Ru
   - error: a bound with fewer than two Steps; a Step id that doesn't exist; a Step in more than one bound; a bound whose Steps aren't connected by Transitions between them; Steps of one bound using different Providers;
   - warning: a Step whose model differs from that of a Step leading to it inside the bound;
   - information shown on the canvas: a Transition from outside a bound into a Step of it starts a fresh context.
-- **Who owns the context.** The engine keeps, per bound and per Run, the transcript of the Steps' own parts in run order, stored with the Run record under the git-ignored Run store and deleted with the Run. It survives pauses, resumes and restarts like the rest of the record. Provider sessions are never the source of truth.
+- **Who owns the context.** The engine keeps, per bound and per Run, the transcript of the Steps' own parts in run order. It lives in the LangGraph checkpointer, in the git-ignored Run store, and is deleted with the Run. It survives pauses, resumes and restarts as the rest of the Run's state does. Provider sessions are never the source of truth.
 - **Starting a Step in a bound.** If the Step is reached from a Step of the same bound, its opening messages are the stored transcript followed by one message marking the start of this Step, with its instruction, any Required Skill not already loaded unchanged, its Available Skills, and Outputs from Steps outside the bound that it reads. Outputs from inside the bound and the Workspace Context are not repeated. If the Step is reached from outside the bound (or is the Run's first Step), it starts fresh, as today, and its part begins the transcript.
 - **Tools** offered are always only the current Step's, including whether it may ask the Operator; the transcript may show earlier Steps calling tools the current Step doesn't have.
 - **Retries** (failed Guard, Operator rejection, resume after a pause) restart from the transcript the Step inherited, plus the feedback; the failed attempt's own part is dropped from the transcript. **Revisits** through a loop inside the bound continue the transcript; the visit's own attempts, spend and Answers reset as today, but the earlier visit stays in the context.
 - **Host seam.** The session request gains a way to start a session from prior messages (the transcript) and, for Subscription Providers, to resume a session the host kept from the previous Step of the bound. Hosts report a session handle and any compaction as events, in the spirit of ADR 0008: the engine decides when to resume and when to replay. Resuming is attempted only when the previous Step in the bound used the same Provider and model; any failure to resume falls back to replay. Hosts drop the "no persisted session" and delete-on-close lockdown only for Steps in a bound, and only until the bound's last Step closes or the Run ends.
 - **API Providers** always replay the transcript as messages; they keep no session.
 - **Compaction.** A Provider that compacts its own context may do so; the engine records each compaction in the Run record. A Provider that can't compact and overflows fails the Run with a reason naming the bound.
-- **Measurement.** Each Step's Measure splits input tokens into inherited and own. Turns and the Turn limit count only own Turns. Evals receive only the Step's own part and its Output.
+- **Measurement.** Each Step's Measure splits input tokens into inherited and own; inherited is an estimate (see "As built"). Turns and the Turn limit count only own Turns. An Eval's judge receives the Step's instruction and Output only.
 - **Builder mode.** The canvas draws each bound as a dashed-border box around its Steps, behind them, with its name as a label; the box is selectable to rename or delete. A **Share context** action on a multi-Step selection creates a bound, disabled with the reason when the selection breaks a shape rule. The Step panel shows the Step's bound and offers removal. The Workflow document model splits a bound into connected pieces when a Step or Transition is deleted, removes pieces of one Step, and reports what it changed.
 - **Run mode.** The Run graph draws the same boxes. The Run panel shows each Step's own part only, with "Continues the context of Step <id>", and shows compactions.
 - **Docs.** The README (Providers section, if what a Step receives is described), the Guide's know-how (new labels and the bound's behaviour), and the v1 spec's statement that a Step sees only upstream Outputs are updated in the same change as the behaviour they describe.
@@ -140,3 +140,15 @@ Telemachus owns the shared context: it stores the bound's transcript with the Ru
 
 - Neither Subscription Provider adapter has yet run against the real service (fakes only); session resume in particular must be confirmed with the smoke tests before it is relied on.
 - Answers inside a bound reach later Steps; Designers who ask the Operator for something sensitive should keep that Step outside a bound.
+
+## As built
+
+Where the result differs from, or is less certain than, the text above. Checked against scripted models and fake hosts only.
+
+- **Where the transcript is.** In the LangGraph checkpointer in the git-ignored Run store, deleted with the Run. Nothing shows it, and a finished Run has no transcript to inspect. The Run panel shows each Step's own part, as before.
+- **Evals.** The judge is sent the Step's instruction and Output only, not the inherited context or the Step's own transcript.
+- **Inherited tokens are an estimate.** The size the previous Step's last model call ended at, times this Step's Turns, capped at the input tokens the Step was billed. The model reads the inherited context on every call, whether the transcript was sent again or a kept session was resumed. It is too high if the Provider compacts during the Step, and inexact after a replay as rendered text or a model change.
+- **Subscription Providers.** Their hosts replay the transcript as rendered text ahead of the Step's first message, not as structured messages. When Provider and model match, the Step resumes the session kept by the previous Step (ticket 06); a resume that fails before the model is called falls back to replay. Not confirmed against the real services: that Claude Code's `resume` continues the session, that Copilot's `resumeSession` accepts the same configuration as `createSession`, and whether resuming avoids paying for the earlier context again. The list is in `docs/subscription-providers.md`.
+- **Leftover sessions.** A kept session is deleted when the bound ends, when a Step can't continue it, and when the Run finishes, fails, is cancelled or pauses. A session left by a crash or a closed engine is not tracked and is not deleted. A Run resumed after a pause replays, because the sessions went with the pause.
+- **Performance between Versions.** It shows the inherited and own input-token split per Version. It does not mark that a bound was added or removed between two Versions.
+- **Run Inputs.** Only the Workflow's first Step is given them, and not again when a loop continues its bound's context.

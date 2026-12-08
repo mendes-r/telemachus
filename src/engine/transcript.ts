@@ -31,7 +31,7 @@ export function transcriptRecorder() {
 }
 
 /**
- * The earlier messages of a conversation as text, for a host whose session can only be started with a prompt. It is
+ * The earlier messages of a Context Bound as text, for a host whose session can only be started with a prompt. It is
  * put ahead of the first message the session is sent, and says it is history, not a request.
  */
 export function replayText(prior: TranscriptMessage[]): string {
@@ -42,9 +42,9 @@ export function replayText(prior: TranscriptMessage[]): string {
     return ["[you]", m.text, ...calls].filter(Boolean).join("\n");
   });
   return [
-    "# Earlier in this conversation",
+    "# Earlier context",
     "You already did what follows, in this order. It is history, not a request: carry on from it.",
     ...body,
-    "# End of the earlier conversation",
+    "# End of the earlier context",
   ].join("\n\n");
 }

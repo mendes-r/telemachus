@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Inventory } from "../../engine/index.js";
 import { workflowWarnings } from "../../engine/validation.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
-import { ShareContext, StepContext } from "./bound-panels.js";
+import { StepContext } from "./bound-panels.js";
 import * as form from "./form-state.js";
 import { ModelFields } from "./model-fields.js";
 import { mcpToolOptions, skillOptions } from "./pickers.js";
@@ -383,7 +383,6 @@ export function StepPanel({
         <button onClick={() => onChange(form.addEval(workflow, step.id))}>Add Eval</button>
       </fieldset>
       <StepContext workflow={workflow} stepId={step.id} onChange={onChange} onNotice={onNotice} />
-      <ShareContext workflow={workflow} steps={[step.id]} onChange={onChange} />
     </fieldset>
   );
 }

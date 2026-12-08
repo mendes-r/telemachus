@@ -12,7 +12,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Inventory, ProviderInfo } from "../../src/engine/index.js";
 import { WorkflowSchema } from "../../src/engine/workflow-schema.js";
 import { WorkflowEditor } from "../../src/ui/editor/WorkflowEditor.js";
-import { BoundPanel } from "../../src/ui/editor/bound-panels.js";
+import { BoundPanel, StepsPanel } from "../../src/ui/editor/bound-panels.js";
 import { TransitionPanel } from "../../src/ui/editor/panels.js";
 import { ModeToggle } from "../../src/ui/mode-toggle.js";
 
@@ -200,6 +200,10 @@ async function builderMode() {
       createElement(TransitionPanel, { workflow, from: "{step}", to: "second", onChange: () => {} }),
       async (page) => page.read(),
     ),
+    steps: await screen(
+      createElement(StepsPanel, { workflow, steps: ["{step}", "third"], onChange: () => {} }),
+      async (page) => page.read(),
+    ),
     bound: await screen(createElement(BoundPanel, { workflow, boundId: "shared", onChange: () => {} }), async (page) =>
       page.read(),
     ),
@@ -225,7 +229,7 @@ const SECTIONS: Record<string, Part[]> = {
   "Step settings": ["step"],
   "Skill settings": ["skill"],
   "Transition settings": ["transition", "step"],
-  "Context Bounds": ["bound", "step", "canvas"],
+  "Context Bounds": ["bound", "steps", "step", "canvas"],
   "Workflow settings": ["workflow"],
   "Only in the YAML file": ["inventory", "step", "workflow"],
   "Designing a Workflow": ["canvas", "inventory", "step", "transition", "workflow"],

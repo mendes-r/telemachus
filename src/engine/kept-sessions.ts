@@ -1,3 +1,4 @@
+import { modelChanged } from "./bound-shape.js";
 import type { HostAdapter } from "./host.js";
 
 interface Kept {
@@ -24,7 +25,7 @@ export class KeptSessions {
     const kept = this.kept.get(bound);
     if (!kept) return undefined;
     this.kept.delete(bound);
-    if (kept.provider === provider && kept.model === model) return kept.handle;
+    if (!modelChanged({ provider: kept.provider, name: kept.model }, { provider, name: model })) return kept.handle;
     await kept.host.discard?.(kept.handle).catch(() => {});
     return undefined;
   }

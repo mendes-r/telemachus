@@ -31,7 +31,7 @@ export interface HostUsage {
 }
 
 /**
- * One message of a conversation, in a form that doesn't belong to any host: a Context Bound's transcript is made of
+ * One message of a Context Bound's transcript, in a form that doesn't belong to any host: a Context Bound's transcript is made of
  * these, stored with the Run and handed to a later session as `priorMessages`. The system prompt is never part of it.
  */
 export interface TranscriptMessage {
@@ -51,7 +51,7 @@ export interface SessionRequest {
   /** Replaces whatever system prompt the host has of its own. */
   systemPrompt: string;
   /**
-   * Earlier messages of the conversation, which the session starts from: what the model already read, did and said.
+   * Earlier messages of the Context Bound, which the session starts from: what the model already read, did and said.
    * Sent again as they are, ahead of whatever `send` is given. Absent for a session that starts from nothing.
    */
   priorMessages?: TranscriptMessage[];
@@ -102,7 +102,7 @@ export interface SessionRequest {
   /** Tokens spent since the last report. Added up, and accepted even after the session was told to stop. */
   usage(usage: HostUsage): void;
   /**
-   * The host compacted the conversation because it outgrew the model's context window: the model now sees a summary
+   * The host compacted the context because it outgrew the model's context window: the model now sees a summary
    * of what came before. Call once per compaction, with the context sizes when the host knows them. Only a host that
    * compacts its own context does; one that can't throws `ContextOverflowError` instead.
    */
@@ -114,7 +114,7 @@ export interface HostSession {
    * Sends user messages and runs the host's loop until it stops: a reply with no tool calls, a tool result with
    * `endsStep`, or `turnStarted` returning false. Resolves to the text of the last reply only.
    * `messages` is empty when the Step has nothing to hand over besides the system prompt; a host that needs a prompt
-   * sends BEGIN_MESSAGE. A later `send` continues the same conversation.
+   * sends BEGIN_MESSAGE. A later `send` continues the same session.
    */
   send(messages: string[]): Promise<string>;
   /**
@@ -174,7 +174,7 @@ export const NOT_RUN: ToolResult = { text: "Not run: this reply submits the Step
 export const BEGIN_MESSAGE = "Begin.";
 
 /**
- * Thrown by `send` when the conversation is larger than the model's context window and the host can't compact it.
+ * Thrown by `send` when the context is larger than the model's context window and the host can't compact it.
  * The engine fails the Run with a reason that names the Context Bound and the Step.
  */
 export class ContextOverflowError extends Error {

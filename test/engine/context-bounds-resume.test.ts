@@ -78,7 +78,7 @@ it("Claude Code: the same model resumes the kept session and sends no transcript
   expect(first!.options.persistSession).not.toBe(false);
   expect(first!.options.resume).toBeUndefined();
   expect(second!.options.resume).toBe("sess-1");
-  expect(seen[1]).not.toContain("Earlier in this conversation");
+  expect(seen[1]).not.toContain("Earlier context");
   expect(seen[1]).not.toContain("PLAN-OUT");
   expect(seen[1]).toContain("Build it.");
   // The bound's last Step has closed: nothing stays kept.
@@ -183,7 +183,7 @@ it("Copilot: the same model resumes the kept session and sends no transcript aga
   // The first session was kept when its Step closed; the second one is the first, resumed.
   expect(copilot.resumed).toEqual(["s1"]);
   expect(copilot.sessions).toHaveLength(2);
-  expect(copilot.sessions[1]!.prompts[0]).not.toContain("Earlier in this conversation");
+  expect(copilot.sessions[1]!.prompts[0]).not.toContain("Earlier context");
   expect(copilot.sessions[1]!.prompts[0]).toContain("Build it.");
   // Deleted when the bound's last Step closed, and not before (it may be asked twice: the host and the engine).
   expect([...new Set(copilot.deleted)]).toEqual(["s1"]);
