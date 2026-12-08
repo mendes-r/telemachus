@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { parse, stringify } from "yaml";
 import { EngineError } from "./runs.js";
 import { validateWorkflow, type WorkflowProblem } from "./validation.js";
-import { DEFAULT_MAX_TURNS, WorkflowSchema, type Workflow } from "./workflow-schema.js";
+import { DEFAULT_MAX_ATTEMPTS, DEFAULT_MAX_TURNS, WorkflowSchema, type Workflow } from "./workflow-schema.js";
 
 export interface WorkflowEntry {
   /** File name without extension. */
@@ -84,16 +84,13 @@ export function toFileForm(wf: Workflow): Record<string, unknown> {
     if (s.questions) out.questions = true;
     if (s.skills.required.length || s.skills.available.length) out.skills = s.skills;
     if (s.mcpTools.length) out.mcpTools = s.mcpTools;
-    if (s.reads.length) out.reads = s.reads;
     if (s.output.type !== "text") out.output = s.output;
-    if (s.evals.length) out.evals = s.evals;
-    if (s.maxAttempts !== 3) out.maxAttempts = s.maxAttempts;
-    if (s.maxTurns !== DEFAULT_MAX_TURNS) out.maxTurns = s.maxTurns;
-    if (s.onExhausted !== "fail") out.onExhausted = s.onExhausted;
     return out;
   };
   const out: Record<string, unknown> = { name: wf.name };
   if (wf.inputs.length) out.inputs = wf.inputs.map(({ required, ...i }) => (required ? i : { ...i, required }));
+  if (wf.maxAttempts !== DEFAULT_MAX_ATTEMPTS) out.maxAttempts = wf.maxAttempts;
+  if (wf.maxTurns !== DEFAULT_MAX_TURNS) out.maxTurns = wf.maxTurns;
   if (wf.layout && Object.keys(wf.layout).length) out.layout = wf.layout;
   out.steps = wf.steps.map(step);
   if (wf.transitions.length) out.transitions = wf.transitions;

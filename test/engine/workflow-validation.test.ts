@@ -85,13 +85,6 @@ it("reports Transitions to unknown Steps and duplicate Step ids", async () => {
   );
 });
 
-it("reports a Step that reads a Step that does not run before it", async () => {
-  const result = await validate(
-    `name: W\nsteps:${step("a", "\n    reads: [b]")}${step("b")}\ntransitions:\n  - { from: a, to: b }\n`,
-  );
-  expect(result?.problems).toEqual([expect.objectContaining({ rule: "invalid-read", step: "a" })]);
-});
-
 it("reports malformed Run Inputs", async () => {
   const result = await validate(
     `name: W\ninputs:\n  - { name: x, type: string }\n  - { name: x, type: string }\n  - { name: "bad name", type: number }\nsteps:${step("a")}\n`,

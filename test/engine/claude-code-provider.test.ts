@@ -221,7 +221,7 @@ describe("a Step on the claude-code Provider", () => {
   });
 
   it("stops the query at the Turn limit, with maxTurns only as a backstop above it", async () => {
-    const { record, sessions } = await run(step("    files: { write: true }\n    maxTurns: 2\n"), [writesForever]);
+    const { record, sessions } = await run(step("    files: { write: true }\nmaxTurns: 2\n"), [writesForever]);
     expect(record.error).toBe('Step "a" used all 2 Turns without producing its Output');
     expect(sessions[0].options.maxTurns).toBe(3);
     expect(sessions[0].options.abortController.signal.aborted).toBe(true);
@@ -231,7 +231,7 @@ describe("a Step on the claude-code Provider", () => {
   it("passes no maxTurns for an unlimited Step, and stops when the Run is cancelled", async () => {
     let hung!: () => void;
     const waiting = new Promise<void>((r) => (hung = r));
-    const { engine, sessions } = await open(step("    maxTurns: unlimited\n"), [
+    const { engine, sessions } = await open(step("maxTurns: unlimited\n"), [
       async function* (claude) {
         await claude.nextUser();
         hung();
@@ -419,25 +419,5 @@ describe("Claude Code not signed in", () => {
   it("is not reported when signed in", async () => {
     const { engine } = await open(yaml, [], { account: SIGNED_IN });
     expect((await engine.workflows())[0].valid).toBe(true);
-  });
-});
-
-describe("an Eval judged by claude-code", () => {
-  it("records its score", async () => {
-    const yaml = step(`    evals:\n      - { id: tidy, type: judge, rubric: Is it tidy?, model: ${model} }\n`);
-    const judge: FakeScript = async function* (claude) {
-      await claude.nextUser();
-      yield* reply({ text: '{"score": 0.5, "reason": "Half."}', usage: { input: 40, output: 6 } });
-      yield result({ input: 40, output: 6, cost: 0.5 });
-    };
-    const { record, sessions } = await run(yaml, [says("Done."), judge]);
-    expect(record.scores.a).toMatchObject([{ id: "tidy", score: 0.5, reason: "Half." }]);
-    expect(record.scores.a[0]).toMatchObject({
-      usage: { inputTokens: 40, outputTokens: 6 },
-      cost: { costUsd: 0, credits: 0 },
-    });
-    expect(record.scores.a[0].cost.estimatedCostUsd).toBeGreaterThan(0);
-    expect(sessions[1].options.allowedTools).toEqual([]);
-    expect(sessions[1].options.mcpServers).toEqual({});
   });
 });

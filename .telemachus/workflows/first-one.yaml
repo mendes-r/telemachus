@@ -1,4 +1,5 @@
 name: Matt Flow
+maxTurns: unlimited
 layout:
   Asker:
     x: -463.98398393296236
@@ -40,8 +41,6 @@ steps:
         - to-spec
         - to-tickets
         - research
-    maxTurns: unlimited
-    onExhausted: pause
   - id: Implementer
     instruction: |-
       Implement the tickets receiven.

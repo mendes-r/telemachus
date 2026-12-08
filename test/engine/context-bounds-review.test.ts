@@ -22,10 +22,10 @@ const call = (name: string, args: Record<string, unknown>) => () =>
 
 it("a retry that has both an Answer and feedback drops only the feedback from what later Steps inherit", async () => {
   const yaml = `name: W
+maxAttempts: 2
 steps:
   - id: a
     instruction: Plan it.
-    maxAttempts: 2
     questions: true
     model: { name: m-a }
     output: { type: json, schema: { type: object, properties: { plan: { type: number } }, required: [plan] } }

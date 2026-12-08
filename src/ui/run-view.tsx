@@ -224,31 +224,6 @@ export function RunView({
                 </tbody>
               </table>
             )}
-            {details.scores.length > 0 && (
-              <>
-                <h3>Eval scores</h3>
-                <table aria-label="Eval scores">
-                  <thead>
-                    <tr>
-                      <th>Step</th>
-                      <th>Eval</th>
-                      <th>Score</th>
-                      <th>Reason</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {details.scores.map((e, i) => (
-                      <tr key={i}>
-                        <th scope="row">{e.step}</th>
-                        <td>{e.result.id}</td>
-                        <td>{e.result.limited ? "limit reached" : e.result.error ? "error" : e.result.score}</td>
-                        <td>{e.result.error ?? e.result.reason}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </>
-            )}
             {details.skillsLoaded.length > 0 && (
               <>
                 <h3>Skills loaded</h3>
@@ -274,8 +249,8 @@ export function RunView({
         )}
         <ActionBar label="Run actions" title={run?.workflowName ?? workflow?.name ?? "Run"}>
           {live && <ActionCircle label="Cancel Run" icon={CancelIcon} onClick={() => void actions.cancel()} />}
-          {/* A subscription limit can be resumed; any other pause has nothing to resume. */}
-          {live && !pending && !question && paused?.limit && (
+          {/* A subscription limit or a Step out of attempts can be resumed; an approval is decided instead. */}
+          {live && !pending && !question && paused?.resumable && (
             <button type="button" onClick={() => void actions.resume()}>
               Resume
             </button>

@@ -173,7 +173,7 @@ const failing =
 
 describe("Turns, usage and limits on Copilot", () => {
   it("counts turn starts, and aborts the session at the Step's Turn limit", async () => {
-    const { copilot, record } = await run(step("    files: { write: true }\n    maxTurns: 3\n"), [looping]);
+    const { copilot, record } = await run(step("    files: { write: true }\nmaxTurns: 3\n"), [looping]);
     expect(record.error).toBe('Step "a" used all 3 Turns without producing its Output');
     expect(copilot.sessions[0].aborts).toBeGreaterThan(0);
     expect(copilot.sessions[0].results).toHaveLength(3);
@@ -181,7 +181,7 @@ describe("Turns, usage and limits on Copilot", () => {
   });
 
   it("ignores a sub-agent's turns and replies", async () => {
-    const { record } = await run(step("    maxTurns: 1\n"), [
+    const { record } = await run(step("maxTurns: 1\n"), [
       ({ emit }) => {
         emit("assistant.turn_start", { turnId: "1" });
         emit("assistant.turn_start", { turnId: "2" }, { agentId: "sub" });
@@ -309,20 +309,5 @@ describe("signing in to Copilot", () => {
       { id: "off", name: "Off", policy: { state: "disabled" } },
     ];
     expect((await host.status!()).models).toEqual([{ id: "gpt-5", name: "GPT-5" }]);
-  });
-});
-
-describe("an Eval judged on Copilot", () => {
-  it("records its score", async () => {
-    const yaml = step(`    evals:\n      - { id: tidy, type: judge, rubric: Is it tidy?, model: ${model} }\n`);
-    const usage = { inputTokens: 30, outputTokens: 5, copilotUsage: { totalNanoAiu: 2e9 } };
-    const { copilot, record } = await run(yaml, [reply("Done."), reply('{"score": 0.5}', usage)]);
-    expect(record.scores.a).toMatchObject([{ id: "tidy", score: 0.5 }]);
-    expect(record.scores.a[0]).toMatchObject({
-      usage: { inputTokens: 30, outputTokens: 5, credits: 2 },
-      cost: { costUsd: 0, estimatedCostUsd: 0, credits: 2 },
-    });
-    expect(copilot.sessions[1].config.tools).toEqual([]);
-    expect(copilot.sessions[1].prompts[0]).toContain("Is it tidy?");
   });
 });

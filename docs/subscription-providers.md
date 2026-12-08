@@ -45,7 +45,6 @@ Each runs a text **Step** and a JSON **Step**, and a **Step** that asks the **Op
 
 - Cancel a running Step part-way and check the session really stops, not just the Run.
 - Check that a Step's file tools cannot leave the Run's worktree through a subscription Provider, as they cannot through an API one.
-- Check that an Eval judge works through each Provider.
 
 Record what you find in the ticket for the adapter, and tick its smoke-test criterion once it passes.
 

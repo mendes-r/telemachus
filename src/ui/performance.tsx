@@ -62,7 +62,7 @@ function Steps({
   return (
     <ul className="perf-steps" aria-label="Step figures">
       {ids.map((id) => {
-        const { total: m, scores } = runDetails(model, id);
+        const { total: m } = runDetails(model, id);
         return (
           <li key={id}>
             <div className="perf-step-head">
@@ -73,12 +73,6 @@ function Steps({
               <span style={{ width: `${total.latencyMs ? (100 * m.latencyMs) / total.latencyMs : 0}%` }} />
             </div>
             <Figures figures={[...headline(m), ...detail(m)]} />
-            {scores.map((s) => (
-              <p key={s.result.id} className="perf-score">
-                {s.result.id}: <strong>{s.result.score ?? (s.result.limited ? "limit reached" : "error")}</strong>
-                <small>{s.result.error ?? s.result.reason}</small>
-              </p>
-            ))}
           </li>
         );
       })}

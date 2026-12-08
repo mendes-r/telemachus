@@ -1,9 +1,7 @@
 import { emptyMeasure, type Measure } from "./measurements.js";
 import type { RunRecord, RunStatus } from "./runs.js";
-import type { EvalResult } from "./scoring.js";
 
 export interface StepPerformance extends Measure {
-  scores: EvalResult[];
   traceUrl?: string;
 }
 
@@ -21,11 +19,6 @@ export interface RunPerformance {
   traceUrl?: string;
 }
 
-export interface VersionStepPerformance extends Measure {
-  /** Mean score per Eval id over the Runs where it produced one. */
-  scores: Record<string, number>;
-}
-
 /** Mean figures over the succeeded, non-Draft Runs of one Workflow Version. */
 export interface VersionPerformance {
   version: string;
@@ -33,7 +26,7 @@ export interface VersionPerformance {
   firstRunAt: string;
   lastRunAt: string;
   mean: Measure;
-  steps: Record<string, VersionStepPerformance>;
+  steps: Record<string, Measure>;
 }
 
 export interface WorkflowPerformance {
@@ -72,16 +65,10 @@ function meanMeasure(measures: Measure[]): Measure {
 
 function versionPerformance(version: string, runs: RunPerformance[]): VersionPerformance {
   const stepIds = [...new Set(runs.flatMap((r) => Object.keys(r.steps)))];
-  const steps: Record<string, VersionStepPerformance> = {};
+  const steps: Record<string, Measure> = {};
   for (const id of stepIds) {
     const seen = runs.flatMap((r) => (r.steps[id] ? [r.steps[id]] : []));
-    const byEval = new Map<string, number[]>();
-    for (const s of seen)
-      for (const e of s.scores) if (e.score !== undefined) byEval.set(e.id, [...(byEval.get(e.id) ?? []), e.score]);
-    steps[id] = {
-      ...meanMeasure(seen),
-      scores: Object.fromEntries([...byEval].map(([evalId, v]) => [evalId, v.reduce((a, b) => a + b, 0) / v.length])),
-    };
+    steps[id] = meanMeasure(seen);
   }
   const times = runs.map((r) => r.startedAt).sort();
   return {
@@ -123,7 +110,6 @@ function runPerformance(r: RunRecord, langfuseBaseUrl?: string): RunPerformance 
       ...m,
       ownInputTokens: m.ownInputTokens ?? m.inputTokens,
       inheritedInputTokens: m.inheritedInputTokens ?? 0,
-      scores: r.scores[id] ?? [],
       ...(traceUrl && span ? { traceUrl: `${traceUrl}?observation=${span}` } : {}),
     };
   }

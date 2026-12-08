@@ -198,11 +198,11 @@ test("a Step id can be cleared and retyped, and a taken id says why it isn't app
   await expect(page.getByText('Another Step is already called "step-2".')).toHaveCount(0);
 });
 
-test("a Step's Turn limit and attempts can be cleared, retyped and saved to the file", async ({ page }) => {
+test("a Workflow's Turn limit and attempts can be cleared, retyped and saved to the file", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("New Workflow name").fill("Limits");
   await page.getByRole("button", { name: "Create", exact: true }).click();
-  await page.getByTestId("step-step-1").click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
 
   const turns = page.getByLabel("Maximum Turns");
   await expect(turns).toHaveValue("25");
@@ -223,9 +223,9 @@ test("a Step's Turn limit and attempts can be cleared, retyped and saved to the 
   expect(file).toContain("maxTurns: 40");
   expect(file).toContain("maxAttempts: 5");
 
-  // An invalid entry is not applied, and leaving the field puts the Step's real value back.
+  // An invalid entry is not applied, and leaving the field puts the real value back.
   await turns.fill("0");
-  await page.getByLabel("Instruction").click();
+  await attempts.click();
   await expect(turns).toHaveValue("40");
 
   const unlimited = page.getByRole("button", { name: "Unlimited" });
@@ -260,7 +260,7 @@ test("each Step shows its own JSON schema, not the one last typed for another", 
   await expect(page.getByRole("textbox", { name: "JSON schema" })).toHaveValue(/First/);
 });
 
-test("a Run paused because a Step ran out of attempts has nothing to approve and can be cancelled", async ({
+test("a Run paused because a Step ran out of attempts has nothing to approve, and can be resumed or cancelled", async ({
   page,
 }) => {
   await page.goto("/");
@@ -272,7 +272,7 @@ test("a Run paused because a Step ran out of attempts has nothing to approve and
   await expect(page.getByRole("region", { name: "Pending approval" })).toHaveCount(0);
   const actions = page.getByRole("toolbar", { name: "Run actions" });
   await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
-  await expect(actions.getByRole("button", { name: "Resume" })).toHaveCount(0);
+  await expect(actions.getByRole("button", { name: "Resume" })).toBeVisible();
 
   await actions.getByRole("button", { name: "Cancel Run" }).click();
   await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("cancelled");
@@ -314,31 +314,6 @@ test("Run mode lists a Workflow that appears on disk, without switching modes", 
     "name: Added on disk\nsteps:\n  - { id: only, instruction: Do it., model: { name: m } }\n",
   );
   await expect(page.getByRole("button", { name: "Added on disk" })).toBeVisible();
-});
-
-test("an Eval id can be cleared and retyped, and a taken id says why it isn't applied", async ({ page }) => {
-  await page.goto("/");
-  await page.getByLabel("New Workflow name").fill("Evaluator");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  await page.getByRole("button", { name: "Inventory" }).click();
-  await page.getByRole("button", { name: "New Step" }).click();
-  await page.getByTestId("step-step-1").click();
-  await page.getByRole("button", { name: "Add Eval" }).click();
-  await page.getByRole("button", { name: "Add Eval" }).click();
-
-  const [first, second] = await page.getByLabel("Eval id").all();
-  await first!.fill("");
-  await expect(page.getByText("An Eval id can't be empty.")).toBeVisible();
-  await first!.fill("grader");
-  await expect(page.getByLabel("Eval grader")).toBeVisible();
-  await expect(page.getByText("An Eval id can't be empty.")).toHaveCount(0);
-
-  await second!.fill("grader");
-  await expect(page.getByText('Another Eval on this Step is already called "grader".')).toBeVisible();
-
-  // Leaving the field puts back the Eval's real id.
-  await page.getByLabel("Instruction").click();
-  await expect(second!).toHaveValue("eval-2");
 });
 
 test("dragging from the Inventory adds a Step, which is still there after a mode switch", async ({ page }) => {
@@ -595,12 +570,6 @@ test("a subscription Provider's model is picked from its list or typed, and a si
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(file).toContain("name: newer-model");
 
-  // The Eval editor offers the same list.
-  await page.getByRole("button", { name: "Add Eval" }).click();
-  await page.getByLabel("Judge model provider").selectOption("claude-code");
-  await page.getByLabel("Judge model choices").selectOption("fake-opus");
-  await expect(page.getByLabel("Judge model choices")).toHaveValue("fake-opus");
-
   // Each Provider is labelled with its kind. A signed-out one is listed, greyed out with its reason, and can't be chosen.
   const picker = page.getByLabel(/^Model provider/);
   await expect(picker.locator("option", { hasText: "claude-code · subscription (SDK)" })).toBeEnabled();
@@ -646,15 +615,11 @@ test("an API Provider's models are picked from its list, switching Provider keep
   await page.getByLabel("Model name").fill("llama3");
   await expect(page.getByText("is not offered by ollama")).toHaveCount(0);
 
-  // A name the live list lacks warns on a Judge model too, and never blocks saving.
-  await page.getByRole("button", { name: "Add Eval" }).click();
-  await page.getByLabel("Judge model provider").selectOption("claude-code");
-  await page.getByLabel("Judge model choices").selectOption({ label: "Other…" });
-  await page.getByLabel("Judge model name").fill("retired-model");
+  // A name the live list lacks warns, and never blocks saving.
+  await page.getByLabel("Model provider").selectOption("claude-code");
+  await page.getByLabel("Model choices").selectOption({ label: "Other…" });
+  await page.getByLabel("Model name").fill("retired-model");
   await expect(page.getByText("retired-model is not offered by claude-code.")).toBeVisible();
-  await page.getByLabel("Judge model name").fill("fake-opus");
-  await expect(page.getByText("is not offered by claude-code")).toHaveCount(0);
-  await page.getByLabel("Judge model name").fill("retired-model");
 
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();

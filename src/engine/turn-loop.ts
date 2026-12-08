@@ -80,7 +80,7 @@ const SUBMIT_PROMPT = (tool: string) => `Submit your final Output by calling the
 const OVER: ToolResult = { text: "This Step is over; no more tools can be run.", isError: true, endsStep: true };
 
 /**
- * The Turn loop of a Step or an Eval judge, and the only implementer of `SessionRequest`: dispatches tool calls,
+ * The Turn loop of a Step or the Guide, and the only implementer of `SessionRequest`: dispatches tool calls,
  * refuses what was not offered, counts Turns against the limit, totals usage and opens chat spans. A host only maps
  * its SDK's events onto it.
  */

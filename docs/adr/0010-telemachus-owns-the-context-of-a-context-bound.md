@@ -12,7 +12,7 @@ A **Context Bound** lets connected Steps share one model context instead of each
 - All Steps of one bound use the same Provider; validation refuses a bound that mixes them, because one host's transcript (tool calls, results) cannot be replayed faithfully into another. A change of model within the Provider is allowed and warned about in Builder mode: that Step re-reads the whole context.
 - The next Step's instruction, skills and Available Skills arrive as a new message in the shared context; its tools are only its own, whatever the transcript shows earlier Steps calling. Outputs produced inside the bound are not delivered again; Outputs read from outside it still are.
 - A retry (failed Guard, Operator rejection, resume after a pause) restarts from the context the Step inherited, plus the feedback; a failed attempt's own Turns never reach later Steps. A loop back to a Step in the same bound continues the context; entering the bound from outside starts a fresh one.
-- Operator Answers reach later Steps of the bound through the shared context. They still never reach an Eval, which judges only a Step's own part.
+- Operator Answers reach later Steps of the bound through the shared context.
 - A bound can outgrow the model's context window. A Provider that compacts its own context may do so, and each compaction is recorded in the Run; one that cannot fails the Run.
 - A Required Skill already loaded earlier in the bound is not loaded again, unless it changed since (possible in a Draft Run).
 - Input tokens are measured per Step, split into inherited and own, so adding or removing a bound shows up when Workflow Versions are compared. A Step's Turn limit and measured Turns count only its own Turns.

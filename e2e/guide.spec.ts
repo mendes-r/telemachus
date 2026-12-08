@@ -100,12 +100,12 @@ test("a failed question says why in the panel and can be tried again", async ({ 
   await tab(page).click();
   await panel(page).getByLabel("Guide model provider").selectOption("claude-code");
   await panel(page).getByLabel("Guide model choices").selectOption("fake-sonnet");
-  await ask(page, "Where are Evals set?");
+  await ask(page, "Where are Guards set?");
   await expect(panel(page).getByRole("alert")).toContainText("Weekly limit reached");
   await panel(page).getByRole("button", { name: "Try again" }).click();
   await expect(conversation(page)).toContainText("Open the Details band.");
   await expect(panel(page).getByRole("alert")).toHaveCount(0);
-  await expect(conversation(page).getByText("Where are Evals set?")).toHaveCount(1);
+  await expect(conversation(page).getByText("Where are Guards set?")).toHaveCount(1);
 });
 
 // The server's model counts the calls ended before they finished, and says so when asked anything else. Tests share

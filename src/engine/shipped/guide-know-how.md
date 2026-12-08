@@ -47,7 +47,7 @@ MCP servers are added in the Workspace's own files, not in Telemachus. A skill c
 
 Click a Step; its settings are in **Details**.
 
-- **Step id**: the Step's name. Renaming it keeps its Transitions and the Steps that read it.
+- **Step id**: the Step's name. Renaming it keeps its Transitions.
 - **Instruction**: what the Step should do.
 - **Model provider** and **Model choices**: the model it runs on. Choose **Other…** to type a model the list lacks under **Model name**; a Provider with no list shows only **Model name**. **Refresh** reloads the Providers. One that can't be used yet is greyed out with the reason.
 - **Skills** lists its skills, each **Required** or **Available**. Skills are added by dragging from the Inventory and removed with the × beside them (**Remove skill {name}**).
@@ -55,11 +55,6 @@ Click a Step; its settings are in **Details**.
 - **Operator Questions**: press it to let the Step ask the Operator and wait for the answer; press again to stop that. Each answer costs a Turn.
 - **File path patterns (one per line)**: shown when the Step has a files tool. It limits which files those tools reach, as globs from the top of the Run's worktree; `**` is everything. It does not limit the shell tool.
 - **Output**: what the Step hands on. **Output type** is **text** or **JSON schema**; with the second, write the schema in the **JSON schema** box. Text that isn't valid JSON is not applied.
-- **Outputs read by name**: a Step is given the Output of the Step that ran just before it. To give it an earlier Step's Output too, pick that Step under **+ Read another Step's Output**. The × stops it (**Stop reading {step}**). Only a Step that can run before this one may be read.
-- **Maximum attempts**: how many times the Step may run before a Guard that keeps failing it gives up. 3 unless changed.
-- **When attempts run out**: **fail the Run** or **pause for the Operator**.
-- **Maximum Turns**: how many Turns the Step may take to produce its Output before the Run fails. 25 unless changed. Press **Unlimited** for no limit, and again to go back.
-- **Evals**: scores for the Step's quality. **Add Eval** makes one, with its **Eval id**, **Eval type** (always a judge: a model that grades the Output), **Rubric** (what a good Output looks like) and the judge's model: **Judge model provider**, **Judge model choices** or **Judge model name**. **Remove Eval {id}** takes it off.
 
 ## Skill settings
 
@@ -102,6 +97,9 @@ A Context Bound is a set of connected Steps that share one model context. Builde
 Click empty canvas, then open **Details**.
 
 - **Name**: the Workflow's name. Changing it does not rename the file.
+- **Step limits**: one value each, which every Step gets for itself.
+- **Maximum attempts**: how many times in a row a Step may fail a check before the Run pauses for the Operator, who can resume it with a fresh set. 3 unless changed. A rejection by the Operator does not count.
+- **Maximum Turns**: how many Turns a Step may take to produce its Output before the Run fails. 25 unless changed. Press **Unlimited** for no limit, and again to go back.
 - **Run Inputs**: values asked for before a Run starts. Only the first Step receives them. **Add Run Input** makes one, with its **Input name** (letters, digits, `_` and `-`, not starting with a digit or `-`), **Input type** (**string**, **number** or **boolean**), **Input description** and **Required**. **Remove Input {name}** takes it off.
 
 ## Only in the YAML file
@@ -116,13 +114,12 @@ Everything else a Workflow declares has a control above. When the editor saves a
 ## Designing a Workflow
 
 - Make a Step for each piece of work you want to check, measure or give different tools or a different model. Its **Instruction** should say what to produce.
-- A Step doesn't see the whole Run. It has the Workspace's AGENTS.md, its own instruction and skills, the Output of the Step before it, any Outputs it reads by name and, for the first Step, the Run Inputs. A Step in a Context Bound also remembers what the earlier Steps of its bound did. Ask for what changes between Runs as Run Inputs.
+- A Step doesn't see the whole Run. It has the Workspace's AGENTS.md, its own instruction and skills, the latest Output of every Step with a Transition into it and, for the first Step, the Run Inputs. A Step in a Context Bound also remembers what the earlier Steps of its bound did. Ask for what changes between Runs as Run Inputs.
 - Steps that must build on each other's work, such as plan, then implement, then check, can share a Context Bound (see "Context Bounds"). Each Step still has its own instruction, tools, Output and Guards, but a Step in the bound continues from everything the earlier Steps of it read, did and said, instead of only their Outputs, so it needn't read the same files again. It is given only its own tools, and the Outputs of Steps inside the bound are not sent again. Entering the bound from outside starts a fresh context. It works on every Provider, but every Step of one bound must use the same one; changing the model within it is allowed and warned about. On Claude Code and Copilot, a Step with the same model as the Step before it continues that Step's session rather than reading the context again. Operator Answers given in the bound reach its later Steps, so keep a Step that asks for something sensitive outside it.
 - A Step with no Transition leaving it ends the Run. With one, the Run moves on to it.
 - To branch, draw several Transitions from one Step. Exactly one is taken. Set that Step's **Output type** to **JSON schema** with a property called `next`, and say in its **Instruction** when to choose which Step. The value of `next` is the id of the chosen Step.
 - To loop, draw a Transition back to an earlier Step, usually as one branch. Some path out of the loop must reach a Step that ends the Run.
-- Use a Guard where something must be true before going on. **Guard: Output must match its schema** checks the shape of the Output. **Guard: Operator approval** asks a person, who may reject it with a comment. Either way a failed Step runs again, told why, until **Maximum attempts** is reached. A model saying it is done is never a Guard.
-- An Eval only measures. It never decides which Transition a Run takes.
+- Use a Guard where something must be true before going on. **Guard: Output must match its schema** checks the shape of the Output. **Guard: Operator approval** asks a person, who may reject it with a comment. Either way the Step runs again, told why. One that keeps failing its schema pauses the Run once **Maximum attempts** is reached. A model saying it is done is never a Guard.
 - Give each Step only the skills and tools it needs. Use a Required Skill for what it must always follow and an Available Skill for what it needs sometimes. **Shell** can run any command, so give it with care.
 - Commit the Workflow's file, and the file of every skill its Steps use, with git before Runs you want to compare. A Run with uncommitted changes in either is a Draft Run and is left out of performance comparisons.
 

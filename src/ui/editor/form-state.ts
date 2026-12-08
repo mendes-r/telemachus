@@ -1,10 +1,4 @@
-import {
-  DEFAULT_MAX_TURNS,
-  type Eval,
-  type RunInputDecl,
-  type Step,
-  type Workflow,
-} from "../../engine/workflow-schema.js";
+import { DEFAULT_MAX_TURNS, type RunInputDecl, type Step, type Workflow } from "../../engine/workflow-schema.js";
 
 /** Pure edits behind the Step, Transition and Workflow panels. Each returns a new Workflow. */
 
@@ -77,29 +71,15 @@ export function parseJsonSchemaText(
   }
 }
 
-export function toggleRead(wf: Workflow, stepId: string, readId: string, on: boolean): Workflow {
-  const step = wf.steps.find((s) => s.id === stepId);
-  return step ? patchStep(wf, stepId, { reads: withList(step.reads, readId, on) }) : wf;
-}
-
-/** Takes a Step's Turn limit off, or puts the default limit back. */
-export function setUnlimitedTurns(wf: Workflow, stepId: string, on: boolean): Workflow {
-  return patchStep(wf, stepId, { maxTurns: on ? "unlimited" : DEFAULT_MAX_TURNS });
+/** Takes the Turn limit off, or puts the default limit back. */
+export function setUnlimitedTurns(wf: Workflow, on: boolean): Workflow {
+  return { ...wf, maxTurns: on ? "unlimited" : DEFAULT_MAX_TURNS };
 }
 
 /** Why `text` can't be the id of the Step `stepId`, or null if it can. */
 export function stepIdProblem(wf: Workflow, stepId: string, text: string): string | null {
   if (text === "") return "A Step id can't be empty.";
   if (wf.steps.some((s) => s.id !== stepId && s.id === text)) return `Another Step is already called "${text}".`;
-  return null;
-}
-
-/** Why `text` can't be the id of the Eval `evalId` on the Step `stepId`, or null if it can. */
-export function evalIdProblem(wf: Workflow, stepId: string, evalId: string, text: string): string | null {
-  if (text === "") return "An Eval id can't be empty.";
-  const step = wf.steps.find((s) => s.id === stepId);
-  if (step?.evals.some((e) => e.id !== evalId && e.id === text))
-    return `Another Eval on this Step is already called "${text}".`;
   return null;
 }
 
@@ -112,7 +92,6 @@ export function renameStep(wf: Workflow, from: string, to: string): Workflow {
     steps: wf.steps.map((s) => ({
       ...s,
       id: s.id === from ? to : s.id,
-      reads: s.reads.map((r) => (r === from ? to : r)),
     })),
     transitions: wf.transitions.map((t) => ({
       ...t,
@@ -124,32 +103,6 @@ export function renameStep(wf: Workflow, from: string, to: string): Workflow {
   if (wf.contextBounds)
     next.contextBounds = wf.contextBounds.map((b) => ({ ...b, steps: b.steps.map((s) => (s === from ? to : s)) }));
   return next;
-}
-
-export function addEval(wf: Workflow, stepId: string): Workflow {
-  const step = wf.steps.find((s) => s.id === stepId);
-  if (!step) return wf;
-  let n = step.evals.length + 1;
-  while (step.evals.some((e) => e.id === `eval-${n}`)) n++;
-  const created: Eval = {
-    id: `eval-${n}`,
-    type: "judge",
-    rubric: "Describe what a good Output looks like.",
-    model: { ...step.model },
-  };
-  return patchStep(wf, stepId, { evals: [...step.evals, created] });
-}
-
-export function patchEval(wf: Workflow, stepId: string, evalId: string, patch: Partial<Eval>): Workflow {
-  const step = wf.steps.find((s) => s.id === stepId);
-  return step
-    ? patchStep(wf, stepId, { evals: step.evals.map((e) => (e.id === evalId ? ({ ...e, ...patch } as Eval) : e)) })
-    : wf;
-}
-
-export function removeEval(wf: Workflow, stepId: string, evalId: string): Workflow {
-  const step = wf.steps.find((s) => s.id === stepId);
-  return step ? patchStep(wf, stepId, { evals: step.evals.filter((e) => e.id !== evalId) }) : wf;
 }
 
 export function setGuard(wf: Workflow, from: string, to: string, guard: Guard): Workflow {
@@ -234,12 +187,7 @@ export function addStep(wf: Workflow): Workflow {
     instruction: "Describe what this Step should do.",
     model,
     mcpTools: [],
-    reads: [],
     output: { type: "text" },
-    evals: [],
-    maxAttempts: 3,
-    maxTurns: DEFAULT_MAX_TURNS,
-    onExhausted: "fail",
     skills: { required: [], available: [] },
   };
   return { ...wf, steps: [...wf.steps, step] };
@@ -264,27 +212,11 @@ export function removeInput(wf: Workflow, index: number): Workflow {
  * added to the Workflow schema fails until a panel (and this list) covers it.
  */
 export const PANEL_FIELDS = {
-  workflow: ["name", "inputs", "layout", "steps", "transitions", "contextBounds"],
+  workflow: ["name", "inputs", "layout", "steps", "transitions", "contextBounds", "maxAttempts", "maxTurns"],
   input: ["name", "type", "description", "required"],
-  step: [
-    "files",
-    "shell",
-    "questions",
-    "id",
-    "instruction",
-    "mcpTools",
-    "reads",
-    "output",
-    "evals",
-    "maxAttempts",
-    "maxTurns",
-    "onExhausted",
-    "model",
-    "skills",
-  ],
+  step: ["files", "shell", "questions", "id", "instruction", "mcpTools", "output", "model", "skills"],
   files: ["write", "paths"],
   mcpTool: ["server", "tool"],
-  eval: ["id", "type", "rubric", "model"],
   transition: ["from", "to", "guard"],
   guards: ["output-schema", "operator-approval"],
 } as const;

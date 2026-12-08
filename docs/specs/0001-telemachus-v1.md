@@ -1,5 +1,7 @@
 # Telemachus v1: enforced Workflows for AI Workspaces
 
+> **Changed since v1.** Evals were removed. A Step is given the latest Output of every Step with a Transition into it, with no "reads" setting. Maximum attempts and maximum Turns are set once per Workflow; a Step out of attempts always pauses the Run, which can be resumed, and an Operator's rejection doesn't count as an attempt. The text below is the spec as first written.
+
 ## Problem Statement
 
 Teams that keep AI Resources in git (AGENTS.md, skills and MCP server configs) describe their workflows in Markdown: "first write a plan, then implement only what the plan says, then review". The model reads those instructions and usually follows them, but nothing makes it: the model itself decides what happens next. It can skip a stage, act outside its remit, or claim work is done when it isn't. Better instructions don't fix this. As long as a model chooses the next stage, the order is a suggestion, and the more a team depends on a workflow, the more costly that non-determinism becomes.

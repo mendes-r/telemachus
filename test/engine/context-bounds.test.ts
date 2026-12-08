@@ -134,20 +134,26 @@ steps:
   - id: o
     instruction: Outside.
     model: { name: m-o }
+    output: { type: json, schema: { type: object, properties: { next: { type: string }, found: { type: string } }, required: [next, found] } }
   - id: a
     instruction: Plan it.
     model: { name: m-a }
   - id: b
     instruction: Build it.
     model: { name: m-b }
-    reads: [o]
 transitions:
   - { from: o, to: a }
+  - { from: o, to: b }
   - { from: a, to: b }
 contextBounds:
   - { id: g, steps: [a, b] }
 `;
-  const mo = new ScriptedChatModel([new AIMessage("OUTSIDE-OUT")]);
+  const mo = new ScriptedChatModel([
+    new AIMessage({
+      content: "",
+      tool_calls: [{ name: "extract", args: { next: "a", found: "OUTSIDE-OUT" }, id: "o" }],
+    }),
+  ]);
   const ma = new ScriptedChatModel([new AIMessage("A-OUT")]);
   const mb = new ScriptedChatModel([new AIMessage("B-OUT")]);
   const engine = await open(yaml, { "m-o": mo, "m-a": ma, "m-b": mb });
@@ -166,15 +172,14 @@ steps:
     instruction: Plan it.
     model: { name: m-a }
     files: {}
-    maxTurns: 3
   - id: b
     instruction: Build it.
     model: { name: m-b }
-    maxTurns: 1
 transitions:
   - { from: a, to: b }
 contextBounds:
   - { id: g, steps: [a, b] }
+maxTurns: 3
 `;
   const read = () =>
     new AIMessageChunk({ content: "", tool_calls: [{ name: "read_file", args: { path: "AGENTS.md" }, id: "r1" }] });
@@ -229,24 +234,6 @@ it("a Workflow without a bound measures no inherited tokens", async () => {
   expect(record.measurements.total).toMatchObject({ inheritedInputTokens: 0, ownInputTokens: 500 });
 });
 
-it("an Eval's judge is sent only the Step's own instruction and Output, never the inherited context", async () => {
-  const yaml = TWO.replace(
-    "    model: { name: m-b }\n",
-    "    model: { name: m-b }\n    evals:\n      - { id: q, type: judge, rubric: Good?, model: { name: judge } }\n",
-  ).replace(JSON_OUT, "");
-  const ma = new ScriptedChatModel([new AIMessage("A-SECRET-OUT")]);
-  const mb = new ScriptedChatModel([new AIMessage("B-OUT")]);
-  const judge = new ScriptedChatModel([new AIMessage('{"score": 1, "reason": "ok"}')]);
-  const engine = await open(yaml, { "m-a": ma, "m-b": mb, judge });
-  const record = await (await engine.startRun("w", {})).done;
-  expect(record.scores.b).toMatchObject([{ id: "q", score: 1 }]);
-  const seen = joined(judge);
-  expect(seen).toContain("Build it.");
-  expect(seen).toContain("B-OUT");
-  expect(seen).not.toContain("A-SECRET-OUT");
-  expect(seen).not.toContain("Plan it.");
-});
-
 it("a Step that inherited a context says whose context it continues, and a Step that started fresh says nothing", async () => {
   const ma = new ScriptedChatModel([new AIMessage("A-OUT")]);
   const mb = new ScriptedChatModel([new AIMessage("B-OUT")]);
@@ -283,13 +270,13 @@ const J = (props: string) =>
 
 it("a retry after a failed Guard sees its feedback, and the failed attempt never reaches later Steps", async () => {
   const yaml = `name: W
+maxAttempts: 2
 steps:
   - id: o
     instruction: Outside.
     model: { name: m-o }
   - id: a
     instruction: Plan it.
-    maxAttempts: 2
     model: { name: m-a }${J("plan: { type: number }")}
   - id: b
     instruction: Build it.
@@ -314,13 +301,13 @@ contextBounds:
 
 it("a retry in the middle of a bound restarts from the context it inherited, not from the failed attempt", async () => {
   const yaml = `name: W
+maxAttempts: 2
 steps:
   - id: a
     instruction: Plan it.
     model: { name: m-a }
   - id: b
     instruction: Build it.
-    maxAttempts: 2
     model: { name: m-b }${J("plan: { type: number }")}
   - id: c
     instruction: Ship it.
@@ -342,13 +329,13 @@ contextBounds:
 });
 
 const APPROVED = `name: W
+maxAttempts: 2
 steps:
   - id: a
     instruction: Plan it.
     model: { name: m-a }
   - id: b
     instruction: Build it.
-    maxAttempts: 2
     model: { name: m-b }
   - id: c
     instruction: Ship it.
@@ -378,10 +365,10 @@ it("a retry after an Operator rejection has the comment but not the rejected att
 
 it("a rejection of the bound's first Step restarts it fresh", async () => {
   const yaml = `name: W
+maxAttempts: 2
 steps:
   - id: a
     instruction: Plan it.
-    maxAttempts: 2
     model: { name: m-a }
   - id: b
     instruction: Build it.
@@ -492,7 +479,9 @@ contextBounds:
   const engine = await open(yaml, { "m-o": mo, "m-a": ma, "m-b": mb, "m-z": new ScriptedChatModel([say("Z")]) });
   expect((await (await engine.startRun("w", {})).done).error).toBeUndefined();
   expect(mb.calls).toHaveLength(2);
-  expect(joined(mb, 1)).not.toContain("PLAN-1");
+  // Nothing of a's transcript; its Output arrives as an Output, since a Transition leads from a to b.
+  expect(joined(mb, 1)).not.toContain("Plan it.");
+  expect(joined(mb, 1)).toContain('Output of Step "a":\nPLAN-1');
   expect(joined(mb, 1)).toContain("Build it.");
 });
 
