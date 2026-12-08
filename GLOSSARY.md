@@ -33,7 +33,7 @@ One node of a **Workflow**: an instruction, a model, and the skills and MCP tool
 _Avoid_: Node, stage, task, agent, sub-agent
 
 **Turn**:
-One model call within a **Step**, plus the tool calls it requested. Not a chat exchange: one reply can take several Turns. A **Step** repeats Turns until it produces its **Output** or reaches its Turn limit, which the **Designer** sets for each **Step** or leaves unlimited. A **Step** that reaches the limit without an **Output** fails the **Run**. The Turns each **Step** took are measured.
+One model call within a **Step**, plus the tool calls it requested. Not a chat exchange: one reply can take several Turns. A **Step** repeats Turns until it produces its **Output** or reaches its Turn limit, which the **Designer** sets once for the whole **Workflow** or leaves unlimited. A **Step** that reaches the limit without an **Output** fails the **Run**. The Turns each **Step** took are measured.
 _Avoid_: Iteration, cycle, loop
 
 **Provider**:
