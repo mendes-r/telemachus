@@ -204,6 +204,11 @@ code {
   width: 220px;
   font-size: 12px;
 }
+.step-node-note {
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+  color: var(--status-failed);
+}
 .step-node.selected {
   border-color: var(--accent);
   border-width: 3px;

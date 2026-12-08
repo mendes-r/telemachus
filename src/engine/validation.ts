@@ -172,6 +172,10 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
       claimed.set(id, bound.id);
     }
     const known = members.filter((id) => ids.has(id));
+    // One host's transcript (tool calls, results) can't be replayed faithfully into another.
+    const providers = [...new Set(wf.steps.filter((s) => members.includes(s.id)).map((s) => s.model.provider))];
+    if (providers.length > 1)
+      wrong(`${label} mixes Providers (${providers.join(", ")}): every Step in a bound must use the same Provider`);
     if (known.length >= 2 && known.length === members.length) {
       // Connected when Transitions between its own Steps join them all, in either direction.
       const seen = new Set([known[0]!]);
@@ -251,4 +255,29 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
     }
   }
   return problems;
+}
+
+/** A non-blocking note on a Step: the Workflow can still run. */
+export interface WorkflowWarning {
+  step: string;
+  message: string;
+}
+
+export const MODEL_CHANGE_WARNING =
+  "Different model from the previous Step in this Context Bound: it re-reads the whole context.";
+
+/** What is worth knowing about a Workflow that does not stop it running. Pure, and fine on a Workflow with problems. */
+export function workflowWarnings(wf: Workflow): WorkflowWarning[] {
+  const warnings: WorkflowWarning[] = [];
+  const model = (id: string) => wf.steps.find((s) => s.id === id)?.model;
+  for (const bound of wf.contextBounds ?? [])
+    for (const step of bound.steps) {
+      const own = model(step);
+      const changed = wf.transitions.some((t) => {
+        const before = t.to === step && t.from !== step && bound.steps.includes(t.from) ? model(t.from) : undefined;
+        return !!own && !!before && (before.provider !== own.provider || before.name !== own.name);
+      });
+      if (changed && !warnings.some((w) => w.step === step)) warnings.push({ step, message: MODEL_CHANGE_WARNING });
+    }
+  return warnings;
 }
