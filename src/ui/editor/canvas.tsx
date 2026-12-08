@@ -20,6 +20,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } 
 import type { WorkflowProblem } from "../../engine/validation.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
 import { DRAG_TYPE, endDrag, readDropped } from "./drag.js";
+import { deleteBound, deleteSteps, deleteTransitions, startsFreshContext } from "./context-bounds.js";
 import { addResource, addStep, type SkillKind } from "./form-state.js";
 import { labelPoint, roundedPath, routeTransition, type Point, type Rect } from "./route.js";
 
@@ -185,10 +186,13 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
 }
 type BoundNodeData = { label?: string };
 
-/** The dashed box around the Steps of a Context Bound. It sits behind the Steps and only shows. */
-function BoundNode({ id, data }: NodeProps<Node<BoundNodeData>>) {
+/** The dashed box around the Steps of a Context Bound. It sits behind the Steps; clicking it selects the bound. */
+function BoundNode({ id, data, selected }: NodeProps<Node<BoundNodeData>>) {
   return (
-    <div className="context-bound" data-testid={`context-bound-${id.slice(BOUND_PREFIX.length)}`}>
+    <div
+      className={`context-bound${selected ? " selected" : ""}`}
+      data-testid={`context-bound-${id.slice(BOUND_PREFIX.length)}`}
+    >
       {data.label && <span className="context-bound-name">{data.label}</span>}
     </div>
   );
@@ -269,18 +273,24 @@ export interface CanvasProps {
   problems?: WorkflowProblem[];
   readOnly?: boolean;
   selectedStep?: string | null;
+  /** Every selected Step, when more than one is. Takes the place of `selectedStep`. */
+  selectedSteps?: string[];
+  /** The id of the selected Context Bound. */
+  selectedBound?: string | null;
   selectedTransition?: string | null;
   /** The Step a Run is waiting on an Operator's answer from. */
   askingStep?: string | null;
   /** Status of each Step, shown on the Step when given (a Run's graph). */
   stepStatus?: Record<string, StepStatus>;
   onChange?: (workflow: Workflow) => void;
-  onSelect?: (selection: { step?: string; transition?: string } | null) => void;
+  onSelect?: (selection: { step?: string; steps?: string[]; bound?: string; transition?: string } | null) => void;
+  /** An edit changed more than was asked for, such as splitting a Context Bound. */
+  onNotice?: (notes: string[]) => void;
 }
 
 /** The Workflow drawn as a graph. The Workflow it is given is the only state; every edit goes out through onChange. */
 export function WorkflowCanvas(props: CanvasProps) {
-  const { workflow, problems = [], readOnly = false, onChange, onSelect } = props;
+  const { workflow, problems = [], readOnly = false, onChange, onSelect, onNotice } = props;
   const positions = useMemo(() => ({ ...autoLayout(workflow), ...workflow.layout }), [workflow]);
   // React Flow hides a node until it knows its size. The nodes are rebuilt from the Workflow on every edit, so the
   // sizes it measured are kept here and handed back, or the whole graph blinks while a Step is dragged.
@@ -318,10 +328,11 @@ export function WorkflowCanvas(props: CanvasProps) {
         height: bottom - top,
         style: { width: right - left, height: bottom - top },
         zIndex: -1,
+        selected: props.selectedBound === b.id,
         draggable: false,
-        selectable: false,
+        selectable: !readOnly,
         focusable: false,
-        deletable: false,
+        deletable: !readOnly,
         connectable: false,
         data: { label: b.name },
       },
@@ -332,7 +343,7 @@ export function WorkflowCanvas(props: CanvasProps) {
     type: "step",
     position: positions[s.id]!,
     measured: sizes[s.id],
-    selected: props.selectedStep === s.id,
+    selected: (props.selectedSteps ?? [props.selectedStep]).includes(s.id),
     data: {
       label: s.id,
       instruction: s.instruction,
@@ -370,6 +381,7 @@ export function WorkflowCanvas(props: CanvasProps) {
     const id = edgeId(t.from, t.to);
     const issues = problems.filter((p) => p.transition?.from === t.from && p.transition.to === t.to);
     const label = [
+      startsFreshContext(workflow, t) ? "Starts a fresh context" : "",
       t.guard ? `guard: ${t.guard.type === "operator-approval" ? "operator approval" : "output schema"}` : "",
       ...issues.map((i) => i.message),
     ]
@@ -396,31 +408,53 @@ export function WorkflowCanvas(props: CanvasProps) {
     }
     if (readOnly || !onChange) return;
     let next = workflow;
+    const removedSteps: string[] = [];
+    // Selecting more Steps with a modifier key or a drag box arrives as a batch of changes to one set of Steps.
+    const picked = new Set(props.selectedSteps ?? (props.selectedStep ? [props.selectedStep] : []));
+    let stepSelect = false;
+    let boundSelect: string | undefined;
     for (const c of changes) {
-      if ("id" in c && c.id.startsWith(BOUND_PREFIX)) continue;
-      if (c.type === "position" && c.position) {
+      if (c.type === "select" && c.id.startsWith(BOUND_PREFIX)) {
+        if (c.selected) boundSelect = c.id.slice(BOUND_PREFIX.length);
+      } else if (c.id.startsWith(BOUND_PREFIX)) {
+        if (c.type === "remove") next = deleteBound(next, c.id.slice(BOUND_PREFIX.length));
+      } else if (c.type === "position" && c.position) {
         next = { ...next, layout: { ...positions, ...next.layout, [c.id]: c.position } };
       } else if (c.type === "remove") {
-        next = {
-          ...next,
-          steps: next.steps.filter((s) => s.id !== c.id),
-          transitions: next.transitions.filter((t) => t.from !== c.id && t.to !== c.id),
-        };
-      } else if (c.type === "select" && c.selected) {
-        onSelect?.({ step: c.id });
+        removedSteps.push(c.id);
+      } else if (c.type === "select") {
+        if (c.selected) {
+          picked.add(c.id);
+          stepSelect = true;
+        } else picked.delete(c.id);
       }
     }
+    if (removedSteps.length) {
+      const edited = deleteSteps(next, removedSteps);
+      next = edited.workflow;
+      if (edited.notes.length) onNotice?.(edited.notes);
+    }
+    if (stepSelect && !removedSteps.length) {
+      const steps = [...picked];
+      onSelect?.(steps.length === 1 ? { step: steps[0] } : { steps });
+    } else if (boundSelect && !stepSelect) onSelect?.({ bound: boundSelect });
     if (next !== workflow) onChange(next);
   };
   const onEdgesChange = (changes: Parameters<OnEdgesChange>[0]) => {
     if (readOnly || !onChange) return;
     let next = workflow;
+    const removed: { from: string; to: string }[] = [];
     for (const c of changes) {
       if (c.type === "remove") {
-        next = { ...next, transitions: next.transitions.filter((t) => edgeId(t.from, t.to) !== c.id) };
+        removed.push(...workflow.transitions.filter((t) => edgeId(t.from, t.to) === c.id));
       } else if (c.type === "select" && c.selected) {
         onSelect?.({ transition: c.id });
       }
+    }
+    if (removed.length) {
+      const edited = deleteTransitions(next, removed);
+      next = edited.workflow;
+      if (edited.notes.length) onNotice?.(edited.notes);
     }
     if (next !== workflow) onChange(next);
   };
@@ -479,6 +513,7 @@ export function WorkflowCanvas(props: CanvasProps) {
         nodesConnectable={!readOnly}
         elementsSelectable={!readOnly}
         deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]}
+        multiSelectionKeyCode={["Shift", "Meta", "Control"]}
         fitView
         fitViewOptions={{ maxZoom: 1 }}
       >

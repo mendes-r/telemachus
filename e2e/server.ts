@@ -31,6 +31,16 @@ transitions:
 contextBounds:
   - { id: shared, name: Shared plan, steps: [plan, build] }
 `,
+  ".telemachus/workflows/sharing.yaml": `
+name: Sharing
+steps:
+  - { id: one, instruction: One., model: { name: m } }
+  - { id: two, instruction: Two., model: { name: m } }
+  - { id: three, instruction: Three., model: { name: m } }
+transitions:
+  - { from: one, to: two }
+  - { from: two, to: three }
+`,
   ".telemachus/workflows/approved.yaml": `
 name: Approved
 steps:

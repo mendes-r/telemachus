@@ -4,13 +4,13 @@
 
 **Blocked by:** 01 (Tracer bullet)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] **Share context** creates a bound from a valid selection, and is disabled with a reason for each invalid one.
-- [ ] The box can be selected, renamed and deleted. Deleting it changes no Step or Transition.
-- [ ] The Step panel shows the Step's bound and removes the Step from it. If that leaves one Step, the bound is removed.
-- [ ] The Workflow document model splits or removes bounds when Steps or Transitions are deleted, and reports the change. Covered by the Workflow document tests.
-- [ ] Transitions entering a bound from outside are marked "Starts a fresh context".
-- [ ] A Playwright test selects Steps, chooses **Share context**, sees the dashed box and moves a Step to see the box follow.
-- [ ] The Guide's know-how describes the new controls in bold labels, and the know-how test passes.
-- [ ] `npm run check` and `npm run test:e2e` pass.
+- [x] **Share context** creates a bound from a valid selection, and is disabled with a reason for each invalid one.
+- [x] The box can be selected, renamed and deleted. Deleting it changes no Step or Transition.
+- [x] The Step panel shows the Step's bound and removes the Step from it. If that leaves one Step, the bound is removed.
+- [x] The Workflow document model splits or removes bounds when Steps or Transitions are deleted, and reports the change. Covered by the Workflow document tests.
+- [x] Transitions entering a bound from outside are marked "Starts a fresh context".
+- [x] A Playwright test selects Steps, chooses **Share context**, sees the dashed box and moves a Step to see the box follow.
+- [x] The Guide's know-how describes the new controls in bold labels, and the know-how test passes.
+- [x] `npm run check` and `npm run test:e2e` pass.

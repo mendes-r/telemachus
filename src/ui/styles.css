@@ -1571,7 +1571,14 @@ input[type="radio"] {
   box-sizing: border-box;
   border: 2px dashed var(--border);
   border-radius: 8px;
-  pointer-events: none;
+  cursor: pointer;
+}
+.context-bound.selected {
+  border-color: var(--accent, currentColor);
+}
+.share-context-reason {
+  font-size: 13px;
+  opacity: 0.8;
 }
 .context-bound-name {
   position: absolute;
