@@ -328,7 +328,11 @@ export async function runStep(
   // Still calling tools on the last Turn: a text Step has no Output, and a JSON Step never submitted one.
   if (run.output === undefined)
     throw new Error(`Step "${step.id}" used all ${step.maxTurns} Turns without producing its Output`);
-  return { output: run.output, usage, turns, ...(transcript ? { transcript } : {}) };
+  // The feedback names the failed attempt's Output, so it is not kept: later Steps never see a rejected attempt. It is
+  // the last of the opening prompts, which come first in the transcript.
+  const kept =
+    transcript && ctx.feedback ? transcript.filter((_, i) => i !== opening.length - 1) : transcript;
+  return { output: run.output, usage, turns, ...(kept ? { transcript: kept } : {}) };
 }
 
 /** Whether the answer of a built-in file or shell tool says the call did not work. MCP tools throw instead. */
