@@ -99,8 +99,10 @@ function NewSkill({ skills, onCreated }: { skills: SkillResource[]; onCreated: (
         </label>
       </p>
       {error && <p role="alert">{error}</p>}
-      <p>
-        <button type="submit">Create</button>
+      <p className="skill-actions">
+        <button type="submit" className="primary">
+          Create
+        </button>
         <button type="button" onClick={() => setOpen(false)}>
           Cancel
         </button>

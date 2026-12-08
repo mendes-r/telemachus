@@ -29,7 +29,7 @@ export function ShareContext({ workflow, steps, onChange }: Props & { steps: str
 /** What the Details panel shows when more than one Step is selected. */
 export function StepsPanel({ workflow, steps, onChange }: Props & { steps: string[] }) {
   return (
-    <fieldset aria-label="Selected Steps">
+    <fieldset aria-label="Selected Steps" className="panel-subject">
       <legend>{steps.length} Steps selected</legend>
       <p>{steps.join(", ")}</p>
       <ShareContext workflow={workflow} steps={steps} onChange={onChange} />
@@ -90,7 +90,7 @@ export function BoundPanel({ workflow, boundId, onChange }: Props & { boundId: s
   if (!bound) return null;
   const joinable = joinableSteps(workflow, boundId);
   return (
-    <fieldset aria-label="Context Bound settings">
+    <fieldset aria-label="Context Bound settings" className="panel-subject">
       <legend>Context Bound {bound.name || bound.id}</legend>
       <p>
         <label>

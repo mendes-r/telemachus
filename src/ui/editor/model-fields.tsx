@@ -33,31 +33,33 @@ export function ModelFields({
   const freeText = value.provider !== "" && (models.length === 0 || typing === value.provider || !listed);
   return (
     <>
-      <label>
-        {label} provider{" "}
-        <select
-          value={value.provider}
-          onChange={(e) => {
-            const next = e.target.value as Provider;
-            setTyping(undefined);
-            onChange({ provider: next, name: modelOnProviderSwitch(list, next, value.name) });
-          }}
-        >
-          {list && value.provider === "" && (
-            <option value="" disabled>
-              Pick a Provider
-            </option>
-          )}
-          {providerOptions(list, value.provider).map((o) => (
-            <option key={o.value} value={o.value} disabled={o.disabled}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-      </label>{" "}
-      <button type="button" aria-label={`Reload the list for ${label}`} onClick={refresh}>
-        Refresh
-      </button>{" "}
+      <div className="field-row">
+        <label>
+          {label} provider{" "}
+          <select
+            value={value.provider}
+            onChange={(e) => {
+              const next = e.target.value as Provider;
+              setTyping(undefined);
+              onChange({ provider: next, name: modelOnProviderSwitch(list, next, value.name) });
+            }}
+          >
+            {list && value.provider === "" && (
+              <option value="" disabled>
+                Pick a Provider
+              </option>
+            )}
+            {providerOptions(list, value.provider).map((o) => (
+              <option key={o.value} value={o.value} disabled={o.disabled}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" aria-label={`Reload the list for ${label}`} onClick={refresh}>
+          Refresh
+        </button>
+      </div>
       {models.length > 0 && (
         <label>
           {label} choices{" "}
@@ -88,9 +90,21 @@ export function ModelFields({
           </label>
         </>
       )}
-      {warning && <span role="status"> {warning}</span>}
-      {offer?.modelsProblem && <span role="status"> {offer.modelsProblem}</span>}
-      {error && <span role="status"> Could not load the Providers: {error}</span>}
+      {warning && (
+        <span role="status" className="field-note">
+          {warning}
+        </span>
+      )}
+      {offer?.modelsProblem && (
+        <span role="status" className="field-note">
+          {offer.modelsProblem}
+        </span>
+      )}
+      {error && (
+        <span role="status" className="field-note">
+          Could not load the Providers: {error}
+        </span>
+      )}
     </>
   );
 }

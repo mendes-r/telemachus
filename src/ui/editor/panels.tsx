@@ -96,7 +96,7 @@ export function StepPanel({
     (step.output.type === "json" ? JSON.stringify(step.output.schema, null, 2) : '{\n  "type": "object"\n}');
 
   return (
-    <fieldset aria-label="Step settings">
+    <fieldset aria-label="Step settings" className="panel-subject">
       <legend>Step {step.id}</legend>
       <p>
         <label>
@@ -119,18 +119,17 @@ export function StepPanel({
       <p>
         <label>
           Instruction
-          <br />
           <textarea
-            rows={4}
-            cols={60}
+            className="instruction"
+            rows={6}
             value={step.instruction}
             onChange={(e) => patch({ instruction: e.target.value })}
           />
         </label>
       </p>
-      <p>
+      <div className="field-group">
         <ModelFields label="Model" value={step.model} onChange={(model) => patch({ model })} />
-      </p>
+      </div>
       {workflowWarnings(workflow)
         .filter((w) => w.step === step.id)
         .map((w) => (
@@ -202,7 +201,6 @@ export function StepPanel({
           >
             Operator Questions
           </button>
-          <br />
           <small>
             Lets this Step ask the Operator and wait for the answer. Each answer costs a Turn, so a Step that asks a lot
             needs a higher or unlimited Turn limit.
@@ -212,8 +210,8 @@ export function StepPanel({
           <label>
             File path patterns (one per line)
             <textarea
+              className="code"
               rows={3}
-              cols={40}
               defaultValue={step.files.paths.join("\n")}
               key={step.id}
               onChange={(e) =>
@@ -251,10 +249,10 @@ export function StepPanel({
           <p>
             <label>
               JSON schema
-              <br />
               <textarea
-                rows={6}
-                cols={60}
+                className="code"
+                rows={8}
+                aria-invalid={schemaError !== ""}
                 value={jsonText}
                 onChange={(e) => {
                   const r = form.parseJsonSchemaText(e.target.value);
@@ -282,7 +280,7 @@ export function TransitionPanel({
   const t = workflow.transitions.find((x) => x.from === from && x.to === to);
   if (!t) return null;
   return (
-    <fieldset aria-label="Transition settings">
+    <fieldset aria-label="Transition settings" className="panel-subject">
       <legend>
         Transition {from} to {to}
       </legend>
@@ -296,7 +294,6 @@ export function TransitionPanel({
         />{" "}
         Guard: Output must match its schema
       </label>
-      <br />
       <label>
         <input
           type="checkbox"
@@ -326,13 +323,13 @@ export function WorkflowPanel({ workflow, onChange }: Props) {
             onChange={(n) => onChange({ ...workflow, maxAttempts: n })}
           />
         </p>
-        <p>
+        <p className="field-row">
           <WholeNumberField
             label="Maximum Turns"
             value={workflow.maxTurns}
             scope="workflow"
             onChange={(n) => onChange({ ...workflow, maxTurns: n })}
-          />{" "}
+          />
           <button
             type="button"
             aria-pressed={workflow.maxTurns === "unlimited"}
@@ -347,7 +344,7 @@ export function WorkflowPanel({ workflow, onChange }: Props) {
         <legend>Run Inputs</legend>
         {workflow.inputs.length === 0 && <p>No Run Inputs declared.</p>}
         {workflow.inputs.map((i, k) => (
-          <div key={k} role="group" aria-label={`Run Input ${k + 1}`}>
+          <div key={k} role="group" aria-label={`Run Input ${k + 1}`} className="run-input">
             <label>
               Input name{" "}
               <input
@@ -381,10 +378,14 @@ export function WorkflowPanel({ workflow, onChange }: Props) {
               />{" "}
               Required
             </label>{" "}
-            <button onClick={() => onChange(form.removeInput(workflow, k))}>Remove Input {i.name}</button>
+            <button type="button" className="quiet" onClick={() => onChange(form.removeInput(workflow, k))}>
+              Remove Input {i.name}
+            </button>
           </div>
         ))}
-        <button onClick={() => onChange(form.addInput(workflow))}>Add Run Input</button>
+        <button type="button" className="add" onClick={() => onChange(form.addInput(workflow))}>
+          Add Run Input
+        </button>
       </fieldset>
     </>
   );

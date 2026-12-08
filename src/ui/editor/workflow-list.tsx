@@ -9,6 +9,8 @@ export interface WorkflowListEntry {
 interface Props {
   entries: WorkflowListEntry[];
   openId: string | null;
+  /** The Workspace's Workflows haven't arrived yet. */
+  loading?: boolean;
   onOpen: (id: string) => void;
   onCreate: (name: string) => Promise<void>;
   /** Bump to focus the name field, for example from the empty screen's New Workflow button. */
@@ -16,7 +18,7 @@ interface Props {
 }
 
 /** The Workflows dock panel: every Workflow, then a name field to create a new one. */
-export function WorkflowList({ entries, openId, onOpen, onCreate, focusNewName = 0 }: Props) {
+export function WorkflowList({ entries, openId, loading, onOpen, onCreate, focusNewName = 0 }: Props) {
   const [name, setName] = useState("");
   const nameInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -25,6 +27,11 @@ export function WorkflowList({ entries, openId, onOpen, onCreate, focusNewName =
 
   return (
     <div role="group" aria-label="Workflows" className="workflow-list">
+      {entries.length === 0 && (
+        <p className="field-note" role="status">
+          {loading ? "Loading Workflows…" : "No Workflows yet."}
+        </p>
+      )}
       <ul>
         {entries.map((w) => (
           <li key={w.id}>
