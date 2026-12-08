@@ -359,6 +359,26 @@ test("dragging from the Inventory adds a Step, which is still there after a mode
   await expect(page.getByTestId("step-step-2")).toBeVisible();
 });
 
+test("a Context Bound is drawn as a named dashed box around its Steps and follows them when they move", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Bounded");
+  const bound = page.getByTestId("context-bound-shared");
+  await expect(bound).toBeVisible();
+  await expect(bound).toContainText("Shared plan");
+  await expect(bound).toHaveCSS("border-top-style", "dashed");
+  const before = (await bound.boundingBox())!;
+  const step = page.getByTestId("step-build");
+  const at = (await step.boundingBox())!;
+  await page.mouse.move(at.x + 40, at.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 40, at.y + 210, { steps: 10 });
+  await page.mouse.up();
+  const after = (await bound.boundingBox())!;
+  expect(after.height).toBeGreaterThan(before.height + 100);
+});
+
 test("Run mode fills the screen with the open Workflow, with Steps where Builder mode left them", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("New Workflow name").fill("Moved");

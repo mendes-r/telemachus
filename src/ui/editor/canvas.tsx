@@ -183,7 +183,21 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
     </div>
   );
 }
-const nodeTypes = { step: StepNode };
+type BoundNodeData = { label?: string };
+
+/** The dashed box around the Steps of a Context Bound. It sits behind the Steps and only shows. */
+function BoundNode({ id, data }: NodeProps<Node<BoundNodeData>>) {
+  return (
+    <div className="context-bound" data-testid={`context-bound-${id.slice(BOUND_PREFIX.length)}`}>
+      {data.label && <span className="context-bound-name">{data.label}</span>}
+    </div>
+  );
+}
+const nodeTypes = { step: StepNode, bound: BoundNode };
+
+const BOUND_PREFIX = "bound:";
+const BOUND_PADDING = 24;
+const BOUND_LABEL_ROOM = 28;
 
 type RoutedEdgeData = { points: Point[] };
 
@@ -271,7 +285,7 @@ export function WorkflowCanvas(props: CanvasProps) {
   // React Flow hides a node until it knows its size. The nodes are rebuilt from the Workflow on every edit, so the
   // sizes it measured are kept here and handed back, or the whole graph blinks while a Step is dragged.
   const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
-  const [flow, setFlow] = useState<ReactFlowInstance<Node<StepNodeData>> | null>(null);
+  const [flow, setFlow] = useState<ReactFlowInstance<Node<StepNodeData | BoundNodeData>> | null>(null);
   // A Workflow is often opened from a Dock band that is still sliding shut, so the canvas is still widening when the
   // graph is first fitted. It is fitted again as the width settles.
   const box = useRef<HTMLDivElement>(null);
@@ -285,7 +299,35 @@ export function WorkflowCanvas(props: CanvasProps) {
       observer.disconnect();
     };
   }, [flow]);
-  const nodes: Node<StepNodeData>[] = workflow.steps.map((s) => ({
+  // Each Context Bound is a box derived from where its Steps are drawn now; nothing of it is stored.
+  const boundNodes: Node<BoundNodeData>[] = (workflow.contextBounds ?? []).flatMap((b) => {
+    const rects = b.steps
+      .filter((id) => positions[id])
+      .map((id) => ({ ...positions[id]!, ...(sizes[id] ?? UNMEASURED) }));
+    if (rects.length === 0) return [];
+    const left = Math.min(...rects.map((r) => r.x)) - BOUND_PADDING;
+    const top = Math.min(...rects.map((r) => r.y)) - BOUND_PADDING - BOUND_LABEL_ROOM;
+    const right = Math.max(...rects.map((r) => r.x + r.width)) + BOUND_PADDING;
+    const bottom = Math.max(...rects.map((r) => r.y + r.height)) + BOUND_PADDING;
+    return [
+      {
+        id: `${BOUND_PREFIX}${b.id}`,
+        type: "bound",
+        position: { x: left, y: top },
+        width: right - left,
+        height: bottom - top,
+        style: { width: right - left, height: bottom - top },
+        zIndex: -1,
+        draggable: false,
+        selectable: false,
+        focusable: false,
+        deletable: false,
+        connectable: false,
+        data: { label: b.name },
+      },
+    ];
+  });
+  const stepNodes: Node<StepNodeData>[] = workflow.steps.map((s) => ({
     id: s.id,
     type: "step",
     position: positions[s.id]!,
@@ -303,6 +345,7 @@ export function WorkflowCanvas(props: CanvasProps) {
       asking: props.askingStep === s.id,
     },
   }));
+  const nodes: Node<StepNodeData | BoundNodeData>[] = [...boundNodes, ...stepNodes];
   // Every Transition is routed around every Step, from where the Steps are now and the sizes they were drawn at.
   // The routes last drawn, so a Transition keeps its side of a Step while that Step is dragged across it.
   const [lastRoutes, setLastRoutes] = useState(new Map<string, Point[]>());
@@ -345,15 +388,16 @@ export function WorkflowCanvas(props: CanvasProps) {
     };
   });
 
-  const onNodesChange = (changes: Parameters<OnNodesChange<Node<StepNodeData>>>[0]) => {
+  const onNodesChange = (changes: Parameters<OnNodesChange<Node<StepNodeData | BoundNodeData>>>[0]) => {
     for (const c of changes) {
-      if (c.type !== "dimensions" || !c.dimensions) continue;
+      if (c.type !== "dimensions" || c.id.startsWith(BOUND_PREFIX) || !c.dimensions) continue;
       const size = c.dimensions;
       setSizes((all) => ({ ...all, [c.id]: size }));
     }
     if (readOnly || !onChange) return;
     let next = workflow;
     for (const c of changes) {
+      if ("id" in c && c.id.startsWith(BOUND_PREFIX)) continue;
       if (c.type === "position" && c.position) {
         next = { ...next, layout: { ...positions, ...next.layout, [c.id]: c.position } };
       } else if (c.type === "remove") {

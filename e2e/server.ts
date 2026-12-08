@@ -21,6 +21,16 @@ description: How we write
 
 Write short sentences.
 `,
+  ".telemachus/workflows/bounded.yaml": `
+name: Bounded
+steps:
+  - { id: plan, instruction: Plan., model: { name: m } }
+  - { id: build, instruction: Build., model: { name: m } }
+transitions:
+  - { from: plan, to: build }
+contextBounds:
+  - { id: shared, name: Shared plan, steps: [plan, build] }
+`,
   ".telemachus/workflows/approved.yaml": `
 name: Approved
 steps:

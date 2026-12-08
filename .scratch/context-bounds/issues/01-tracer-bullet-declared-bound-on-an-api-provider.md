@@ -13,14 +13,14 @@ Start with a small prefactor, with no change in behaviour: a host can start a se
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Hosts can start a session from earlier messages, and the engine keeps each Step's own part of the transcript. Existing tests still pass unchanged.
-- [ ] `contextBounds` parses, survives a save and reload unchanged, and a Workflow without it behaves as before.
-- [ ] Each of the four shape errors is reported by Workflow validation, in Builder mode and when starting a Run.
-- [ ] Through the engine with scripted chat models: B's model receives A's transcript, then a start-of-Step message with B's instruction and skills. Inside-bound Outputs aren't repeated, outside Outputs still arrive, and the Workspace Context isn't repeated.
-- [ ] B is offered only its own tools.
-- [ ] B's measured Turns and its Turn limit ignore A's Turns.
-- [ ] Builder mode shows the dashed box around the bound's Steps and follows them when they move.
-- [ ] The README, the Guide's know-how and the v1 spec's statement that a Step sees only upstream Outputs are updated to match, and the know-how test passes.
-- [ ] `npm run check` passes.
+- [x] Hosts can start a session from earlier messages, and the engine keeps each Step's own part of the transcript. Existing tests still pass unchanged.
+- [x] `contextBounds` parses, survives a save and reload unchanged, and a Workflow without it behaves as before.
+- [x] Each of the four shape errors is reported by Workflow validation, in Builder mode and when starting a Run.
+- [x] Through the engine with scripted chat models: B's model receives A's transcript, then a start-of-Step message with B's instruction and skills. Inside-bound Outputs aren't repeated, outside Outputs still arrive, and the Workspace Context isn't repeated.
+- [x] B is offered only its own tools.
+- [x] B's measured Turns and its Turn limit ignore A's Turns.
+- [x] Builder mode shows the dashed box around the bound's Steps and follows them when they move.
+- [x] The README, the Guide's know-how and the v1 spec's statement that a Step sees only upstream Outputs are updated to match, and the know-how test passes.
+- [x] `npm run check` passes.

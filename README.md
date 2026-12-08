@@ -56,6 +56,8 @@ Open <http://localhost:4300> (`PORT=... make demo` to change it). Pick the _Rele
 
 5. **Design a Workflow** in Builder mode. It is saved as `.telemachus/workflows/<name>.yaml`, next to your resources, and versioned with git like the rest. The [sample Workflow](demo/workspace/.telemachus/workflows/release-notes.yaml) shows the format.
 
+   By default a Step starts from your `AGENTS.md`, its own instruction and skills, and the Outputs of the Steps that lead to it. To let connected Steps share one model context instead, so a later Step continues from everything an earlier one read, did and said, add `contextBounds: [{ id, name, steps: [stepId, ...] }]` to the Workflow file; Builder mode draws a dashed box around each bound. For now this works for the API Providers (`anthropic`, `openai`, `azure-openai`, `ollama`) only, and is declared in the file, not yet in the editor. See [ADR 0010](docs/adr/0010-telemachus-owns-the-context-of-a-context-bound.md). Checked against scripted models only, not a real Provider.
+
 6. **Run it** in Run mode: pick the Workflow and press the green triangle beside its name, which asks for any Run Inputs first. A panel on the right follows each Step as it works; answer its questions and approve Outputs there. The Run works on a branch named `telemachus/run-<id>` in its own worktree under `.telemachus/worktrees`. When it finishes, review the diff (under _Changes_ in the panel) and merge the branch yourself with your usual git workflow.
 
 Optional: set `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` to send traces to Langfuse over OpenTelemetry.

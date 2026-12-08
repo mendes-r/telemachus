@@ -30,11 +30,31 @@ export interface HostUsage {
   credits?: number;
 }
 
+/**
+ * One message of a conversation, in a form that doesn't belong to any host: a Context Bound's transcript is made of
+ * these, stored with the Run and handed to a later session as `priorMessages`. The system prompt is never part of it.
+ */
+export interface TranscriptMessage {
+  role: "user" | "assistant" | "tool";
+  text: string;
+  /** The tool calls of an `assistant` message. */
+  toolCalls?: { id: string; name: string; args: unknown }[];
+  /** The call a `tool` message answers. */
+  toolCallId?: string;
+  /** The tool a `tool` message answers. */
+  name?: string;
+}
+
 export interface SessionRequest {
   /** The model name as the Workflow gives it. */
   model: string;
   /** Replaces whatever system prompt the host has of its own. */
   systemPrompt: string;
+  /**
+   * Earlier messages of the conversation, which the session starts from: what the model already read, did and said.
+   * Sent again as they are, ahead of whatever `send` is given. Absent for a session that starts from nothing.
+   */
+  priorMessages?: TranscriptMessage[];
   /** The only tools the model may be offered. Every call goes through `callTool`. */
   tools: HostTool[];
   /** Absolute path of the Run's worktree. */
@@ -80,6 +100,11 @@ export interface HostSession {
    * sends BEGIN_MESSAGE. A later `send` continues the same conversation.
    */
   send(messages: string[]): Promise<string>;
+  /**
+   * The messages this session added after `priorMessages`, prompts sent, replies and tool results included, in order.
+   * Called before `close`. A host that can't say leaves it out; a Context Bound then carries nothing past its Step.
+   */
+  transcript?(): TranscriptMessage[];
   close(): Promise<void>;
 }
 

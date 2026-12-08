@@ -18,7 +18,8 @@ export type ProblemRule =
   | "mcp-server-unavailable"
   | "unknown-mcp-tool"
   | "provider-unusable"
-  | "invalid-file";
+  | "invalid-file"
+  | "invalid-context-bound";
 
 /** A problem with a Workflow, tied to the Step, Transition or Run Input it concerns. */
 export interface WorkflowProblem {
@@ -155,6 +156,35 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
           step: step.id,
           message: `Step "${step.id}" reads "${r}", which does not run before it`,
         });
+    }
+  }
+
+  const claimed = new Map<string, string>();
+  for (const bound of wf.contextBounds ?? []) {
+    const wrong = (message: string) => add({ rule: "invalid-context-bound", message });
+    const label = `Context Bound "${bound.name ?? bound.id}"`;
+    const members = [...new Set(bound.steps)];
+    if (members.length < 2) wrong(`${label} must hold at least two Steps`);
+    for (const id of members) {
+      if (!ids.has(id)) wrong(`${label} names unknown Step "${id}"`);
+      const other = claimed.get(id);
+      if (other !== undefined && other !== bound.id) wrong(`Step "${id}" is in more than one Context Bound`);
+      claimed.set(id, bound.id);
+    }
+    const known = members.filter((id) => ids.has(id));
+    if (known.length >= 2 && known.length === members.length) {
+      // Connected when Transitions between its own Steps join them all, in either direction.
+      const seen = new Set([known[0]!]);
+      for (let grew = true; grew;) {
+        grew = false;
+        for (const t of wf.transitions)
+          if (known.includes(t.from) && known.includes(t.to) && seen.has(t.from) !== seen.has(t.to)) {
+            seen.add(t.from).add(t.to);
+            grew = true;
+          }
+      }
+      if (seen.size < known.length)
+        wrong(`${label} is not connected: its Steps must be joined by Transitions between them`);
     }
   }
 

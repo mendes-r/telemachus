@@ -6,6 +6,7 @@ import {
   type HostTool,
   type HostUsage,
   type SessionRequest,
+  type TranscriptMessage,
   NOT_RUN,
   type ToolResult,
 } from "./host.js";
@@ -35,6 +36,8 @@ export interface TurnsRequest {
   systemPrompt: string;
   /** What the first `send` carries; empty when the unit has nothing to hand over beyond the system prompt. */
   opening: string[];
+  /** Earlier messages the session starts from; see `SessionRequest.priorMessages`. */
+  priorMessages?: TranscriptMessage[];
   /** The only tools the model is offered. A call to any other is refused. */
   tools: TurnTool[];
   /** Tools that answer when called although they are not offered: they record their own refusal. */
@@ -55,6 +58,8 @@ export interface TurnsResult {
   /** Raw usage: callers get cost from the Provider catalog. */
   usage: Required<HostUsage>;
   turns: number;
+  /** What the session added to the conversation, when the host can say; see `HostSession.transcript`. */
+  transcript?: TranscriptMessage[];
   /** The subscription limit that interrupted the unit. */
   limit?: { reason: string; resetsAt?: string };
 }
@@ -118,6 +123,7 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
   const request: SessionRequest = {
     model: req.model.name,
     systemPrompt: req.systemPrompt,
+    ...(req.priorMessages?.length ? { priorMessages: req.priorMessages } : {}),
     tools: req.tools.map(({ name, description, inputSchema, endsStep }) => ({
       name,
       description,
@@ -185,6 +191,7 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
 
   let output: string | undefined;
   let session: HostSession | undefined;
+  let transcript: TranscriptMessage[] | undefined;
   try {
     session = await req.host.startSession(request);
     let prompts = req.opening;
@@ -198,6 +205,7 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
       else prompts = [SUBMIT_PROMPT(ender.name)];
     }
     closeChat();
+    transcript = session.transcript?.();
   } catch (e) {
     closeChat(e);
     signal?.throwIfAborted();
@@ -209,5 +217,5 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
   } finally {
     await session?.close().catch(() => {});
   }
-  return { ...(output !== undefined ? { output } : {}), usage, turns };
+  return { ...(output !== undefined ? { output } : {}), usage, turns, ...(transcript ? { transcript } : {}) };
 }

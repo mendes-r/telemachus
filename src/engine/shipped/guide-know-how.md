@@ -96,13 +96,15 @@ The editor has no control for these. Edit `.telemachus/workflows/<name>.yaml` in
 
 - Which Step is first. A Run starts at the first Step in the file's `steps` list, so move that Step to the top of the list. New Steps are added at the end.
 - The file's name.
+- A Context Bound: Steps that share one model context. Add `contextBounds` to the file, a list of `{ id, name, steps }` where `name` is optional and `steps` lists the ids of two or more Steps. The Steps of a bound must be joined by Transitions between them, and a Step can be in only one bound. Builder mode draws a dashed box, labelled with the name, around the Steps of each bound and moves it with them; the box is only shown, not edited. A Workflow without `contextBounds` runs as before.
 
 Everything else a Workflow declares has a control above. When the editor saves a changed Workflow it rewrites the file, so comments in it are lost.
 
 ## Designing a Workflow
 
 - Make a Step for each piece of work you want to check, measure or give different tools or a different model. Its **Instruction** should say what to produce.
-- A Step doesn't see the whole Run. It has the Workspace's AGENTS.md, its own instruction and skills, the Output of the Step before it, any Outputs it reads by name and, for the first Step, the Run Inputs. Ask for what changes between Runs as Run Inputs.
+- A Step doesn't see the whole Run. It has the Workspace's AGENTS.md, its own instruction and skills, the Output of the Step before it, any Outputs it reads by name and, for the first Step, the Run Inputs. A Step in a Context Bound also remembers what the earlier Steps of its bound did. Ask for what changes between Runs as Run Inputs.
+- Steps that must build on each other's work, such as plan, then implement, then check, can share a Context Bound (see "Only in the YAML file"). Each Step still has its own instruction, tools, Output and Guards, but a Step in the bound continues from everything the earlier Steps of it read, did and said, instead of only their Outputs, so it needn't read the same files again. It is given only its own tools, and the Outputs of Steps inside the bound are not sent again. Entering the bound from outside starts a fresh context. At present it works on the API Providers only. Operator Answers given in the bound reach its later Steps, so keep a Step that asks for something sensitive outside it.
 - A Step with no Transition leaving it ends the Run. With one, the Run moves on to it.
 - To branch, draw several Transitions from one Step. Exactly one is taken. Set that Step's **Output type** to **JSON schema** with a property called `next`, and say in its **Instruction** when to choose which Step. The value of `next` is the id of the chosen Step.
 - To loop, draw a Transition back to an earlier Step, usually as one branch. Some path out of the loop must reach a Step that ends the Run.

@@ -14,7 +14,7 @@ import { isSpanContextValid, type Span } from "@opentelemetry/api";
 import type { Cost, Usage } from "./provider-catalog.js";
 import { createFileTools } from "./file-tools.js";
 import { createShellTool } from "./shell-tool.js";
-import type { HostAdapter, HostUsage, ToolResult } from "./host.js";
+import type { HostAdapter, HostUsage, ToolResult, TranscriptMessage } from "./host.js";
 import { runTurns, type TurnTool } from "./turn-loop.js";
 import {
   ASKING_PARAGRAPH,
@@ -47,6 +47,12 @@ export interface StepContext {
   upstream?: { step: string; output: string }[];
   /** Why this Step's previous attempt was rejected by its Guard. */
   feedback?: { output: string; errors: string[]; operatorComment?: string };
+  /**
+   * Present for a Step in a Context Bound. `prior` is the transcript it continues, empty when it starts a fresh
+   * context; `inside` names the Steps of the bound, whose Outputs are in `prior` already and are not delivered again.
+   * Its instruction and skills then arrive as a message that marks the start of the Step, not in the system prompt.
+   */
+  contextBound?: { prior: TranscriptMessage[]; inside: string[] };
   /** Questions the Operator already answered in earlier attempts of this visit; told to the Step so it need not ask again. */
   answers?: OperatorAnswer[];
   /** Span for the Step; model calls and tool calls become children of it. */
@@ -138,6 +144,8 @@ export async function runStep(
   output: string;
   usage: Required<HostUsage>;
   turns: number;
+  /** What the Step added to the conversation, for a Step in a Context Bound whose host can say. */
+  transcript?: TranscriptMessage[];
   limit?: LimitHit;
 }> {
   const inventory = new Map<string, SkillDef>();
@@ -149,20 +157,43 @@ export async function runStep(
   const context = ctx.workspaceContext.map((a) => `## ${a.path}\n${a.content}`).join("\n\n");
   const requiredText = required.map((k) => `## Skill: ${k.name}\n${k.content}`).join("\n\n");
   const availableText = available.map((k) => `- ${k.name}: ${k.description}`).join("\n");
-  const system = [
-    context && `# Workspace Context\n${context}`,
-    requiredText && `# Required Skills\n${requiredText}`,
+  const bound = ctx.contextBound;
+  const requiredSection = requiredText && `# Required Skills\n${requiredText}`;
+  const availableSection =
     availableText &&
-      `# Available Skills\nLoad one with the load_skill tool when it would help. No other skills can be loaded.\n${availableText}`,
-    ctx.questions && ASKING_PARAGRAPH,
-    `# Your instruction\n${step.instruction}`,
-    !ctx.questions && NO_OPERATOR_LINE,
-  ]
+    `# Available Skills\nLoad one with the load_skill tool when it would help. No other skills can be loaded.\n${availableText}`;
+  const instructionSection = `# Your instruction\n${step.instruction}`;
+  const upstream = (ctx.upstream ?? []).filter((u) => !bound?.inside.includes(u.step));
+  const upstreamText = upstream.map((u) => `Output of Step "${u.step}":\n${u.output}`).join("\n\n");
+  // In a Context Bound the system prompt holds only what is the same for every Step (held once, not per Step); what is
+  // the Step's own arrives as a message marking where it starts.
+  const system = (
+    bound
+      ? [
+          context && `# Workspace Context\n${context}`,
+          ctx.questions && ASKING_PARAGRAPH,
+          !ctx.questions && NO_OPERATOR_LINE,
+        ]
+      : [
+          context && `# Workspace Context\n${context}`,
+          requiredSection,
+          availableSection,
+          ctx.questions && ASKING_PARAGRAPH,
+          instructionSection,
+          !ctx.questions && NO_OPERATOR_LINE,
+        ]
+  )
     .filter(Boolean)
     .join("\n\n");
   for (const k of required) emit({ type: "skill-loaded", step: step.id, skill: k.name, how: "required" });
 
   const opening: string[] = [];
+  if (bound)
+    opening.push(
+      [`# Start of Step "${step.id}"`, requiredSection, availableSection, instructionSection, upstreamText]
+        .filter(Boolean)
+        .join("\n\n"),
+    );
   if (ctx.runInputs && Object.keys(ctx.runInputs).length > 0) {
     opening.push(
       `Run Inputs:\n${Object.entries(ctx.runInputs)
@@ -170,9 +201,7 @@ export async function runStep(
         .join("\n")}`,
     );
   }
-  if (ctx.upstream && ctx.upstream.length > 0) {
-    opening.push(ctx.upstream.map((u) => `Output of Step "${u.step}":\n${u.output}`).join("\n\n"));
-  }
+  if (!bound && upstreamText) opening.push(upstreamText);
   if (ctx.answers && ctx.answers.length > 0)
     opening.push(
       `Earlier in this Step, you asked the Operator and were told:\n${ctx.answers.map((a) => `Question: ${a.question}\nAnswer: ${a.answer}`).join("\n\n")}`,
@@ -269,6 +298,7 @@ export async function runStep(
     model: step.model,
     systemPrompt: system,
     opening,
+    priorMessages: bound?.prior,
     tools: offered,
     // `load_skill` answers even when not offered, so asking for a skill is always recorded as a refused skill.
     unoffered: [loadSkill],
@@ -293,12 +323,12 @@ export async function runStep(
         });
     },
   });
-  const { usage, turns, limit } = run;
+  const { usage, turns, limit, transcript } = run;
   if (limit) return { output: "", usage, turns, limit };
   // Still calling tools on the last Turn: a text Step has no Output, and a JSON Step never submitted one.
   if (run.output === undefined)
     throw new Error(`Step "${step.id}" used all ${step.maxTurns} Turns without producing its Output`);
-  return { output: run.output, usage, turns };
+  return { output: run.output, usage, turns, ...(transcript ? { transcript } : {}) };
 }
 
 /** Whether the answer of a built-in file or shell tool says the call did not work. MCP tools throw instead. */
@@ -365,6 +395,11 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
     }),
     /** The Step the Run is going back into after a failed Guard. */
     retry: Annotation<string | null>({ reducer: (_, b) => b, default: () => null }),
+    /** Per Context Bound, each Step's own part of the shared transcript, in the order the Steps ran. */
+    contexts: Annotation<Record<string, { step: string; messages: TranscriptMessage[] }[]>>({
+      reducer: (a, b) => ({ ...a, ...b }),
+      default: () => ({}),
+    }),
     /** The Step that ran last: the only direct predecessor of whichever Step runs next. */
     previous: Annotation<string | undefined>({ reducer: (_a, b) => b, default: () => undefined }),
     next: Annotation<string | undefined>({ reducer: (_a, b) => b, default: () => undefined }),
@@ -387,6 +422,11 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       const upstreamIds = [...new Set([...(state.previous ? [state.previous] : []), ...step.reads])].filter(
         (id) => state.outputs[id] !== undefined,
       );
+      // A Step reached from a Step of its own bound continues that bound's transcript; any other way in starts afresh.
+      const bound = workflow.contextBounds?.find((b) => b.steps.includes(step.id));
+      const parts = (bound && state.contexts?.[bound.id]) || [];
+      const continuing = !!bound && parts.length > 0 && !!state.previous && bound.steps.includes(state.previous);
+      const inherited = continuing ? parts : [];
       const started = performance.now();
       const span = deps.telemetry.stepSpan(deps.runSpan, { runId: deps.runId, id: step.id, attempt });
       // The answers kept in state from earlier attempts of this visit. Those of this attempt join them when it ends,
@@ -421,6 +461,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             signal: deps.signal,
             cwd: deps.worktreeDir,
             ...(branches ? { branches } : {}),
+            ...(bound ? { contextBound: { prior: inherited.flatMap((p) => p.messages), inside: bound.steps } } : {}),
             ...(asking ? { questions: asking } : {}),
           },
           host,
@@ -517,6 +558,9 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           // A loop can bring the Run back here, so the next visit starts with fresh attempts and totals.
           attempts: { [step.id]: keep ? attempt : 0 },
           spent: { [step.id]: keep ? spent : noSpend() },
+          ...(bound && result.transcript
+            ? { contexts: { [bound.id]: [...inherited, { step: step.id, messages: result.transcript }] } }
+            : {}),
           previous: step.id,
           next: branches ? (JSON.parse(output) as { next: string }).next : undefined,
           feedback: { [step.id]: null },
@@ -570,6 +614,11 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           answers: { [t.from]: [] },
           retry: null,
         };
+      // The rejected attempt is gone from the shared context too: the Step starts again from what it inherited.
+      const rejected = workflow.contextBounds?.find((b) => b.steps.includes(t.from));
+      const kept = rejected && state.contexts?.[rejected.id];
+      const dropped =
+        rejected && kept?.at(-1)?.step === t.from ? { contexts: { [rejected.id]: kept.slice(0, -1) } } : {};
       // The rejected Output was an attempt; going back into the Step is another one, unless attempts ran out.
       const attempt = state.attempts[t.from] ?? 1;
       if (attempt >= source.maxAttempts) {
@@ -579,6 +628,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       }
       return {
         feedback: { [t.from]: { output: state.outputs[t.from], errors: [], operatorComment: decision.comment ?? "" } },
+        ...dropped,
         retry: t.from,
       };
     });
