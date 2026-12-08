@@ -2,11 +2,11 @@ name: Matt Flow
 maxTurns: unlimited
 layout:
   Asker:
-    x: -551.9839839329624
-    y: -145.45373953391632
+    x: -463.98398393296236
+    y: -146.45373953391632
   Implementer:
-    x: -144.53773817652387
-    y: -172.35159425188112
+    x: -107.53773817652389
+    y: -122.35159425188112
   PR:
     x: 226.90850757991456
     y: -99.65300973025936
@@ -47,7 +47,7 @@ steps:
       Give to the next step a small summary of the changes
     model:
       provider: claude-code
-      name: sonnet
+      name: claude-haiku-4-5-20251001
     files:
       write: true
       paths:
@@ -84,12 +84,5 @@ steps:
 transitions:
   - from: Asker
     to: Implementer
-    guard:
-      type: output-schema
   - from: Implementer
     to: PR
-contextBounds:
-  - id: bound-1
-    steps:
-      - Asker
-      - Implementer

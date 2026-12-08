@@ -11,4 +11,5 @@
 - [x] "Pending approvals" shows only while a **Run** waits for one, and the pause note is left out when an approval or a question already says why.
 - [x] A **Transition**'s **Guard** is picked from one list. The **Operator Questions** and **Context Bound** notes in a **Step**'s settings are shorter, and each **Run Input** takes less room.
 - [x] A **Context Bound**'s warnings are a sign inside its box's corner that opens on click, instead of a box that overlapped the border.
+- [x] A **Workflow**'s problems are the same sign, in red, and a **Transition** with a problem is marked without the message written on it.
 - [x] The Performance band keeps following a **Run** that is approved, rejected, resumed or cancelled while it is open.
