@@ -86,7 +86,7 @@ describe("editing and saving", () => {
     ]);
     expect(saved.draft).toBe(emptied);
     expect(saved.dirty).toBe(false);
-    expect(documentStatus(saved)).toBe("Saved, with problems.");
+    expect(documentStatus(saved)).toBe("Saved.");
   });
 
   it("does not take its own save for a hand edit, even when the saved file fails the schema", () => {

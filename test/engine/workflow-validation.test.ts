@@ -11,14 +11,13 @@ const step = (id: string, extra = "") => `
   - id: ${id}
     instruction: Do ${id}.
     model: { name: m }${extra}`;
-const NEXT_OUTPUT = `
+const DECIDES = `
     output:
-      type: json
-      schema: { type: object, properties: { next: { type: string } } }`;
-const NO_NEXT_OUTPUT = `
-    output:
-      type: json
-      schema: { type: object, properties: { answer: { type: string } } }`;
+      fields:
+        - { name: verdict, type: choice, options: [pass, revise] }
+    decidedBy: verdict`;
+const branch = (extra: string, transitions: string) =>
+  `name: W\nsteps:${step("a", extra)}${step("b")}${step("c")}\ntransitions:\n${transitions}`;
 
 async function validate(yaml: string, files: Record<string, string> = {}) {
   ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": yaml, ...files });
@@ -50,20 +49,50 @@ it("reports a loop with no exit, naming a Step in the loop", async () => {
   expect(result?.problems.find((p) => p.rule === "loop-without-exit")?.step).toBeDefined();
 });
 
-it("reports a branching Step whose Output schema lacks next", async () => {
+it("accepts a branching Step whose every value leads to one Transition", async () => {
   const result = await validate(
-    `name: W\nsteps:${step("a", NO_NEXT_OUTPUT)}${step("b")}${step("c")}\ntransitions:\n  - { from: a, to: b }\n  - { from: a, to: c }\n`,
+    branch(DECIDES, "  - { from: a, to: b, when: [pass] }\n  - { from: a, to: c, when: [revise] }\n"),
   );
-  expect(result?.problems).toEqual([expect.objectContaining({ rule: "branch-without-next", step: "a" })]);
+  expect(result?.problems).toEqual([]);
 });
 
-it("reports a Guard on a Transition whose source Step has no JSON Output schema, naming the Transition", async () => {
-  const result = await validate(
-    `name: W\nsteps:${step("a")}${step("b")}\ntransitions:\n  - { from: a, to: b, guard: { type: output-schema } }\n`,
-  );
-  expect(result?.problems).toEqual([
-    expect.objectContaining({ rule: "guard-without-schema", transition: { from: "a", to: "b" } }),
+it("reports a branching Step with no deciding field", async () => {
+  const result = await validate(branch("", "  - { from: a, to: b }\n  - { from: a, to: c }\n"));
+  expect(result?.problems).toEqual([expect.objectContaining({ rule: "undecided-branch", step: "a" })]);
+});
+
+it("reports a value that leads nowhere and a Transition that is never taken", async () => {
+  const result = await validate(branch(DECIDES, "  - { from: a, to: b, when: [pass] }\n  - { from: a, to: c }\n"));
+  expect(result?.problems.map((p) => p.message)).toEqual([
+    'Step "a": no Transition is taken when verdict is "revise"',
+    "Transition a -> c is never taken: give it a value of verdict",
   ]);
+});
+
+it("reports a value two Transitions claim, and one the field can't be", async () => {
+  const result = await validate(
+    branch(DECIDES, "  - { from: a, to: b, when: [pass, revise] }\n  - { from: a, to: c, when: [pass, maybe] }\n"),
+  );
+  expect(result?.problems.map((p) => p.message)).toEqual([
+    'Step "a": more than one Transition is taken when verdict is "pass"',
+    'Transition a -> c names "maybe", which verdict can\'t be',
+  ]);
+});
+
+it("reports Output fields with a bad or repeated name, and a choice with no options", async () => {
+  const result = await validate(
+    `name: W\nsteps:${step(
+      "a",
+      `
+    output:
+      fields:
+        - { name: ok, type: choice }
+        - { name: ok, type: text }
+        - { name: "two words", type: text }
+        - { name: tickets, type: list, fields: [{ name: "", type: text }] }`,
+    )}\n`,
+  );
+  expect(result?.problems.map((p) => p.rule)).toEqual(Array(4).fill("invalid-field"));
 });
 
 it("reports a Step with no instruction as a problem of that Step, and still reads the Workflow", async () => {
@@ -149,7 +178,7 @@ it("the Workflow list and startRun apply the same Inventory-aware rules as valid
 
 it("accepts a sound Workflow", async () => {
   const result = await validate(
-    `name: W\nsteps:${step("a", NEXT_OUTPUT)}${step("b")}${step("c")}\ntransitions:\n  - { from: a, to: b }\n  - { from: a, to: c }\n`,
+    `name: W\nsteps:${step("a", DECIDES)}${step("b")}${step("c")}\ntransitions:\n  - { from: a, to: b, when: [pass] }\n  - { from: a, to: c, when: [revise] }\n`,
   );
   expect(result).toEqual({ valid: true, problems: [] });
 });

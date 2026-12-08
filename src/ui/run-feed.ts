@@ -23,6 +23,8 @@ export interface FeedSection {
   items: FeedItem[];
   /** The Step whose Context Bound context this visit continues: its own part is all the section shows. */
   continues?: string;
+  /** The Step's Output, when the last reply doesn't already show it. */
+  output?: string;
   /** What the model is reasoning right now; empty as soon as it does anything else. */
   reasoning: string;
 }
@@ -76,7 +78,10 @@ export function runFeed(model: RunModel): FeedSection[] {
       replying.add(section);
       continue;
     }
-    if (e.type === "turn") replying.delete(section);
+    if (e.type === "step-output") {
+      const said = items.findLast((i) => i.kind === "reply")?.text;
+      section.output = said?.trim() === e.output.trim() ? undefined : e.output;
+    } else if (e.type === "turn") replying.delete(section);
     else if (e.type === "skill-loaded") items.push(callItem("skill", e.skill, false));
     else if (e.type === "skill-refused") items.push(callItem("skill", e.skill, true));
     else if (e.type === "compacted") {

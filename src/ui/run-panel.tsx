@@ -86,11 +86,7 @@ function Approval({ step, output, actions }: { step: string; output: string; act
         onChange={(e) => setComment(e.target.value)}
       />
       <div className="side-panel-actions">
-        <button
-          type="button"
-
-          onClick={() => void actions.approve().then((ok) => ok && setComment(""))}
-        >
+        <button type="button" onClick={() => void actions.approve().then((ok) => ok && setComment(""))}>
           Approve
         </button>
         <button
@@ -176,6 +172,12 @@ export function RunPanel({
                   {s.items.map((item, i) => (
                     <Item key={i} item={item} />
                   ))}
+                  {s.output !== undefined && (
+                    <details className="feed-output">
+                      <summary>Output</summary>
+                      <pre aria-label={`Output of ${s.name}`}>{s.output}</pre>
+                    </details>
+                  )}
                   {s.reasoning && (
                     <div className="feed-reasoning" aria-label="Reasoning">
                       <p>{s.reasoning}</p>

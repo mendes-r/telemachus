@@ -152,19 +152,11 @@ export function reduceRun(events: RunEvent[]): RunModel {
   };
 }
 
-/** What the Run view's tables and lists show, for the whole Run or for one Step. */
+/** What a Run measured, for the whole Run or for one Step. */
 export interface RunDetails {
-  visits: Visit[];
-  /** The model's text, in order. */
-  activity: string;
-  approvals: Of<"approval-decided">[];
-  /** The Operator Questions closed so far, with their answers. */
-  questions: Of<"question-answered">[];
-  failedAttempts: Of<"attempt-failed">[];
   measured: Of<"step-measured">[];
   /** The sum of `measured`. */
   total: Measure;
-  skillsLoaded: Of<"skill-loaded">[];
 }
 
 const ofType = <T extends RunEvent["type"]>(events: RunEvent[], type: T) =>
@@ -178,14 +170,6 @@ export function runDetails(model: RunModel, step: string | null): RunDetails {
   );
   const sum = (f: (m: Measure) => number) => measured.reduce((n, e) => n + f(e.measure), 0);
   return {
-    visits: step ? model.visits.filter((v) => v.id === step) : model.visits,
-    // Streamed pieces join as they are; where the next Step starts talking, a blank line keeps them apart.
-    activity: ofType(shown, "activity")
-      .map((e, i, all) => (i > 0 && all[i - 1]!.step !== e.step ? `\n\n${e.text}` : e.text))
-      .join(""),
-    approvals: ofType(shown, "approval-decided"),
-    questions: ofType(shown, "question-answered"),
-    failedAttempts: ofType(shown, "attempt-failed"),
     measured,
     total: {
       inputTokens: sum((m) => m.inputTokens),
@@ -201,6 +185,5 @@ export function runDetails(model: RunModel, step: string | null): RunDetails {
       questions: sum((m) => m.questions),
       waitedMs: sum((m) => m.waitedMs),
     },
-    skillsLoaded: ofType(shown, "skill-loaded"),
   };
 }

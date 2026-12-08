@@ -7,24 +7,21 @@ import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 let ws: FixtureWorkspace;
 afterEach(() => ws?.cleanup());
 
-const workflow = (limits = "", guard = "{ from: a, to: b, guard: { type: output-schema } }") => `
-name: Guarded
+const workflow = (limits = "") => `
+name: Checked
 ${limits}
 steps:
   - id: a
     instruction: Extract.
     model: { name: m-a }
     output:
-      type: json
-      schema:
-        type: object
-        properties: { title: { type: string } }
-        required: [title]
+      fields:
+        - { name: title, type: text }
   - id: b
     instruction: Use it.
     model: { name: m-b }
 transitions:
-  - ${guard}
+  - { from: a, to: b }
 `;
 
 async function setup(yaml: string, models: Record<string, ScriptedChatModel>) {
@@ -48,9 +45,9 @@ it("an invalid Output is retried with the validation errors as feedback and neve
   expect(record.error).toBeUndefined();
   expect(record.status).toBe("succeeded");
   expect(ma.calls).toHaveLength(2);
-  expect(text(ma, 0)).not.toMatch(/validation/i);
+  expect(text(ma, 0)).not.toMatch(/did not match/i);
   expect(text(ma, 1)).toContain("title");
-  expect(text(ma, 1)).toMatch(/validation/i);
+  expect(text(ma, 1)).toMatch(/did not match/i);
   expect(JSON.parse(record.outputs.a)).toEqual({ title: "Hello" });
   expect(text(mb, 0)).toContain("Hello");
   expect(text(mb, 0)).not.toContain("42");
@@ -99,7 +96,7 @@ it("resuming a Run out of attempts gives the Step a fresh set, told why it faile
   const again = await (await engine.resumeRun(first.id)).done;
   expect(again.status).toBe("paused");
   expect(ma.calls).toHaveLength(4);
-  expect(text(ma, 2)).toMatch(/validation/i);
+  expect(text(ma, 2)).toMatch(/did not match/i);
 
   const done = await (await engine.resumeRun(first.id)).done;
   expect(done.status).toBe("succeeded");
@@ -108,19 +105,4 @@ it("resuming a Run out of attempts gives the Step a fresh set, told why it faile
   const failed = done.events.filter((e) => e.type === "attempt-failed");
   expect(failed.map((e) => (e as { attempt: number }).attempt)).toEqual([1, 2, 1, 2]);
   expect(done.events.filter((e) => e.type === "step-started" && e.step === "a")).toHaveLength(1);
-});
-
-it("a Workflow whose output-schema Guard sits on a Step with a text Output is invalid", async () => {
-  const yaml = `
-name: Bad
-steps:
-  - { id: a, instruction: x, model: { name: m } }
-  - { id: b, instruction: y, model: { name: m } }
-transitions:
-  - { from: a, to: b, guard: { type: output-schema } }
-`;
-  const engine = await setup(yaml, {});
-  const wf = (await engine.workflows()).find((w) => w.id === "g");
-  expect(wf?.valid).toBe(false);
-  expect(wf?.problems?.join(" ")).toContain("output-schema");
 });

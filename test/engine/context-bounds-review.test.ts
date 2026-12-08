@@ -55,12 +55,12 @@ contextBounds:
   // The retry was given both the Answer and the feedback.
   const retry = joined(ma, ma.calls.length - 1);
   expect(retry).toContain("ANSWER-2.4.0");
-  expect(retry).toContain("failed validation");
+  expect(retry).toContain("did not match");
   // Later Steps keep the Answer and never see the failed attempt or the feedback about it.
   const seen = joined(mb);
   expect(seen).toContain("ANSWER-2.4.0");
   expect(seen).not.toContain("BAD-ATTEMPT");
-  expect(seen).not.toContain("failed validation");
+  expect(seen).not.toContain("did not match");
 });
 
 it("a loop back to the Workflow's first Step inside a bound does not hand it the Run Inputs again", async () => {

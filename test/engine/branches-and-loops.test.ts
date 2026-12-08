@@ -7,20 +7,18 @@ import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 let ws: FixtureWorkspace;
 afterEach(() => ws?.cleanup());
 
-const NEXT_SCHEMA = `
-      type: json
-      schema:
-        type: object
-        properties: { next: { type: string } }
-        required: [next]`;
+const decides = (...options: string[]) => `
+    output:
+      fields:
+        - { name: next, type: choice, options: [${options.join(", ")}] }
+    decidedBy: next`;
 
 const BRANCH = `
 name: Branch
 steps:
   - id: triage
     instruction: Decide.
-    model: { name: m-t }
-    output:${NEXT_SCHEMA}
+    model: { name: m-t }${decides("fix", "skip")}
   - id: fix
     instruction: Fix it.
     model: { name: m-f }
@@ -28,8 +26,8 @@ steps:
     instruction: Skip it.
     model: { name: m-s }
 transitions:
-  - { from: triage, to: fix }
-  - { from: triage, to: skip }
+  - { from: triage, to: fix, when: [fix] }
+  - { from: triage, to: skip, when: [skip] }
 `;
 
 const LOOP = `
@@ -40,15 +38,14 @@ steps:
     model: { name: m-i }
   - id: review
     instruction: Review.
-    model: { name: m-r }
-    output:${NEXT_SCHEMA}
+    model: { name: m-r }${decides("implement", "done")}
   - id: done
     instruction: Wrap up.
     model: { name: m-d }
 transitions:
   - { from: implement, to: review }
-  - { from: review, to: implement }
-  - { from: review, to: done }
+  - { from: review, to: implement, when: [implement] }
+  - { from: review, to: done, when: [done] }
 `;
 
 async function setup(yaml: string, models: Record<string, ScriptedChatModel>) {
@@ -120,15 +117,57 @@ it("loops back to an earlier Step and exits; Output visibility follows the direc
   expect(turns).toEqual([1, 1, 1, 1, 1]);
 });
 
-it("rejects branching Steps without a `next` in their Output schema, and loops without an exit", async () => {
-  const noNext = BRANCH.replace(NEXT_SCHEMA, "\n      type: text");
-  let engine = await setup(noNext, {});
+it("starts a new visit after a branch that skips the Step's approval", async () => {
+  const approved = LOOP.replace("when: [done] }", "when: [done], guard: { type: operator-approval } }");
+  const engine = await setup(approved, {
+    "m-i": new ScriptedChatModel([new AIMessage("IMPL-1"), new AIMessage("IMPL-2")]),
+    "m-r": new ScriptedChatModel([choose("implement"), choose("done")]),
+    "m-d": new ScriptedChatModel([]),
+  });
+  const record = await (await engine.startRun("p", {})).done;
+  expect(record.status).toBe("paused");
+  expect(path(record.events)).toEqual(["implement", "review", "implement", "review"]);
+});
+
+it("routes on the field's value, not on any Step name", async () => {
+  const yaml = `
+name: Route
+steps:
+  - id: check
+    instruction: Check.
+    model: { name: m-c }
+    output:
+      fields:
+        - { name: ok, type: yes-no }
+    decidedBy: ok
+  - { id: ship, instruction: Ship., model: { name: m-s } }
+  - { id: redo, instruction: Redo., model: { name: m-r } }
+transitions:
+  - { from: check, to: ship, when: [yes] }
+  - { from: check, to: redo, when: [no] }
+`;
+  const mc = new ScriptedChatModel([
+    () => new AIMessageChunk({ content: "", tool_calls: [{ name: "extract", args: { ok: false }, id: "t" }] }),
+  ]);
+  const engine = await setup(yaml, {
+    "m-c": mc,
+    "m-s": new ScriptedChatModel([]),
+    "m-r": new ScriptedChatModel([new AIMessage("REDONE")]),
+  });
+  const record = await (await engine.startRun("p", {})).done;
+  expect(record.error).toBeUndefined();
+  expect(path(record.events)).toEqual(["check", "redo"]);
+});
+
+it("rejects branching Steps with nothing to decide by, and loops without an exit", async () => {
+  const undecided = BRANCH.replace("\n    decidedBy: next", "");
+  let engine = await setup(undecided, {});
   let wf = (await engine.workflows()).find((w) => w.id === "p");
   expect(wf?.valid).toBe(false);
-  expect(wf?.problems?.join(" ")).toContain("next");
+  expect(wf?.problems?.join(" ")).toContain("decides");
   ws.cleanup();
 
-  const noExit = LOOP.replace("  - { from: review, to: done }\n", "");
+  const noExit = LOOP.replace("  - { from: review, to: done, when: [done] }\n", "");
   engine = await setup(noExit, {});
   wf = (await engine.workflows()).find((w) => w.id === "p");
   expect(wf?.valid).toBe(false);

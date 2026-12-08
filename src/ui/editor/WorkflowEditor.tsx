@@ -240,6 +240,9 @@ export function WorkflowEditor({
           <h2>Workflow editor</h2>
           {openId && (
             <ProblemsPopup
+              // Its own for each Workflow, so one opened for one is not open for the next.
+              key={`${openId}:${!!draft}`}
+              defaultOpen={!draft}
               problems={draft ? doc.problems : fileProblems.map((message) => ({ message }))}
               heading={
                 draft ? "this Workflow can't run until they are fixed" : "this file can't be shown on the canvas"

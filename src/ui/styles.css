@@ -1027,61 +1027,6 @@ input[type="radio"] {
   font-weight: 600;
   white-space: nowrap;
 }
-/*
- * The open Workflow's problems: top right, in red over a see-through tint so the canvas still shows behind it. Builder mode's white background needs a deeper red for the text to stay readable.
- */
-.problems-popup {
-  --problem-line: #ff1744;
-  --problem-text: #d5002f;
-  position: absolute;
-  top: 8px;
-  right: 15px;
-  z-index: 6;
-  max-width: min(480px, calc(100% - 30px));
-  max-height: 45vh;
-  overflow: auto;
-  padding: 10px 14px;
-  margin: 0;
-  color: var(--problem-text);
-  background: rgb(255 23 68 / 0.08);
-  backdrop-filter: blur(2px);
-  border: 2px solid var(--problem-line);
-  font-size: 14px;
-}
-:root[data-mode="run"] .problems-popup {
-  --problem-text: #ff4d6d;
-}
-.problems-popup-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.problems-popup ul {
-  margin: 8px 0 0;
-  padding-left: 1.2rem;
-}
-.problems-popup li + li {
-  margin-top: 4px;
-}
-.dock-content .problems-popup button {
-  color: inherit;
-  background: transparent;
-  border: 1px solid var(--problem-line);
-  border-radius: 0;
-  font: inherit;
-}
-.dock-content .problems-popup-fold {
-  padding: 1px 8px;
-  font-size: 12px;
-}
-.dock-content .problems-popup .problems-popup-step {
-  border: none;
-  padding: 0;
-  font-weight: 700;
-  text-decoration: underline;
-  cursor: pointer;
-}
 /* At the top of the window, a tooltip has to open downwards. */
 .action-bar-anchor.titled .action-circle[data-tooltip]::after {
   top: calc(100% + 0.5rem);
@@ -1167,14 +1112,8 @@ input[type="radio"] {
 .action-bar-anchor {
   bottom: 56px;
 }
-.run-with-panel > .run-view {
-  padding-bottom: 6.5rem;
-}
-/* With the panel, only the graph is left beside it, and it takes all the room. */
-.run-with-panel > .run-view.watched {
-  padding-bottom: 0;
-}
-.run-view.watched > .canvas {
+/* Only the graph is beside the panel, and it takes all the room. */
+.run-view > .canvas {
   flex: 1;
   height: auto;
   min-height: 360px;
@@ -1574,24 +1513,94 @@ input[type="radio"] {
   opacity: 0.8;
 }
 
-/* A Context Bound's warnings: the problems popup in yellow, at the top right corner of the bound's box. */
-.bound-warnings {
+/* A warning sign and what it opens: yellow for a Context Bound's warnings, red for a Workflow's problems. */
+.warning-sign {
+  --sign-line: #f5b301;
+  --sign-text: #7a5600;
   position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  box-sizing: border-box;
+  margin: 0;
+  pointer-events: none;
+  font-size: 12px;
+}
+.warning-sign > * {
+  pointer-events: all;
+}
+.warning-sign .warning-sign-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 26px;
+  min-height: 26px;
+  height: 26px;
+  padding: 0 4px;
+  background: var(--work-area);
+  border: 1px solid var(--sign-line);
+  border-radius: 0;
+  color: var(--sign-text);
+  font-weight: 700;
+}
+.warning-sign .warning-sign-toggle:hover,
+.warning-sign .warning-sign-toggle[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--sign-line) 18%, var(--work-area));
+}
+.warning-sign-body {
+  box-sizing: border-box;
+  width: 260px;
+  padding: 6px 10px;
+  background: var(--work-area);
+  border: 1px solid var(--sign-line);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.warning-sign ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.warning-sign strong + ul {
+  margin-top: 8px;
+}
+.warning-sign li + li {
+  margin-top: 6px;
+}
+.warning-sign .warning-sign-step {
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sign-text);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}
+/* On the canvas, inside the corner of the bound's box and over the Steps. */
+.bound-warnings {
   top: 0;
   left: 0;
   z-index: 2000;
-  width: max-content;
-  max-width: 320px;
-  pointer-events: all;
+  padding: 8px 8px 0;
 }
-.problems-popup.warnings {
-  --problem-line: #f5b301;
-  --problem-text: #7a5600;
-  position: static;
-  max-width: none;
-  padding: 4px 10px;
-  background: rgb(255 214 10 / 0.18);
-  font-size: 12px;
+.problems-popup {
+  --sign-line: #ff1744;
+  --sign-text: #d5002f;
+  top: 8px;
+  right: 15px;
+  z-index: 6;
+}
+:root[data-mode="run"] .problems-popup {
+  --sign-text: #ff4d6d;
+}
+.problems-popup .warning-sign-body {
+  width: min(360px, 60vw);
+  max-height: 45vh;
+  overflow: auto;
 }
 
 /* States every field and button has. */
@@ -1733,15 +1742,25 @@ button.primary:disabled:hover {
 .details-form button[aria-pressed="true"]:hover {
   background: var(--primary-fill);
 }
+/* One Run Input: name beside type, the description under them, then Required across from Remove. */
 .run-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  column-gap: 0.5rem;
   margin-bottom: 0.75rem;
   padding-bottom: 0.75rem;
   border-bottom: 1px dashed var(--line);
 }
+.run-input > label:nth-of-type(3) {
+  grid-column: 1 / -1;
+}
+.dock-panel .run-input > label:nth-of-type(4) {
+  margin-bottom: 0;
+}
 .run-input > button.quiet {
-  display: block;
+  justify-self: end;
   min-height: 24px;
-  margin-top: 0.25rem;
   padding: 0;
   border: 0;
   background: transparent;
@@ -1834,77 +1853,31 @@ button.primary:disabled:hover {
   font-size: 12px;
 }
 
-/* Run view of a Run opened from history: the graph, then its record as a page to read. */
-.run-view:not(.watched) > .canvas {
-  flex-shrink: 0;
-  height: max(360px, 50vh);
-  border-bottom: 1px solid var(--frame-muted);
-}
-/* This graph ends above the mode switch, so its controls need not step over it. */
-.run-view:not(.watched) > .canvas .react-flow__controls {
-  bottom: 0;
-}
-.run-details {
-  padding: 0.75rem 15px 0;
-}
-.run-details h3 {
-  margin: 1.5rem 0 0.5rem;
-}
-.run-details > h3:first-child {
-  margin-top: 0;
-}
-.run-details :is(p, ul, ol) {
-  max-width: 75ch;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.run-details :is(ul, ol) {
-  padding-left: 1.25rem;
-}
-.run-details section {
-  margin: 0;
-}
-.run-details pre {
-  max-height: 20rem;
-  overflow: auto;
-  margin: 0;
-  padding: 0.5rem 0.75rem;
-  background: var(--frame);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.run-details pre,
-.run-panel-notices pre {
+/* A diff keeps its lines, and scrolls sideways for the long ones. An Output wraps. */
+.run-panel-notices pre,
+.feed-output pre {
   font-family: var(--font-mono);
   font-size: 12px;
 }
-/* A diff keeps its lines, and scrolls sideways for the long ones. */
-.run-details pre[aria-label="Run diff"],
+.feed-output summary {
+  cursor: pointer;
+}
+.feed-output pre {
+  max-height: 20rem;
+  overflow: auto;
+  margin: 0.25rem 0 0;
+  padding: 0.35rem;
+  background: var(--work-area);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .run-panel-notices pre {
   white-space: pre;
   overflow-wrap: normal;
 }
-.run-table {
-  overflow-x: auto;
-}
-.run-table table {
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.run-table :is(th, td) {
-  padding: 0.3rem 0 0.3rem 1.5rem;
-  border-bottom: 1px solid var(--frame-muted);
-  text-align: right;
-}
-.run-table tr > :first-child {
-  padding-left: 0;
-  text-align: left;
-}
-.run-table thead th {
+.perf-none {
+  margin: 0;
   color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
 }
 /* A pause is something to act on, not an error. */
 .run-paused-note {
@@ -1992,4 +1965,109 @@ button.primary:disabled:hover {
 }
 .start-popup p:first-child {
   margin-top: 0;
+}
+
+/* A Step's Output fields, one line each until opened, and where their values lead. The panel starts 240px wide. */
+.field-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.details-form .step-resources .field-list {
+  display: block;
+}
+.details-form .step-resources .field-list li {
+  display: block;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  padding: 0;
+}
+.details-form button.field-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  background: none;
+  padding: 4px 0;
+  text-align: left;
+}
+.details-form button.field-line:hover {
+  background: var(--frame-muted);
+}
+.field-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.details-form .field-line small {
+  margin: 0;
+}
+.field-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 10px 18px;
+  font-size: 12px;
+}
+.details-form .field-body label:not(.field-required) {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.field-body input:not([type="checkbox"]),
+.field-body select,
+.field-body textarea {
+  width: 100%;
+  min-width: 0;
+}
+.field-options,
+.field-items {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.field-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.details-form .field-option input {
+  flex: 1;
+  width: auto;
+}
+.field-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.details-form .field-problem {
+  margin: 0 0 4px 18px;
+  font-size: 12px;
+}
+.details-form label.field-required {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.details-form label.route-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.route-row select {
+  width: 100%;
+  min-width: 0;
+}
+.details-form label.field-required small {
+  margin: 0;
 }

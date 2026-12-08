@@ -7,6 +7,7 @@ import {
   FileAccessSchema,
   GuardSchema,
   McpToolRefSchema,
+  OutputFieldSchema,
   RunInputSchema,
   StepSchema,
   TransitionSchema,
@@ -24,6 +25,7 @@ describe("panels cover the Workflow schema", () => {
   it("lists every Workflow, Step, Transition, Run Input and file-access field", () => {
     expect([...PANEL_FIELDS.workflow].sort()).toEqual(keys(WorkflowSchema));
     expect([...PANEL_FIELDS.step].sort()).toEqual(keys(StepSchema));
+    expect([...PANEL_FIELDS.field].sort()).toEqual(keys(OutputFieldSchema));
     expect([...PANEL_FIELDS.transition].sort()).toEqual(keys(TransitionSchema));
     expect([...PANEL_FIELDS.input].sort()).toEqual(keys(RunInputSchema));
     expect([...PANEL_FIELDS.files].sort()).toEqual(keys(FileAccessSchema));
@@ -56,9 +58,18 @@ describe("panel edits round-trip through the Workflow file", () => {
     w = form.toggleMcpTool(w, "b", { server: "git", tool: "log" }, true);
     w = form.setFiles(w, "b", { write: true, paths: ["src/**", "docs/*.md"] });
     w = { ...w, maxAttempts: 7, maxTurns: 40 };
-    const schema = form.parseJsonSchemaText('{"type":"object","properties":{"x":{"type":"string"}}}');
-    if (!schema.ok) throw new Error("bad schema");
-    w = form.patchStep(w, "a", { output: { type: "json", schema: schema.schema } });
+    w = form.setFields(w, "a", [
+      { name: "ok", type: "yes-no", required: true },
+      { name: "note", type: "text", description: "Why", required: false },
+      {
+        name: "tickets",
+        type: "list",
+        required: true,
+        fields: [{ name: "size", type: "choice", options: ["s", "l"], required: false }],
+      },
+    ]);
+    w = form.setDecidedBy(w, "a", "ok");
+    w = form.setRoute(w, "a", "yes", "b");
     w = form.setGuard(w, "a", "b", { type: "operator-approval" });
 
     const saved = await saveWorkflow(dir, "full", w);

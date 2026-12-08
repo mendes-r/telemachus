@@ -35,7 +35,7 @@ export class DemoModel extends BaseChatModel {
     const output = (step: string) =>
       all.split(`Output of Step "${step}":\n`).slice(1).at(-1)?.split('Output of Step "')[0] ?? "";
     const version = field(messages, "version") || "x.y.z";
-    // The approved notes, as the review Step's JSON Output carries them.
+    // The approved notes, as the review Step's Output carries them.
     const approved = () =>
       (JSON.parse(output("review").match(/^\{[\s\S]*?^\}/m)?.[0] ?? "{}") as { draft?: string }).draft;
 
@@ -81,12 +81,11 @@ export class DemoModel extends BaseChatModel {
       return call(
         "extract",
         ok
-          ? { verdict: "pass", feedback: "Follows the house style.", draft, next: "publish" }
+          ? { verdict: "pass", feedback: "Follows the house style.", draft }
           : {
               verdict: "revise",
               feedback: 'Missing the required "## Breaking changes" section. Add it, even if it is "None".',
               draft,
-              next: "draft",
             },
       );
     }

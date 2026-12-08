@@ -65,7 +65,7 @@ export function StepContext({
         </p>
       ) : (
         <>
-          <p>Not in a Context Bound. Select two or more joined Steps on the canvas to share a context.</p>
+          {joinableBounds(workflow, stepId).length === 0 && <p>Shift-click joined Steps to share a context.</p>}
           {joinableBounds(workflow, stepId).map((b) => (
             <p key={b.id}>
               <button
