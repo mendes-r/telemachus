@@ -1027,61 +1027,6 @@ input[type="radio"] {
   font-weight: 600;
   white-space: nowrap;
 }
-/*
- * The open Workflow's problems: top right, in red over a see-through tint so the canvas still shows behind it. Builder mode's white background needs a deeper red for the text to stay readable.
- */
-.problems-popup {
-  --problem-line: #ff1744;
-  --problem-text: #d5002f;
-  position: absolute;
-  top: 8px;
-  right: 15px;
-  z-index: 6;
-  max-width: min(480px, calc(100% - 30px));
-  max-height: 45vh;
-  overflow: auto;
-  padding: 10px 14px;
-  margin: 0;
-  color: var(--problem-text);
-  background: rgb(255 23 68 / 0.08);
-  backdrop-filter: blur(2px);
-  border: 2px solid var(--problem-line);
-  font-size: 14px;
-}
-:root[data-mode="run"] .problems-popup {
-  --problem-text: #ff4d6d;
-}
-.problems-popup-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.problems-popup ul {
-  margin: 8px 0 0;
-  padding-left: 1.2rem;
-}
-.problems-popup li + li {
-  margin-top: 4px;
-}
-.dock-content .problems-popup button {
-  color: inherit;
-  background: transparent;
-  border: 1px solid var(--problem-line);
-  border-radius: 0;
-  font: inherit;
-}
-.dock-content .problems-popup-fold {
-  padding: 1px 8px;
-  font-size: 12px;
-}
-.dock-content .problems-popup .problems-popup-step {
-  border: none;
-  padding: 0;
-  font-weight: 700;
-  text-decoration: underline;
-  cursor: pointer;
-}
 /* At the top of the window, a tooltip has to open downwards. */
 .action-bar-anchor.titled .action-circle[data-tooltip]::after {
   top: calc(100% + 0.5rem);
@@ -1568,65 +1513,94 @@ input[type="radio"] {
   opacity: 0.8;
 }
 
-/* A Context Bound's warnings: a sign inside the top right corner of the bound's box, and what it opens. */
-.bound-warnings {
-  --warning-line: #f5b301;
-  --warning-text: #7a5600;
+/* A warning sign and what it opens: yellow for a Context Bound's warnings, red for a Workflow's problems. */
+.warning-sign {
+  --sign-line: #f5b301;
+  --sign-text: #7a5600;
   position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 2000;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 4px;
   box-sizing: border-box;
-  padding: 8px 8px 0;
+  margin: 0;
   pointer-events: none;
   font-size: 12px;
 }
-.bound-warnings > * {
+.warning-sign > * {
   pointer-events: all;
 }
-.bound-warnings .bound-warnings-sign {
+.warning-sign .warning-sign-toggle {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   min-width: 26px;
   min-height: 26px;
   height: 26px;
   padding: 0 4px;
-  justify-content: center;
   background: var(--work-area);
-  border: 1px solid var(--warning-line);
-  color: var(--warning-text);
+  border: 1px solid var(--sign-line);
+  border-radius: 0;
+  color: var(--sign-text);
   font-weight: 700;
 }
-.bound-warnings .bound-warnings-sign:hover,
-.bound-warnings .bound-warnings-sign[aria-expanded="true"] {
-  background: color-mix(in srgb, var(--warning-line) 18%, var(--work-area));
+.warning-sign .warning-sign-toggle:hover,
+.warning-sign .warning-sign-toggle[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--sign-line) 18%, var(--work-area));
 }
-.bound-warnings ul {
+.warning-sign-body {
+  box-sizing: border-box;
   width: 260px;
-  margin: 0;
   padding: 6px 10px;
-  list-style: none;
   background: var(--work-area);
-  border: 1px solid var(--warning-line);
+  border: 1px solid var(--sign-line);
   color: var(--text);
+  overflow-wrap: anywhere;
 }
-.bound-warnings li + li {
+.warning-sign ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.warning-sign strong + ul {
+  margin-top: 8px;
+}
+.warning-sign li + li {
   margin-top: 6px;
 }
-.bound-warnings li button {
+.warning-sign .warning-sign-step {
   min-height: 0;
   height: auto;
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--warning-text);
+  color: var(--sign-text);
+  font: inherit;
   font-weight: 700;
   text-decoration: underline;
+}
+/* On the canvas, inside the corner of the bound's box and over the Steps. */
+.bound-warnings {
+  top: 0;
+  left: 0;
+  z-index: 2000;
+  padding: 8px 8px 0;
+}
+.problems-popup {
+  --sign-line: #ff1744;
+  --sign-text: #d5002f;
+  top: 8px;
+  right: 15px;
+  z-index: 6;
+}
+:root[data-mode="run"] .problems-popup {
+  --sign-text: #ff4d6d;
+}
+.problems-popup .warning-sign-body {
+  width: min(360px, 60vw);
+  max-height: 45vh;
+  overflow: auto;
 }
 
 /* States every field and button has. */

@@ -141,7 +141,11 @@ test("a Workflow saved with an empty instruction stays open, says why it can't r
   await page.getByLabel("Instruction").fill("");
   await page.getByRole("button", { name: "Save", exact: true }).click();
 
-  await expect(page.getByText("Saved, with problems.")).toBeVisible();
+  // The save is confirmed, and a warning sign counts what is wrong.
+  const popup = page.getByRole("complementary", { name: "Workflow problems" });
+  const sign = popup.getByRole("button", { name: /^1 problem:/ });
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  await expect(sign).toHaveAttribute("aria-expanded", "false");
 
   // The file watcher then reports the file the editor just wrote. It has landed once the list marks the Workflow as
   // having problems. The editor must not take that report for a hand edit.
@@ -152,11 +156,11 @@ test("a Workflow saved with an empty instruction stays open, says why it can't r
   ).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Details" }).click();
 
-  await expect(page.getByText("Saved, with problems.")).toBeVisible();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   await expect(page.getByTestId("step-step-1")).toBeVisible();
   await expect(page.getByLabel("Instruction")).toHaveValue("");
   // The problems float over the canvas, not inside Details.
-  const popup = page.getByRole("complementary", { name: "Workflow problems" });
+  await sign.click();
   await expect(popup.getByRole("list", { name: "Validation problems" })).toContainText("has no instruction");
 
   // Until the Workflow is ready for a Run, Run mode can't be opened.

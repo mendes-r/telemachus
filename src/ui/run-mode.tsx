@@ -318,6 +318,8 @@ export function RunMode({
             {entry && shown && <WorkflowCanvas key={entry.id} workflow={shown} readOnly />}
             {entry && !entry.valid && (
               <ProblemsPopup
+                key={entry.id}
+                defaultOpen={!entry.workflow}
                 problems={entry.issues ?? (entry.problems ?? []).map((message) => ({ message }))}
                 heading={
                   entry.workflow

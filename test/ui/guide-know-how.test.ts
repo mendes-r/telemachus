@@ -157,6 +157,9 @@ interface Page {
   read(selector?: string): void;
 }
 
+/** The problems' warning sign, for the one problem the sample is given. */
+const PROBLEMS = "1 problem: this Workflow can't run until they are fixed";
+
 /** Each part of Builder mode, by the labels on it. */
 async function builderMode() {
   const panel = (band: string) => `[aria-label="${band} panel"]`;
@@ -169,7 +172,7 @@ async function builderMode() {
         page.read(".dock-content > :not(.canvas)");
         await page.click("Delete Workflow");
         page.read('[role="toolbar"]');
-        await page.click("Hide problems");
+        await page.click(PROBLEMS);
         page.read('[aria-label="Workflow problems"]');
       })),
       ...(await screen(createElement(ModeToggle, { mode: "builder", onChange: () => {} }), async (page) =>
@@ -190,6 +193,7 @@ async function builderMode() {
       page.read(panel("Details"));
     }),
     step: await screen(editor(true), async (page) => {
+      await page.click(PROBLEMS);
       await page.click("second:");
       page.read(panel("Details"));
     }),

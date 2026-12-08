@@ -409,7 +409,6 @@ export function WorkflowCanvas(props: CanvasProps) {
     const lines = [
       startsFreshContext(workflow, t) ? "Starts a fresh context" : "",
       t.guard ? `Guard: ${t.guard.type === "operator-approval" ? "Operator approval" : "Output schema"}` : "",
-      ...issues.map((i) => i.message),
     ].filter(Boolean);
     return {
       id,
