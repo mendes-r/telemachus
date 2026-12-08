@@ -41,7 +41,16 @@ export function SkillPanel({ doc }: { doc: SkillDocument }) {
           <p>
             <label>
               Description
-              <input value={draft.description} onChange={(e) => doc.edit({ ...draft, description: e.target.value })} />
+              {/* A description is one line in the skill's file; the field wraps it so all of it can be read. */}
+              <textarea
+                className="one-line"
+                rows={2}
+                value={draft.description}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.preventDefault();
+                }}
+                onChange={(e) => doc.edit({ ...draft, description: e.target.value.replace(/[\r\n]+/g, " ") })}
+              />
             </label>
           </p>
           <p>
@@ -55,7 +64,7 @@ export function SkillPanel({ doc }: { doc: SkillDocument }) {
             </label>
           </p>
           <p className="skill-actions">
-            <button type="button" onClick={() => void doc.save()} disabled={!dirty}>
+            <button type="button" className="primary" onClick={() => void doc.save()} disabled={!dirty}>
               Save
             </button>
             {status && <span role="status">{status}</span>}
