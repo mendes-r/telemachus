@@ -47,9 +47,9 @@ MCP servers are added in the Workspace's own files, not in Telemachus. A skill c
 
 Click a Step; its settings are in **Details**.
 
-- **Step id**: the Step's name. Renaming it keeps its Transitions.
+- **Step name**: renaming the Step keeps its Transitions.
 - **Instruction**: what the Step should do.
-- **Model provider** and **Model choices**: the model it runs on. Choose **Other…** to type a model the list lacks under **Model name**; a Provider with no list shows only **Model name**. **Refresh** reloads the Providers. One that can't be used yet is greyed out with the reason.
+- **Model provider** and **Model**: the model it runs on. Choose **Other…** to type a model the list lacks under **Model name**; a Provider with no list shows only **Model name**. **Refresh** reloads the Providers. One that can't be used yet is greyed out with the reason.
 - **Skills** lists its skills, each **Required** or **Available**. Skills are added by dragging from the Inventory and removed with the × beside them (**Remove skill {name}**).
 - **Tools** lists its tools, also added by dragging. The × removes one: **Remove tool {server}: {tool}**, **Remove tool Files** or **Remove tool Shell**.
 - **Operator Questions**: press it to let the Step ask the Operator and wait for the answer; press again to stop that. Each answer costs a Turn.
@@ -77,7 +77,7 @@ Click a Transition; its settings are in **Details**.
 
 - **Taken when**: if it is the only Transition out of its Step, it is always taken. Otherwise tick the values of the deciding field that take it; ticking a value moves it from any other Transition. On the canvas each branch is labelled with its values.
 - **Before it is taken**: tick **Operator approval** to have the Run wait for the Operator to approve the Step's Output. It is the only Guard, and it is asked only when this Transition is the one taken. The canvas labels it "Needs approval".
-- **Hands on**: the Output fields the Step it leads to receives.
+- **Handed on**: the Output fields the Step it leads to receives.
 
 To change which Steps a Transition joins, remove it and drag a new one.
 
@@ -102,7 +102,7 @@ Click empty canvas, then open **Details**.
 - **Step limits**: one value each, which every Step gets for itself.
 - **Maximum attempts**: how many times in a row a Step may fail a check before the Run pauses for the Operator, who can resume it with a fresh set. 3 unless changed. A rejection by the Operator does not count.
 - **Maximum Turns**: how many Turns a Step may take to produce its Output before the Run fails. 25 unless changed. Press **Unlimited** for no limit, and again to go back.
-- **Run Inputs**: values asked for before a Run starts. Only the first Step receives them. **Add Run Input** makes one, with its **Input name** (letters, digits, `_` and `-`, not starting with a digit or `-`), **Input type** (**string**, **number** or **boolean**), **Input description** and **Required**. **Remove Input {name}** takes it off.
+- **Run Inputs**: values asked for before a Run starts. Only the first Step receives them. **Add Run Input** makes one, with its **Input name** (letters, digits, `_` and `-`, not starting with a digit or `-`), **Input type** (**Text**, **Number** or **Yes/no**), **Input description** and **Required**. **Remove Input {name}** takes it off.
 
 ## Only in the YAML file
 
@@ -127,4 +127,4 @@ Everything else a Workflow declares has a control above. When the editor saves a
 
 ## The Guide panel
 
-This is you, in a panel down the right side of the screen. The **Guide** tab on the right edge shows it, the › button at its top hides it, and dragging its left edge resizes it. **Guide model provider** and **Guide model choices** (or **Guide model name**) pick your model, and **Refresh** reloads the Providers. The Designer types in the box at the bottom and presses **Send**, or Enter (Shift+Enter makes a new line). Your answer appears as you write it; while it does, **Stop** ends it and what had been written stays. When an answer fails, **Try again** is offered. The conversation ends when the Designer opens a different Workflow or reloads the page.
+This is you, in a panel down the right side of the screen. The **Guide** tab on the right edge shows it, the › button at its top hides it, and dragging its left edge resizes it. **Guide model provider** and **Guide model** (or **Guide model name**) pick your model, and **Refresh** reloads the Providers. The Designer types in the box at the bottom and presses **Send**, or Enter (Shift+Enter makes a new line). Your answer appears as you write it; while it does, **Stop** ends it and what had been written stays. When an answer fails, **Try again** is offered. The conversation ends when the Designer opens a different Workflow or reloads the page.

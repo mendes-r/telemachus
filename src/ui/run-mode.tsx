@@ -238,7 +238,7 @@ export function RunMode({
     <div className="workflow-list">
       {workflows.length === 0 && (
         <p className="field-note" role="status">
-          {loadedWorkflows ? "No Workflows found under .telemachus/workflows." : "Loading Workflows…"}
+          {loadedWorkflows ? "No Workflows yet. Create one in Builder mode." : "Loading Workflows…"}
         </p>
       )}
       <ul>
@@ -254,7 +254,7 @@ export function RunMode({
               }}
             >
               {w.workflow?.name ?? w.id}
-              {!w.valid && <small> (can't run yet)</small>}
+              {!w.valid && <small> (has problems)</small>}
             </button>
           </li>
         ))}
@@ -271,7 +271,8 @@ export function RunMode({
             {approvals.map((a) => (
               <li key={a.runId}>
                 <button onClick={() => open(a.runId)}>
-                  {a.workflowName}: approve Step {a.step}
+                  {a.workflowName}: approve {a.step}
+                  <small>Started {when(a.startedAt)}</small>
                 </button>
               </li>
             ))}

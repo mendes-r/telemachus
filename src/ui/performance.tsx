@@ -37,7 +37,7 @@ const headline = (m: Measure): [string, string][] => [
 /** The figures one only looks for when something stands out. */
 const detail = (m: Measure): [string, string][] => [
   ...(m.inheritedInputTokens
-    ? ([["Inherited input", `${compact(m.inheritedInputTokens)} in · ${compact(m.ownInputTokens)} own`]] as [
+    ? ([["Input tokens", `${compact(m.inheritedInputTokens)} inherited · ${compact(m.ownInputTokens)} own`]] as [
         string,
         string,
       ][])
@@ -111,13 +111,13 @@ function Steps({
             )}
             {calls.length === 0 ? (
               <>
-                <p className="perf-none">No calls</p>
+                <p className="perf-none">No tool calls</p>
                 {result}
               </>
             ) : (
               <details>
                 <summary>
-                  {calls.length} {calls.length === 1 ? "call" : "calls"}
+                  {calls.length} {calls.length === 1 ? "tool call" : "tool calls"}
                 </summary>
                 <ul>
                   {calls.map((c, i) => (

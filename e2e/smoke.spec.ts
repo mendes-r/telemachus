@@ -175,7 +175,7 @@ test("a Workflow saved with an empty instruction stays open, says why it can't r
   await expect(run).toBeEnabled();
 });
 
-test("a Step id can be cleared and retyped, and a taken id says why it isn't applied", async ({ page }) => {
+test("a Step name can be cleared and retyped, and a taken name says why it isn't applied", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("New Workflow name").fill("Renamer");
   await page.getByRole("button", { name: "Create", exact: true }).click();
@@ -183,14 +183,14 @@ test("a Step id can be cleared and retyped, and a taken id says why it isn't app
   await page.getByRole("button", { name: "New Step" }).click();
   await page.getByTestId("step-step-1").click();
 
-  const id = page.getByLabel("Step id");
+  const id = page.getByLabel("Step name");
   await id.fill("");
-  await expect(page.getByText("A Step id can't be empty.")).toBeVisible();
+  await expect(page.getByText("A Step needs a name.")).toBeVisible();
   await expect(page.getByTestId("step-step-1")).toBeVisible();
 
   await id.fill("draft");
   await expect(page.getByTestId("step-draft")).toBeVisible();
-  await expect(page.getByText("A Step id can't be empty.")).toHaveCount(0);
+  await expect(page.getByText("A Step needs a name.")).toHaveCount(0);
 
   await id.fill("step-2");
   await expect(page.getByText('Another Step is already called "step-2".')).toBeVisible();
@@ -389,7 +389,7 @@ test("Steps are selected together and share a context in a dashed box that follo
 
   await page.getByTestId("step-one").click();
   await expect(share).toHaveCount(0);
-  await expect(details).toContainText("Shift-click joined Steps");
+  await expect(details).toContainText("Shift-click this Step");
   await page.getByTestId("step-three").click({ modifiers: ["Shift"] });
   await expect(details).toContainText("2 Steps selected");
   await expect(share).toBeDisabled();
@@ -589,15 +589,15 @@ test("a subscription Provider's model is picked from its list or typed, and a si
   await page.getByTestId("step-step-1").click();
 
   await page.getByLabel("Model provider").selectOption("claude-code");
-  await page.getByLabel("Model choices").selectOption({ label: "Fake Sonnet" });
-  await expect(page.getByLabel("Model choices")).toHaveValue("fake-sonnet");
+  await page.getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: "Fake Sonnet" });
+  await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("fake-sonnet");
   await expect(page.getByLabel("Model name")).toHaveCount(0);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   const file = () => readFileSync(join(workspaceDir(), ".telemachus/workflows/subscribed.yaml"), "utf8");
   expect(file()).toContain("name: fake-sonnet");
 
-  await page.getByLabel("Model choices").selectOption({ label: "Other…" });
+  await page.getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: "Other…" });
   await page.getByLabel("Model name").fill("newer-model");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(file).toContain("name: newer-model");
@@ -609,7 +609,7 @@ test("a subscription Provider's model is picked from its list or typed, and a si
   const copilot = picker.locator("option", { hasText: "copilot · subscription (SDK)" });
   await expect(copilot).toBeDisabled();
   await expect(copilot).toContainText("gh auth login");
-  await page.getByRole("button", { name: "Reload the list for Model" }).click();
+  await page.getByRole("button", { name: "Refresh Model list" }).click();
   await expect(picker.locator("option")).toHaveCount(6);
 });
 
@@ -625,18 +625,18 @@ test("an API Provider's models are picked from its list, switching Provider keep
   await expect(page.getByLabel("Model provider")).toHaveValue("anthropic");
   const warning = page.getByRole("status").filter({ hasText: "is not offered by anthropic" });
   await expect(warning).toBeVisible();
-  await page.getByLabel("Model choices").selectOption({ label: "Fake Haiku" });
+  await page.getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: "Fake Haiku" });
   await expect(warning).toHaveCount(0);
-  await expect(page.getByLabel("Model choices")).toHaveValue("fake-haiku");
+  await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("fake-haiku");
   await expect(page.getByLabel("Model name")).toHaveCount(0);
 
   // Switching to claude-code replaces the name with that Provider's first model.
   await page.getByLabel("Model provider").selectOption("claude-code");
-  await expect(page.getByLabel("Model choices")).toHaveValue("fake-opus");
+  await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("fake-opus");
 
   // Azure has no list, so the name is free text; switching there clears another Provider's name.
   await page.getByLabel("Model provider").selectOption("azure-openai");
-  await expect(page.getByLabel("Model choices")).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveCount(0);
   await expect(page.getByLabel("Model name")).toHaveValue("");
 
   // Ollama's list can't be fetched: free text and a status line, and the editor still works.
@@ -649,7 +649,7 @@ test("an API Provider's models are picked from its list, switching Provider keep
 
   // A name the live list lacks warns, and never blocks saving.
   await page.getByLabel("Model provider").selectOption("claude-code");
-  await page.getByLabel("Model choices").selectOption({ label: "Other…" });
+  await page.getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: "Other…" });
   await page.getByLabel("Model name").fill("retired-model");
   await expect(page.getByText("retired-model is not offered by claude-code.")).toBeVisible();
 
@@ -663,7 +663,7 @@ test("the Operator answers a Step's question from the Run view and the Run finis
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await startRun(page, "Asking");
 
-  const waiting = page.getByRole("region", { name: "Waiting for the Operator" });
+  const waiting = page.getByRole("region", { name: "Waiting for your answer" });
   await expect(waiting).toContainText("Which version should the notes name?");
   const actions = page.getByRole("toolbar", { name: "Run actions" });
   await expect(actions.getByRole("button", { name: "Cancel Run" })).toBeVisible();
@@ -671,7 +671,7 @@ test("the Operator answers a Step's question from the Run view and the Run finis
   await expect(page.getByRole("switch")).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("running");
 
-  await page.getByRole("complementary", { name: "Run panel" }).getByLabel("Answer").fill("2.4.0");
+  await page.getByRole("complementary", { name: "Run panel" }).getByRole("textbox", { name: "Answer" }).fill("2.4.0");
   await page.getByRole("button", { name: "Send answer" }).click();
 
   await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
@@ -749,8 +749,8 @@ test("the Run panel follows a Run, collapses finished Steps, hides until needed,
   await expect(panel.getByText("Which tone?")).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "Show Run panel" })).toHaveText("Steps");
   await panel.getByRole("button", { name: "Show Run panel" }).click();
-  await panel.getByLabel("Answer").fill("Plain");
-  await panel.getByLabel("Answer").press("Enter");
+  await panel.getByRole("textbox", { name: "Answer" }).fill("Plain");
+  await panel.getByRole("textbox", { name: "Answer" }).press("Enter");
 
   await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
   // The panel stays for the Run that was watched.
@@ -794,7 +794,7 @@ test("the start button stays visible on hover, and the Performance band shows on
   expect((await band.boundingBox())!.width).toBeLessThan(340);
 
   await startRun(page, "Panelled");
-  await page.getByRole("complementary", { name: "Run panel" }).getByLabel("Answer").fill("Short");
+  await page.getByRole("complementary", { name: "Run panel" }).getByRole("textbox", { name: "Answer" }).fill("Short");
   await page.getByRole("button", { name: "Send answer" }).click();
   await page.getByRole("button", { name: "Performance", exact: true }).click();
   const steps = band.getByRole("list", { name: "Step figures" });
@@ -805,7 +805,7 @@ test("the start button stays visible on hover, and the Performance band shows on
   // Nothing went wrong, so there is no Problems section. What each Step ran is under the Step's own figures.
   await expect(band.getByRole("region", { name: "Problems" })).toHaveCount(0);
   const write = steps.getByRole("listitem").filter({ hasText: "write" });
-  await write.getByText("1 call", { exact: true }).click();
+  await write.getByText("1 tool call", { exact: true }).click();
   await expect(write).toContainText("ask_operator");
 });
 

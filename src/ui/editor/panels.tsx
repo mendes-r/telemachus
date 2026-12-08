@@ -96,7 +96,7 @@ export function StepPanel({
       <legend>Step {step.id}</legend>
       <p>
         <label>
-          Step id{" "}
+          Step name{" "}
           <input
             value={idText}
             aria-invalid={idProblem !== null}
@@ -293,10 +293,12 @@ export function TransitionPanel({
           </p>
         )}
       </section>
-      <section aria-label="Hands on" className="step-resources">
-        <h4>Hands on</h4>
+      <section aria-label="Handed on" className="step-resources">
+        <h4>Handed on</h4>
         <p className="none">
-          {fields.length ? fields.map((f) => f.name).join(", ") : `Whatever ${from} writes, as free text.`}
+          {fields.length
+            ? `${to} receives these fields: ${fields.map((f) => f.name).join(", ")}.`
+            : `${to} receives whatever ${from} writes, as free text.`}
         </p>
       </section>
     </fieldset>
@@ -316,6 +318,7 @@ export function WorkflowPanel({ workflow, onChange }: Props) {
             scope="workflow"
             onChange={(n) => onChange({ ...workflow, maxAttempts: n })}
           />
+          <small>A Step that fails its checks this many times in a row pauses the Run.</small>
         </p>
         <p className="field-row">
           <WholeNumberField
@@ -332,11 +335,13 @@ export function WorkflowPanel({ workflow, onChange }: Props) {
             Unlimited
           </button>
         </p>
-        <small>Each Step gets these for itself.</small>
+        <small>
+          A Step with no Output after this many Turns fails the Run. Both limits apply to each Step separately.
+        </small>
       </fieldset>
       <fieldset aria-label="Run Inputs">
         <legend>Run Inputs</legend>
-        {workflow.inputs.length === 0 && <p>No Run Inputs declared.</p>}
+        {workflow.inputs.length === 0 && <p>None. Add one for each value the Operator gives to start a Run.</p>}
         {workflow.inputs.map((i, k) => (
           <div key={k} role="group" aria-label={`Run Input ${k + 1}`} className="run-input">
             <label>
@@ -352,9 +357,9 @@ export function WorkflowPanel({ workflow, onChange }: Props) {
                 value={i.type}
                 onChange={(e) => onChange(form.patchInput(workflow, k, { type: e.target.value as typeof i.type }))}
               >
-                <option>string</option>
-                <option>number</option>
-                <option>boolean</option>
+                <option value="string">Text</option>
+                <option value="number">Number</option>
+                <option value="boolean">Yes/no</option>
               </select>
             </label>{" "}
             <label>

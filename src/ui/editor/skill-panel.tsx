@@ -73,7 +73,7 @@ export function SkillPanel({ doc }: { doc: SkillDocument }) {
       )}
       {fileChanged && (
         <p role="alert">
-          The file changed on disk.{" "}
+          The file changed on disk. Save overwrites it; reloading drops your edits.{" "}
           <button type="button" onClick={doc.reload}>
             Reload from file
           </button>

@@ -87,6 +87,12 @@ export function RunView({
   );
   const changes = finished && (
     <section aria-label="Run changes">
+      {!branch.discarded && !!branch.diff && run?.branch && (
+        <p>
+          This Run's changes are on branch <code>{run.branch}</code>. Telemachus never merges it: merge it yourself with
+          git.
+        </p>
+      )}
       {branch.discarded ? (
         <p>Branch discarded.</p>
       ) : (
@@ -110,9 +116,9 @@ export function RunView({
           <strong className="run-status" data-status={status}>
             {status}
           </strong>
-          {run && (
+          {run && (run.draft || run.workflowVersion) && (
             <>
-              {" "}
+              {" · "}
               <VersionBadge run={run} />
             </>
           )}
@@ -158,7 +164,7 @@ export function RunView({
                   branch.setConfirming(false);
                 }}
               >
-                <span>Discard this Run's branch and worktree?</span>
+                <span>Discard this Run's branch and worktree? Changes you haven't merged are lost.</span>
                 <button type="button" className="danger" onClick={() => void branch.discard()}>
                   Discard
                 </button>
@@ -178,7 +184,7 @@ export function RunView({
           )}
         </ActionBar>
       </section>
-      <RunPanel model={model} picked={picked} actions={actions}>
+      <RunPanel model={model} picked={picked} actions={actions} workflow={workflow}>
         {notices}
         {changes}
       </RunPanel>
