@@ -35,6 +35,9 @@ export class DemoModel extends BaseChatModel {
     const output = (step: string) =>
       all.split(`Output of Step "${step}":\n`).slice(1).at(-1)?.split('Output of Step "')[0] ?? "";
     const version = field(messages, "version") || "x.y.z";
+    // The approved notes, as the review Step's JSON Output carries them.
+    const approved = () =>
+      (JSON.parse(output("review").match(/^\{[\s\S]*?^\}/m)?.[0] ?? "{}") as { draft?: string }).draft;
 
     // Before the Step rules: the Guide's know-how and the Designer's question may use their words.
     if (text(messages[0]).startsWith(GUIDE_OPENING))
@@ -57,25 +60,32 @@ export class DemoModel extends BaseChatModel {
       return new AIMessage([`version: ${version}`, ...bullets(unreleased), ...extra].join("\n"));
     }
     if (all.includes("RECORD this release")) {
-      if (toolResult) return new AIMessage(`Recorded Acme CLI ${version} in the knowledge graph.`);
-      const observations = bullets(output("gather")).map((l) => l.slice(2));
+      const notes = output("publish");
+      const released = notes.match(/^# Acme CLI (.*)$/m)?.[1] ?? version;
+      if (toolResult) return new AIMessage(`Recorded Acme CLI ${released} in the knowledge graph.`);
+      const observations = bullets(notes)
+        .map((l) => l.slice(2))
+        .filter((l) => l !== "None" && l !== "See Highlights.");
       return call("memory__create_entities", {
-        entities: [{ name: `Acme CLI ${version}`, entityType: "release", observations }],
+        entities: [{ name: `Acme CLI ${released}`, entityType: "release", observations }],
       });
     }
     if (all.includes("PUBLISH the approved")) {
-      if (toolResult) return new AIMessage("Wrote RELEASE_NOTES.md.");
-      return call("write_file", { path: "RELEASE_NOTES.md", content: output("draft").trim() + "\n" });
+      const notes = `${approved()?.trim() ?? ""}\n`;
+      if (toolResult) return new AIMessage(notes);
+      return call("write_file", { path: "RELEASE_NOTES.md", content: notes });
     }
     if (all.includes("REVIEW the draft")) {
-      const ok = /## Breaking changes/.test(output("draft"));
+      const draft = output("draft").trim();
+      const ok = /## Breaking changes/.test(draft);
       return call(
         "extract",
         ok
-          ? { verdict: "pass", feedback: "Follows the house style.", next: "remember" }
+          ? { verdict: "pass", feedback: "Follows the house style.", draft, next: "publish" }
           : {
               verdict: "revise",
               feedback: 'Missing the required "## Breaking changes" section. Add it, even if it is "None".',
+              draft,
               next: "draft",
             },
       );

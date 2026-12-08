@@ -31,7 +31,6 @@ import {
   type OperatorQuestions,
 } from "./operator-questions.js";
 import type { RunEvent } from "./runs.js";
-import { runEvals } from "./scoring.js";
 import { fail, setTurns, setUsage, type Telemetry } from "./telemetry.js";
 import { type Step, type Workflow } from "./workflow-schema.js";
 
@@ -50,13 +49,13 @@ export interface StepContext {
   tools?: StructuredToolInterface[];
   /** Run Inputs; only the first Step receives them. */
   runInputs?: Record<string, string | number | boolean>;
-  /** Outputs of direct predecessors and explicitly declared reads; nothing else. */
+  /** The latest Output of every Step with a Transition into this one; nothing else. */
   upstream?: { step: string; output: string }[];
   /** Why this Step's previous attempt was rejected by its Guard. */
   feedback?: { output: string; errors: string[]; operatorComment?: string };
   /**
    * Present for a Step in a Context Bound. `prior` is the transcript it continues, empty when it starts a fresh
-   * context; `inside` names the Steps of the bound, whose Outputs are in `prior` already and are not delivered again.
+   * context; `inside` names the Steps whose Outputs are in `prior` already and are not delivered again.
    * Its instruction and skills then arrive as a message that marks the start of the Step, not in the system prompt.
    */
   contextBound?: {
@@ -78,13 +77,15 @@ export interface StepContext {
   signal?: AbortSignal;
   /** Absolute path of the Run's worktree. */
   cwd: string;
+  /** The Workflow's Turn limit. */
+  maxTurns: Workflow["maxTurns"];
   /** Targets of the Step's outgoing Transitions when there is more than one; `next` must be one of them. */
   branches?: string[];
   /** Present only for a Step that may ask: the attempt's `ask_operator` tool. */
   questions?: AttemptQuestions;
 }
 
-/** The adapter that runs the model loop for a Step or an Eval judge. */
+/** The adapter that runs the model loop for a Step. */
 export type HostFor = (spec: { provider: string; model: string }) => HostAdapter;
 
 export interface InterpreterDeps {
@@ -348,7 +349,7 @@ export async function runStep(
     tools: offered,
     // `load_skill` answers even when not offered, so asking for a skill is always recorded as a refused skill.
     unoffered: [loadSkill],
-    turnLimit: step.maxTurns === "unlimited" ? Infinity : step.maxTurns,
+    turnLimit: ctx.maxTurns === "unlimited" ? Infinity : ctx.maxTurns,
     cwd: ctx.cwd,
     signal: ctx.signal,
     trace: ctx.trace,
@@ -376,7 +377,7 @@ export async function runStep(
   if (limit) return { output: "", usage, turns, contextTokens, limit };
   // Still calling tools on the last Turn: a text Step has no Output, and a JSON Step never submitted one.
   if (run.output === undefined)
-    throw new Error(`Step "${step.id}" used all ${step.maxTurns} Turns without producing its Output`);
+    throw new Error(`Step "${step.id}" used all ${ctx.maxTurns} Turns without producing its Output`);
   // The feedback names the failed attempt's Output, so it is not kept: later Steps never see a rejected attempt. It is
   // found by its text, not by where it sits among the opening prompts.
   const kept =
@@ -429,6 +430,16 @@ export interface LimitRequest extends LimitHit {
   step: string;
 }
 
+/** What a Run paused because a Step ran out of attempts reports to whoever resumes it. */
+export interface ExhaustedRequest {
+  kind: "exhausted";
+  step: string;
+  reason: string;
+}
+
+/** The node a Step goes to when it runs out of attempts. */
+const exhaustedId = (step: string) => `${step}~exhausted`;
+
 /** The node a Step goes to when the subscription limit interrupts it. */
 const limitId = (step: string) => `${step}~limit`;
 
@@ -447,6 +458,10 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       default: () => ({}),
     }),
     attempts: Annotation<Record<string, number>>({ reducer: (a, b) => ({ ...a, ...b }), default: () => ({}) }),
+    /** The attempts of this visit that no longer count against the limit: the Operator let the Step go on. */
+    forgiven: Annotation<Record<string, number>>({ reducer: (a, b) => ({ ...a, ...b }), default: () => ({}) }),
+    /** Why the Step that ran out of attempts did; set until the resumed Step has run again. */
+    exhausted: Annotation<ExhaustedRequest | null>({ reducer: (_, b) => b, default: () => null }),
     /** The latest rejected attempt per Step, handed back to the Step as feedback. */
     feedback: Annotation<Record<string, { output: string; errors: string[]; operatorComment?: string } | null>>({
       reducer: (a, b) => ({ ...a, ...b }),
@@ -469,7 +484,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       reducer: (a, b) => ({ ...a, ...b }),
       default: () => ({}),
     }),
-    /** The Step that ran last: the only direct predecessor of whichever Step runs next. */
+    /** The Step that ran last: what says whether the next one continues its Context Bound. */
     previous: Annotation<string | undefined>({ reducer: (_a, b) => b, default: () => undefined }),
     next: Annotation<string | undefined>({ reducer: (_a, b) => b, default: () => undefined }),
     /** The subscription limit that interrupted a Step; it stays set until the resumed Step has run again. */
@@ -480,6 +495,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
   const guarded = new Set(workflow.transitions.filter((t) => t.guard?.type === "output-schema").map((t) => t.from));
   const approvals = workflow.transitions.filter((t) => t.guard?.type === "operator-approval");
   const needsApproval = (from: string) => approvals.some((t) => t.from === from);
+  const sources = (id: string) => workflow.transitions.filter((t) => t.to === id).map((t) => t.from);
   workflow.steps.forEach((step, i) => {
     const branches = targets(step.id).length > 1 ? targets(step.id) : undefined;
     graph.addNode(step.id, async (state: typeof State.State) => {
@@ -487,9 +503,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       // An attempt the subscription limit interrupted is run again, not counted, and its Step already started.
       const resumed = state.limit?.step === step.id;
       const host = deps.hostFor({ provider: step.model.provider, model: step.model.name });
-      const upstreamIds = [...new Set([...(state.previous ? [state.previous] : []), ...step.reads])].filter(
-        (id) => state.outputs[id] !== undefined,
-      );
+      const upstreamIds = sources(step.id).filter((id) => state.outputs[id] !== undefined);
       // A Step reached from a Step of its own bound continues that bound's transcript; any other way in starts afresh.
       const bound = workflow.contextBounds?.find((b) => b.steps.includes(step.id));
       const parts = (bound && state.contexts?.[bound.id]) || [];
@@ -546,12 +560,13 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             trace: { telemetry: deps.telemetry, span },
             signal: deps.signal,
             cwd: deps.worktreeDir,
+            maxTurns: workflow.maxTurns,
             ...(branches ? { branches } : {}),
             ...(bound
               ? {
                   contextBound: {
                     prior: inherited.flatMap((p) => p.messages),
-                    inside: bound.steps,
+                    inside: inherited.map((p) => p.step),
                     loaded: Object.assign({}, ...inherited.map((p) => p.skills ?? {})),
                     ...(taken ? { resume: taken } : {}),
                     // A retry's session holds the feedback on a rejected attempt, which the transcript leaves out.
@@ -603,7 +618,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         questions: (before.questions ?? 0) + questions,
         waitedMs: (before.waitedMs ?? 0) + waitedMs,
       };
-      const measure = (attempts = attempt) =>
+      const measure = (attempts = attempt, partial = !!limit) =>
         deps.emit({
           type: "step-measured",
           step: step.id,
@@ -615,7 +630,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             ...deps.costOf({ provider: step.model.provider, model: step.model.name }, spent),
             attempts,
           },
-          ...(limit ? { partial: true } : {}),
+          ...(partial ? { partial: true } : {}),
         });
       if (limit) {
         // Measured now in case the Run is never resumed. Attempts and feedback stay as they were.
@@ -626,6 +641,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           spent: { [step.id]: spent },
           limit: { step: step.id, ...limit },
           retry: null,
+          exhausted: null,
           answers: { [step.id]: answers },
         };
       }
@@ -643,29 +659,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       }
       if (errors.length === 0) {
         deps.emit({ type: "step-output", step: step.id, output });
-        // Evals score the finished Step; their results are recorded but never read back by routing.
-        // What their judges spend is part of the Step's Measure, so the Measure is announced after them.
-        const { results: scored, spend: judged } = await runEvals(
-          step.evals,
-          { instruction: step.instruction, output },
-          deps.hostFor,
-          {
-            cwd: deps.worktreeDir,
-            signal: deps.signal,
-            trace: { telemetry: deps.telemetry, span },
-            costOf: deps.costOf,
-          },
-        );
-        spent.inputTokens += judged.usage.inputTokens;
-        spent.outputTokens += judged.usage.outputTokens;
-        spent.estimatedCostUsd += judged.usage.estimatedCostUsd;
-        spent.credits += judged.usage.credits;
-        spent.turns += judged.turns;
         measure();
-        for (const result of scored) {
-          deps.telemetry.evaluation(span, { runId: deps.runId, id: step.id }, result);
-          deps.emit({ type: "step-scored", step: step.id, result });
-        }
         // An approval Guard can still send the Run back here, so attempts and totals are kept until it is approved.
         // The Output is accepted, so the session holds what the transcript holds: the next Step may continue it.
         if (bound && kept) {
@@ -677,6 +671,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           outputs: { [step.id]: output },
           // A loop can bring the Run back here, so the next visit starts with fresh attempts and totals.
           attempts: { [step.id]: keep ? attempt : 0 },
+          forgiven: { [step.id]: keep ? (state.forgiven[step.id] ?? 0) : 0 },
           spent: { [step.id]: keep ? spent : noSpend() },
           ...(bound && result.transcript
             ? {
@@ -700,27 +695,28 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           answers: { [step.id]: keep ? answers : [] },
           retry: null,
           limit: null,
+          exhausted: null,
         };
       }
       // The rejected attempt is not in the transcript, so the session that has it is of no use to the next Step.
       await kept?.drop(host, taken);
       await kept?.drop(host, result.sessionHandle);
-      deps.emit({ type: "attempt-failed", step: step.id, attempt, maxAttempts: step.maxAttempts, errors, output });
-      if (attempt >= step.maxAttempts) {
-        measure();
-        const reason = `Step "${step.id}" ran out of attempts (${attempt} of ${step.maxAttempts}): ${errors.join("; ")}`;
-        if (step.onExhausted === "fail") throw new Error(reason);
-        // Pause for the Operator; the checkpointer holds the state until a resume.
-        interrupt({ step: step.id, reason });
-      }
-      return {
+      const { maxAttempts } = workflow;
+      const tried = attempt - (state.forgiven[step.id] ?? 0);
+      deps.emit({ type: "attempt-failed", step: step.id, attempt: tried, maxAttempts, errors, output });
+      const again = {
         attempts: { [step.id]: attempt },
         spent: { [step.id]: spent },
         feedback: { [step.id]: { output, errors } },
         answers: { [step.id]: answers },
-        retry: step.id,
         limit: null,
       };
+      if (tried < maxAttempts) return { ...again, retry: step.id, exhausted: null };
+      // Measured now in case the Run is never resumed; a later measurement includes this one.
+      measure(attempt, true);
+      const reason = `Step "${step.id}" ran out of attempts (${tried} of ${maxAttempts}): ${errors.join("; ")}`;
+      // The pause is a node of its own, as for a limit.
+      return { ...again, retry: null, exhausted: { kind: "exhausted" as const, step: step.id, reason } };
     });
   });
   const id = (s: string) => s as typeof START;
@@ -731,10 +727,15 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       return {};
     });
     graph.addEdge(id(limitId(step.id)), id(step.id));
+    // Resuming gives the Step a fresh set of attempts.
+    graph.addNode(exhaustedId(step.id), async (state: typeof State.State) => {
+      interrupt(state.exhausted!);
+      return { forgiven: { [step.id]: state.attempts[step.id] ?? 0 } };
+    });
+    graph.addEdge(id(exhaustedId(step.id)), id(step.id));
   }
   // An approval Guard is a node of its own on the Transition, so resuming it re-runs nothing but the decision.
   for (const t of approvals) {
-    const source = workflow.steps.find((s) => s.id === t.from)!;
     graph.addNode(gateId(t.from, t.to), async (state: typeof State.State) => {
       const decision = interrupt({
         kind: "approval",
@@ -744,6 +745,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       if (decision.approved)
         return {
           attempts: { [t.from]: 0 },
+          forgiven: { [t.from]: 0 },
           spent: { [t.from]: noSpend() },
           feedback: { [t.from]: null },
           answers: { [t.from]: [] },
@@ -754,14 +756,9 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       const kept = rejected && state.contexts?.[rejected.id];
       const dropped =
         rejected && kept?.at(-1)?.step === t.from ? { contexts: { [rejected.id]: kept.slice(0, -1) } } : {};
-      // The rejected Output was an attempt; going back into the Step is another one, unless attempts ran out.
-      const attempt = state.attempts[t.from] ?? 1;
-      if (attempt >= source.maxAttempts) {
-        const reason = `Step "${t.from}" ran out of attempts (${attempt} of ${source.maxAttempts}): the Operator rejected its Output`;
-        if (source.onExhausted === "fail") throw new Error(reason);
-        interrupt({ step: t.from, reason });
-      }
+      // A person decided this, so it does not count: the Step starts again with all its attempts.
       return {
+        forgiven: { [t.from]: state.attempts[t.from] ?? 0 },
         feedback: { [t.from]: { output: state.outputs[t.from], errors: [], operatorComment: decision.comment ?? "" } },
         ...dropped,
         retry: t.from,
@@ -778,6 +775,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
     const to = targets(step.id);
     const route = (state: typeof State.State) => {
       if (state.limit?.step === step.id) return limitId(step.id);
+      if (state.exhausted?.step === step.id) return exhaustedId(step.id);
       if (state.retry === step.id) return step.id;
       const target = to.length === 0 ? END : to.length === 1 ? to[0] : (state.next as string);
       return approvals.some((t) => t.from === step.id && t.to === target) ? gateId(step.id, target) : target;
@@ -786,6 +784,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
     graph.addConditionalEdges(id(step.id), route, [
       step.id,
       limitId(step.id),
+      exhaustedId(step.id),
       ...(to.length ? to : [END]),
       ...gates,
     ] as never);

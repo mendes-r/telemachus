@@ -10,14 +10,10 @@ afterEach(async () => {
   ws?.cleanup();
 });
 
-const WITH_EVAL = `
-name: Judged
+const ON_OPENAI = `
+name: W
 steps:
-  - id: a
-    instruction: Do it.
-    model: { provider: ollama, name: m }
-    evals:
-      - { id: tidy, type: judge, rubric: Is it tidy?, model: { provider: openai, name: judge } }
+  - { id: a, instruction: Do it., model: { provider: openai, name: m } }
 `;
 
 async function open(yaml: string, env: Record<string, string>) {
@@ -38,23 +34,14 @@ it("shows a Workflow whose API Provider has no key as invalid, with the catalog'
   ]);
 });
 
-it("names the Eval and its own Provider when the Eval's key is missing, both on the Workflow and at startRun", async () => {
-  await open(WITH_EVAL, {});
-  const [entry] = await engine.workflows();
-  expect(entry.issues).toEqual([
-    {
-      rule: "provider-unusable",
-      step: "a",
-      message: `Eval "tidy" of Step "a" uses Provider "openai": Set OPENAI_API_KEY in the environment or the Workspace's .env file`,
-    },
-  ]);
+it("names the Step and its Provider at startRun when the key is missing", async () => {
+  await open(ON_OPENAI, {});
   const error = await engine.startRun("w", {}).catch((e) => e);
   expect(error).toMatchObject({ code: "missing-key", problems: ["OPENAI_API_KEY"] });
-  expect(error.message).toContain('Eval "tidy" of Step "a" uses openai');
-  expect(error.message).not.toContain("uses ollama");
+  expect(error.message).toContain('Step "a" uses openai');
 });
 
 it("is valid once the key is set", async () => {
-  await open(WITH_EVAL, { OPENAI_API_KEY: "k" });
+  await open(ON_OPENAI, { OPENAI_API_KEY: "k" });
   expect((await engine.workflows())[0].valid).toBe(true);
 });

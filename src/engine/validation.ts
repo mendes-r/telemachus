@@ -11,7 +11,6 @@ export type ProblemRule =
   | "unreachable-step"
   | "loop-without-exit"
   | "branch-without-next"
-  | "invalid-read"
   | "invalid-input"
   | "unknown-skill"
   | "unknown-mcp-server"
@@ -148,16 +147,6 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
           message: `Step "${step.id}" has several outgoing Transitions, so its Output must be JSON whose schema includes "next"`,
         });
     }
-    for (const r of step.reads) {
-      if (!ids.has(r))
-        add({ rule: "invalid-read", step: step.id, message: `Step "${step.id}" reads unknown step "${r}"` });
-      else if (r === step.id || !reach(r).has(step.id))
-        add({
-          rule: "invalid-read",
-          step: step.id,
-          message: `Step "${step.id}" reads "${r}", which does not run before it`,
-        });
-    }
   }
 
   const claimed = new Map<string, string>();
@@ -196,18 +185,6 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
           message: `Step "${step.id}" uses Provider "${step.model.provider}": ${stepProblem.problem}`,
           detail: stepProblem.detail,
         });
-      for (const e of step.evals) {
-        // The Step's own message already says it for the same Provider.
-        if (e.model.provider === step.model.provider) continue;
-        const problem = inventory.providerProblems?.[e.model.provider];
-        if (problem)
-          add({
-            rule: "provider-unusable",
-            step: step.id,
-            message: `Eval "${e.id}" of Step "${step.id}" uses Provider "${e.model.provider}": ${problem.problem}`,
-            detail: problem.detail,
-          });
-      }
       for (const name of [...step.skills.required, ...step.skills.available])
         if (!skills.has(name))
           add({

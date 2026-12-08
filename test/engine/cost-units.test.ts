@@ -72,7 +72,6 @@ it("reads a Run record from before cost had units, with USD only", async () => {
       status: "succeeded",
       measurements: { steps: { api: old }, total: old },
       events: [{ type: "step-measured", step: "api", measure: old }],
-      scores: {},
     }),
   );
 

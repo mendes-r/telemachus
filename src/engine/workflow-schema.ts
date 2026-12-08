@@ -38,17 +38,6 @@ export const ModelRefSchema = z.object({
   name: z.string().min(1),
 });
 
-/** A scoring declared by a Step. It runs after the Step completes and never decides routing. */
-export const EvalSchema = z.discriminatedUnion("type", [
-  z.object({
-    id: z.string().min(1),
-    type: z.literal("judge"),
-    /** What the judge model is asked to grade the Step's Output against. */
-    rubric: z.string().min(1),
-    model: ModelRefSchema,
-  }),
-]);
-
 /**
  * A Guard sits on a Transition. Output schema: the source Step's Output must validate against the schema it declares.
  * Operator approval: the Run pauses until the Operator approves the Step's Output, or rejects it with a comment.
@@ -64,7 +53,8 @@ export const TransitionSchema = z.object({
   guard: GuardSchema.optional(),
 });
 
-/** How many Turns a Step may take to produce its Output when its Workflow doesn't say. */
+/** The limits every Step gets when its Workflow doesn't say. */
+export const DEFAULT_MAX_ATTEMPTS = 3;
 export const DEFAULT_MAX_TURNS = 25;
 
 export const StepSchema = z.object({
@@ -78,16 +68,7 @@ export const StepSchema = z.object({
   instruction: z.string(),
   /** The MCP tools this Step may call; nothing else is offered. */
   mcpTools: z.array(McpToolRefSchema).default([]),
-  /** Earlier Steps' Outputs this Step explicitly asks for, by Step id. */
-  reads: z.array(z.string()).default([]),
   output: OutputSchema.default({ type: "text" }),
-  evals: z.array(EvalSchema).default([]),
-  /** How many times the Step may run before a failed Guard exhausts it. */
-  maxAttempts: z.number().int().min(1).default(3),
-  /** How many Turns the Step may take to produce its Output before the Run fails, or `unlimited`. */
-  maxTurns: z.union([z.number().int().min(1), z.literal("unlimited")]).default(DEFAULT_MAX_TURNS),
-  /** What happens when attempts run out: the Run fails, or pauses for the Operator. */
-  onExhausted: z.enum(["fail", "pause"]).default("fail"),
   model: z.object({
     provider: z.enum(PROVIDERS).default("anthropic"),
     name: z.string().min(1),
@@ -119,6 +100,10 @@ export const WorkflowSchema = z.object({
   transitions: z.array(TransitionSchema).default([]),
   /** Absent means every Step starts from its upstream Outputs alone. */
   contextBounds: z.array(ContextBoundSchema).optional(),
+  /** How many times each Step may fail its checks in a row before the Run pauses for the Operator. */
+  maxAttempts: z.number().int().min(1).default(DEFAULT_MAX_ATTEMPTS),
+  /** How many Turns each Step may take to produce its Output before the Run fails, or `unlimited`. */
+  maxTurns: z.union([z.number().int().min(1), z.literal("unlimited")]).default(DEFAULT_MAX_TURNS),
 });
 
 /** The ends of a Transition, which is how one is told apart from another. */
@@ -127,7 +112,6 @@ export type TransitionRef = { from: string; to: string };
 export type ContextBound = z.infer<typeof ContextBoundSchema>;
 export type Workflow = z.infer<typeof WorkflowSchema>;
 export type RunInputDecl = z.infer<typeof RunInputSchema>;
-export type Eval = z.infer<typeof EvalSchema>;
 export type Step = z.infer<typeof StepSchema>;
 
 /** Whether the Operator is answering Operator Questions in a Run that says nothing about it. */

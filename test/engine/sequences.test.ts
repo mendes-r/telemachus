@@ -20,7 +20,6 @@ steps:
     model: { name: m-b }
   - id: c
     instruction: Do C.
-    reads: [a]
     model: { name: m-c }
 transitions:
   - { from: a, to: b }
@@ -39,7 +38,7 @@ const all = (m: ScriptedChatModel, i = 0) => m.calls[i].messages.map((x) => Stri
 const order = (events: { type: string }[]) =>
   events.filter((e) => e.type === "step-started").map((e) => (e as unknown as { step: string }).step);
 
-it("runs Steps in Transition order; each Step sees only direct predecessors, declared reads, and only the first gets Run Inputs", async () => {
+it("runs Steps in Transition order; each Step sees only the Steps with a Transition into it, and only the first gets Run Inputs", async () => {
   const ma = new ScriptedChatModel([new AIMessage("OUT-A")]);
   const mb = new ScriptedChatModel([new AIMessage("OUT-B")]);
   const mc = new ScriptedChatModel([new AIMessage("OUT-C")]);
@@ -56,30 +55,47 @@ it("runs Steps in Transition order; each Step sees only direct predecessors, dec
   expect(all(mb)).not.toContain("tides");
   expect(all(mb)).not.toContain("OUT-B");
   expect(all(mc)).toContain("OUT-B");
-  expect(all(mc)).toContain("OUT-A");
+  expect(all(mc)).not.toContain("OUT-A");
   expect(all(mc)).not.toContain("tides");
   expect(all(mc)).toContain("Do C.");
 });
 
-it("does not hand a Step an earlier Output it did not declare", async () => {
-  const yaml = SEQUENCE.replace("    reads: [a]\n", "");
-  const ma = new ScriptedChatModel([new AIMessage("OUT-A")]);
-  const mb = new ScriptedChatModel([new AIMessage("OUT-B")]);
-  const mc = new ScriptedChatModel([new AIMessage("OUT-C")]);
-  const engine = await setup(yaml, { "m-a": ma, "m-b": mb, "m-c": mc });
-  await (
-    await engine.startRun("p", { topic: "x" })
-  ).done;
-  expect(all(mc)).toContain("OUT-B");
-  expect(all(mc)).not.toContain("OUT-A");
-});
+it("hands a Step the latest Output of every Step with a Transition into it that has run", async () => {
+  const yaml = `
+name: Loop
+steps:
+  - { id: gather, instruction: Gather., model: { name: m-a } }
+  - { id: draft, instruction: Draft., model: { name: m-b } }
+  - id: review
+    instruction: Review.
+    model: { name: m-c }
+    output: { type: json, schema: { type: object, properties: { next: { type: string } }, required: [next] } }
+  - { id: done, instruction: Finish., model: { name: m-d } }
+transitions:
+  - { from: gather, to: draft }
+  - { from: draft, to: review }
+  - { from: review, to: draft }
+  - { from: review, to: done }
+`;
+  const next = (to: string) =>
+    new AIMessage({ content: "", tool_calls: [{ name: "extract", args: { next: to }, id: to }] });
+  const ma = new ScriptedChatModel([new AIMessage("FOUND")]);
+  const mb = new ScriptedChatModel([new AIMessage("DRAFT-1"), new AIMessage("DRAFT-2")]);
+  const mc = new ScriptedChatModel([next("draft"), next("done")]);
+  const md = new ScriptedChatModel([new AIMessage("OK")]);
+  const engine = await setup(yaml, { "m-a": ma, "m-b": mb, "m-c": mc, "m-d": md });
+  const record = await (await engine.startRun("p", {})).done;
 
-it("rejects Workflows whose Transitions or reads are inconsistent", async () => {
-  const bad = SEQUENCE.replace("reads: [a]", "reads: [zzz]");
-  const engine = await setup(bad, {});
-  const wf = (await engine.workflows()).find((w) => w.id === "p");
-  expect(wf?.valid).toBe(false);
-  expect(wf?.problems?.join(" ")).toContain("zzz");
+  expect(record.status).toBe("succeeded");
+  // First visit: only gather has run. Second: gather's Output again, and review's.
+  expect(all(mb, 0)).toContain("FOUND");
+  expect(all(mb, 0)).not.toContain('Output of Step "review"');
+  expect(all(mb, 1)).toContain("FOUND");
+  expect(all(mb, 1)).toContain('Output of Step "review"');
+  expect(all(mc, 1)).toContain("DRAFT-2");
+  expect(all(mc, 1)).not.toContain("DRAFT-1");
+  expect(all(md)).not.toContain("DRAFT-2");
+  expect(all(md)).not.toContain("FOUND");
 });
 
 it("a model that tries to invoke another Step has no effect on the order", async () => {

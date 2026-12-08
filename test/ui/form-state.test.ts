@@ -1,17 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { WorkflowSchema, type Workflow } from "../../src/engine/workflow-schema.js";
 import {
-  addEval,
   addInput,
   addResource,
   addStep,
-  evalIdProblem,
   parseJsonSchemaText,
   parsePaths,
-  patchEval,
   patchInput,
   patchStep,
-  removeEval,
   removeInput,
   removeShell,
   removeSkill,
@@ -22,7 +18,6 @@ import {
   setUnlimitedTurns,
   stepIdProblem,
   toggleMcpTool,
-  toggleRead,
   toggleSkill,
 } from "../../src/ui/editor/form-state.js";
 
@@ -31,7 +26,7 @@ const wf = (): Workflow =>
     name: "W",
     steps: [
       { id: "a", instruction: "A", model: { name: "m" } },
-      { id: "b", instruction: "B", model: { name: "m" }, reads: ["a"] },
+      { id: "b", instruction: "B", model: { name: "m" } },
     ],
     transitions: [{ from: "a", to: "b" }],
     layout: { a: { x: 1, y: 2 } },
@@ -65,11 +60,11 @@ describe("Step panel state", () => {
     expect(stepA(w).files).toBeUndefined();
   });
 
-  it("toggles a Step's Turn limit to unlimited and back to the default", () => {
-    let w = setUnlimitedTurns(wf(), "a", true);
-    expect(stepA(w).maxTurns).toBe("unlimited");
-    w = setUnlimitedTurns(w, "a", false);
-    expect(stepA(w).maxTurns).toBe(25);
+  it("toggles the Workflow's Turn limit to unlimited and back to the default", () => {
+    let w = setUnlimitedTurns(wf(), true);
+    expect(w.maxTurns).toBe("unlimited");
+    w = setUnlimitedTurns(w, false);
+    expect(w.maxTurns).toBe(25);
   });
 
   it("turns Operator Questions on and off for a Step, leaving the rest of it unchanged", () => {
@@ -88,41 +83,16 @@ describe("Step panel state", () => {
     expect(parseJsonSchemaText("[1]")).toMatchObject({ ok: false });
   });
 
-  it("toggles reads by Step id and patches scalar fields", () => {
-    let w = toggleRead(wf(), "b", "a", false);
-    expect(w.steps[1]!.reads).toEqual([]);
-    w = toggleRead(w, "b", "a", true);
-    expect(w.steps[1]!.reads).toEqual(["a"]);
-    w = patchStep(w, "a", { maxAttempts: 5, onExhausted: "pause", shell: true });
-    expect(stepA(w)).toMatchObject({ maxAttempts: 5, onExhausted: "pause", shell: true });
+  it("patches scalar fields", () => {
+    const w = patchStep(wf(), "a", { shell: true });
+    expect(stepA(w)).toMatchObject({ shell: true });
   });
 
-  it("renaming a Step follows through reads, transitions and layout", () => {
+  it("renaming a Step follows through transitions and layout", () => {
     const w = renameStep(wf(), "a", "first");
     expect(w.steps[0]!.id).toBe("first");
-    expect(w.steps[1]!.reads).toEqual(["first"]);
     expect(w.transitions).toEqual([{ from: "first", to: "b" }]);
     expect(w.layout).toEqual({ first: { x: 1, y: 2 } });
-  });
-
-  it("adds, edits and removes Evals with unique ids", () => {
-    let w = addEval(wf(), "a");
-    w = addEval(w, "a");
-    const ids = stepA(w).evals.map((e) => e.id);
-    expect(new Set(ids).size).toBe(2);
-    w = patchEval(w, "a", ids[0]!, { rubric: "Is it kind?" });
-    expect(stepA(w).evals[0]).toMatchObject({ type: "judge", rubric: "Is it kind?" });
-    w = removeEval(w, "a", ids[0]!);
-    expect(stepA(w).evals.map((e) => e.id)).toEqual([ids[1]]);
-  });
-
-  it("says why an Eval id can't be applied", () => {
-    const w = addEval(addEval(wf(), "a"), "a");
-    const [a, b] = stepA(w).evals.map((e) => e.id);
-    expect(evalIdProblem(w, "a", a!, "")).toBe("An Eval id can't be empty.");
-    expect(evalIdProblem(w, "a", a!, b!)).toBe(`Another Eval on this Step is already called "${b}".`);
-    expect(evalIdProblem(w, "a", a!, a!)).toBeNull();
-    expect(evalIdProblem(w, "a", a!, "renamed")).toBeNull();
   });
 });
 
@@ -147,7 +117,7 @@ describe("addStep", () => {
   it("appends a Step that passes the schema, with the previous Step's model", () => {
     const next = addStep(wf());
     expect(next.steps.map((s) => s.id)).toEqual(["a", "b", "step-3"]);
-    expect(next.steps[2]).toMatchObject({ model: { name: "m" }, output: { type: "text" }, maxAttempts: 3 });
+    expect(next.steps[2]).toMatchObject({ model: { name: "m" }, output: { type: "text" } });
     expect(WorkflowSchema.safeParse(next).success).toBe(true);
   });
 
@@ -184,7 +154,7 @@ describe("stepIdProblem", () => {
 });
 
 describe("addResource", () => {
-  const wf = addStep({ name: "W", inputs: [], steps: [], transitions: [] });
+  const wf = addStep({ name: "W", inputs: [], steps: [], transitions: [], maxAttempts: 3, maxTurns: 25 });
 
   it("grants a dropped skill as Required, once", () => {
     const next = addResource(wf, "step-1", { kind: "skill", name: "s" });

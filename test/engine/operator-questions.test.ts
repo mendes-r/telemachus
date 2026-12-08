@@ -196,7 +196,7 @@ transitions:
   });
 
   it("changes neither the Turn limit nor attempts", async () => {
-    const yaml = ASKING.replace("questions: true,", "questions: true, maxTurns: 2,");
+    const yaml = `maxTurns: 2\n${ASKING}`;
     const { engine, id, done } = await start([ask("More Turns?"), ask("Now?"), { text: "never" }], yaml);
     await waitForQuestions(engine, id);
     await engine.answerRun(id, "Take as many Turns as you like.");
@@ -214,11 +214,11 @@ describe("answers across attempts of the same visit", () => {
   const told = (messages: string[]) => messages.join("\n");
   const JSON_GUARDED = `
 name: Guarded
+maxAttempts: 2
 steps:
   - id: a
     instruction: Ask first.
     questions: true
-    maxAttempts: 2
     model: ${model}
     output: { type: json, schema: { type: object, properties: { n: { type: number } }, required: [n] } }
   - { id: b, instruction: Next., model: ${model} }
@@ -331,34 +331,30 @@ transitions:
     expect(told(visits[1].sent[0])).not.toContain("Earlier in this Step");
   });
 
-  it("never reach later Steps or an Eval judge", async () => {
+  it("never reach later Steps", async () => {
     const yaml = `
-name: Judged
+name: Asked
 steps:
   - id: a
     instruction: Ask first.
     questions: true
     model: ${model}
-    evals: [{ id: e, type: judge, rubric: Is it good?, model: ${model} }]
   - { id: b, instruction: Next., model: ${model} }
 transitions:
   - { from: a, to: b }
 `;
-    const { engine, host, id, done } = await start(
-      [ask(), { text: "A out" }, { text: '{"score": 1, "reason": "ok"}' }, { text: "B" }],
-      yaml,
-    );
+    const { engine, host, id, done } = await start([ask(), { text: "A out" }, { text: "B" }], yaml);
     await waitForQuestions(engine, id);
     await engine.answerRun(id, "2.4.0");
     const record = await done;
     expect(record.status).toBe("succeeded");
-    expect(host.sessions).toHaveLength(3);
+    expect(host.sessions).toHaveLength(2);
     for (const later of host.sessions.slice(1)) {
       const everything = JSON.stringify([later.request.systemPrompt, later.sent]);
       expect(everything).not.toContain("2.4.0");
       expect(everything).not.toContain("Which version?");
     }
-    expect(JSON.stringify(host.sessions[2].sent)).toContain("A out");
+    expect(JSON.stringify(host.sessions[1].sent)).toContain("A out");
   });
 });
 
