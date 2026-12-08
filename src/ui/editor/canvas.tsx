@@ -51,6 +51,7 @@ type StepNodeData = {
   tools: string[];
   problems: string[];
   status?: StepStatus;
+  waitingLabel?: string;
   /** The Step may ask the Operator questions. */
   questions: boolean;
   /** The Step is waiting for the Operator's answer to a question right now. */
@@ -171,7 +172,11 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
             <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
               <path d={STATUS[data.status].icon} />
             </svg>{" "}
-            {STATUS[data.status].label}
+            {data.status !== "waiting"
+              ? STATUS[data.status].label
+              : data.asking
+                ? "Waiting for your answer"
+                : (data.waitingLabel ?? STATUS.waiting.label)}
           </div>
         )}
       </div>
@@ -316,12 +321,16 @@ export interface CanvasProps {
   selectedTransition?: string | null;
   /** The Step a Run is waiting on an Operator's answer from. */
   askingStep?: string | null;
+  /** What a Step marked `waiting` waits for, other than an answer: an approval, unless the Run says otherwise. */
+  waitingLabel?: string;
   /** Status of each Step, shown on the Step when given (a Run's graph). */
   stepStatus?: Record<string, StepStatus>;
   onChange?: (workflow: Workflow) => void;
   onSelect?: (selection: { step?: string; steps?: string[]; bound?: string; transition?: string } | null) => void;
   /** An edit changed more than was asked for, such as splitting a Context Bound. */
   onNotice?: (notes: string[]) => void;
+  /** The graph is one part of a longer page: the wheel scrolls the page, not the graph. */
+  inPage?: boolean;
 }
 
 /** The Workflow drawn as a graph. The Workflow it is given is the only state; every edit goes out through onChange. */
@@ -392,6 +401,7 @@ export function WorkflowCanvas(props: CanvasProps) {
       tools: toolLabels(s),
       problems: problems.filter((p) => p.step === s.id).map((p) => p.message),
       status: props.stepStatus?.[s.id],
+      waitingLabel: props.waitingLabel,
       questions: !!s.questions,
       asking: props.askingStep === s.id,
     },
@@ -536,6 +546,8 @@ export function WorkflowCanvas(props: CanvasProps) {
       onDrop={onDrop}
     >
       <ReactFlow
+        preventScrolling={!props.inPage}
+        zoomOnScroll={!props.inPage}
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}

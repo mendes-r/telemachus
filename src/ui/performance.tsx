@@ -139,8 +139,8 @@ function CurrentRun({ runId }: { runId: string }) {
     <div className="performance">
       <div className="perf-head">
         <strong>{run?.workflowName}</strong>
-        <span className="perf-status" data-status={model.status}>
-          {model.status}
+        <span className="perf-status run-status" data-status={model.status}>
+          {model.phase === "loading" ? "loading…" : model.status}
         </span>
       </div>
       {run && (
