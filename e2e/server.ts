@@ -24,8 +24,8 @@ Write short sentences.
   ".telemachus/workflows/bounded.yaml": `
 name: Bounded
 steps:
-  - { id: plan, instruction: Plan., model: { name: m } }
-  - { id: build, instruction: Build., model: { name: m } }
+  - { id: plan, instruction: Plan., model: { name: m-bounded } }
+  - { id: build, instruction: Build., model: { name: m-bounded } }
 transitions:
   - { from: plan, to: build }
 contextBounds:
@@ -86,6 +86,7 @@ steps:
 writeFileSync(join(tmpdir(), "telemachus-e2e-workspace.txt"), ws.dir);
 
 const model = new ScriptedChatModel([new AIMessage("Draft v1"), new AIMessage("published")]);
+const bounded = new ScriptedChatModel([new AIMessage("The plan."), new AIMessage("The build.")]);
 const stuck = new ScriptedChatModel([
   new AIMessageChunk({ content: "", tool_calls: [{ name: "extract", args: { title: 42 }, id: "t" }] }),
 ]);
@@ -165,7 +166,8 @@ const engine = await openEngine({
   workspaceDir: ws.dir,
   env: { ANTHROPIC_API_KEY: "k", AZURE_OPENAI_API_KEY: "k" },
   chatModelFactory: (spec) =>
-    ({ "m-stuck": stuck, "fake-haiku": guideModel, "fake-claude": slowGuide })[spec.model] ?? model,
+    ({ "m-stuck": stuck, "m-bounded": bounded, "fake-haiku": guideModel, "fake-claude": slowGuide })[spec.model] ??
+    model,
 });
 const app = createApp(engine);
 const root = join(process.cwd(), "dist", "ui");

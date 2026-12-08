@@ -193,3 +193,85 @@ contextBounds:
   expect(measures.find((e) => e.step === "a")!.measure.turns).toBe(3);
   expect(measures.find((e) => e.step === "b")!.measure.turns).toBe(1);
 });
+
+const withUsage = (text: string, input: number, output: number) =>
+  new AIMessage({
+    content: text,
+    usage_metadata: { input_tokens: input, output_tokens: output, total_tokens: input + output },
+  });
+type Measured = {
+  step: string;
+  measure: { inputTokens: number; inheritedInputTokens: number; ownInputTokens: number };
+};
+const measuredOf = (record: { events: unknown[] }) =>
+  record.events.filter((e) => (e as { type: string }).type === "step-measured") as Measured[];
+
+it("splits a Step's input tokens into those it inherited from its bound and its own", async () => {
+  const ma = new ScriptedChatModel([withUsage("A-OUT", 100, 50)]);
+  const mb = new ScriptedChatModel([withUsage("B-OUT", 400, 20)]);
+  const yaml = TWO.replace(`    model: { name: m-a }${JSON_OUT}`, "    model: { name: m-a }");
+  const engine = await open(yaml, { "m-a": ma, "m-b": mb });
+  const record = await (await engine.startRun("w", {})).done;
+  const [a, b] = ["a", "b"].map((id) => measuredOf(record).find((e) => e.step === id)!.measure);
+  // A started a fresh context: everything it was sent is its own.
+  expect(a).toMatchObject({ inputTokens: 100, inheritedInputTokens: 0, ownInputTokens: 100 });
+  // B was sent A's whole context (100 in + 50 out) again, and 250 more of its own.
+  expect(b).toMatchObject({ inputTokens: 400, inheritedInputTokens: 150, ownInputTokens: 250 });
+  expect(record.measurements.total).toMatchObject({ inheritedInputTokens: 150, ownInputTokens: 350 });
+});
+
+it("a Workflow without a bound measures no inherited tokens", async () => {
+  const ma = new ScriptedChatModel([withUsage("A-OUT", 100, 50)]);
+  const mb = new ScriptedChatModel([withUsage("B-OUT", 400, 20)]);
+  const engine = await open(TWO.replace(/contextBounds:[\s\S]*$/, "").replace(JSON_OUT, ""), { "m-a": ma, "m-b": mb });
+  const record = await (await engine.startRun("w", {})).done;
+  expect(record.measurements.total).toMatchObject({ inheritedInputTokens: 0, ownInputTokens: 500 });
+});
+
+it("an Eval's judge is sent only the Step's own instruction and Output, never the inherited context", async () => {
+  const yaml = TWO.replace(
+    "    model: { name: m-b }\n",
+    "    model: { name: m-b }\n    evals:\n      - { id: q, type: judge, rubric: Good?, model: { name: judge } }\n",
+  ).replace(JSON_OUT, "");
+  const ma = new ScriptedChatModel([new AIMessage("A-SECRET-OUT")]);
+  const mb = new ScriptedChatModel([new AIMessage("B-OUT")]);
+  const judge = new ScriptedChatModel([new AIMessage('{"score": 1, "reason": "ok"}')]);
+  const engine = await open(yaml, { "m-a": ma, "m-b": mb, judge });
+  const record = await (await engine.startRun("w", {})).done;
+  expect(record.scores.b).toMatchObject([{ id: "q", score: 1 }]);
+  const seen = joined(judge);
+  expect(seen).toContain("Build it.");
+  expect(seen).toContain("B-OUT");
+  expect(seen).not.toContain("A-SECRET-OUT");
+  expect(seen).not.toContain("Plan it.");
+});
+
+it("a Step that inherited a context says whose context it continues, and a Step that started fresh says nothing", async () => {
+  const ma = new ScriptedChatModel([new AIMessage("A-OUT")]);
+  const mb = new ScriptedChatModel([new AIMessage("B-OUT")]);
+  const engine = await open(TWO.replace(JSON_OUT, ""), { "m-a": ma, "m-b": mb });
+  const record = await (await engine.startRun("w", {})).done;
+  const started = record.events.filter((e) => e.type === "step-started") as { step: string; continues?: string }[];
+  expect(started).toEqual([
+    { type: "step-started", step: "a" },
+    { type: "step-started", step: "b", continues: "a" },
+  ]);
+});
+
+it("Performance compares a Workflow Version with a bound to one without it, by inherited and own input tokens", async () => {
+  const run = async (yaml: string) => {
+    const ma = new ScriptedChatModel([withUsage("A-OUT", 100, 50)]);
+    const mb = new ScriptedChatModel([withUsage("B-OUT", 400, 20)]);
+    const engine = await open(yaml.replace(JSON_OUT, ""), { "m-a": ma, "m-b": mb });
+    await (
+      await engine.startRun("w", {})
+    ).done;
+    return (await engine.performance()).runs[0]!;
+  };
+  const withBound = await run(TWO);
+  ws.cleanup();
+  const without = await run(TWO.replace(/contextBounds:[\s\S]*$/, ""));
+  expect(withBound.steps.b).toMatchObject({ inheritedInputTokens: 150, ownInputTokens: 250 });
+  expect(withBound.total).toMatchObject({ inheritedInputTokens: 150, ownInputTokens: 350 });
+  expect(without.total).toMatchObject({ inheritedInputTokens: 0, ownInputTokens: 500 });
+});

@@ -11,10 +11,10 @@ See the spec (`../spec.md`).
 
 **Blocked by:** 01 (Tracer bullet)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The Run graph shows the dashed box around a bound's Steps. Covered by a Playwright test.
-- [ ] The Run panel shows "Continues the context of Step <id>" and doesn't repeat the inherited transcript.
-- [ ] The Run record holds inherited and own input tokens per Step, and Performance aggregates them.
-- [ ] Through the engine: an Eval's judge receives only the Step's own part and Output.
-- [ ] `npm run check` and `npm run test:e2e` pass.
+- [x] The Run graph shows the dashed box around a bound's Steps. Covered by a Playwright test.
+- [x] The Run panel shows "Continues the context of Step <id>" and doesn't repeat the inherited transcript.
+- [x] The Run record holds inherited and own input tokens per Step, and Performance aggregates them.
+- [x] Through the engine: an Eval's judge receives only the Step's own part and Output.
+- [x] `npm run check` and `npm run test:e2e` pass.

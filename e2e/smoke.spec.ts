@@ -379,6 +379,31 @@ test("a Context Bound is drawn as a named dashed box around its Steps and follow
   expect(after.height).toBeGreaterThan(before.height + 100);
 });
 
+test("a Run draws the Context Bound's box on its graph, and the Run panel says which context a Step continues", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Bounded");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await startRun(page, "Bounded");
+
+  const runView = page.getByRole("region", { name: "Run view" });
+  await expect(runView.locator("strong").first()).toHaveText("succeeded");
+  const bound = runView.getByTestId("context-bound-shared");
+  await expect(bound).toBeVisible();
+  await expect(bound).toContainText("Shared plan");
+  await expect(bound).toHaveCSS("border-top-style", "dashed");
+
+  const feed = page.getByRole("complementary", { name: "Run panel" });
+  await feed.getByRole("button", { name: "build" }).click();
+  await expect(feed.getByText("Continues the context of Step plan")).toBeVisible();
+  await expect(feed.getByText("The build.")).toBeVisible();
+  // Each section shows its own part only: the plan is not repeated under the Step that continues it.
+  await expect(feed.getByText("The plan.")).toHaveCount(0);
+  await feed.getByRole("button", { name: "plan" }).click();
+  await expect(feed.getByText("Continues the context of Step")).toHaveCount(1);
+});
+
 test("Run mode fills the screen with the open Workflow, with Steps where Builder mode left them", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("New Workflow name").fill("Moved");
