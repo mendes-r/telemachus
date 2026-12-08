@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Inventory } from "../../engine/index.js";
 import { workflowWarnings } from "../../engine/validation.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
+import { ShareContext, StepContext } from "./bound-panels.js";
 import * as form from "./form-state.js";
 import { ModelFields } from "./model-fields.js";
 import { mcpToolOptions, skillOptions } from "./pickers.js";
@@ -68,7 +69,8 @@ export function StepPanel({
   stepId,
   onChange,
   onRenamed,
-}: Props & { stepId: string; onRenamed: (id: string) => void }) {
+  onNotice,
+}: Props & { stepId: string; onRenamed: (id: string) => void; onNotice?: (notes: string[]) => void }) {
   const step = workflow.steps.find((s) => s.id === stepId);
   // What is typed in a field belongs to the Step it was typed for. Not keyed by Step: a rename moves the selection to
   // the new id, and remounting then would drop focus from the field being typed in.
@@ -380,6 +382,8 @@ export function StepPanel({
         })}
         <button onClick={() => onChange(form.addEval(workflow, step.id))}>Add Eval</button>
       </fieldset>
+      <StepContext workflow={workflow} stepId={step.id} onChange={onChange} onNotice={onNotice} />
+      <ShareContext workflow={workflow} steps={[step.id]} onChange={onChange} />
     </fieldset>
   );
 }

@@ -20,6 +20,8 @@ export interface FeedSection {
   /** Open unless the Operator says otherwise: a visit is closed once it has its Output. */
   open: boolean;
   items: FeedItem[];
+  /** The Step whose Context Bound context this visit continues: its own part is all the section shows. */
+  continues?: string;
   /** What the model is reasoning right now; empty as soon as it does anything else. */
   reasoning: string;
 }
@@ -48,6 +50,7 @@ export function runFeed(model: RunModel): FeedSection[] {
         open: visit.state !== "done",
         items: [],
         reasoning: "",
+        ...(e.continues ? { continues: e.continues } : {}),
       };
       sections.push(section);
       current.set(e.step, section);

@@ -65,6 +65,8 @@ export interface TurnsResult {
   /** Raw usage: callers get cost from the Provider catalog. */
   usage: Required<HostUsage>;
   turns: number;
+  /** How big the conversation was after the last model call: what that call was sent and what it said back. */
+  contextTokens: number;
   /** What the session added to the conversation, when the host can say; see `HostSession.transcript`. */
   transcript?: TranscriptMessage[];
   /** The host's name for the session it kept, when `keep` was asked and the unit has its Output. */
@@ -91,6 +93,7 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
   const ender = req.tools.find((t) => t.endsStep);
   const usage: Required<HostUsage> = { inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, credits: 0 };
   let turns = 0;
+  let contextTokens = 0;
   let ended: string | undefined;
   /** The host asked for a Turn past the limit. */
   let exhausted = false;
@@ -190,6 +193,7 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
     usage(spent) {
       usage.estimatedCostUsd += spent.estimatedCostUsd ?? 0;
       usage.credits += spent.credits ?? 0;
+      if (spent.inputTokens > 0) contextTokens = spent.inputTokens + spent.outputTokens;
       for (const total of [usage, chat?.usage]) {
         if (!total) continue;
         total.inputTokens += spent.inputTokens;
@@ -256,11 +260,12 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
     await discard(resuming);
     resuming = undefined;
   }
-  if (limited) return { usage, turns, limit: limited };
+  if (limited) return { usage, turns, contextTokens, limit: limited };
   return {
     ...(output !== undefined ? { output } : {}),
     usage,
     turns,
+    contextTokens,
     ...(transcript ? { transcript } : {}),
     ...(sessionHandle ? { sessionHandle } : {}),
   };

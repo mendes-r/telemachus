@@ -26,6 +26,7 @@ Names in bold below are labels as they are on screen. A part in braces, as in `{
 - Each Step is a box showing its skills, its model and its tools. Drag a box to move it. Where it sits is saved with the Workflow and has no effect on Runs.
 - To join two Steps with a Transition, drag from the dot on one Step's right side to the dot on another Step's left side.
 - Click a Step or a Transition to open its settings in **Details**. Click empty canvas to select nothing.
+- To select more than one Step, hold Shift or Command (Ctrl on Windows) while clicking, or drag a box with Shift held. **Details** then lists them, and lets them share a context (see "Context Bounds").
 - To remove the selected Step or Transition, press Delete or Backspace. Removing a Step removes its Transitions too.
 - The buttons in the canvas's corner are **Zoom In**, **Zoom Out** and **Fit View**.
 
@@ -83,6 +84,17 @@ Click a Transition; its settings are in **Details**. It may carry one Guard, a c
 
 To change which Steps a Transition joins, remove it and drag a new one.
 
+## Context Bounds
+
+A Context Bound is a set of connected Steps that share one model context. Builder mode draws a dashed box around its Steps and moves it with them.
+
+- To make one, select two or more Steps joined by Transitions (see "The canvas") and choose **Share context** in **Details**. It is disabled, with the reason beside it, when fewer than two Steps are selected, when the selected Steps are not joined by Transitions between them, or when one is already in a bound. A Step can be in only one bound.
+- Click the dashed box to select the bound. **Details** then shows its **Bound name**, which is optional and shown on the box, and **Delete Context Bound**. Deleting a bound leaves its Steps and Transitions as they are.
+- A Step's own settings show its bound under Context. **Remove from Context Bound** takes just that Step out. A bound left with one Step is removed.
+- Removing a Step or a Transition can leave a bound's Steps no longer joined. The bound is then split into its joined pieces, a piece left with one Step is removed, and a message at the bottom says what changed.
+- All Steps of a bound must use the same Provider, or the Workflow has a problem. A Step whose model differs from that of the Step before it in the bound shows a warning on its box and in its settings, because it re-reads the whole context.
+- A Transition into a bound from a Step outside it is labelled "Starts a fresh context": the Step it enters inherits nothing.
+
 ## Workflow settings
 
 Click empty canvas, then open **Details**.
@@ -96,7 +108,6 @@ The editor has no control for these. Edit `.telemachus/workflows/<name>.yaml` in
 
 - Which Step is first. A Run starts at the first Step in the file's `steps` list, so move that Step to the top of the list. New Steps are added at the end.
 - The file's name.
-- A Context Bound: Steps that share one model context. Add `contextBounds` to the file, a list of `{ id, name, steps }` where `name` is optional and `steps` lists the ids of two or more Steps. The Steps of a bound must be joined by Transitions between them, and a Step can be in only one bound. Builder mode draws a dashed box, labelled with the name, around the Steps of each bound and moves it with them; the box is only shown, not edited. All Steps of a bound must use the same Provider, or the Workflow has a problem. A Step whose model differs from that of the Step before it in the bound shows a warning on its box and in its settings, because it re-reads the whole context. A Workflow without `contextBounds` runs as before.
 
 Everything else a Workflow declares has a control above. When the editor saves a changed Workflow it rewrites the file, so comments in it are lost.
 
@@ -104,7 +115,7 @@ Everything else a Workflow declares has a control above. When the editor saves a
 
 - Make a Step for each piece of work you want to check, measure or give different tools or a different model. Its **Instruction** should say what to produce.
 - A Step doesn't see the whole Run. It has the Workspace's AGENTS.md, its own instruction and skills, the Output of the Step before it, any Outputs it reads by name and, for the first Step, the Run Inputs. A Step in a Context Bound also remembers what the earlier Steps of its bound did. Ask for what changes between Runs as Run Inputs.
-- Steps that must build on each other's work, such as plan, then implement, then check, can share a Context Bound (see "Only in the YAML file"). Each Step still has its own instruction, tools, Output and Guards, but a Step in the bound continues from everything the earlier Steps of it read, did and said, instead of only their Outputs, so it needn't read the same files again. It is given only its own tools, and the Outputs of Steps inside the bound are not sent again. Entering the bound from outside starts a fresh context. It works on every Provider, but every Step of one bound must use the same one; changing the model within it is allowed and warned about. On Claude Code and Copilot, a Step with the same model as the Step before it continues that Step's session rather than reading the context again. Operator Answers given in the bound reach its later Steps, so keep a Step that asks for something sensitive outside it.
+- Steps that must build on each other's work, such as plan, then implement, then check, can share a Context Bound (see "Context Bounds"). Each Step still has its own instruction, tools, Output and Guards, but a Step in the bound continues from everything the earlier Steps of it read, did and said, instead of only their Outputs, so it needn't read the same files again. It is given only its own tools, and the Outputs of Steps inside the bound are not sent again. Entering the bound from outside starts a fresh context. It works on every Provider, but every Step of one bound must use the same one; changing the model within it is allowed and warned about. On Claude Code and Copilot, a Step with the same model as the Step before it continues that Step's session rather than reading the context again. Operator Answers given in the bound reach its later Steps, so keep a Step that asks for something sensitive outside it.
 - A Step with no Transition leaving it ends the Run. With one, the Run moves on to it.
 - To branch, draw several Transitions from one Step. Exactly one is taken. Set that Step's **Output type** to **JSON schema** with a property called `next`, and say in its **Instruction** when to choose which Step. The value of `next` is the id of the chosen Step.
 - To loop, draw a Transition back to an earlier Step, usually as one branch. Some path out of the loop must reach a Step that ends the Run.

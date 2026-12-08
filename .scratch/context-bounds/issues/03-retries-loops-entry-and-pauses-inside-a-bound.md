@@ -12,12 +12,12 @@ See the spec (`../spec.md`) and ADR 0010.
 
 **Blocked by:** 01 (Tracer bullet)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Through the engine with scripted chat models: a retry after a failed Guard and one after a rejection don't contain the failed attempt, and do contain the feedback.
-- [ ] A loop inside a bound continues the context. A loop to a Step outside any bound still starts fresh.
-- [ ] A Transition from outside into the middle of a bound starts a fresh context there, and later Steps continue that one.
-- [ ] A branch inside a bound continues the context on the path taken.
-- [ ] A Run paused at an approval or a subscription limit and then resumed keeps the context. So does a Run resumed after the engine is reopened.
-- [ ] Deleting a Run deletes its transcript.
-- [ ] `npm run check` passes.
+- [x] Through the engine with scripted chat models: a retry after a failed Guard and one after a rejection don't contain the failed attempt, and do contain the feedback.
+- [x] A loop inside a bound continues the context. A loop to a Step outside any bound still starts fresh.
+- [x] A Transition from outside into the middle of a bound starts a fresh context there, and later Steps continue that one.
+- [x] A branch inside a bound continues the context on the path taken.
+- [x] A Run paused at an approval or a subscription limit and then resumed keeps the context. So does a Run resumed after the engine is reopened.
+- [x] Deleting a Run deletes its transcript.
+- [x] `npm run check` passes.

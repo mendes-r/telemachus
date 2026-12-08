@@ -5,6 +5,7 @@ import {
   type SessionRequest,
   type ToolResult,
 } from "../../src/engine/index.js";
+import type { HostSession, TranscriptMessage } from "../../src/engine/host.js";
 
 /** One scripted Turn: what the model says and which of Telemachus's tools it calls, or the subscription limit. */
 export interface FakeTurn {
@@ -39,12 +40,15 @@ export class FakeHost implements HostAdapter {
 
   constructor(public script: FakeTurn[]) {}
 
-  async startSession(request: SessionRequest) {
+  async startSession(request: SessionRequest): Promise<HostSession> {
     const session: FakeSession = { request, sent: [], results: [], closed: false };
     this.sessions.push(session);
+    const said: TranscriptMessage[] = [];
     return {
+      transcript: () => said,
       send: async (messages: string[]) => {
         session.sent.push(messages);
+        said.push(...messages.map((text) => ({ role: "user" as const, text })));
         for (;;) {
           if (!request.turnStarted()) return "";
           const turn = this.script.shift();
@@ -52,6 +56,7 @@ export class FakeHost implements HostAdapter {
           this.turns++;
           if (turn.reasoning) request.reasoning(turn.reasoning);
           if (turn.text) request.text(turn.text);
+          if (turn.text) said.push({ role: "assistant", text: turn.text });
           if (turn.usage) request.usage(turn.usage);
           request.replyEnded();
           if (turn.limit) throw new LimitReachedError(turn.limit.reason, turn.limit.resetsAt);
