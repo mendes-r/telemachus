@@ -47,6 +47,19 @@ describe("runFeed", () => {
     ]);
   });
 
+  it("carries a Step's Output only when the last reply does not already show it", () => {
+    const [same, other] = feed([
+      started("a"),
+      says("a", "out\n"),
+      output("a"),
+      started("b"),
+      says("b", "B"),
+      output("b"),
+    ]);
+    expect(same!.output).toBeUndefined();
+    expect(other!.output).toBe("out");
+  });
+
   it("keeps a failed or cancelled Step open", () => {
     const [section] = feed([started("a"), { type: "run-finished", status: "cancelled" }]);
     expect(section.open).toBe(true);

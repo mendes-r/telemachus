@@ -56,19 +56,23 @@ A skill a **Step** loads into context before it begins.
 A skill a **Step** may load on demand. Skills the **Step** doesn't declare can't be loaded at all.
 
 **Transition**:
-A directed edge between two **Steps**, and the only way a **Run** can move from one to the other. It may carry a **Guard**.
+A directed edge between two **Steps**, and the only way a **Run** can move from one to the other. Out of a branching **Step** it names the deciding values that take it. It may carry a **Guard**.
 _Avoid_: Edge, link, connection
 
 **Output**:
-What a **Step** declares it hands on when it finishes. Only the **Steps** that a **Transition** leads to can read it.
+What a **Step** hands on when it finishes: free text, or the **Output Fields** it declares. Only the **Steps** that a **Transition** leads to can read it.
 _Avoid_: Result, answer, artifact
+
+**Output Field**:
+One named value a **Step** declares its **Output** holds: a text, a number, a yes/no, a choice among options, or a list. A declared field is always checked. When several **Transitions** leave a **Step**, one required choice or yes/no field decides which is taken: the **Designer** says which values take which **Transition**.
+_Avoid_: Schema, property, parameter, variable
 
 **Context Bound**:
 A connected set of two or more **Steps** of a **Workflow** that share one model context: each **Step** in it continues from everything the earlier **Steps** in it read, did and were told. A **Step** belongs to at most one, and what it may do is still set by its own declaration: the bound decides only what it remembers.
 _Avoid_: Session, thread, conversation, memory, group
 
 **Guard**:
-An optional, checkable fact that must be true before a **Transition** can be taken, such as an **Output** matching its schema or an **Operator** approving it. A model claiming that it is done is never a **Guard**.
+An optional fact that must be true before a **Transition** can be taken: an **Operator** approving the **Output**. It does not decide which **Transition** is taken. A model claiming that it is done is never a **Guard**.
 _Avoid_: Condition, rule, check
 
 **Operator Question**:

@@ -18,10 +18,11 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/style.css";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { decidingField, transitionsFrom } from "../../engine/output-fields.js";
 import { workflowWarnings, type WorkflowProblem } from "../../engine/validation.js";
 import type { TransitionRef, Workflow } from "../../engine/workflow-schema.js";
-import { ProblemsPopup } from "../problems-popup.js";
+import { BoundWarnings } from "./bound-warnings.js";
 import { DRAG_TYPE, endDrag, readDropped } from "./drag.js";
 import { deleteBound, deleteSteps, deleteTransitions, startsFreshContext } from "./context-bounds.js";
 import { addResource, addStep, type SkillKind } from "./form-state.js";
@@ -210,26 +211,6 @@ const boundNodeId = (boundId: string) => `${BOUND_PREFIX}${boundId}`;
 const boundIdOf = (nodeId: string) => (nodeId.startsWith(BOUND_PREFIX) ? nodeId.slice(BOUND_PREFIX.length) : undefined);
 const BOUND_PADDING = 24;
 const BOUND_LABEL_ROOM = 28;
-/** Kept between a bound's warnings and the Steps below them, enough for a Step's question tag. */
-const WARNING_GAP = 16;
-
-/** Reports the height its content is drawn at, in canvas units. */
-function Measured({ onHeight, children }: { onHeight: (height: number) => void; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const report = useRef(onHeight);
-  useLayoutEffect(() => {
-    report.current = onHeight;
-  });
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => report.current(el.offsetHeight));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  return <div ref={ref}>{children}</div>;
-}
-
 type RoutedEdgeData = { points: Point[]; lines: string[]; invalid: boolean };
 
 /** Corners are drawn soft, as n8n draws its connections. */
@@ -309,6 +290,13 @@ export const withLayout = (wf: Workflow, layout: Workflow["layout"]): Workflow =
 
 export const edgeId = (from: string, to: string) => `${from}->${to}`;
 
+/** On a Transition out of a branching Step: the value that takes it. */
+function routeLabel(wf: Workflow, t: Workflow["transitions"][number]): string {
+  const source = wf.steps.find((s) => s.id === t.from);
+  const field = source && transitionsFrom(wf, t.from).length > 1 ? decidingField(source) : undefined;
+  return field ? `${field.name}: ${t.when?.join(", ") || "no value yet"}` : "";
+}
+
 export interface CanvasProps {
   workflow: Workflow;
   problems?: WorkflowProblem[];
@@ -329,8 +317,6 @@ export interface CanvasProps {
   onSelect?: (selection: { step?: string; steps?: string[]; bound?: string; transition?: string } | null) => void;
   /** An edit changed more than was asked for, such as splitting a Context Bound. */
   onNotice?: (notes: string[]) => void;
-  /** The graph is one part of a longer page: the wheel scrolls the page, not the graph. */
-  inPage?: boolean;
 }
 
 /** The Workflow drawn as a graph. The Workflow it is given is the only state; every edit goes out through onChange. */
@@ -357,15 +343,13 @@ export function WorkflowCanvas(props: CanvasProps) {
   // Each Context Bound is a box derived from where its Steps are drawn now; nothing of it is stored.
   const warnings = readOnly ? [] : workflowWarnings(workflow);
   const warningsOf = (steps: string[]) => warnings.filter((w) => steps.includes(w.step));
-  const [warningHeights, setWarningHeights] = useState<Record<string, number>>({});
   const boundNodes: Node<BoundNodeData>[] = (workflow.contextBounds ?? []).flatMap((b) => {
     const rects = b.steps
       .filter((id) => positions[id])
       .map((id) => ({ ...positions[id]!, ...(sizes[id] ?? UNMEASURED) }));
     if (rects.length === 0) return [];
     const left = Math.min(...rects.map((r) => r.x)) - BOUND_PADDING;
-    const warned = warningsOf(b.steps).length > 0 ? (warningHeights[b.id] ?? 0) + WARNING_GAP : 0;
-    const top = Math.min(...rects.map((r) => r.y)) - Math.max(BOUND_PADDING + BOUND_LABEL_ROOM, warned);
+    const top = Math.min(...rects.map((r) => r.y)) - BOUND_PADDING - BOUND_LABEL_ROOM;
     const right = Math.max(...rects.map((r) => r.x + r.width)) + BOUND_PADDING;
     const bottom = Math.max(...rects.map((r) => r.y + r.height)) + BOUND_PADDING;
     return [
@@ -432,8 +416,8 @@ export function WorkflowCanvas(props: CanvasProps) {
     const issues = problems.filter((p) => p.transition?.from === t.from && p.transition.to === t.to);
     const lines = [
       startsFreshContext(workflow, t) ? "Starts a fresh context" : "",
-      t.guard ? `Guard: ${t.guard.type === "operator-approval" ? "Operator approval" : "Output schema"}` : "",
-      ...issues.map((i) => i.message),
+      routeLabel(workflow, t),
+      t.guard ? "Needs approval" : "",
     ].filter(Boolean);
     return {
       id,
@@ -546,8 +530,6 @@ export function WorkflowCanvas(props: CanvasProps) {
       onDrop={onDrop}
     >
       <ReactFlow
-        preventScrolling={!props.inPage}
-        zoomOnScroll={!props.inPage}
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
@@ -569,30 +551,21 @@ export function WorkflowCanvas(props: CanvasProps) {
         fitViewOptions={{ maxZoom: 1 }}
       >
         <Background />
-        {/* Drawn over the Steps, from the top right corner of each bound's box: the box itself is behind them. */}
+        {/* Drawn over the Steps, in the top right corner of each bound's box: the box itself is behind them. */}
         <ViewportPortal>
           {(workflow.contextBounds ?? []).map((b) => {
             const node = boundNodes.find((n) => n.id === boundNodeId(b.id));
             const own = warningsOf(b.steps);
             if (!node || own.length === 0) return null;
             return (
-              <div
+              <BoundWarnings
                 key={b.id}
-                className="bound-warnings nodrag nopan"
-                data-testid={`bound-warnings-${b.id}`}
-                style={{
-                  transform: `translate(${node.position.x + node.width!}px, ${node.position.y}px) translateX(-100%)`,
-                }}
-              >
-                <Measured onHeight={(height) => setWarningHeights((all) => ({ ...all, [b.id]: height }))}>
-                  <ProblemsPopup
-                    kind="warning"
-                    heading="the context is re-read"
-                    problems={own}
-                    onSelectStep={onSelect && ((step) => onSelect({ step }))}
-                  />
-                </Measured>
-              </div>
+                boundId={b.id}
+                x={node.position.x + node.width!}
+                y={node.position.y}
+                warnings={own}
+                onSelectStep={onSelect && ((step) => onSelect({ step }))}
+              />
             );
           })}
         </ViewportPortal>

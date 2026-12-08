@@ -4,7 +4,6 @@ import {
   addInput,
   addResource,
   addStep,
-  parseJsonSchemaText,
   parsePaths,
   patchInput,
   patchStep,
@@ -77,12 +76,6 @@ describe("Step panel state", () => {
     expect("questions" in stepA(w)).toBe(false);
   });
 
-  it("parses a JSON schema text, reporting invalid JSON", () => {
-    expect(parseJsonSchemaText('{"type":"object"}')).toEqual({ ok: true, schema: { type: "object" } });
-    expect(parseJsonSchemaText("{nope")).toMatchObject({ ok: false });
-    expect(parseJsonSchemaText("[1]")).toMatchObject({ ok: false });
-  });
-
   it("patches scalar fields", () => {
     const w = patchStep(wf(), "a", { shell: true });
     expect(stepA(w)).toMatchObject({ shell: true });
@@ -117,7 +110,7 @@ describe("addStep", () => {
   it("appends a Step that passes the schema, with the previous Step's model", () => {
     const next = addStep(wf());
     expect(next.steps.map((s) => s.id)).toEqual(["a", "b", "step-3"]);
-    expect(next.steps[2]).toMatchObject({ model: { name: "m" }, output: { type: "text" } });
+    expect(next.steps[2]).toMatchObject({ model: { name: "m" }, output: { fields: [] } });
     expect(WorkflowSchema.safeParse(next).success).toBe(true);
   });
 

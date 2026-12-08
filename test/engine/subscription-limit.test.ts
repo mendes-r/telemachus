@@ -114,7 +114,7 @@ transitions:
     const { engine, host, id } = await start([submit("x"), { limit }, submit(1), { text: "ok" }], yaml);
     const record = await (await engine.resumeRun(id)).done;
     expect(record.status).toBe("succeeded");
-    expect(host.sessions[2].sent[0].join()).toContain("failed validation");
+    expect(host.sessions[2].sent[0].join()).toContain("did not match");
     expect(record.measurements.steps.a.attempts).toBe(2);
   });
 

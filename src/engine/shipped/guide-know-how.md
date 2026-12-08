@@ -11,7 +11,7 @@ Names in bold below are labels as they are on screen. A part in braces, as in `{
 - At the top left are the open Workflow's name and two icon buttons, **Save** and **Delete Workflow**. Ctrl+S (Cmd+S on a Mac) saves too. Nothing is saved until you do.
 - **Delete Workflow** asks first: **Delete** removes the Workflow's file, **Cancel** keeps it.
 - If the file changes on disk while you have unsaved edits, **Reload from file** appears. It takes the file's content and drops your edits; saving instead overwrites the file. With no unsaved edits the change is loaded by itself.
-- A Workflow with problems is saved but can't run. They are listed at the top right of the canvas; **Hide** folds the list and **Show** unfolds it. Click a Step's name there to open that Step. The list is checked when the Workflow is opened or saved, so save to see whether a fix worked.
+- A Workflow with problems is saved but can't run. A red warning sign at the top right of the canvas counts them; click it to list them, and again to close the list. Click a Step's name there to open that Step. The list is checked when the Workflow is opened or saved, so save to see whether a fix worked.
 - The switch between **Builder** and **Run** changes mode. Run mode is where Runs are started, watched and reviewed. It can't be opened without a Workflow that is open and free of problems. A Run uses the saved file, so save first.
 
 ## The Workflows band
@@ -54,7 +54,8 @@ Click a Step; its settings are in **Details**.
 - **Tools** lists its tools, also added by dragging. The × removes one: **Remove tool {server}: {tool}**, **Remove tool Files** or **Remove tool Shell**.
 - **Operator Questions**: press it to let the Step ask the Operator and wait for the answer; press again to stop that. Each answer costs a Turn.
 - **File path patterns (one per line)**: shown when the Step has a files tool. It limits which files those tools reach, as globs from the top of the Run's worktree; `**` is everything. It does not limit the shell tool.
-- **Output**: what the Step hands on. **Output type** is **text** or **JSON schema**; with the second, write the schema in the **JSON schema** box. Text that isn't valid JSON is not applied.
+- **Output**: what the Step hands on. With no fields it is free text. **Add field** declares a value the Step must give; a declared field is always checked. Click a field's line to open it: **Name** (letters, digits, `_` and `-`, not starting with a digit or `-`), **Type** (**Text**, **Number**, **Yes/no**, **Choice** or **List**), **What goes here** (told to the model) and **Required**. A **Choice** has options, added with **Add option**. For a **List**, **Items are** **Text** or **Fields**; with **Fields**, **Add item field** declares what each item holds, one level only. **Move up**, **Move down** and **Remove field** change the list.
+- **Next Step**: shown when two or more Transitions leave the Step. **Decided by** picks a required **Choice** or **Yes/no** field, and the list under it says which Step each value leads to. Every value leads to exactly one Step; several values may lead to the same one. With no field that can decide, **Create decision field** adds one with an option per Step.
 
 ## Skill settings
 
@@ -72,10 +73,11 @@ Click a skill in the Inventory; it opens in **Details** for editing, separate fr
 
 ## Transition settings
 
-Click a Transition; its settings are in **Details**. It may carry one Guard, a checked fact that must be true before the Run takes it. Ticking one Guard unticks the other.
+Click a Transition; its settings are in **Details**.
 
-- **Guard: Output must match its schema**: the Step it comes from needs **Output type** set to **JSON schema**.
-- **Guard: Operator approval**: the Run waits for the Operator to approve the Step's Output.
+- **Taken when**: if it is the only Transition out of its Step, it is always taken. Otherwise tick the values of the deciding field that take it; ticking a value moves it from any other Transition. On the canvas each branch is labelled with its values.
+- **Before it is taken**: tick **Operator approval** to have the Run wait for the Operator to approve the Step's Output. It is the only Guard, and it is asked only when this Transition is the one taken. The canvas labels it "Needs approval".
+- **Hands on**: the Output fields the Step it leads to receives.
 
 To change which Steps a Transition joins, remove it and drag a new one.
 
@@ -86,9 +88,9 @@ A Context Bound is a set of connected Steps that share one model context. Builde
 - To make one, select two or more Steps joined by Transitions (see "The canvas") and choose **Share context** in **Details**. It is shown once more than one Step is selected, and is disabled, with the reason beside it, when the selected Steps are not joined by Transitions between them, or when one is already in a bound. A Step can be in only one bound.
 - To add a Step to a bound, first join it by a Transition to one of the bound's Steps. Then either click the Step and choose **Add to Context Bound** under Context, or select the bound and pick it under **Add Step**.
 - Click the dashed box to select the bound: its line turns solid. **Details** then shows its **Bound name**, which is optional and shown on the box, and **Delete Context Bound**. Deleting a bound leaves its Steps and Transitions as they are.
-- A single Step's settings show its bound under Context, or say to select two or more joined Steps when it is in none. **Remove from Context Bound** takes just that Step out. A bound left with one Step is removed.
+- A single Step's settings show its bound under Context, or, when it is in none, how to share one. **Remove from Context Bound** takes just that Step out. A bound left with one Step is removed.
 - Removing a Step or a Transition can leave a bound's Steps no longer joined. The bound is then split into its joined pieces, a piece left with one Step is removed, and a message at the bottom says what changed.
-- All Steps of a bound must use the same Provider, or the Workflow has a problem. A Step whose model differs from that of the Step before it in the bound is warned about at the top right corner of the bound's box and in its settings, because it re-reads the whole context.
+- All Steps of a bound must use the same Provider, or the Workflow has a problem. A Step whose model differs from that of the Step before it in the bound is marked with a warning sign in the top right corner of the bound's box (click it to read the warning) and warned about in its settings, because it re-reads the whole context.
 - A Transition into a bound from a Step outside it is labelled "Starts a fresh context": the Step it enters inherits nothing.
 - A long bound can outgrow the model's context window. Claude Code and Copilot compact their own context, and the Run panel notes each compaction because the model may have lost detail. An API Provider can't compact, so the Run fails and says which bound and Step outgrew the model; split the bound or use a model with a larger window.
 
@@ -117,9 +119,9 @@ Everything else a Workflow declares has a control above. When the editor saves a
 - A Step doesn't see the whole Run. It has the Workspace's AGENTS.md, its own instruction and skills, the latest Output of every Step with a Transition into it and, for the first Step, the Run Inputs. A Step in a Context Bound also remembers what the earlier Steps of its bound did. Ask for what changes between Runs as Run Inputs.
 - Steps that must build on each other's work, such as plan, then implement, then check, can share a Context Bound (see "Context Bounds"). Each Step still has its own instruction, tools, Output and Guards, but a Step in the bound continues from everything the earlier Steps of it read, did and said, instead of only their Outputs, so it needn't read the same files again. It is given only its own tools, and the Outputs of Steps inside the bound are not sent again. Entering the bound from outside starts a fresh context. It works on every Provider, but every Step of one bound must use the same one; changing the model within it is allowed and warned about. On Claude Code and Copilot, a Step with the same model as the Step before it continues that Step's session rather than reading the context again. Operator Answers given in the bound reach its later Steps, so keep a Step that asks for something sensitive outside it.
 - A Step with no Transition leaving it ends the Run. With one, the Run moves on to it.
-- To branch, draw several Transitions from one Step. Exactly one is taken. Set that Step's **Output type** to **JSON schema** with a property called `next`, and say in its **Instruction** when to choose which Step. The value of `next` is the id of the chosen Step.
+- To branch, draw several Transitions from one Step. Exactly one is taken. In that Step's **Next Step**, set **Decided by** and send each value to a Step, and say in the field's **What goes here** when to give which value.
 - To loop, draw a Transition back to an earlier Step, usually as one branch. Some path out of the loop must reach a Step that ends the Run.
-- Use a Guard where something must be true before going on. **Guard: Output must match its schema** checks the shape of the Output. **Guard: Operator approval** asks a person, who may reject it with a comment. Either way the Step runs again, told why. One that keeps failing its schema pauses the Run once **Maximum attempts** is reached. A model saying it is done is never a Guard.
+- Declare Output fields where a later Step or a branch relies on a value. An Output that does not match sends the Step back, told why, and one that keeps failing pauses the Run once **Maximum attempts** is reached. Use **Operator approval** where a person must agree first; a rejection sends the Step back with the comment. A model saying it is done is never a Guard.
 - Give each Step only the skills and tools it needs. Use a Required Skill for what it must always follow and an Available Skill for what it needs sometimes. **Shell** can run any command, so give it with care.
 - Commit the Workflow's file, and the file of every skill its Steps use, with git before Runs you want to compare. A Run with uncommitted changes in either is a Draft Run and is left out of performance comparisons.
 
