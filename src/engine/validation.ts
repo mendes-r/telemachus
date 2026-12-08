@@ -1,4 +1,5 @@
 import type { McpServerResource } from "./mcp.js";
+import { connectedPieces, modelChanged } from "./bound-shape.js";
 import { type Workflow } from "./workflow-schema.js";
 
 export type ProblemRule =
@@ -18,7 +19,8 @@ export type ProblemRule =
   | "mcp-server-unavailable"
   | "unknown-mcp-tool"
   | "provider-unusable"
-  | "invalid-file";
+  | "invalid-file"
+  | "invalid-context-bound";
 
 /** A problem with a Workflow, tied to the Step, Transition or Run Input it concerns. */
 export interface WorkflowProblem {
@@ -158,6 +160,30 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
     }
   }
 
+  const claimed = new Map<string, string>();
+  for (const bound of wf.contextBounds ?? []) {
+    const wrong = (message: string) => add({ rule: "invalid-context-bound", message });
+    const label = `Context Bound "${bound.name ?? bound.id}"`;
+    const members = [...new Set(bound.steps)];
+    if (members.length < 2) wrong(`${label} must hold at least two Steps`);
+    for (const id of members) {
+      if (!ids.has(id)) wrong(`${label} names unknown Step "${id}"`);
+      const other = claimed.get(id);
+      if (other !== undefined && other !== bound.id) wrong(`Step "${id}" is in more than one Context Bound`);
+      claimed.set(id, bound.id);
+    }
+    const known = members.filter((id) => ids.has(id));
+    // One host's transcript (tool calls, results) can't be replayed faithfully into another.
+    const providers = [...new Set(wf.steps.filter((s) => members.includes(s.id)).map((s) => s.model.provider))];
+    if (providers.length > 1)
+      wrong(`${label} mixes Providers (${providers.join(", ")}): every Step in a bound must use the same Provider`);
+    if (known.length >= 2 && known.length === members.length) {
+      // Connected when Transitions between its own Steps join them all, in either direction.
+      if (connectedPieces(wf.transitions, known).length > 1)
+        wrong(`${label} is not connected: its Steps must be joined by Transitions between them`);
+    }
+  }
+
   if (inventory) {
     const skills = new Set(inventory.skills);
     const servers = new Map(inventory.mcpServers.map((s) => [s.name, s]));
@@ -221,4 +247,29 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
     }
   }
   return problems;
+}
+
+/** A non-blocking note on a Step: the Workflow can still run. */
+export interface WorkflowWarning {
+  step: string;
+  message: string;
+}
+
+export const MODEL_CHANGE_WARNING =
+  "Different model from the previous Step in this Context Bound: it re-reads the whole context.";
+
+/** What is worth knowing about a Workflow that does not stop it running. Pure, and fine on a Workflow with problems. */
+export function workflowWarnings(wf: Workflow): WorkflowWarning[] {
+  const warnings: WorkflowWarning[] = [];
+  const model = (id: string) => wf.steps.find((s) => s.id === id)?.model;
+  for (const bound of wf.contextBounds ?? [])
+    for (const step of bound.steps) {
+      const own = model(step);
+      const changed = wf.transitions.some((t) => {
+        const before = t.to === step && t.from !== step && bound.steps.includes(t.from) ? model(t.from) : undefined;
+        return !!own && !!before && modelChanged(before, own);
+      });
+      if (changed && !warnings.some((w) => w.step === step)) warnings.push({ step, message: MODEL_CHANGE_WARNING });
+    }
+  return warnings;
 }

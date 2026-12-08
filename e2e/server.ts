@@ -21,6 +21,36 @@ description: How we write
 
 Write short sentences.
 `,
+  ".telemachus/workflows/bounded.yaml": `
+name: Bounded
+steps:
+  - { id: plan, instruction: Plan., model: { name: m-bounded } }
+  - { id: build, instruction: Build., model: { name: m-bounded } }
+transitions:
+  - { from: plan, to: build }
+contextBounds:
+  - { id: shared, name: Shared plan, steps: [plan, build] }
+`,
+  ".telemachus/workflows/sharing.yaml": `
+name: Sharing
+steps:
+  - { id: one, instruction: One., model: { name: m } }
+  - { id: two, instruction: Two., model: { name: m } }
+  - { id: three, instruction: Three., model: { name: m } }
+transitions:
+  - { from: one, to: two }
+  - { from: two, to: three }
+`,
+  ".telemachus/workflows/remodel.yaml": `
+name: Remodel
+steps:
+  - { id: plan, instruction: Plan., model: { name: m } }
+  - { id: build, instruction: Build., model: { name: other } }
+transitions:
+  - { from: plan, to: build }
+contextBounds:
+  - { id: shared, steps: [plan, build] }
+`,
   ".telemachus/workflows/approved.yaml": `
 name: Approved
 steps:
@@ -76,6 +106,7 @@ steps:
 writeFileSync(join(tmpdir(), "telemachus-e2e-workspace.txt"), ws.dir);
 
 const model = new ScriptedChatModel([new AIMessage("Draft v1"), new AIMessage("published")]);
+const bounded = new ScriptedChatModel([new AIMessage("The plan."), new AIMessage("The build.")]);
 const stuck = new ScriptedChatModel([
   new AIMessageChunk({ content: "", tool_calls: [{ name: "extract", args: { title: 42 }, id: "t" }] }),
 ]);
@@ -155,7 +186,8 @@ const engine = await openEngine({
   workspaceDir: ws.dir,
   env: { ANTHROPIC_API_KEY: "k", AZURE_OPENAI_API_KEY: "k" },
   chatModelFactory: (spec) =>
-    ({ "m-stuck": stuck, "fake-haiku": guideModel, "fake-claude": slowGuide })[spec.model] ?? model,
+    ({ "m-stuck": stuck, "m-bounded": bounded, "fake-haiku": guideModel, "fake-claude": slowGuide })[spec.model] ??
+    model,
 });
 const app = createApp(engine);
 const root = join(process.cwd(), "dist", "ui");

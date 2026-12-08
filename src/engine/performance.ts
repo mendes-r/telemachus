@@ -119,7 +119,10 @@ function runPerformance(r: RunRecord, langfuseBaseUrl?: string): RunPerformance 
   for (const [id, m] of Object.entries(r.measurements.steps)) {
     const span = r.stepSpans?.[id];
     steps[id] = {
+      // A Step recorded before the split has no inherited tokens: all of its input tokens were its own.
       ...m,
+      ownInputTokens: m.ownInputTokens ?? m.inputTokens,
+      inheritedInputTokens: m.inheritedInputTokens ?? 0,
       scores: r.scores[id] ?? [],
       ...(traceUrl && span ? { traceUrl: `${traceUrl}?observation=${span}` } : {}),
     };

@@ -16,7 +16,7 @@ Its core idea: **the graph decides, the model works.** Telemachus, not a model, 
 
 - It **reads Resources in place**: AGENTS.md, skills and MCP configs from every location the common hosts use. It shows them as one **Inventory** and flags conflicts. It never moves or rewrites them.
 - In **Builder mode**, a **Designer** draws a **Workflow** on a canvas: **Steps** joined by **Transitions**. Each Step declares its instruction, model, **Required Skills** and **Available Skills**, MCP tools, the file paths it may touch, its **Outputs**, and its **Evals**. The Workflow is saved as a declarative file under `.telemachus`, next to the Resources, and is versioned with git like everything else.
-- In **Run mode**, an **Operator** starts a **Run** by filling in the Workflow's **Run Inputs**. Telemachus executes the Run itself. The order of Steps is fixed by the graph, so the model cannot skip or invent a Step. Each Step sees only its own Resources plus the **Workspace Context**, and only the Outputs of the Steps that lead to it. Optional **Guards** (an Output schema, or Operator approval) must hold before a Transition is taken. A failed Guard sends the Step back with feedback.
+- In **Run mode**, an **Operator** starts a **Run** by filling in the Workflow's **Run Inputs**. Telemachus executes the Run itself. The order of Steps is fixed by the graph, so the model cannot skip or invent a Step. Each Step sees only its own Resources plus the **Workspace Context**, and only the Outputs of the Steps that lead to it, unless it shares a **Context Bound** with an earlier Step, in which case it also continues what that Step read, did and said (ADR 0010). Optional **Guards** (an Output schema, or Operator approval) must hold before a Transition is taken. A failed Guard sends the Step back with feedback.
 - Each Run works on its own git branch, isolated from the Operator's working copy. When it completes, the Operator reviews the diff and merges it with their normal git workflow. Telemachus never merges or pushes.
 - The **Performance** screen shows cost, latency, retries and Eval scores per Run and per **Workflow Version**, so the effect of changing a Workflow can be measured.
 
@@ -54,7 +54,7 @@ Its core idea: **the graph decides, the model works.** Telemachus, not a model, 
 25. As a Designer, I want to enable built-in file and shell tools per Step, read-only by default, so that writing and running commands are explicit grants.
 26. As a Designer, I want to limit a Step's file access to declared path patterns, so that, for example, an implementation Step can't edit files outside the source tree.
 27. As a Designer, I want to declare a Step's Outputs as text or JSON with a schema, so that the next Step receives a well-defined hand-off.
-28. As a Designer, I want a Step to see only the Outputs of the Steps whose Transitions lead directly to it, so that data flows only where I've drawn it.
+28. As a Designer, I want a Step to see only the Outputs of the Steps whose Transitions lead directly to it, so that data flows only where I've drawn it. (A Step that shares a **Context Bound** with an earlier Step also continues that Step's transcript: ADR 0010.)
 29. As a Designer, I want to explicitly declare that a Step reads an earlier Step's Output by name, so that non-adjacent data flow is visible in the Workflow and never implicit.
 30. As a Designer, I want to declare the Workflow's Run Inputs (name, type, description), so that every Run starts from the same structured information.
 31. As a Designer, I want only the first Step to receive the Run Inputs, so that data-flow rules apply from the start.
@@ -157,7 +157,7 @@ Its core idea: **the graph decides, the model works.** Telemachus, not a model, 
 ### Behaviour rules
 
 - **Topology is the main enforcement.** A Run moves only along declared Transitions. Steps are never tools the model can call.
-- **Output visibility.** A Step receives only the Outputs of its direct predecessors, plus any earlier Step Outputs it explicitly declares by name. Only the first Step receives the Run Inputs.
+- **Output visibility.** A Step receives only the Outputs of its direct predecessors, plus any earlier Step Outputs it explicitly declares by name. Only the first Step receives the Run Inputs. A Step in a Context Bound also continues the transcript of the earlier Steps of its bound, and then receives only the Outputs from outside the bound (ADR 0010).
 - **Branch selection.** When a Step has several outgoing Transitions, its structured output includes a `next` field. That field is limited to the target Steps of its declared Transitions.
 - **Guards** are optional on any Transition. v1 has two types:
   - **Output schema:** the source Step's Output validates against its declared schema.

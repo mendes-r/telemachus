@@ -63,12 +63,16 @@ _Avoid_: Edge, link, connection
 What a **Step** declares it hands on when it finishes. Only the **Steps** that a **Transition** leads to can read it.
 _Avoid_: Result, answer, artifact
 
+**Context Bound**:
+A connected set of two or more **Steps** of a **Workflow** that share one model context: each **Step** in it continues from everything the earlier **Steps** in it read, did and were told. A **Step** belongs to at most one, and what it may do is still set by its own declaration: the bound decides only what it remembers.
+_Avoid_: Session, thread, conversation, memory, group
+
 **Guard**:
 An optional, checkable fact that must be true before a **Transition** can be taken, such as an **Output** matching its schema or an **Operator** approving it. A model claiming that it is done is never a **Guard**.
 _Avoid_: Condition, rule, check
 
 **Operator Question**:
-What an active **Step** asks the **Operator**, waiting until the Operator answers. Only a **Step** its **Designer** allows to ask can ask one. The answers are read only by the **Step** that asked, during that visit to it (a later attempt of the same visit is given them too): they never reach later **Steps** or an **Eval**, except through the **Step**'s **Output**. An **Operator Question** takes no **Turn** of its own; the **Operator Questions** a **Step** asked and the time it waited for answers are measured.
+What an active **Step** asks the **Operator**, waiting until the Operator answers. Only a **Step** its **Designer** allows to ask can ask one. The answers are read only by the **Step** that asked, during that visit to it (a later attempt of the same visit is given them too): they never reach later **Steps** or an **Eval**, except through the **Step**'s **Output** or, for the later **Steps** of its **Context Bound**, through the context they share. An **Operator Question** takes no **Turn** of its own; the **Operator Questions** a **Step** asked and the time it waited for answers are measured.
 _Avoid_: Chat, conversation, message, prompt, interjection
 
 **Answer**:

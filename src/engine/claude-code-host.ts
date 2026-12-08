@@ -4,6 +4,7 @@
  */
 import type {
   createSdkMcpServer,
+  deleteSession as sdkDeleteSession,
   query as sdkQuery,
   AccountInfo,
   Options,
@@ -22,6 +23,7 @@ import {
 } from "./host.js";
 import { loadOptionalSdk, SdkMissingError } from "./optional-sdk.js";
 import type { Env } from "./providers.js";
+import { replayText, transcriptRecorder } from "./transcript.js";
 
 export type ClaudeQuery = typeof sdkQuery;
 
@@ -29,6 +31,7 @@ export type ClaudeQuery = typeof sdkQuery;
 interface Sdk {
   query: ClaudeQuery;
   createSdkMcpServer: typeof createSdkMcpServer;
+  deleteSession: typeof sdkDeleteSession;
 }
 
 /** The name of the in-process MCP server that offers Telemachus's tools; the model sees `mcp__tm__<tool>`. */
@@ -62,7 +65,13 @@ const lockdown = (env: Env): Options => ({
 });
 
 /** Telemachus's tools as an in-process MCP server. Their JSON Schemas are passed on as they are. */
-function toolServer(sdk: Sdk, request: SessionRequest, replyOf: Map<string, string>, ended: () => void) {
+function toolServer(
+  sdk: Sdk,
+  request: SessionRequest,
+  replyOf: Map<string, string>,
+  ended: () => void,
+  recorded: (callId: string | undefined, name: string, text: string) => void,
+) {
   const server = sdk.createSdkMcpServer({ name: SERVER, tools: [] });
   server.instance.server.setRequestHandler(ListToolsRequestSchema, () => ({
     tools: request.tools.map((t) => ({
@@ -82,6 +91,7 @@ function toolServer(sdk: Sdk, request: SessionRequest, replyOf: Map<string, stri
       callId,
       callId === undefined ? undefined : replyOf.get(callId),
     );
+    recorded(callId, params.name, result.text);
     if (result.endsStep) ended();
     return { content: [{ type: "text" as const, text: result.text }], ...(result.isError ? { isError: true } : {}) };
   });
@@ -137,15 +147,32 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
   /** A tool result ended the Step, so Claude Code must not call the model again. */
   let stepEnded = false;
   const input = userInput();
+  const transcript = transcriptRecorder();
+  /** The earlier messages are put ahead of the first thing the session is sent, and only that. */
+  let replayed = false;
   const offered = new Set(request.tools.map((t) => t.name));
   /** The reply (model call) each tool call was asked for in. */
   const replyOf = new Map<string, string>();
   const options: Options = {
     ...lockdown(env),
+    // Only a session a Context Bound will continue is kept: every other one leaves nothing behind (ADR 0006).
+    persistSession: !!request.keep || !!request.resume,
+    ...(request.resume ? { resume: request.resume } : {}),
     model: request.model,
     systemPrompt: request.systemPrompt,
     cwd: request.cwd,
-    mcpServers: offered.size > 0 ? { [SERVER]: toolServer(sdk, request, replyOf, () => (stepEnded = true)) } : {},
+    mcpServers:
+      offered.size > 0
+        ? {
+            [SERVER]: toolServer(
+              sdk,
+              request,
+              replyOf,
+              () => (stepEnded = true),
+              (callId, name, text) => transcript.toolResult(callId ?? `call-${name}`, name, text),
+            ),
+          }
+        : {},
     allowedTools: [...offered].map((name) => PREFIX + name),
     hooks: {
       PostToolUse: [
@@ -180,11 +207,19 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
     request.usage({ inputTokens, outputTokens, estimatedCostUsd });
   };
   let limit: SDKRateLimitInfo | undefined;
+  /** Claude Code's name for this session, read from its messages. */
+  let sessionId: string | undefined;
 
   return {
+    handle: () => sessionId,
+    transcript: () => transcript.messages(),
     async send(prompts) {
       if (abort.signal.aborted) return "";
-      input.push(prompts.length > 0 ? prompts : [BEGIN_MESSAGE]);
+      transcript.prompts(prompts);
+      const opening = prompts.length > 0 ? prompts : [BEGIN_MESSAGE];
+      const prior = replayed ? [] : (request.priorMessages ?? []);
+      replayed = true;
+      input.push(prior.length > 0 ? [replayText(prior), ...opening] : opening);
       running ??= sdk.query({ prompt: input, options });
       messages ??= running[Symbol.asyncIterator]();
       /** Text of the latest reply. */
@@ -201,6 +236,7 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
         if (!next) return "";
         if (next.done) throw failure ?? new Error("Claude Code ended the session without a result");
         const message = next.value;
+        if ("session_id" in message && typeof message.session_id === "string") sessionId = message.session_id;
         if (message.type === "stream_event" && message.parent_tool_use_id === null) {
           const event = message.event;
           if (event.type === "message_start") {
@@ -244,7 +280,18 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
               },
             ];
           });
+          transcript.reply(
+            id,
+            text,
+            calls.map((c) => ({ id: c.callId, name: c.name, args: c.args })),
+          );
           if (calls.length > 0) request.replyCalls(id, calls);
+        } else if (message.type === "system" && message.subtype === "compact_boundary") {
+          const { pre_tokens, post_tokens } = message.compact_metadata;
+          request.compacted({
+            tokensBefore: pre_tokens,
+            ...(post_tokens !== undefined ? { tokensAfter: post_tokens } : {}),
+          });
         } else if (message.type === "rate_limit_event") {
           // The rejected window is the one to wait for; later events may describe other windows.
           if (message.rate_limit_info.status === "rejected" || limit?.status !== "rejected")
@@ -332,18 +379,34 @@ export function claudeCodeHost({
   query,
   env = process.env,
   importSdk = () => import("@anthropic-ai/claude-agent-sdk"),
-}: { query?: ClaudeQuery; env?: Env; importSdk?: () => Promise<Sdk> } = {}): HostAdapter {
+  deleteSession,
+}: {
+  query?: ClaudeQuery;
+  env?: Env;
+  importSdk?: () => Promise<Sdk>;
+  /** Replaced in tests: deletes a kept session. */
+  deleteSession?: typeof sdkDeleteSession;
+} = {}): HostAdapter {
   const open = new Set<HostSession>();
   const load = async (): Promise<Sdk> => {
     const sdk = await loadOptionalSdk(importSdk, MISSING_SDK);
-    return query ? { ...sdk, query } : sdk;
+    return { ...sdk, ...(query ? { query } : {}), ...(deleteSession ? { deleteSession } : {}) };
   };
   return {
+    async discard(handle) {
+      try {
+        await (await load()).deleteSession(handle);
+      } catch {
+        // Already gone, or never written: nothing is left to delete.
+      }
+    },
     async startSession(request) {
       const session = startSession(await load(), env, request);
       open.add(session);
       return {
         send: (messages) => session.send(messages),
+        transcript: () => session.transcript?.() ?? [],
+        handle: () => session.handle?.(),
         async close() {
           open.delete(session);
           await session.close();

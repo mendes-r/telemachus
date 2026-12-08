@@ -168,6 +168,7 @@ export function RunPanel({
               </button>
               {isOpen(s) && (
                 <div className="feed-body">
+                  {s.continues && <p className="feed-continues">Continues the context of Step {s.continues}</p>}
                   {s.items.map((item, i) => (
                     <Item key={i} item={item} />
                   ))}

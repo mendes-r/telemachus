@@ -6,6 +6,7 @@ import {
   MarkerType,
   Position,
   ReactFlow,
+  ViewportPortal,
   type Connection,
   type Edge,
   type EdgeProps,
@@ -17,9 +18,11 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/style.css";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
-import type { WorkflowProblem } from "../../engine/validation.js";
-import type { Workflow } from "../../engine/workflow-schema.js";
+import { workflowWarnings, type WorkflowProblem } from "../../engine/validation.js";
+import type { TransitionRef, Workflow } from "../../engine/workflow-schema.js";
+import { ProblemsPopup } from "../problems-popup.js";
 import { DRAG_TYPE, endDrag, readDropped } from "./drag.js";
+import { deleteBound, deleteSteps, deleteTransitions, startsFreshContext } from "./context-bounds.js";
 import { addResource, addStep, type SkillKind } from "./form-state.js";
 import { labelPoint, roundedPath, routeTransition, type Point, type Rect } from "./route.js";
 
@@ -183,7 +186,24 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
     </div>
   );
 }
-const nodeTypes = { step: StepNode };
+type BoundNodeData = { label?: string };
+
+/** The dashed box around the Steps of a Context Bound. It sits behind the Steps; clicking it selects the bound. */
+function BoundNode({ id, data, selected }: NodeProps<Node<BoundNodeData>>) {
+  return (
+    <div className={`context-bound${selected ? " selected" : ""}`} data-testid={`context-bound-${boundIdOf(id)}`}>
+      {data.label && <span className="context-bound-name">{data.label}</span>}
+    </div>
+  );
+}
+const nodeTypes = { step: StepNode, bound: BoundNode };
+
+const BOUND_PREFIX = "bound:";
+/** The node id a Context Bound is drawn under, and the bound id a node id stands for (`undefined` for a Step). */
+const boundNodeId = (boundId: string) => `${BOUND_PREFIX}${boundId}`;
+const boundIdOf = (nodeId: string) => (nodeId.startsWith(BOUND_PREFIX) ? nodeId.slice(BOUND_PREFIX.length) : undefined);
+const BOUND_PADDING = 24;
+const BOUND_LABEL_ROOM = 28;
 
 type RoutedEdgeData = { points: Point[] };
 
@@ -255,23 +275,29 @@ export interface CanvasProps {
   problems?: WorkflowProblem[];
   readOnly?: boolean;
   selectedStep?: string | null;
+  /** Every selected Step, when more than one is. Takes the place of `selectedStep`. */
+  selectedSteps?: string[];
+  /** The id of the selected Context Bound. */
+  selectedBound?: string | null;
   selectedTransition?: string | null;
   /** The Step a Run is waiting on an Operator's answer from. */
   askingStep?: string | null;
   /** Status of each Step, shown on the Step when given (a Run's graph). */
   stepStatus?: Record<string, StepStatus>;
   onChange?: (workflow: Workflow) => void;
-  onSelect?: (selection: { step?: string; transition?: string } | null) => void;
+  onSelect?: (selection: { step?: string; steps?: string[]; bound?: string; transition?: string } | null) => void;
+  /** An edit changed more than was asked for, such as splitting a Context Bound. */
+  onNotice?: (notes: string[]) => void;
 }
 
 /** The Workflow drawn as a graph. The Workflow it is given is the only state; every edit goes out through onChange. */
 export function WorkflowCanvas(props: CanvasProps) {
-  const { workflow, problems = [], readOnly = false, onChange, onSelect } = props;
+  const { workflow, problems = [], readOnly = false, onChange, onSelect, onNotice } = props;
   const positions = useMemo(() => ({ ...autoLayout(workflow), ...workflow.layout }), [workflow]);
   // React Flow hides a node until it knows its size. The nodes are rebuilt from the Workflow on every edit, so the
   // sizes it measured are kept here and handed back, or the whole graph blinks while a Step is dragged.
   const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
-  const [flow, setFlow] = useState<ReactFlowInstance<Node<StepNodeData>> | null>(null);
+  const [flow, setFlow] = useState<ReactFlowInstance<Node<StepNodeData | BoundNodeData>> | null>(null);
   // A Workflow is often opened from a Dock band that is still sliding shut, so the canvas is still widening when the
   // graph is first fitted. It is fitted again as the width settles.
   const box = useRef<HTMLDivElement>(null);
@@ -285,12 +311,42 @@ export function WorkflowCanvas(props: CanvasProps) {
       observer.disconnect();
     };
   }, [flow]);
-  const nodes: Node<StepNodeData>[] = workflow.steps.map((s) => ({
+  // Each Context Bound is a box derived from where its Steps are drawn now; nothing of it is stored.
+  const warnings = readOnly ? [] : workflowWarnings(workflow);
+  const boundNodes: Node<BoundNodeData>[] = (workflow.contextBounds ?? []).flatMap((b) => {
+    const rects = b.steps
+      .filter((id) => positions[id])
+      .map((id) => ({ ...positions[id]!, ...(sizes[id] ?? UNMEASURED) }));
+    if (rects.length === 0) return [];
+    const left = Math.min(...rects.map((r) => r.x)) - BOUND_PADDING;
+    const top = Math.min(...rects.map((r) => r.y)) - BOUND_PADDING - BOUND_LABEL_ROOM;
+    const right = Math.max(...rects.map((r) => r.x + r.width)) + BOUND_PADDING;
+    const bottom = Math.max(...rects.map((r) => r.y + r.height)) + BOUND_PADDING;
+    return [
+      {
+        id: boundNodeId(b.id),
+        type: "bound",
+        position: { x: left, y: top },
+        width: right - left,
+        height: bottom - top,
+        style: { width: right - left, height: bottom - top },
+        zIndex: -1,
+        selected: props.selectedBound === b.id,
+        draggable: false,
+        selectable: !readOnly,
+        focusable: false,
+        deletable: !readOnly,
+        connectable: false,
+        data: { label: b.name },
+      },
+    ];
+  });
+  const stepNodes: Node<StepNodeData>[] = workflow.steps.map((s) => ({
     id: s.id,
     type: "step",
     position: positions[s.id]!,
     measured: sizes[s.id],
-    selected: props.selectedStep === s.id,
+    selected: (props.selectedSteps ?? [props.selectedStep]).includes(s.id),
     data: {
       label: s.id,
       instruction: s.instruction,
@@ -303,6 +359,7 @@ export function WorkflowCanvas(props: CanvasProps) {
       asking: props.askingStep === s.id,
     },
   }));
+  const nodes: Node<StepNodeData | BoundNodeData>[] = [...boundNodes, ...stepNodes];
   // Every Transition is routed around every Step, from where the Steps are now and the sizes they were drawn at.
   // The routes last drawn, so a Transition keeps its side of a Step while that Step is dragged across it.
   const [lastRoutes, setLastRoutes] = useState(new Map<string, Point[]>());
@@ -327,6 +384,7 @@ export function WorkflowCanvas(props: CanvasProps) {
     const id = edgeId(t.from, t.to);
     const issues = problems.filter((p) => p.transition?.from === t.from && p.transition.to === t.to);
     const label = [
+      startsFreshContext(workflow, t) ? "Starts a fresh context" : "",
       t.guard ? `guard: ${t.guard.type === "operator-approval" ? "operator approval" : "output schema"}` : "",
       ...issues.map((i) => i.message),
     ]
@@ -345,38 +403,61 @@ export function WorkflowCanvas(props: CanvasProps) {
     };
   });
 
-  const onNodesChange = (changes: Parameters<OnNodesChange<Node<StepNodeData>>>[0]) => {
+  const onNodesChange = (changes: Parameters<OnNodesChange<Node<StepNodeData | BoundNodeData>>>[0]) => {
     for (const c of changes) {
-      if (c.type !== "dimensions" || !c.dimensions) continue;
+      if (c.type !== "dimensions" || boundIdOf(c.id) !== undefined || !c.dimensions) continue;
       const size = c.dimensions;
       setSizes((all) => ({ ...all, [c.id]: size }));
     }
     if (readOnly || !onChange) return;
     let next = workflow;
+    const removedSteps: string[] = [];
+    // Selecting more Steps with a modifier key or a drag box arrives as a batch of changes to one set of Steps.
+    const picked = new Set(props.selectedSteps ?? (props.selectedStep ? [props.selectedStep] : []));
+    let stepSelect = false;
+    let boundSelect: string | undefined;
     for (const c of changes) {
-      if (c.type === "position" && c.position) {
+      const boundId = boundIdOf(c.id);
+      if (boundId !== undefined) {
+        if (c.type === "select" && c.selected) boundSelect = boundId;
+        else if (c.type === "remove") next = deleteBound(next, boundId);
+      } else if (c.type === "position" && c.position) {
         next = { ...next, layout: { ...positions, ...next.layout, [c.id]: c.position } };
       } else if (c.type === "remove") {
-        next = {
-          ...next,
-          steps: next.steps.filter((s) => s.id !== c.id),
-          transitions: next.transitions.filter((t) => t.from !== c.id && t.to !== c.id),
-        };
-      } else if (c.type === "select" && c.selected) {
-        onSelect?.({ step: c.id });
+        removedSteps.push(c.id);
+      } else if (c.type === "select") {
+        if (c.selected) {
+          picked.add(c.id);
+          stepSelect = true;
+        } else picked.delete(c.id);
       }
     }
+    if (removedSteps.length) {
+      const edited = deleteSteps(next, removedSteps);
+      next = edited.workflow;
+      if (edited.notes.length) onNotice?.(edited.notes);
+    }
+    if (stepSelect && !removedSteps.length) {
+      const steps = [...picked];
+      onSelect?.(steps.length === 1 ? { step: steps[0] } : { steps });
+    } else if (boundSelect && !stepSelect) onSelect?.({ bound: boundSelect });
     if (next !== workflow) onChange(next);
   };
   const onEdgesChange = (changes: Parameters<OnEdgesChange>[0]) => {
     if (readOnly || !onChange) return;
     let next = workflow;
+    const removed: TransitionRef[] = [];
     for (const c of changes) {
       if (c.type === "remove") {
-        next = { ...next, transitions: next.transitions.filter((t) => edgeId(t.from, t.to) !== c.id) };
+        removed.push(...workflow.transitions.filter((t) => edgeId(t.from, t.to) === c.id));
       } else if (c.type === "select" && c.selected) {
         onSelect?.({ transition: c.id });
       }
+    }
+    if (removed.length) {
+      const edited = deleteTransitions(next, removed);
+      next = edited.workflow;
+      if (edited.notes.length) onNotice?.(edited.notes);
     }
     if (next !== workflow) onChange(next);
   };
@@ -425,6 +506,8 @@ export function WorkflowCanvas(props: CanvasProps) {
         edges={edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
+        // Raising a selected node would put a selected Context Bound's box over its own Steps.
+        elevateNodesOnSelect={false}
         onInit={setFlow}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
@@ -435,10 +518,36 @@ export function WorkflowCanvas(props: CanvasProps) {
         nodesConnectable={!readOnly}
         elementsSelectable={!readOnly}
         deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]}
+        multiSelectionKeyCode={["Shift", "Meta", "Control"]}
         fitView
         fitViewOptions={{ maxZoom: 1 }}
       >
         <Background />
+        {/* Drawn over the Steps, from the top right corner of each bound's box: the box itself is behind them. */}
+        <ViewportPortal>
+          {(workflow.contextBounds ?? []).map((b) => {
+            const node = boundNodes.find((n) => n.id === boundNodeId(b.id));
+            const own = warnings.filter((w) => b.steps.includes(w.step));
+            if (!node || own.length === 0) return null;
+            return (
+              <div
+                key={b.id}
+                className="bound-warnings nodrag nopan"
+                data-testid={`bound-warnings-${b.id}`}
+                style={{
+                  transform: `translate(${node.position.x + node.width!}px, ${node.position.y}px) translateX(-100%)`,
+                }}
+              >
+                <ProblemsPopup
+                  kind="warning"
+                  heading="the context is re-read"
+                  problems={own}
+                  onSelectStep={onSelect && ((step) => onSelect({ step }))}
+                />
+              </div>
+            );
+          })}
+        </ViewportPortal>
         <Controls showInteractive={false} />
       </ReactFlow>
     </div>
