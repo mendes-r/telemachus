@@ -1,6 +1,17 @@
 :root {
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Type roles, in rem so browser font settings and zoom scale them.
+     meta: badges, tags, edge labels. small: secondary UI, notes, code.
+     body: default UI text. title: panel and workflow titles.
+     heading: page heading. figure: headline performance numbers. */
+  --text-meta: 0.6875rem;
+  --text-small: 0.75rem;
+  --text-body: 0.8125rem;
+  --text-title: 0.9375rem;
+  --text-heading: 1.125rem;
+  --text-figure: 1.25rem;
   --radius-panel: 0;
   --radius-pill: 0;
   --slide-ms: 500ms;
@@ -62,28 +73,65 @@ body {
   background: var(--work-area);
   color: var(--text);
   font-family: var(--font);
-  font-size: 13px;
+  font-size: var(--text-body);
   line-height: 1.45;
 }
 
 h1,
 h2,
 h3 {
-  line-height: 1.1;
-  letter-spacing: -0.02em;
+  line-height: 1.2;
   margin: 0 0 0.5em;
+  text-wrap: balance;
+}
+h1,
+h2 {
+  letter-spacing: -0.02em;
 }
 h1 {
-  font-size: 18px;
-  font-weight: 800;
+  font-size: var(--text-heading);
+  font-weight: 700;
 }
 h2 {
-  font-size: 15px;
-  font-weight: 800;
+  font-size: var(--text-title);
+  font-weight: 700;
 }
 h3 {
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 700;
+}
+
+/* Run mode is light text on dark: the reading panel gets a touch more leading
+   and tracking. The canvas does not, so its nodes keep their size across modes. */
+:root[data-mode="run"] .side-panel {
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+}
+
+/* Prose-like notes: avoid a lone last word. Numerals line up in columns. */
+p,
+small,
+.field-note,
+.feed-reasoning,
+.share-context-reason {
+  text-wrap: pretty;
+}
+.badge,
+.step-node-status,
+.perf-status,
+.status-pill {
+  font-variant-numeric: tabular-nums;
+}
+.badge,
+.step-resources .tag,
+.edge-label {
+  letter-spacing: 0.01em;
+}
+code,
+pre,
+.skill-body,
+textarea.code {
+  font-variant-ligatures: none;
 }
 
 .app-content {
@@ -107,7 +155,7 @@ select {
   border: 1px solid var(--border);
   background: var(--work-area);
   padding: 0.2rem 0.75rem;
-  font-size: 13px;
+  font-size: var(--text-body);
   min-height: 28px;
 }
 textarea {
@@ -203,7 +251,7 @@ code {
   border-radius: 0;
   padding: 0;
   width: 220px;
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .step-node.selected {
   border-color: var(--accent);
@@ -241,7 +289,7 @@ code {
 }
 .inventory .block-group h3 {
   margin: 0 0 0.4rem;
-  font-size: 12px;
+  font-size: var(--text-small);
   font-weight: 600;
   color: var(--text-secondary);
 }
@@ -266,7 +314,7 @@ code {
 }
 .block-grid .none {
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .block-item {
   display: inline-flex;
@@ -277,7 +325,7 @@ code {
   border-left-width: 4px;
   background: var(--work-area);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--text-small);
   cursor: grab;
   user-select: none;
 }
@@ -313,13 +361,13 @@ code {
 }
 .skill-conflict {
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .skill-body {
   width: 100%;
   min-height: 20rem;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-small);
   white-space: pre-wrap;
 }
 .skill-actions {
@@ -331,7 +379,7 @@ code {
   list-style: none;
   margin: 0;
   padding: 0;
-  font-size: 12px;
+  font-size: var(--text-small);
   color: var(--text-secondary);
 }
 .discard-confirm {
@@ -355,7 +403,7 @@ code {
   list-style: none;
   border-left: 4px solid var(--status-waiting);
   background: var(--work-area);
-  font-size: 11px;
+  font-size: var(--text-meta);
   color: var(--text-secondary);
 }
 
@@ -393,7 +441,7 @@ code {
 }
 .step-resources h4 {
   margin: 0 0 0.4rem;
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .step-resources ul {
   list-style: none;
@@ -410,15 +458,15 @@ code {
   padding: 2px 2px 2px 8px;
   border: 1px solid var(--border);
   background: var(--work-area);
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .step-resources .none {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-small);
   color: var(--text-secondary);
 }
 .step-resources .tag {
-  font-size: 10px;
+  font-size: var(--text-meta);
   color: var(--text-secondary);
 }
 button.remove {
@@ -506,7 +554,7 @@ button.remove:focus-visible {
   border-radius: var(--radius-pill);
   background: var(--on-frame);
   color: var(--frame);
-  font-size: 11px;
+  font-size: var(--text-meta);
   text-align: center;
 }
 .dock-band {
@@ -556,7 +604,7 @@ button.remove:focus-visible {
 }
 .dock-band.open .dock-band-label {
   writing-mode: horizontal-tb;
-  font-size: 15px;
+  font-size: var(--text-title);
 }
 .dock-panel {
   flex: 1;
@@ -659,7 +707,7 @@ button.remove:focus-visible {
   border-radius: var(--radius-pill);
   background: var(--frame);
   color: var(--on-frame);
-  font-size: 12px;
+  font-size: var(--text-small);
   pointer-events: none;
 }
 .status-pill,
@@ -797,7 +845,7 @@ button.remove:focus-visible {
   flex-direction: column;
   gap: 0.2rem;
   margin-bottom: 0.6rem;
-  font-size: 12px;
+  font-size: var(--text-small);
   font-weight: 600;
   color: var(--text-secondary);
 }
@@ -1023,7 +1071,7 @@ input[type="radio"] {
 }
 .workflow-title {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-title);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1079,7 +1127,7 @@ input[type="radio"] {
   border-radius: 13px;
   background: transparent;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .mode-toggle button:hover,
 .mode-toggle button[aria-pressed="true"],
@@ -1131,7 +1179,7 @@ input[type="radio"] {
   border-left: 1px solid var(--line);
   background: var(--frame);
   color: var(--on-frame);
-  font-size: 0.85rem;
+  font-size: var(--text-body);
   overflow-wrap: anywhere;
 }
 .side-panel.hidden {
@@ -1173,7 +1221,7 @@ input[type="radio"] {
 }
 .side-panel h3 {
   margin: 0;
-  font-size: 0.85rem;
+  font-size: var(--text-body);
 }
 .side-panel p {
   margin: 0.35rem 0;
@@ -1277,7 +1325,7 @@ input[type="radio"] {
 .side-panel-actions button {
   min-height: 0;
   padding: 0.15rem 0.6rem;
-  font-size: 0.75rem;
+  font-size: var(--text-small);
 }
 
 /* Performance band: the open Run, its totals first and then each Step. */
@@ -1296,7 +1344,7 @@ input[type="radio"] {
   gap: 0.5rem;
 }
 .perf-status {
-  font-size: 0.8rem;
+  font-size: var(--text-body);
   font-weight: 600;
 }
 .run-status[data-status="succeeded"] {
@@ -1318,7 +1366,7 @@ input[type="radio"] {
   margin: 0.5rem 0;
 }
 .perf-figures dt {
-  font-size: 0.75rem;
+  font-size: var(--text-small);
   color: var(--text-secondary);
 }
 .perf-figures dd {
@@ -1330,7 +1378,7 @@ input[type="radio"] {
   margin-top: 1rem;
 }
 .perf-figures.large dd {
-  font-size: 1.25rem;
+  font-size: var(--text-figure);
 }
 .perf-steps {
   margin: 0;
@@ -1436,7 +1484,7 @@ input[type="radio"] {
   padding: 0.35rem;
   background: var(--work-area);
   color: var(--text);
-  font-size: 0.75rem;
+  font-size: var(--text-small);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1501,14 +1549,14 @@ input[type="radio"] {
   border-color: var(--accent, currentColor);
 }
 .share-context-reason {
-  font-size: 13px;
+  font-size: var(--text-body);
   opacity: 0.8;
 }
 .context-bound-name {
   position: absolute;
   top: 6px;
   left: 12px;
-  font-size: 12px;
+  font-size: var(--text-small);
   color: var(--text);
   opacity: 0.8;
 }
@@ -1525,7 +1573,7 @@ input[type="radio"] {
   box-sizing: border-box;
   margin: 0;
   pointer-events: none;
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .warning-sign > * {
   pointer-events: all;
@@ -1610,7 +1658,7 @@ input[type="radio"] {
 code,
 textarea.code {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 textarea {
   resize: vertical;
@@ -1644,7 +1692,7 @@ button.primary:disabled:hover {
   display: block;
   margin: 0 0 0.6rem;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 
 /* Details: one heading for the thing selected, then sections divided by a rule. */
@@ -1673,8 +1721,8 @@ button.primary:disabled:hover {
   overflow-wrap: anywhere;
 }
 .details-form .panel-subject > legend {
-  font-size: 15px;
-  font-weight: 800;
+  font-size: var(--text-title);
+  font-weight: 700;
 }
 .details-form legend + * {
   clear: both;
@@ -1694,13 +1742,13 @@ button.primary:disabled:hover {
 .details-form [role="alert"] {
   display: block;
   margin-top: 0.25rem;
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .details-form small {
   display: block;
   margin-top: 0.35rem;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .details-form .instruction {
   field-sizing: content;
@@ -1718,7 +1766,7 @@ button.primary:disabled:hover {
   padding: 0.75rem 0 0;
 }
 .step-resources h4 {
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .step-resources ul:empty {
   display: none;
@@ -1765,7 +1813,7 @@ button.primary:disabled:hover {
   border: 0;
   background: transparent;
   color: var(--status-failed);
-  font-size: 12px;
+  font-size: var(--text-small);
   text-align: left;
   text-decoration: underline;
   overflow-wrap: anywhere;
@@ -1779,7 +1827,7 @@ button.primary:disabled:hover {
 .inventory .block-item.new-step,
 .inventory .new-skill {
   min-height: 30px;
-  font-size: 12px;
+  font-size: var(--text-small);
   font-weight: 600;
 }
 .inventory .block-item:hover {
@@ -1807,7 +1855,7 @@ button.primary:disabled:hover {
   padding: 1px 4px;
   background: var(--work-area);
   color: var(--text);
-  font-size: 10px;
+  font-size: var(--text-meta);
   line-height: 1.3;
   text-align: center;
   pointer-events: none;
@@ -1850,14 +1898,14 @@ button.primary:disabled:hover {
   background: var(--work-area);
   border: 0;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 
 /* A diff keeps its lines, and scrolls sideways for the long ones. An Output wraps. */
 .run-panel-notices pre,
 .feed-output pre {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .feed-output summary {
   cursor: pointer;
@@ -1913,7 +1961,7 @@ button.primary:disabled:hover {
   padding: 0.35rem 0.6rem;
   background: var(--work-area);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-small);
   overflow-wrap: anywhere;
 }
 
@@ -1952,7 +2000,7 @@ button.primary:disabled:hover {
 /* Run Inputs */
 .start-popup small {
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .start-popup label:has(> input[type="checkbox"]) {
   flex-direction: row;
@@ -2015,7 +2063,7 @@ button.primary:disabled:hover {
   flex-direction: column;
   gap: 8px;
   padding: 4px 0 10px 18px;
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .details-form .field-body label:not(.field-required) {
   display: flex;
@@ -2051,13 +2099,13 @@ button.primary:disabled:hover {
 }
 .details-form .field-problem {
   margin: 0 0 4px 18px;
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .details-form label.field-required {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .details-form label.route-row {
   display: grid;
@@ -2065,7 +2113,7 @@ button.primary:disabled:hover {
   align-items: center;
   gap: 6px;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--text-small);
   overflow-wrap: anywhere;
 }
 .route-row select {
