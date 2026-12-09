@@ -67,3 +67,40 @@ it("creates, saves and deletes Workflows over HTTP", async () => {
     await engine.close();
   }
 });
+
+it("POST /api/workflows/:id/validation checks a draft as it would be saved, and saves nothing", async () => {
+  ws = createFixtureWorkspace({
+    ".telemachus/workflows/w.yaml": "name: W\nsteps:\n  - { id: a, instruction: Do a., model: { name: m } }\n",
+  });
+  const engine = await openEngine({
+    workspaceDir: ws.dir,
+    env: { ANTHROPIC_API_KEY: "k" },
+    chatModelFactory: () => new ScriptedChatModel([]),
+  });
+  try {
+    const app = createApp(engine);
+    const saved = (await engine.workflows()).find((w) => w.id === "w")!.workflow!;
+    // The Step is renamed and given a field declared twice, none of it saved.
+    const twice = { name: "v", type: "text", required: true };
+    const draft = { ...saved, steps: [{ ...saved.steps[0], id: "renamed", output: { fields: [twice, twice] } }] };
+    const res = await app.request("/api/workflows/w/validation", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(draft),
+    });
+    const body = (await res.json()) as { valid: boolean; problems: unknown[] };
+    expect(body.valid).toBe(false);
+    expect(body.problems).toEqual([
+      expect.objectContaining({
+        rule: "invalid-field",
+        step: "renamed",
+        field: "v",
+        message: expect.stringMatching(/declared twice/),
+      }),
+    ]);
+    // The file is as it was, and still valid.
+    expect(((await (await app.request("/api/workflows/w/validation")).json()) as { valid: boolean }).valid).toBe(true);
+  } finally {
+    await engine.close();
+  }
+});

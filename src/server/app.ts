@@ -149,6 +149,10 @@ export function createApp(engine: Engine): Hono {
     const result = await engine.validateWorkflow(c.req.param("id"));
     return result ? c.json(result) : c.json({ error: "No such Workflow" }, 404);
   });
+  // The problems of a draft, as if it were saved as this Workflow. Saves nothing.
+  app.post("/api/workflows/:id/validation", async (c) =>
+    c.json(await engine.validateDraft(c.req.param("id"), await c.req.json().catch(() => ({})))),
+  );
 
   app.post("/api/runs", async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as {
