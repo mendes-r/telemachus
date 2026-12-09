@@ -1,9 +1,6 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/telemachus-mark-dark.svg">
-  <img src="docs/assets/telemachus-mark-light.svg" alt="" width="180">
-</picture>
+<img src="docs/assets/telemachus-mark.svg" alt="" width="140">
 
 # Telemachus
 
