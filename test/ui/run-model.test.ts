@@ -7,6 +7,8 @@ import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
 const measure = (n: number) => ({
   inputTokens: n,
+  inheritedInputTokens: 0,
+  ownInputTokens: n,
   outputTokens: n * 2,
   costUsd: n / 100,
   estimatedCostUsd: 0,
@@ -215,29 +217,18 @@ describe("runDetails", () => {
     { type: "activity", step: "b", text: "World" },
     { type: "attempt-failed", step: "b", attempt: 1, maxAttempts: 2, errors: ["bad"], output: "x" },
     { type: "step-measured", step: "b", measure: measure(2) },
-    {
-      type: "step-scored",
-      step: "b",
-      result: {
-        id: "tone",
-        score: 0.5,
-        usage: { inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, credits: 0 },
-        turns: 0,
-        cost: { costUsd: 0, estimatedCostUsd: 0, credits: 0 },
-      },
-    },
     output("b", "B"),
     finished("succeeded"),
   ];
   const model = reduceRun(events);
 
-  it("covers the whole Run, with the model's text in order and totals summed", () => {
+  it("covers the whole Run, with totals summed", () => {
     const d = runDetails(model, null);
-    expect(d.activity).toBe("HelloWorld");
-    expect(d.visits.map((v) => v.id)).toEqual(["a", "b"]);
     expect(d.measured).toHaveLength(2);
     expect(d.total).toEqual({
       inputTokens: 3,
+      inheritedInputTokens: 0,
+      ownInputTokens: 3,
       outputTokens: 6,
       costUsd: 0.03,
       estimatedCostUsd: 0,
@@ -248,18 +239,11 @@ describe("runDetails", () => {
       questions: 3,
       waitedMs: 15,
     });
-    expect(d.failedAttempts).toHaveLength(1);
-    expect(d.scores).toHaveLength(1);
-    expect(d.skillsLoaded).toHaveLength(1);
   });
 
-  it("narrows every list to one Step", () => {
+  it("narrows to one Step", () => {
     const d = runDetails(model, "b");
-    expect(d.activity).toBe("World");
-    expect(d.visits.map((v) => v.id)).toEqual(["b"]);
     expect(d.measured.map((e) => e.step)).toEqual(["b"]);
-    expect(d.skillsLoaded).toEqual([]);
-    expect(d.failedAttempts).toHaveLength(1);
   });
 });
 
@@ -275,7 +259,7 @@ describe("reduceRun against the engine's own Run record", () => {
   const WORKFLOW = `
 name: Approved
 steps:
-  - { id: draft, instruction: Draft it., maxAttempts: 3, model: { name: m-draft } }
+  - { id: draft, instruction: Draft it., model: { name: m-draft } }
   - { id: publish, instruction: Publish it., model: { name: m-publish } }
 transitions:
   - { from: draft, to: publish, guard: { type: operator-approval } }
@@ -316,11 +300,10 @@ transitions:
     ws = createFixtureWorkspace({
       ".telemachus/workflows/g.yaml": `
 name: Guarded
+maxAttempts: 1
 steps:
   - id: a
     instruction: Extract.
-    maxAttempts: 1
-    onExhausted: pause
     model: { name: m-a }
     output: { type: json, schema: { type: object, properties: { title: { type: string } }, required: [title] } }
   - { id: b, instruction: Use it., model: { name: m-b } }

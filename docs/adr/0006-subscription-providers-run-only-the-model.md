@@ -14,3 +14,7 @@ Users want Runs to be covered by the Claude or Copilot subscription they already
 - A subscription limit can stop a Run part-way; it pauses for the Operator, who can resume it once the limit resets, re-running the interrupted Step.
 - Anthropic's docs do not allow third-party products to offer claude.ai login without approval. Driving the unmodified Claude Code on the user's own machine with their own login is a grey area, accepted for personal use only; settle it with Anthropic before Telemachus is distributed. What to check before then, and how to verify the adapters against the real services, is in [Subscription Providers](../subscription-providers.md).
 - Organisation-managed host policy still applies to host-run Steps.
+
+## Partly superseded by ADR 0010
+
+The lockdown that gives every host session no persisted session, deleted on close, no longer holds for a Step in a **Context Bound** whose next Step may continue it: that session is kept, and deleted when the bound ends or the Run does ([ADR 0010](0010-telemachus-owns-the-context-of-a-context-bound.md), [Subscription Providers](../subscription-providers.md#context-bounds-resuming-a-kept-session)). Everything else here, including host built-in tools, settings and discovery staying off, is unchanged.

@@ -2,9 +2,16 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { parse, stringify } from "yaml";
+import { upgradeWorkflow } from "./legacy-workflow.js";
 import { EngineError } from "./runs.js";
 import { validateWorkflow, type WorkflowProblem } from "./validation.js";
-import { DEFAULT_MAX_TURNS, WorkflowSchema, type Workflow } from "./workflow-schema.js";
+import {
+  DEFAULT_MAX_ATTEMPTS,
+  DEFAULT_MAX_TURNS,
+  WorkflowSchema,
+  type OutputField,
+  type Workflow,
+} from "./workflow-schema.js";
 
 export interface WorkflowEntry {
   /** File name without extension. */
@@ -27,7 +34,9 @@ export function parseWorkflow(id: string, source: string): WorkflowEntry {
   } catch (e) {
     return { id, valid: false, problems: [`Not valid YAML: ${(e as Error).message.split("\n")[0]}`] };
   }
-  const result = WorkflowSchema.safeParse(raw);
+  const upgraded = upgradeWorkflow(raw);
+  if (upgraded.problems.length > 0) return { id, valid: false, problems: upgraded.problems };
+  const result = WorkflowSchema.safeParse(upgraded.doc);
   if (result.success) {
     const issues = validateWorkflow(result.data);
     if (issues.length === 0) return { id, valid: true, workflow: result.data };
@@ -74,6 +83,12 @@ async function findFile(workspaceDir: string, id: string): Promise<string | unde
   return undefined;
 }
 
+/** An Output field as written: `required` only when it is not. */
+function fieldForm({ required, ...field }: OutputField): Record<string, unknown> {
+  const { fields, ...rest } = field;
+  return { ...rest, ...(required ? {} : { required }), ...(fields ? { fields: fields.map(fieldForm) } : {}) };
+}
+
 /** The Workflow as it is written to disk: readable, ordered, and without values equal to the schema defaults. */
 export function toFileForm(wf: Workflow): Record<string, unknown> {
   const step = (s: Workflow["steps"][number]) => {
@@ -84,19 +99,18 @@ export function toFileForm(wf: Workflow): Record<string, unknown> {
     if (s.questions) out.questions = true;
     if (s.skills.required.length || s.skills.available.length) out.skills = s.skills;
     if (s.mcpTools.length) out.mcpTools = s.mcpTools;
-    if (s.reads.length) out.reads = s.reads;
-    if (s.output.type !== "text") out.output = s.output;
-    if (s.evals.length) out.evals = s.evals;
-    if (s.maxAttempts !== 3) out.maxAttempts = s.maxAttempts;
-    if (s.maxTurns !== DEFAULT_MAX_TURNS) out.maxTurns = s.maxTurns;
-    if (s.onExhausted !== "fail") out.onExhausted = s.onExhausted;
+    if (s.output.fields.length) out.output = { fields: s.output.fields.map(fieldForm) };
+    if (s.decidedBy) out.decidedBy = s.decidedBy;
     return out;
   };
   const out: Record<string, unknown> = { name: wf.name };
   if (wf.inputs.length) out.inputs = wf.inputs.map(({ required, ...i }) => (required ? i : { ...i, required }));
+  if (wf.maxAttempts !== DEFAULT_MAX_ATTEMPTS) out.maxAttempts = wf.maxAttempts;
+  if (wf.maxTurns !== DEFAULT_MAX_TURNS) out.maxTurns = wf.maxTurns;
   if (wf.layout && Object.keys(wf.layout).length) out.layout = wf.layout;
   out.steps = wf.steps.map(step);
   if (wf.transitions.length) out.transitions = wf.transitions;
+  if (wf.contextBounds?.length) out.contextBounds = wf.contextBounds;
   return out;
 }
 

@@ -10,7 +10,7 @@ import type { PendingApproval, RunRecord, WorkflowEntry } from "../engine/index.
 import type { Workflow } from "../engine/workflow-schema.js";
 import { api, errorMessage } from "./api.js";
 import { when } from "./format.js";
-import { useRuns, useWorkflows } from "./use-live-data.js";
+import { useLoadedRuns, useLoadedWorkflows } from "./use-live-data.js";
 
 /**
  * The green triangle beside the Workflow's name. It starts the Run at once, or first asks, under the name, for the Run
@@ -20,28 +20,35 @@ function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) =
   const decls = entry?.workflow?.inputs ?? [];
   const [asking, setAsking] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string | boolean>>({});
-  const [error, setError] = useState<string | null>(null);
+  // Why the last start failed, and of which Workflow: another one doesn't show it.
+  const [failure, setFailure] = useState<{ id: string; message: string } | null>(null);
+  // A start takes a moment, and a second press would start a second Run.
+  const [starting, setStarting] = useState(false);
   const open = !!entry && asking === entry.id;
+  const error = failure && failure.id === entry?.id ? failure.message : null;
 
   async function start() {
+    if (starting) return;
     const inputs: Record<string, unknown> = {};
     for (const d of decls) {
       const v = values[d.name];
       if (d.type === "boolean") inputs[d.name] = v === true;
       else if (v !== undefined && v !== "") inputs[d.name] = d.type === "number" ? Number(v) : v;
     }
+    setStarting(true);
     try {
       const { id } = await api.runs.start(entry!.id, inputs);
       setAsking(null);
-      setError(null);
+      setFailure(null);
       onStarted(id);
     } catch (e) {
-      setError(errorMessage(e));
+      setFailure({ id: entry!.id, message: errorMessage(e) });
     }
+    setStarting(false);
   }
 
   function press() {
-    setError(null);
+    setFailure(null);
     if (decls.length === 0) return void start();
     setValues({});
     setAsking(open ? null : entry!.id);
@@ -81,22 +88,27 @@ function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) =
               {d.description && <small>{d.description}</small>}
             </label>
           ))}
-          <button type="submit">Start Run</button>
+          <button type="submit" disabled={starting}>
+            {starting ? "Starting…" : "Start Run"}
+          </button>
         </form>
       )}
       {error && <p role="alert">{error}</p>}
     </div>
   );
-  return { press, form };
+  return { press, form, starting };
 }
 
 /** The Run history, with a way to take a finished Run out of it. */
 function History({
   runs,
+  openId,
   onOpen,
   onDeleted,
 }: {
-  runs: RunRecord[];
+  /** Undefined until the history has arrived. */
+  runs: RunRecord[] | undefined;
+  openId: string | null;
   onOpen: (id: string) => void;
   onDeleted: (id: string) => void;
 }) {
@@ -115,16 +127,28 @@ function History({
   return (
     <section aria-label="Run history">
       <h3>Run history</h3>
-      {runs.length === 0 && <p>No Runs yet.</p>}
+      {!runs?.length && (
+        <p className="field-note" role="status">
+          {runs ? "No Runs yet." : "Loading Runs…"}
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       <ul className="run-history">
-        {runs.map((r) => (
+        {runs?.map((r) => (
           <li key={r.id}>
             <div className="run-history-row">
-              <button type="button" className="run-history-open" onClick={() => onOpen(r.id)}>
+              <button
+                type="button"
+                className="run-history-open"
+                aria-current={r.id === openId}
+                onClick={() => onOpen(r.id)}
+              >
                 <strong>{r.workflowName}</strong>
                 <small>
-                  {when(r.startedAt)} · {r.status}
+                  {when(r.startedAt)} ·{" "}
+                  <span className="run-status" data-status={r.status}>
+                    {r.status}
+                  </span>
                 </small>
               </button>
               {r.status !== "running" && r.status !== "paused" && (
@@ -154,7 +178,7 @@ function History({
                 <span>
                   Delete this Run from history?{r.branch && !r.discarded ? ` Its branch ${r.branch} is kept.` : ""}
                 </span>
-                <button type="button" onClick={() => void remove(r.id)}>
+                <button type="button" className="danger" onClick={() => void remove(r.id)}>
                   Delete
                 </button>
                 <button type="button" autoFocus onClick={() => setConfirming(null)}>
@@ -194,25 +218,29 @@ export function RunMode({
   /** Where Builder mode has its Steps, saved or not. Positions have no effect on Runs. */
   openLayout?: Workflow["layout"];
 }) {
-  const workflows = useWorkflows();
-  const history = useRuns();
+  const loadedWorkflows = useLoadedWorkflows();
+  const workflows = loadedWorkflows ?? [];
+  const history = useLoadedRuns();
   const [selected, setSelected] = useState<string | null>(openWorkflowId);
   // `nth` counts the openings, so a Run opened again is read afresh: a finished one then shows all its details.
-  const [opened, setOpened] = useState<{ id: string; started: boolean; nth: number } | null>(null);
-  const open = (id: string, started: boolean) => setOpened((o) => ({ id, started, nth: (o?.nth ?? 0) + 1 }));
-  const openExisting = (id: string) => open(id, false);
+  const [opened, setOpened] = useState<{ id: string; nth: number } | null>(null);
+  const open = (id: string) => setOpened((o) => ({ id, nth: (o?.nth ?? 0) + 1 }));
   const [band, setBand] = useState<RunBand | null>(null);
   const entry = workflows.find((w) => w.id === selected);
   const shown = entry?.workflow && withLayout(entry.workflow, entry.id === openWorkflowId ? openLayout : undefined);
 
   const start = useStartRun(entry?.valid ? entry : undefined, (id) => {
-    open(id, true);
+    open(id);
     setBand(null);
   });
 
   const workflowsPanel = (
     <div className="workflow-list">
-      {workflows.length === 0 && <p>No Workflows found under .telemachus/workflows.</p>}
+      {workflows.length === 0 && (
+        <p className="field-note" role="status">
+          {loadedWorkflows ? "No Workflows yet. Create one in Builder mode." : "Loading Workflows…"}
+        </p>
+      )}
       <ul>
         {workflows.map((w) => (
           <li key={w.id}>
@@ -226,7 +254,7 @@ export function RunMode({
               }}
             >
               {w.workflow?.name ?? w.id}
-              {!w.valid && <small> (can't run yet)</small>}
+              {!w.valid && <small> (has problems)</small>}
             </button>
           </li>
         ))}
@@ -236,20 +264,27 @@ export function RunMode({
 
   const runsPanel = (
     <>
-      <section aria-label="Pending approvals" className="pinned">
-        <h3>Pending approvals</h3>
-        {approvals.length === 0 && <p>No Runs are waiting for you.</p>}
-        <ul>
-          {approvals.map((a) => (
-            <li key={a.runId}>
-              <button onClick={() => openExisting(a.runId)}>
-                {a.workflowName}: approve Step {a.step}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <History runs={history} onOpen={openExisting} onDeleted={(id) => setOpened((o) => (o?.id === id ? null : o))} />
+      {approvals.length > 0 && (
+        <section aria-label="Pending approvals" className="pinned">
+          <h3>Pending approvals</h3>
+          <ul className="run-approvals">
+            {approvals.map((a) => (
+              <li key={a.runId}>
+                <button onClick={() => open(a.runId)}>
+                  {a.workflowName}: approve {a.step}
+                  <small>Started {when(a.startedAt)}</small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <History
+        runs={history}
+        openId={opened?.id ?? null}
+        onOpen={open}
+        onDeleted={(id) => setOpened((o) => (o?.id === id ? null : o))}
+      />
     </>
   );
 
@@ -278,18 +313,14 @@ export function RunMode({
       />
       <div className="dock-content">
         {opened ? (
-          <RunView
-            key={opened.nth}
-            runId={opened.id}
-            started={opened.started}
-            openWorkflowId={openWorkflowId}
-            openLayout={openLayout}
-          />
+          <RunView key={opened.nth} runId={opened.id} openWorkflowId={openWorkflowId} openLayout={openLayout} />
         ) : (
           <section aria-label="Run view">
             {entry && shown && <WorkflowCanvas key={entry.id} workflow={shown} readOnly />}
             {entry && !entry.valid && (
               <ProblemsPopup
+                key={entry.id}
+                defaultOpen={!entry.workflow}
                 problems={entry.issues ?? (entry.problems ?? []).map((message) => ({ message }))}
                 heading={
                   entry.workflow
@@ -300,7 +331,13 @@ export function RunMode({
             )}
             <ActionBar label="Run actions" title={shown?.name}>
               {entry?.valid ? (
-                <ActionCircle className="start" label="Start Run" icon={StartIcon} onClick={start.press} />
+                <ActionCircle
+                  className="start"
+                  label="Start Run"
+                  icon={StartIcon}
+                  onClick={start.press}
+                  disabled={start.starting}
+                />
               ) : null}
             </ActionBar>
             {start.form}

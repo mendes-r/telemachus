@@ -31,7 +31,6 @@ export function GuidePanel({ guide }: { guide: ReturnType<typeof useGuide> }) {
       widthKey="telemachus.guidePanelWidth"
       hidden={!open}
       onHidden={onHidden}
-      tab="Guide"
     >
       <div className="guide-model">
         <ModelFields label="Guide model" value={choice} onChange={guide.choose} />

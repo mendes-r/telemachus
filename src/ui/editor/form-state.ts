@@ -1,6 +1,8 @@
+import { canDecide, decidingValues, transitionsFrom } from "../../engine/output-fields.js";
 import {
   DEFAULT_MAX_TURNS,
-  type Eval,
+  type FieldType,
+  type OutputField,
   type RunInputDecl,
   type Step,
   type Workflow,
@@ -64,42 +66,15 @@ export function setFiles(
   return { ...wf, steps: wf.steps.map((s) => (s.id === stepId ? next : s)) };
 }
 
-export function parseJsonSchemaText(
-  text: string,
-): { ok: true; schema: Record<string, unknown> } | { ok: false; error: string } {
-  try {
-    const v: unknown = JSON.parse(text);
-    if (typeof v !== "object" || v === null || Array.isArray(v))
-      return { ok: false, error: "A JSON schema must be an object." };
-    return { ok: true, schema: v as Record<string, unknown> };
-  } catch (e) {
-    return { ok: false, error: `Not valid JSON: ${(e as Error).message}` };
-  }
-}
-
-export function toggleRead(wf: Workflow, stepId: string, readId: string, on: boolean): Workflow {
-  const step = wf.steps.find((s) => s.id === stepId);
-  return step ? patchStep(wf, stepId, { reads: withList(step.reads, readId, on) }) : wf;
-}
-
-/** Takes a Step's Turn limit off, or puts the default limit back. */
-export function setUnlimitedTurns(wf: Workflow, stepId: string, on: boolean): Workflow {
-  return patchStep(wf, stepId, { maxTurns: on ? "unlimited" : DEFAULT_MAX_TURNS });
+/** Takes the Turn limit off, or puts the default limit back. */
+export function setUnlimitedTurns(wf: Workflow, on: boolean): Workflow {
+  return { ...wf, maxTurns: on ? "unlimited" : DEFAULT_MAX_TURNS };
 }
 
 /** Why `text` can't be the id of the Step `stepId`, or null if it can. */
 export function stepIdProblem(wf: Workflow, stepId: string, text: string): string | null {
-  if (text === "") return "A Step id can't be empty.";
+  if (text === "") return "A Step needs a name.";
   if (wf.steps.some((s) => s.id !== stepId && s.id === text)) return `Another Step is already called "${text}".`;
-  return null;
-}
-
-/** Why `text` can't be the id of the Eval `evalId` on the Step `stepId`, or null if it can. */
-export function evalIdProblem(wf: Workflow, stepId: string, evalId: string, text: string): string | null {
-  if (text === "") return "An Eval id can't be empty.";
-  const step = wf.steps.find((s) => s.id === stepId);
-  if (step?.evals.some((e) => e.id !== evalId && e.id === text))
-    return `Another Eval on this Step is already called "${text}".`;
   return null;
 }
 
@@ -112,7 +87,6 @@ export function renameStep(wf: Workflow, from: string, to: string): Workflow {
     steps: wf.steps.map((s) => ({
       ...s,
       id: s.id === from ? to : s.id,
-      reads: s.reads.map((r) => (r === from ? to : r)),
     })),
     transitions: wf.transitions.map((t) => ({
       ...t,
@@ -121,33 +95,9 @@ export function renameStep(wf: Workflow, from: string, to: string): Workflow {
     })),
   };
   if (layout) next.layout = layout;
+  if (wf.contextBounds)
+    next.contextBounds = wf.contextBounds.map((b) => ({ ...b, steps: b.steps.map((s) => (s === from ? to : s)) }));
   return next;
-}
-
-export function addEval(wf: Workflow, stepId: string): Workflow {
-  const step = wf.steps.find((s) => s.id === stepId);
-  if (!step) return wf;
-  let n = step.evals.length + 1;
-  while (step.evals.some((e) => e.id === `eval-${n}`)) n++;
-  const created: Eval = {
-    id: `eval-${n}`,
-    type: "judge",
-    rubric: "Describe what a good Output looks like.",
-    model: { ...step.model },
-  };
-  return patchStep(wf, stepId, { evals: [...step.evals, created] });
-}
-
-export function patchEval(wf: Workflow, stepId: string, evalId: string, patch: Partial<Eval>): Workflow {
-  const step = wf.steps.find((s) => s.id === stepId);
-  return step
-    ? patchStep(wf, stepId, { evals: step.evals.map((e) => (e.id === evalId ? ({ ...e, ...patch } as Eval) : e)) })
-    : wf;
-}
-
-export function removeEval(wf: Workflow, stepId: string, evalId: string): Workflow {
-  const step = wf.steps.find((s) => s.id === stepId);
-  return step ? patchStep(wf, stepId, { evals: step.evals.filter((e) => e.id !== evalId) }) : wf;
 }
 
 export function setGuard(wf: Workflow, from: string, to: string, guard: Guard): Workflow {
@@ -159,6 +109,94 @@ export function setGuard(wf: Workflow, from: string, to: string, guard: Guard): 
       return guard ? { ...rest, guard } : rest;
     }),
   };
+}
+
+/** `base_1`, `base_2`… whichever is not taken. */
+export function unused(base: string, taken: string[]): string {
+  let n = 1;
+  while (taken.includes(`${base}_${n}`)) n++;
+  return `${base}_${n}`;
+}
+
+/** The field as another type, without what only the old type had. */
+export function retype(field: OutputField, type: FieldType): OutputField {
+  const { options, fields, ...rest } = field;
+  return {
+    ...rest,
+    type,
+    ...(type === "choice" ? { options: options ?? [] } : {}),
+    ...(type === "list" && fields ? { fields } : {}),
+  };
+}
+
+type Transition = Workflow["transitions"][number];
+
+const withWhen = ({ when: _drop, ...t }: Transition, when: string[]): Transition => (when.length ? { ...t, when } : t);
+
+/** Rewrites the values on every Transition leaving a Step. */
+const mapWhen = (wf: Workflow, stepId: string, map: (t: Transition) => string[]): Workflow => ({
+  ...wf,
+  transitions: wf.transitions.map((t) => (t.from === stepId ? withWhen(t, map(t)) : t)),
+});
+
+/**
+ * Sets a Step's Output fields. The deciding field takes its Transitions along: `changed` says which field was edited in
+ * place, so renaming it or one of its options keeps them. If it can no longer decide, or is removed, they are let go.
+ */
+export function setFields(wf: Workflow, stepId: string, fields: OutputField[], changed?: number): Workflow {
+  const step = wf.steps.find((s) => s.id === stepId);
+  if (!step) return wf;
+  const next = patchStep(wf, stepId, { output: { fields } });
+  const at = step.output.fields.findIndex((f) => f.name === step.decidedBy);
+  if (step.decidedBy === undefined || at < 0) return next;
+  const before = step.output.fields[at]!;
+  const after = changed === at ? fields[at] : fields.find((f) => f.name === step.decidedBy);
+  if (!after || !canDecide(after) || after.type !== before.type)
+    return mapWhen(patchStep(next, stepId, { decidedBy: undefined }), stepId, () => []);
+  const old = decidingValues(before);
+  const values = decidingValues(after);
+  // As many options as before, in a field edited in place, means one was renamed.
+  const renamed = changed === at && after.type === "choice" && before.options?.length === after.options?.length;
+  const now = (value: string) => (renamed ? after.options?.[before.options!.indexOf(value)] : value);
+  return mapWhen(patchStep(next, stepId, { decidedBy: after.name }), stepId, (t) =>
+    (t.when ?? []).flatMap((v) => (old.includes(v) ? (now(v) ?? []) : [])).filter((v) => renamed || values.includes(v)),
+  );
+}
+
+/** Chooses the field that picks the Transition. A value named like a Step it leads to goes there straight away. */
+export function setDecidedBy(wf: Workflow, stepId: string, name: string): Workflow {
+  const step = wf.steps.find((s) => s.id === stepId);
+  const field = step?.output.fields.find((f) => f.name === name);
+  if (!field || step!.decidedBy === name) return wf;
+  const values = decidingValues(field);
+  return mapWhen(patchStep(wf, stepId, { decidedBy: name }), stepId, (t) => values.filter((v) => v === t.to));
+}
+
+/** Sends one value of the deciding field to the Step `to`, and to no other. An empty `to` sends it nowhere. */
+export function setRoute(wf: Workflow, stepId: string, value: string, to: string): Workflow {
+  return mapWhen(wf, stepId, (t) => {
+    const rest = (t.when ?? []).filter((v) => v !== value);
+    return t.to === to ? [...rest, value] : rest;
+  });
+}
+
+/**
+ * Adds a choice with one option for each Step the Transitions lead to, already sent there. A free-text Step also gets a
+ * text field, so that what it wrote still has somewhere to go.
+ */
+export function createDecisionField(wf: Workflow, stepId: string): Workflow {
+  const step = wf.steps.find((s) => s.id === stepId);
+  if (!step) return wf;
+  const targets = transitionsFrom(wf, stepId).map((t) => t.to);
+  const fields = step.output.fields.length
+    ? step.output.fields
+    : [{ name: "summary", type: "text" as const, required: true }];
+  const taken = fields.map((f) => f.name);
+  const name = taken.includes("decision") ? unused("decision", taken) : "decision";
+  const added = patchStep(wf, stepId, {
+    output: { fields: [...fields, { name, type: "choice", options: targets, required: true }] },
+  });
+  return setDecidedBy(added, stepId, name);
 }
 
 /** Something dragged out of the Inventory onto the canvas. */
@@ -232,12 +270,7 @@ export function addStep(wf: Workflow): Workflow {
     instruction: "Describe what this Step should do.",
     model,
     mcpTools: [],
-    reads: [],
-    output: { type: "text" },
-    evals: [],
-    maxAttempts: 3,
-    maxTurns: DEFAULT_MAX_TURNS,
-    onExhausted: "fail",
+    output: { fields: [] },
     skills: { required: [], available: [] },
   };
   return { ...wf, steps: [...wf.steps, step] };
@@ -262,27 +295,12 @@ export function removeInput(wf: Workflow, index: number): Workflow {
  * added to the Workflow schema fails until a panel (and this list) covers it.
  */
 export const PANEL_FIELDS = {
-  workflow: ["name", "inputs", "layout", "steps", "transitions"],
+  workflow: ["name", "inputs", "layout", "steps", "transitions", "contextBounds", "maxAttempts", "maxTurns"],
   input: ["name", "type", "description", "required"],
-  step: [
-    "files",
-    "shell",
-    "questions",
-    "id",
-    "instruction",
-    "mcpTools",
-    "reads",
-    "output",
-    "evals",
-    "maxAttempts",
-    "maxTurns",
-    "onExhausted",
-    "model",
-    "skills",
-  ],
+  step: ["files", "shell", "questions", "id", "instruction", "mcpTools", "output", "decidedBy", "model", "skills"],
+  field: ["name", "type", "description", "required", "options", "fields"],
   files: ["write", "paths"],
   mcpTool: ["server", "tool"],
-  eval: ["id", "type", "rubric", "model"],
-  transition: ["from", "to", "guard"],
-  guards: ["output-schema", "operator-approval"],
+  transition: ["from", "to", "when", "guard"],
+  guards: ["operator-approval"],
 } as const;

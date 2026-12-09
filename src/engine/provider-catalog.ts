@@ -64,7 +64,7 @@ export interface ProviderCatalog {
   /** The environment variables an API Provider lacks. Reads the environment only: never asks a host. */
   missingKeys(provider: string): string[];
   /**
-   * What runs a Step or Eval judge on the Provider. Throws when the Provider has no host. With `langSmith: false`,
+   * What runs a Step on the Provider. Throws when the Provider has no host. With `langSmith: false`,
    * LangChain does not trace an API Provider's calls even when the shell asks it to.
    */
   adapterFor(spec: ModelSpec, options?: ChatModelHostOptions): HostAdapter;

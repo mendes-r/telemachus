@@ -27,7 +27,6 @@ async function openOver(owner: { pid?: number }) {
     events: [{ type: "run-started" }, { type: "step-started", step: "a" }],
     outputs: {},
     measurements: { total: {}, steps: {} },
-    scores: {},
     approvals: [],
     questions: [],
     ...owner,

@@ -31,8 +31,15 @@ export class ApiError extends Error {
   }
 }
 
-/** The text to show for a failed call: the server's message for an ApiError, otherwise what the browser threw. */
-export const errorMessage = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
+/**
+ * The text to show for a failed call: the server's message for an ApiError, otherwise what the browser threw. A
+ * TypeError is how `fetch` says the server could not be reached.
+ */
+export const errorMessage = (e: unknown) => {
+  if (e instanceof ApiError) return e.message;
+  if (e instanceof TypeError) return "Can't reach Telemachus. Check that it is still running, then try again.";
+  return String(e);
+};
 
 /** What the client needs from an EventSource: the real one satisfies it, so tests can swap their own. */
 export type StreamSource = Pick<EventSource, "addEventListener" | "close">;
@@ -173,7 +180,7 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Says whether the Operator is answering the Run's Operator Questions. */
       setAnswering: async (id: string, answering: boolean) =>
         void (await request("POST", `/api/runs/${enc(id)}/answering`, { answering })),
-      /** Runs the Step a subscription limit interrupted again. */
+      /** Runs the Step again after a subscription limit or its last attempt stopped it. */
       resume: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/resume`)),
       cancel: (id: string) => request<RunRecord>("POST", `/api/runs/${enc(id)}/cancel`),
       /** Replays the Run's events, then streams new ones. */

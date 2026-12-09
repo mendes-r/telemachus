@@ -21,28 +21,27 @@ async function answerAfter(engine: Engine, id: string, delayMs: number, answer: 
 
 const ASKING = `
 name: Asking
+maxTurns: 5
 steps:
   - id: ask
     instruction: Call ask_operator once to ask what the secret word is, then reply with the word from the answer and nothing else.
     model: { provider: claude-code, name: ${MODEL} }
     questions: true
     files: { write: false }
-    maxTurns: 5
 `;
 
 const WORKFLOW = `
 name: Smoke
+maxTurns: 5
 steps:
   - id: text
     instruction: Read note.txt with read_file, then reply with the word it contains and nothing else.
     model: { provider: claude-code, name: ${MODEL} }
     files: { write: false }
-    maxTurns: 5
   - id: json
     instruction: Submit the word from the previous Step.
     model: { provider: claude-code, name: ${MODEL} }
     output: { type: json, schema: { type: object, properties: { word: { type: string } }, required: [word] } }
-    maxTurns: 5
 transitions:
   - { from: text, to: json }
 `;

@@ -16,36 +16,31 @@ steps:
       If a reviewer left feedback, address it.
     model: { name: demo-writer }
     skills: { required: [release-style] }
-    reads: [gather]
   - id: review
     instruction: >-
-      REVIEW the draft against the release-style skill. Choose next: "draft" to
-      send it back with feedback, or "remember" if it is ready.
+      REVIEW the draft against the release-style skill. Copy the draft you reviewed,
+      unchanged, into your Output. Give your verdict.
     model: { name: demo-reviewer }
     skills: { required: [release-style] }
-    reads: [draft]
     output:
-      type: json
-      schema:
-        type: object
-        properties:
-          verdict: { type: string, enum: [pass, revise] }
-          feedback: { type: string }
-          next: { type: string, enum: [draft, remember] }
-        required: [verdict, feedback, next]
+      fields:
+        - { name: verdict, type: choice, options: [pass, revise], description: "pass if it is ready to publish" }
+        - { name: feedback, type: text }
+        - { name: draft, type: text }
+    decidedBy: verdict
+  - id: publish
+    instruction: >-
+      PUBLISH the approved draft by writing it to RELEASE_NOTES.md, then reply
+      with the notes you wrote.
+    model: { name: demo-publisher }
+    files: { write: true, paths: ["RELEASE_NOTES.md"] }
   - id: remember
     instruction: RECORD this release and its changes in the knowledge graph.
     model: { name: demo-archivist }
-    reads: [gather]
     mcpTools: [{ server: memory, tool: create_entities }]
-  - id: publish
-    instruction: PUBLISH the approved draft by writing it to RELEASE_NOTES.md.
-    model: { name: demo-publisher }
-    reads: [draft]
-    files: { write: true, paths: ["RELEASE_NOTES.md"] }
 transitions:
   - { from: gather, to: draft }
   - { from: draft, to: review }
-  - { from: review, to: draft }
-  - { from: review, to: remember, guard: { type: operator-approval } }
-  - { from: remember, to: publish }
+  - { from: review, to: draft, when: [revise] }
+  - { from: review, to: publish, when: [pass], guard: { type: operator-approval } }
+  - { from: publish, to: remember }

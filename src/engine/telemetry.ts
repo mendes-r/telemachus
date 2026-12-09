@@ -11,8 +11,6 @@ import {
   type TracerProvider,
 } from "@opentelemetry/api";
 
-import type { EvalResult } from "./scoring.js";
-
 const TRACER_NAME = "telemachus";
 
 /** GenAI semconv provider names; ours differ for Azure. */
@@ -57,24 +55,6 @@ export class Telemetry {
       },
       parent,
     );
-  }
-
-  /** Records one Eval result as an `evaluate` span under its Step, using the GenAI evaluation attributes. */
-  evaluation(parent: Span, step: { runId: string; id: string }, result: EvalResult): void {
-    const span = this.start(
-      `evaluate ${result.id}`,
-      SpanKind.INTERNAL,
-      {
-        "gen_ai.evaluation.name": result.id,
-        "telemachus.run.id": step.runId,
-        "telemachus.step.id": step.id,
-        ...(result.score !== undefined ? { "gen_ai.evaluation.score.value": result.score } : {}),
-        ...(result.reason ? { "gen_ai.evaluation.explanation": result.reason } : {}),
-      },
-      parent,
-    );
-    if (result.error) fail(span, new Error(result.error));
-    span.end();
   }
 
   chatSpan(parent: Span, model: { provider: string; name: string }): Span {

@@ -21,10 +21,10 @@ afterEach(() => ws?.cleanup());
 
 const WORKFLOW = `
 name: Approved
+maxAttempts: 2
 steps:
   - id: draft
     instruction: Draft it.
-    maxAttempts: 2
     model: { name: m-draft }
   - id: publish
     instruction: Publish it.
@@ -76,7 +76,7 @@ it("approving continues along the Transition and stores the decision with the Ru
   expect((await engine.getRun(paused.id))?.approvals).toHaveLength(1);
 });
 
-it("rejecting with a comment sends the Run back into the Step with the comment as feedback, counting as an attempt", async () => {
+it("rejecting with a comment sends the Run back into the Step with the comment as feedback", async () => {
   const draft = new ScriptedChatModel([say("Draft v1"), say("Draft v2")]);
   const publish = new ScriptedChatModel([say("published")]);
   const engine = await open({ "m-draft": draft, "m-publish": publish });
@@ -97,16 +97,15 @@ it("rejecting with a comment sends the Run back into the Step with the comment a
   ]);
 });
 
-it("a rejection that uses up the Step's attempts fails the Run", async () => {
-  const draft = new ScriptedChatModel([say("v1"), say("v2")]);
-  const engine = await open({ "m-draft": draft, "m-publish": new ScriptedChatModel([]) });
+it("rejections don't count as attempts, however many there are", async () => {
+  const draft = new ScriptedChatModel([say("v1"), say("v2"), say("v3"), say("v4")]);
+  const engine = await open({ "m-draft": draft, "m-publish": new ScriptedChatModel([say("published")]) });
   const paused = await (await engine.startRun("a", {})).done;
-  await (
-    await engine.rejectRun(paused.id, "no")
-  ).done;
-  const record = await (await engine.rejectRun(paused.id, "still no")).done;
-  expect(record.status).toBe("failed");
-  expect(record.error).toMatch(/out of attempts/);
+  for (const comment of ["no", "still no", "again"]) {
+    const record = await (await engine.rejectRun(paused.id, comment)).done;
+    expect(record.pendingApproval).toBeDefined();
+  }
+  expect((await (await engine.approveRun(paused.id)).done).status).toBe("succeeded");
 });
 
 it("a paused Run survives a restart of the engine and resumes with the Operator's decision", async () => {

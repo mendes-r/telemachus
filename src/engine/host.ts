@@ -30,11 +30,42 @@ export interface HostUsage {
   credits?: number;
 }
 
+/**
+ * One message of a Context Bound's transcript, in a form that doesn't belong to any host: a Context Bound's transcript is made of
+ * these, stored with the Run and handed to a later session as `priorMessages`. The system prompt is never part of it.
+ */
+export interface TranscriptMessage {
+  role: "user" | "assistant" | "tool";
+  text: string;
+  /** The tool calls of an `assistant` message. */
+  toolCalls?: { id: string; name: string; args: unknown }[];
+  /** The call a `tool` message answers. */
+  toolCallId?: string;
+  /** The tool a `tool` message answers. */
+  name?: string;
+}
+
 export interface SessionRequest {
   /** The model name as the Workflow gives it. */
   model: string;
   /** Replaces whatever system prompt the host has of its own. */
   systemPrompt: string;
+  /**
+   * Earlier messages of the Context Bound, which the session starts from: what the model already read, did and said.
+   * Sent again as they are, ahead of whatever `send` is given. Absent for a session that starts from nothing.
+   */
+  priorMessages?: TranscriptMessage[];
+  /**
+   * The `handle` of a session an earlier Step kept: continue it instead of starting afresh. It already holds the
+   * earlier messages, so `priorMessages` is absent. The session may be gone; `startSession` or the first `send` then
+   * fails, and the engine starts again from the transcript.
+   */
+  resume?: string;
+  /**
+   * Leave the session where `resume` can find it after `close`. Set only for a Step in a Context Bound that a later
+   * Step may continue; every other session is not persisted and is deleted on close (ADR 0006).
+   */
+  keep?: boolean;
   /** The only tools the model may be offered. Every call goes through `callTool`. */
   tools: HostTool[];
   /** Absolute path of the Run's worktree. */
@@ -70,6 +101,12 @@ export interface SessionRequest {
   reasoning(delta: string): void;
   /** Tokens spent since the last report. Added up, and accepted even after the session was told to stop. */
   usage(usage: HostUsage): void;
+  /**
+   * The host compacted the context because it outgrew the model's context window: the model now sees a summary
+   * of what came before. Call once per compaction, with the context sizes when the host knows them. Only a host that
+   * compacts its own context does; one that can't throws `ContextOverflowError` instead.
+   */
+  compacted(info: { tokensBefore?: number; tokensAfter?: number }): void;
 }
 
 export interface HostSession {
@@ -77,9 +114,20 @@ export interface HostSession {
    * Sends user messages and runs the host's loop until it stops: a reply with no tool calls, a tool result with
    * `endsStep`, or `turnStarted` returning false. Resolves to the text of the last reply only.
    * `messages` is empty when the Step has nothing to hand over besides the system prompt; a host that needs a prompt
-   * sends BEGIN_MESSAGE. A later `send` continues the same conversation.
+   * sends BEGIN_MESSAGE. A later `send` continues the same session.
    */
   send(messages: string[]): Promise<string>;
+  /**
+   * The messages this session added after `priorMessages`, prompts sent, replies and tool results included, in order.
+   * Called before `close`. A host that can't say leaves it out; a Context Bound then carries nothing past its Step.
+   */
+  transcript?(): TranscriptMessage[];
+  /**
+   * The host's own name for this session, once it has one: what `SessionRequest.resume` takes later. A host that
+   * can't resume leaves it out. Called before `close`.
+   */
+  handle?(): string | undefined;
+  /** Ends the session. Whether the host keeps it for a later resume is decided by `SessionRequest.keep`, not here. */
   close(): Promise<void>;
 }
 
@@ -110,6 +158,8 @@ export interface HostAdapter {
    */
   status?(): Promise<HostStatus>;
   startSession(request: SessionRequest): Promise<HostSession>;
+  /** Deletes a session that was kept (or resumed) and is not wanted any more. Never rejects for a session that is gone. */
+  discard?(handle: string): Promise<void>;
   /** Stops anything long-lived the adapter keeps. Called when the engine closes. */
   close?(): Promise<void>;
 }
@@ -122,6 +172,17 @@ export const NOT_RUN: ToolResult = { text: "Not run: this reply submits the Step
 
 /** What a host that needs a non-empty first prompt sends. */
 export const BEGIN_MESSAGE = "Begin.";
+
+/**
+ * Thrown by `send` when the context is larger than the model's context window and the host can't compact it.
+ * The engine fails the Run with a reason that names the Context Bound and the Step.
+ */
+export class ContextOverflowError extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = "ContextOverflowError";
+  }
+}
 
 /** Thrown by `startSession` or `send` when the subscription's limit is reached: the Run pauses instead of failing. */
 export class LimitReachedError extends Error {

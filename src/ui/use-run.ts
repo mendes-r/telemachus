@@ -17,14 +17,26 @@ export interface RunActions {
 
 const NO_EVENTS: RunEvent[] = [];
 
+/** How to reopen the stream of everything following a Run: the Run view and the Performance band each have one. */
+const followers = new Map<string, Set<() => void>>();
+
 /**
  * Follows one Run: its events as a RunModel, its record for the header, the Workflow it came from, and the Operator's
- * actions. After an action the stream is reopened by itself, because a Run's stream ends when it pauses or finishes and
- * the action is what sets it going again.
+ * actions. After an action every stream of the Run is reopened, because a Run's stream ends when it pauses or finishes
+ * and the action is what sets it going again.
  */
 export function useRun(runId: string) {
   const [generation, setGeneration] = useState(0);
   const streamKey = `${runId}:${generation}`;
+  useEffect(() => {
+    const reopen = () => setGeneration((n) => n + 1);
+    const all = followers.get(runId) ?? new Set<() => void>();
+    followers.set(runId, all.add(reopen));
+    return () => {
+      all.delete(reopen);
+      if (all.size === 0) followers.delete(runId);
+    };
+  }, [runId]);
 
   // Events belong to the Run they were loaded for; another Run reads as empty until its replay arrives.
   const [stream, setStream] = useState<RunStream & { runId: string }>();
@@ -38,6 +50,8 @@ export function useRun(runId: string) {
   }, [runId, streamKey]);
   const events = stream?.runId === runId ? stream.events : NO_EVENTS;
 
+  // The record is read again once the Run finishes: its branch is made after the Run has started.
+  const done = events.some((e) => e.type === "run-finished");
   const [header, setHeader] = useState<{ runId: string; run: RunRecord }>();
   useEffect(() => {
     let current = true;
@@ -49,7 +63,7 @@ export function useRun(runId: string) {
     return () => {
       current = false;
     };
-  }, [runId]);
+  }, [runId, done]);
   const loaded = header?.runId === runId ? header : undefined;
   // The Workflow the Run used, read back by the engine. It is fetched again whenever the Workflow list changes, so an
   // edit to the file while the Run is open shows as a changed-since notice.
@@ -76,7 +90,7 @@ export function useRun(runId: string) {
     try {
       await action();
       setFailure(null);
-      setGeneration((n) => n + 1);
+      followers.get(runId)?.forEach((reopen) => reopen());
       return true;
     } catch (e) {
       setFailure({ runId, message: errorMessage(e) });

@@ -17,6 +17,8 @@ export const useLoadedWorkflows = () => useStore(live.workflows);
 export const useInventory = () => useStore(live.inventory);
 /** Run history, newest first, live. Empty until the first list arrives. */
 export const useRuns = () => useStore(live.runs) ?? NONE;
+/** The same history, but undefined until it has arrived. */
+export const useLoadedRuns = () => useStore(live.runs);
 /** Runs waiting at an approval Guard, live. */
 export const useApprovals = () => useStore(live.approvals) ?? NONE;
 /** Undefined until the first figures arrive. They are fetched again whenever a Run changes. */

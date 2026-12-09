@@ -152,20 +152,11 @@ export function reduceRun(events: RunEvent[]): RunModel {
   };
 }
 
-/** What the Run view's tables and lists show, for the whole Run or for one Step. */
+/** What a Run measured, for the whole Run or for one Step. */
 export interface RunDetails {
-  visits: Visit[];
-  /** The model's text, in order. */
-  activity: string;
-  approvals: Of<"approval-decided">[];
-  /** The Operator Questions closed so far, with their answers. */
-  questions: Of<"question-answered">[];
-  failedAttempts: Of<"attempt-failed">[];
   measured: Of<"step-measured">[];
   /** The sum of `measured`. */
   total: Measure;
-  scores: Of<"step-scored">[];
-  skillsLoaded: Of<"skill-loaded">[];
 }
 
 const ofType = <T extends RunEvent["type"]>(events: RunEvent[], type: T) =>
@@ -173,22 +164,17 @@ const ofType = <T extends RunEvent["type"]>(events: RunEvent[], type: T) =>
 
 export function runDetails(model: RunModel, step: string | null): RunDetails {
   const shown = step ? model.events.filter((e) => "step" in e && e.step === step) : model.events;
-  // A measurement taken at a limit pause is part of the Step's next one.
+  // A measurement taken at a resumable pause is part of the Step's next one.
   const measured = ofType(shown, "step-measured").filter(
     (e, i, all) => !e.partial || !all.slice(i + 1).some((later) => later.step === e.step),
   );
   const sum = (f: (m: Measure) => number) => measured.reduce((n, e) => n + f(e.measure), 0);
   return {
-    visits: step ? model.visits.filter((v) => v.id === step) : model.visits,
-    activity: ofType(shown, "activity")
-      .map((e) => e.text)
-      .join(""),
-    approvals: ofType(shown, "approval-decided"),
-    questions: ofType(shown, "question-answered"),
-    failedAttempts: ofType(shown, "attempt-failed"),
     measured,
     total: {
       inputTokens: sum((m) => m.inputTokens),
+      inheritedInputTokens: sum((m) => m.inheritedInputTokens ?? 0),
+      ownInputTokens: sum((m) => m.ownInputTokens ?? m.inputTokens),
       outputTokens: sum((m) => m.outputTokens),
       costUsd: sum((m) => m.costUsd),
       estimatedCostUsd: sum((m) => m.estimatedCostUsd),
@@ -199,7 +185,5 @@ export function runDetails(model: RunModel, step: string | null): RunDetails {
       questions: sum((m) => m.questions),
       waitedMs: sum((m) => m.waitedMs),
     },
-    scores: ofType(shown, "step-scored"),
-    skillsLoaded: ofType(shown, "skill-loaded"),
   };
 }

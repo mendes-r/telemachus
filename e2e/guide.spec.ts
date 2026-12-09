@@ -16,7 +16,7 @@ async function openWorkflow(page: Page, name: string) {
 
 async function pickHaiku(page: Page) {
   await panel(page).getByLabel("Guide model provider").selectOption("anthropic");
-  await panel(page).getByLabel("Guide model choices").selectOption({ label: "Fake Haiku" });
+  await panel(page).getByRole("combobox", { name: "Guide model", exact: true }).selectOption({ label: "Fake Haiku" });
 }
 
 async function ask(page: Page, text: string) {
@@ -41,7 +41,7 @@ test("nothing is sent until a Provider and model are picked, and the browser rem
   await expect(send(page)).toBeEnabled();
   await page.reload();
   await expect(provider).toHaveValue("anthropic");
-  await expect(panel(page).getByLabel("Guide model choices")).toHaveValue("fake-haiku");
+  await expect(panel(page).getByRole("combobox", { name: "Guide model", exact: true })).toHaveValue("fake-haiku");
 });
 
 test("a conversation works with no Workflow open and lasts until a different Workflow or a reload", async ({
@@ -99,13 +99,13 @@ test("a failed question says why in the panel and can be tried again", async ({ 
   await page.goto("/");
   await tab(page).click();
   await panel(page).getByLabel("Guide model provider").selectOption("claude-code");
-  await panel(page).getByLabel("Guide model choices").selectOption("fake-sonnet");
-  await ask(page, "Where are Evals set?");
+  await panel(page).getByRole("combobox", { name: "Guide model", exact: true }).selectOption("fake-sonnet");
+  await ask(page, "Where are Guards set?");
   await expect(panel(page).getByRole("alert")).toContainText("Weekly limit reached");
   await panel(page).getByRole("button", { name: "Try again" }).click();
   await expect(conversation(page)).toContainText("Open the Details band.");
   await expect(panel(page).getByRole("alert")).toHaveCount(0);
-  await expect(conversation(page).getByText("Where are Evals set?")).toHaveCount(1);
+  await expect(conversation(page).getByText("Where are Guards set?")).toHaveCount(1);
 });
 
 // The server's model counts the calls ended before they finished, and says so when asked anything else. Tests share
@@ -119,7 +119,7 @@ async function cutOffSoFar(page: Page) {
 
 async function pickSlowModel(page: Page) {
   await panel(page).getByLabel("Guide model provider").selectOption("anthropic");
-  await panel(page).getByLabel("Guide model choices").selectOption("fake-claude");
+  await panel(page).getByRole("combobox", { name: "Guide model", exact: true }).selectOption("fake-claude");
 }
 
 test("an answer appears as it is written and Stop ends it, keeping what had arrived", async ({ page }) => {

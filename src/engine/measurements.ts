@@ -1,6 +1,13 @@
 /** What one Step (or a whole Run, summed) cost: tokens, money, time, tries, Turns. */
 export interface Measure {
   inputTokens: number;
+  /**
+   * Of `inputTokens`, those that were the context a Step inherited from its Context Bound, sent to the model again.
+   * An estimate: the size of the bound's context when the earlier Step ended, for each of this Step's model calls.
+   */
+  inheritedInputTokens: number;
+  /** Of `inputTokens`, those that were the Step's own: `inputTokens` less `inheritedInputTokens`. */
+  ownInputTokens: number;
   outputTokens: number;
   costUsd: number;
   /** A subscription host's API-equivalent estimate. Not money charged, and never added to `costUsd`. */
@@ -30,6 +37,8 @@ export type Pricing = Record<string, ModelPrice>;
 
 export const emptyMeasure = (): Measure => ({
   inputTokens: 0,
+  inheritedInputTokens: 0,
+  ownInputTokens: 0,
   outputTokens: 0,
   costUsd: 0,
   estimatedCostUsd: 0,
@@ -53,6 +62,9 @@ export function recordStep(m: Measurements, step: string, measure: Measure): voi
   const total = emptyMeasure();
   for (const s of Object.values(m.steps)) {
     total.inputTokens += s.inputTokens;
+    total.inheritedInputTokens += s.inheritedInputTokens ?? 0;
+    // A Run recorded before the split has only its input tokens, all of them its own.
+    total.ownInputTokens += s.ownInputTokens ?? s.inputTokens;
     total.outputTokens += s.outputTokens;
     total.costUsd += s.costUsd;
     total.estimatedCostUsd += s.estimatedCostUsd;

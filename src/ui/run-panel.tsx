@@ -1,4 +1,8 @@
 import { useLayoutEffect, useState, type ReactNode } from "react";
+import { routeFor, transitionsFrom } from "../engine/output-fields.js";
+import type { QuestionOutcome } from "../engine/index.js";
+import type { Workflow } from "../engine/workflow-schema.js";
+import { readableOutput } from "./format.js";
 import { runFeed, type CallType, type FeedItem, type FeedSection } from "./run-feed.js";
 import type { RunModel } from "./run-model.js";
 import { SidePanel, useFollow } from "./side-panel.js";
@@ -11,6 +15,12 @@ const ICONS = {
   failed: "M12 3a9 9 0 100 18 9 9 0 000-18zM8.5 8.5l7 7M15.5 8.5l-7 7",
 };
 const TYPES: Record<CallType, string> = { skill: "Skill", tool: "Tool", mcp: "MCP tool" };
+/** Why a closed question has no answer. */
+const UNANSWERED: Record<Exclude<QuestionOutcome, "answered">, string> = {
+  "no-operator": "Not answered: no Operator was available",
+  cancelled: "Not answered: the Run was cancelled",
+  refused: "Not asked: the Step had already been told no Operator was available",
+};
 
 function Item({ item }: { item: FeedItem }) {
   if (item.kind === "reply") return <p className="feed-reply">{item.text}</p>;
@@ -20,7 +30,7 @@ function Item({ item }: { item: FeedItem }) {
     return item.outcome ? (
       <div className="feed-question">
         <p>{item.question}</p>
-        <p className="feed-answer">{item.outcome === "answered" ? item.answer : `(${item.outcome})`}</p>
+        <p className="feed-answer">{item.outcome === "answered" ? item.answer : UNANSWERED[item.outcome]}</p>
       </div>
     ) : null;
   return (
@@ -47,13 +57,13 @@ function Question({ step, question, actions }: { step: string; question: string;
   const [text, setText] = useState("");
   const send = () => void actions.answer(text).then((ok) => ok && setText(""));
   return (
-    <section aria-label="Waiting for the Operator" className="side-panel-pinned run-panel-waiting">
-      <h3>Waiting for the Operator: {step}</h3>
+    <section aria-label="Waiting for your answer" className="side-panel-pinned run-panel-waiting">
+      <h3>Waiting for your answer: {step}</h3>
       <p>{question}</p>
       <textarea
         aria-label="Answer"
         placeholder="Your answer (Shift+Enter for a new line)"
-        rows={5}
+        rows={4}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
@@ -72,12 +82,31 @@ function Question({ step, question, actions }: { step: string; question: string;
 }
 
 /** The Step Output a paused Run waits on, with Approve and Reject. */
-function Approval({ step, output, actions }: { step: string; output: string; actions: RunActions }) {
+function Approval({
+  step,
+  output,
+  workflow,
+  actions,
+}: {
+  step: string;
+  output: string;
+  /** The Workflow the Run used, if it can be read back: it says where approving leads. */
+  workflow?: Workflow | null;
+  actions: RunActions;
+}) {
   const [comment, setComment] = useState("");
+  const source = workflow?.steps.find((s) => s.id === step);
+  const next = source && (routeFor(workflow!, source, output) ?? transitionsFrom(workflow!, step)[0]?.to);
   return (
     <section aria-label="Pending approval" className="side-panel-pinned run-panel-waiting">
-      <h3>Pending approval: {step}</h3>
-      <pre aria-label={`Output awaiting approval from ${step}`}>{output}</pre>
+      <h3>Approve the Output of {step}?</h3>
+      <p>
+        {next ? `Approve and the Run goes on to ${next}.` : "Approve and the Run goes on."} Reject and {step} runs again
+        with your comment.
+      </p>
+      <pre aria-label={`Output awaiting approval from ${step}`}>
+        {readableOutput(output, !!source?.output.fields.length)}
+      </pre>
       <textarea
         aria-label="Comment (required to reject)"
         placeholder="Comment (required to reject)"
@@ -109,9 +138,11 @@ export function RunPanel({
   model,
   picked,
   actions,
+  workflow,
   children,
 }: {
   model: RunModel;
+  workflow?: Workflow | null;
   /** The latest click on a Step of the graph: its latest section is opened and scrolled to. */
   picked: { step: string } | null;
   actions: RunActions;
@@ -168,9 +199,18 @@ export function RunPanel({
               </button>
               {isOpen(s) && (
                 <div className="feed-body">
+                  {s.continues && <p className="feed-continues">Continues the context of Step {s.continues}</p>}
                   {s.items.map((item, i) => (
                     <Item key={i} item={item} />
                   ))}
+                  {s.output !== undefined && (
+                    <details className="feed-output">
+                      <summary>Output</summary>
+                      <pre aria-label={`Output of ${s.name}`}>
+                        {readableOutput(s.output, !!workflow?.steps.find((x) => x.id === s.step)?.output.fields.length)}
+                      </pre>
+                    </details>
+                  )}
                   {s.reasoning && (
                     <div className="feed-reasoning" aria-label="Reasoning">
                       <p>{s.reasoning}</p>
@@ -189,7 +229,7 @@ export function RunPanel({
         </button>
       )}
       {pending ? (
-        <Approval step={pending.step} output={pending.output} actions={actions} />
+        <Approval step={pending.step} output={pending.output} workflow={workflow} actions={actions} />
       ) : (
         question && (
           <Question

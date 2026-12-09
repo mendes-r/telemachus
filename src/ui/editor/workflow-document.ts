@@ -79,7 +79,7 @@ export function reduceDocument(state: DocumentState, event: DocumentEvent): Docu
         // The save has overwritten whatever changed on disk.
         fileChanged: false,
         failure: null,
-        message: event.entry.valid ? "Saved." : "Saved, with problems.",
+        message: "Saved.",
       };
     case "refused":
       return { ...state, failure: event.message };

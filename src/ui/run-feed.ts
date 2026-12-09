@@ -1,4 +1,5 @@
 import type { QuestionOutcome } from "../engine/index.js";
+import { compact } from "./format.js";
 import { visitLabel, type RunModel } from "./run-model.js";
 
 export type CallType = "skill" | "tool" | "mcp";
@@ -20,6 +21,10 @@ export interface FeedSection {
   /** Open unless the Operator says otherwise: a visit is closed once it has its Output. */
   open: boolean;
   items: FeedItem[];
+  /** The Step whose Context Bound context this visit continues: its own part is all the section shows. */
+  continues?: string;
+  /** The Step's Output, when the last reply doesn't already show it. */
+  output?: string;
   /** What the model is reasoning right now; empty as soon as it does anything else. */
   reasoning: string;
 }
@@ -48,6 +53,7 @@ export function runFeed(model: RunModel): FeedSection[] {
         open: visit.state !== "done",
         items: [],
         reasoning: "",
+        ...(e.continues ? { continues: e.continues } : {}),
       };
       sections.push(section);
       current.set(e.step, section);
@@ -72,10 +78,19 @@ export function runFeed(model: RunModel): FeedSection[] {
       replying.add(section);
       continue;
     }
-    if (e.type === "turn") replying.delete(section);
+    if (e.type === "step-output") {
+      const said = items.findLast((i) => i.kind === "reply")?.text;
+      section.output = said?.trim() === e.output.trim() ? undefined : e.output;
+    } else if (e.type === "turn") replying.delete(section);
     else if (e.type === "skill-loaded") items.push(callItem("skill", e.skill, false));
     else if (e.type === "skill-refused") items.push(callItem("skill", e.skill, true));
-    else if (e.type === "tool-call") {
+    else if (e.type === "compacted") {
+      const sizes =
+        e.tokensBefore !== undefined && e.tokensAfter !== undefined
+          ? ` (${compact(e.tokensBefore)} to ${compact(e.tokensAfter)} tokens)`
+          : "";
+      items.push({ kind: "note", text: `The Provider compacted the context${sizes}: the model may have lost detail` });
+    } else if (e.type === "tool-call") {
       // An MCP tool is offered to the model as `server__tool`.
       const mcp = e.tool.includes("__");
       items.push(callItem(mcp ? "mcp" : "tool", e.tool.replace("__", "/"), !!(e.failed || e.refused)));

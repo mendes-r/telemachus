@@ -32,7 +32,7 @@ const what = (args: unknown): string => {
 
 const GRANT = "Grant the Step that tool in Builder mode, or stop its instruction asking for it.";
 const PATHS = "Widen the Step's file paths, or its file write access, in Builder mode.";
-const TURNS = "Raise the Step's Turn limit, or give it a smaller job.";
+const TURNS = "Raise the Workflow's Turn limit, or give the Step a smaller job.";
 
 /** What went wrong in a Run, and what each Step actually did: what an Operator needs to improve the Workflow. */
 export function runLog(model: RunModel): RunLog {

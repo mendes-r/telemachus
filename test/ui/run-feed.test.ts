@@ -28,6 +28,38 @@ describe("runFeed", () => {
     ]);
   });
 
+  it("says which Step's context a visit continues, and shows only its own part", () => {
+    const sections = feed([
+      started("a"),
+      says("a", "A-TEXT"),
+      output("a"),
+      { type: "step-started", step: "b", continues: "a" },
+      says("b", "B-TEXT"),
+    ]);
+    expect(sections.map((s) => s.continues)).toEqual([undefined, "a"]);
+    expect(sections[1]!.items).toEqual([{ kind: "reply", text: "B-TEXT" }]);
+  });
+
+  it("shows each compaction in the Step's section", () => {
+    const [section] = feed([started("a"), { type: "compacted", step: "a", tokensBefore: 190000, tokensAfter: 12000 }]);
+    expect(section!.items).toEqual([
+      { kind: "note", text: "The Provider compacted the context (190k to 12k tokens): the model may have lost detail" },
+    ]);
+  });
+
+  it("carries a Step's Output only when the last reply does not already show it", () => {
+    const [same, other] = feed([
+      started("a"),
+      says("a", "out\n"),
+      output("a"),
+      started("b"),
+      says("b", "B"),
+      output("b"),
+    ]);
+    expect(same!.output).toBeUndefined();
+    expect(other!.output).toBe("out");
+  });
+
   it("keeps a failed or cancelled Step open", () => {
     const [section] = feed([started("a"), { type: "run-finished", status: "cancelled" }]);
     expect(section.open).toBe(true);

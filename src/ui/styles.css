@@ -1,5 +1,17 @@
 :root {
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Type roles, in rem so browser font settings and zoom scale them.
+     meta: badges, tags, edge labels. small: secondary UI, notes, code.
+     body: default UI text. title: panel and workflow titles.
+     heading: page heading. figure: headline performance numbers. */
+  --text-meta: 0.6875rem;
+  --text-small: 0.75rem;
+  --text-body: 0.8125rem;
+  --text-title: 0.9375rem;
+  --text-heading: 1.125rem;
+  --text-figure: 1.25rem;
   --radius-panel: 0;
   --radius-pill: 0;
   --slide-ms: 500ms;
@@ -61,28 +73,65 @@ body {
   background: var(--work-area);
   color: var(--text);
   font-family: var(--font);
-  font-size: 13px;
+  font-size: var(--text-body);
   line-height: 1.45;
 }
 
 h1,
 h2,
 h3 {
-  line-height: 1.1;
-  letter-spacing: -0.02em;
+  line-height: 1.2;
   margin: 0 0 0.5em;
+  text-wrap: balance;
+}
+h1,
+h2 {
+  letter-spacing: -0.02em;
 }
 h1 {
-  font-size: 18px;
-  font-weight: 800;
+  font-size: var(--text-heading);
+  font-weight: 700;
 }
 h2 {
-  font-size: 15px;
-  font-weight: 800;
+  font-size: var(--text-title);
+  font-weight: 700;
 }
 h3 {
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 700;
+}
+
+/* Run mode is light text on dark: the reading panel gets a touch more leading
+   and tracking. The canvas does not, so its nodes keep their size across modes. */
+:root[data-mode="run"] .side-panel {
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+}
+
+/* Prose-like notes: avoid a lone last word. Numerals line up in columns. */
+p,
+small,
+.field-note,
+.feed-reasoning,
+.share-context-reason {
+  text-wrap: pretty;
+}
+.badge,
+.step-node-status,
+.perf-status,
+.status-pill {
+  font-variant-numeric: tabular-nums;
+}
+.badge,
+.step-resources .tag,
+.edge-label {
+  letter-spacing: 0.01em;
+}
+code,
+pre,
+.skill-body,
+textarea.code {
+  font-variant-ligatures: none;
 }
 
 .app-content {
@@ -106,7 +155,7 @@ select {
   border: 1px solid var(--border);
   background: var(--work-area);
   padding: 0.2rem 0.75rem;
-  font-size: 13px;
+  font-size: var(--text-body);
   min-height: 28px;
 }
 textarea {
@@ -202,7 +251,7 @@ code {
   border-radius: 0;
   padding: 0;
   width: 220px;
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .step-node.selected {
   border-color: var(--accent);
@@ -240,7 +289,7 @@ code {
 }
 .inventory .block-group h3 {
   margin: 0 0 0.4rem;
-  font-size: 12px;
+  font-size: var(--text-small);
   font-weight: 600;
   color: var(--text-secondary);
 }
@@ -265,7 +314,7 @@ code {
 }
 .block-grid .none {
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .block-item {
   display: inline-flex;
@@ -276,7 +325,7 @@ code {
   border-left-width: 4px;
   background: var(--work-area);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--text-small);
   cursor: grab;
   user-select: none;
 }
@@ -312,13 +361,14 @@ code {
 }
 .skill-conflict {
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .skill-body {
   width: 100%;
-  min-height: 12rem;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  white-space: pre;
+  min-height: 20rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  white-space: pre-wrap;
 }
 .skill-actions {
   display: flex;
@@ -329,12 +379,13 @@ code {
   list-style: none;
   margin: 0;
   padding: 0;
-  font-size: 12px;
+  font-size: var(--text-small);
   color: var(--text-secondary);
 }
 .discard-confirm {
   position: fixed;
-  top: 1rem;
+  /* Below the Workflow's name and buttons, which it must not cover. */
+  top: calc(var(--dock-head) + 8px);
   left: 50%;
   translate: -50% 0;
   z-index: 20;
@@ -352,7 +403,7 @@ code {
   list-style: none;
   border-left: 4px solid var(--status-waiting);
   background: var(--work-area);
-  font-size: 11px;
+  font-size: var(--text-meta);
   color: var(--text-secondary);
 }
 
@@ -390,7 +441,7 @@ code {
 }
 .step-resources h4 {
   margin: 0 0 0.4rem;
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .step-resources ul {
   list-style: none;
@@ -407,15 +458,15 @@ code {
   padding: 2px 2px 2px 8px;
   border: 1px solid var(--border);
   background: var(--work-area);
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .step-resources .none {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-small);
   color: var(--text-secondary);
 }
 .step-resources .tag {
-  font-size: 10px;
+  font-size: var(--text-meta);
   color: var(--text-secondary);
 }
 button.remove {
@@ -503,7 +554,7 @@ button.remove:focus-visible {
   border-radius: var(--radius-pill);
   background: var(--on-frame);
   color: var(--frame);
-  font-size: 11px;
+  font-size: var(--text-meta);
   text-align: center;
 }
 .dock-band {
@@ -553,7 +604,7 @@ button.remove:focus-visible {
 }
 .dock-band.open .dock-band-label {
   writing-mode: horizontal-tb;
-  font-size: 15px;
+  font-size: var(--text-title);
 }
 .dock-panel {
   flex: 1;
@@ -656,7 +707,7 @@ button.remove:focus-visible {
   border-radius: var(--radius-pill);
   background: var(--frame);
   color: var(--on-frame);
-  font-size: 12px;
+  font-size: var(--text-small);
   pointer-events: none;
 }
 .status-pill,
@@ -794,7 +845,7 @@ button.remove:focus-visible {
   flex-direction: column;
   gap: 0.2rem;
   margin-bottom: 0.6rem;
-  font-size: 12px;
+  font-size: var(--text-small);
   font-weight: 600;
   color: var(--text-secondary);
 }
@@ -810,12 +861,6 @@ button.remove:focus-visible {
   align-items: center;
   gap: 0.5rem;
   margin-bottom: 0.25rem;
-}
-.dock-panel fieldset {
-  margin: 0 0 0.75rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
 }
 .workflow-list li > button {
   width: 100%;
@@ -841,9 +886,6 @@ button.remove:focus-visible {
   --surface: var(--frame-muted);
 }
 
-.dock-panel fieldset {
-  border-color: var(--line);
-}
 .dock-panel .pinned {
   border-bottom-color: var(--line);
 }
@@ -870,7 +912,10 @@ button.remove:focus-visible {
   margin-right: 1.5rem;
 }
 .run-with-panel > .run-view {
-  margin: var(--dock-head) 1.5rem 0;
+  margin: var(--dock-head) 0 0;
+}
+.run-view > p {
+  margin: 0 15px 0.5rem;
 }
 /* The Run's name and buttons sit top left, where the heading was. */
 .run-view > h2 {
@@ -894,13 +939,6 @@ input[type="radio"] {
   height: 14px;
   accent-color: var(--on-frame);
 }
-.dock-panel fieldset {
-  border: 0;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  padding: 0.5rem 0 0;
-}
-
 .dock-content > section[aria-label="Run view"] {
   flex: 1;
   display: flex;
@@ -1033,64 +1071,9 @@ input[type="radio"] {
 }
 .workflow-title {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-title);
   font-weight: 600;
   white-space: nowrap;
-}
-/*
- * The open Workflow's problems: top right, in red over a see-through tint so the canvas still shows behind it. Builder mode's white background needs a deeper red for the text to stay readable.
- */
-.problems-popup {
-  --problem-line: #ff1744;
-  --problem-text: #d5002f;
-  position: absolute;
-  top: 8px;
-  right: 15px;
-  z-index: 6;
-  max-width: min(480px, calc(100% - 30px));
-  max-height: 45vh;
-  overflow: auto;
-  padding: 10px 14px;
-  margin: 0;
-  color: var(--problem-text);
-  background: rgb(255 23 68 / 0.08);
-  backdrop-filter: blur(2px);
-  border: 2px solid var(--problem-line);
-  font-size: 14px;
-}
-:root[data-mode="run"] .problems-popup {
-  --problem-text: #ff4d6d;
-}
-.problems-popup-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.problems-popup ul {
-  margin: 8px 0 0;
-  padding-left: 1.2rem;
-}
-.problems-popup li + li {
-  margin-top: 4px;
-}
-.dock-content .problems-popup button {
-  color: inherit;
-  background: transparent;
-  border: 1px solid var(--problem-line);
-  border-radius: 0;
-  font: inherit;
-}
-.dock-content .problems-popup-fold {
-  padding: 1px 8px;
-  font-size: 12px;
-}
-.dock-content .problems-popup .problems-popup-step {
-  border: none;
-  padding: 0;
-  font-weight: 700;
-  text-decoration: underline;
-  cursor: pointer;
 }
 /* At the top of the window, a tooltip has to open downwards. */
 .action-bar-anchor.titled .action-circle[data-tooltip]::after {
@@ -1144,7 +1127,7 @@ input[type="radio"] {
   border-radius: 13px;
   background: transparent;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 .mode-toggle button:hover,
 .mode-toggle button[aria-pressed="true"],
@@ -1177,18 +1160,8 @@ input[type="radio"] {
 .action-bar-anchor {
   bottom: 56px;
 }
-.run-with-panel > .run-view {
-  padding-bottom: 6.5rem;
-}
-/* With the panel, only the graph is left beside it, and it takes all the room. */
-.run-with-panel > .run-view.watched {
-  margin: var(--dock-head) 0 0;
-  padding-bottom: 0;
-}
-.run-view.watched > p {
-  margin: 0 15px 0.5rem;
-}
-.run-view.watched > .canvas {
+/* Only the graph is beside the panel, and it takes all the room. */
+.run-view > .canvas {
   flex: 1;
   height: auto;
   min-height: 360px;
@@ -1206,7 +1179,7 @@ input[type="radio"] {
   border-left: 1px solid var(--line);
   background: var(--frame);
   color: var(--on-frame);
-  font-size: 0.85rem;
+  font-size: var(--text-body);
   overflow-wrap: anywhere;
 }
 .side-panel.hidden {
@@ -1233,7 +1206,6 @@ input[type="radio"] {
 .run-panel-notices pre {
   max-height: 20rem;
   overflow: auto;
-  white-space: pre;
 }
 .side-panel.hidden > button {
   flex: 1;
@@ -1249,7 +1221,7 @@ input[type="radio"] {
 }
 .side-panel h3 {
   margin: 0;
-  font-size: 0.85rem;
+  font-size: var(--text-body);
 }
 .side-panel p {
   margin: 0.35rem 0;
@@ -1270,6 +1242,10 @@ input[type="radio"] {
   font-weight: 700;
   border: 0;
   border-bottom: 1px solid var(--frame-muted);
+  background: transparent;
+}
+.side-panel .feed-step:hover {
+  background: var(--frame-muted);
 }
 .feed-body {
   padding: 0 0.5rem;
@@ -1349,7 +1325,7 @@ input[type="radio"] {
 .side-panel-actions button {
   min-height: 0;
   padding: 0.15rem 0.6rem;
-  font-size: 0.75rem;
+  font-size: var(--text-small);
 }
 
 /* Performance band: the open Run, its totals first and then each Step. */
@@ -1368,19 +1344,19 @@ input[type="radio"] {
   gap: 0.5rem;
 }
 .perf-status {
-  font-size: 0.8rem;
+  font-size: var(--text-body);
   font-weight: 600;
 }
-.perf-status[data-status="succeeded"] {
+.run-status[data-status="succeeded"] {
   color: var(--status-succeeded);
 }
-.perf-status[data-status="failed"] {
+.run-status[data-status="failed"] {
   color: var(--status-failed);
 }
-.perf-status[data-status="running"] {
+.run-status[data-status="running"] {
   color: var(--status-running);
 }
-.perf-status[data-status="paused"] {
+.run-status[data-status="paused"] {
   color: var(--status-waiting);
 }
 .perf-figures {
@@ -1390,7 +1366,7 @@ input[type="radio"] {
   margin: 0.5rem 0;
 }
 .perf-figures dt {
-  font-size: 0.75rem;
+  font-size: var(--text-small);
   color: var(--text-secondary);
 }
 .perf-figures dd {
@@ -1402,7 +1378,7 @@ input[type="radio"] {
   margin-top: 1rem;
 }
 .perf-figures.large dd {
-  font-size: 1.25rem;
+  font-size: var(--text-figure);
 }
 .perf-steps {
   margin: 0;
@@ -1423,10 +1399,6 @@ input[type="radio"] {
   height: 100%;
   background: var(--accent);
 }
-.perf-score {
-  margin: 0.25rem 0;
-}
-
 /* Run Inputs, asked under the Workflow's name when its start button is pressed. */
 .start-popup {
   position: absolute;
@@ -1512,7 +1484,7 @@ input[type="radio"] {
   padding: 0.35rem;
   background: var(--work-area);
   color: var(--text);
-  font-size: 0.75rem;
+  font-size: var(--text-small);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1542,10 +1514,9 @@ input[type="radio"] {
   display: flex;
   justify-content: center;
   align-items: center;
-}
-.side-panel.hidden > button[aria-label="Show Guide panel"] {
   writing-mode: vertical-rl;
 }
+
 .guide-model {
   flex-shrink: 0;
   max-height: 40%;
@@ -1562,4 +1533,593 @@ input[type="radio"] {
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+
+/* A Context Bound: a dashed box behind the Steps that share one model context. */
+.context-bound {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  border: 2px dashed var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.context-bound.selected {
+  border-style: solid;
+  border-color: var(--accent, currentColor);
+}
+.share-context-reason {
+  font-size: var(--text-body);
+  opacity: 0.8;
+}
+.context-bound-name {
+  position: absolute;
+  top: 6px;
+  left: 12px;
+  font-size: var(--text-small);
+  color: var(--text);
+  opacity: 0.8;
+}
+
+/* A warning sign and what it opens: yellow for a Context Bound's warnings, red for a Workflow's problems. */
+.warning-sign {
+  --sign-line: #f5b301;
+  --sign-text: #7a5600;
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  box-sizing: border-box;
+  margin: 0;
+  pointer-events: none;
+  font-size: var(--text-small);
+}
+.warning-sign > * {
+  pointer-events: all;
+}
+.warning-sign .warning-sign-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 26px;
+  min-height: 26px;
+  height: 26px;
+  padding: 0 4px;
+  background: var(--work-area);
+  border: 1px solid var(--sign-line);
+  border-radius: 0;
+  color: var(--sign-text);
+  font-weight: 700;
+}
+.warning-sign .warning-sign-toggle:hover,
+.warning-sign .warning-sign-toggle[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--sign-line) 18%, var(--work-area));
+}
+.warning-sign-body {
+  box-sizing: border-box;
+  width: 260px;
+  padding: 6px 10px;
+  background: var(--work-area);
+  border: 1px solid var(--sign-line);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.warning-sign ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.warning-sign strong + ul {
+  margin-top: 8px;
+}
+.warning-sign li + li {
+  margin-top: 6px;
+}
+.warning-sign .warning-sign-step {
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sign-text);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}
+/* On the canvas, inside the corner of the bound's box and over the Steps. */
+.bound-warnings {
+  top: 0;
+  left: 0;
+  z-index: 2000;
+  padding: 8px 8px 0;
+}
+.problems-popup {
+  --sign-line: #ff1744;
+  --sign-text: #d5002f;
+  top: 8px;
+  right: 15px;
+  z-index: 6;
+}
+:root[data-mode="run"] .problems-popup {
+  --sign-text: #ff4d6d;
+}
+.problems-popup .warning-sign-body {
+  width: min(360px, 60vw);
+  max-height: 45vh;
+  overflow: auto;
+}
+
+/* States every field and button has. */
+::selection {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+code,
+textarea.code {
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+}
+textarea {
+  resize: vertical;
+}
+[aria-invalid="true"] {
+  border-color: var(--status-failed);
+}
+button:disabled:hover {
+  background: var(--work-area);
+}
+button.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary-fill) 85%, black);
+}
+button.primary:disabled:hover {
+  background: var(--primary-fill);
+}
+/* A field with its button on the same line, bottoms aligned. */
+.field-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  margin-bottom: 0.6rem;
+}
+.dock-panel .field-row > label,
+.guide-model .field-row > label {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.field-note {
+  display: block;
+  margin: 0 0 0.6rem;
+  color: var(--text-secondary);
+  font-size: var(--text-small);
+}
+
+/* Details: one heading for the thing selected, then sections divided by a rule. */
+.details-form {
+  padding-top: 0.25rem;
+}
+.details-form fieldset {
+  min-width: 0;
+  margin: 1.25rem 0 0;
+  padding: 0.75rem 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.details-form fieldset.panel-subject {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+/* Floated, a legend is laid out as an ordinary heading instead of sitting on the border. */
+.details-form legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 0.75rem;
+  padding: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.details-form .panel-subject > legend {
+  font-size: var(--text-title);
+  font-weight: 700;
+}
+.details-form legend + * {
+  clear: both;
+}
+.details-form p,
+.details-form .field-group {
+  margin: 0 0 0.75rem;
+}
+.dock-panel .details-form p > label:only-child,
+.dock-panel .details-form .field-group label,
+.dock-panel .details-form .field-group .field-row {
+  margin-bottom: 0;
+}
+.details-form .field-group > * + * {
+  margin-top: 0.6rem;
+}
+.details-form [role="alert"] {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: var(--text-small);
+}
+.details-form small {
+  display: block;
+  margin-top: 0.35rem;
+  color: var(--text-secondary);
+  font-size: var(--text-small);
+}
+.details-form .instruction {
+  field-sizing: content;
+  min-height: 8.5em;
+  max-height: 24em;
+}
+.details-form .one-line {
+  field-sizing: content;
+}
+.details-form .step-warning {
+  color: var(--status-waiting);
+}
+.details-form .step-resources {
+  margin: 1.25rem 0 0;
+  padding: 0.75rem 0 0;
+}
+.step-resources h4 {
+  font-size: var(--text-body);
+}
+.step-resources ul:empty {
+  display: none;
+}
+.step-resources .none {
+  margin-bottom: 0.6rem;
+}
+/* An on/off button carries a box that fills when it is on, so it doesn't read as an action. */
+.details-form button[aria-pressed]::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border: 1px solid currentColor;
+}
+.details-form button[aria-pressed="true"]::before {
+  background: currentColor;
+  box-shadow: inset 0 0 0 2px var(--primary-fill);
+}
+.details-form button[aria-pressed="true"]:hover {
+  background: var(--primary-fill);
+}
+/* One Run Input: name beside type, the description under them, then Required across from Remove. */
+.run-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  column-gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px dashed var(--line);
+}
+.run-input > label:nth-of-type(3) {
+  grid-column: 1 / -1;
+}
+.dock-panel .run-input > label:nth-of-type(4) {
+  margin-bottom: 0;
+}
+.run-input > button.quiet {
+  justify-self: end;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--status-failed);
+  font-size: var(--text-small);
+  text-align: left;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+.details-form button.add {
+  width: 100%;
+  border-style: dashed;
+}
+
+/* Inventory: the two "make one" buttons match, and blocks answer the pointer. */
+.inventory .block-item.new-step,
+.inventory .new-skill {
+  min-height: 30px;
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+.inventory .block-item:hover {
+  background: var(--surface);
+}
+
+.workflow-list small {
+  display: block;
+  color: var(--status-failed);
+}
+
+/* Canvas */
+.canvas-empty {
+  margin-top: 40vh;
+  color: var(--text-secondary);
+  text-align: center;
+}
+.canvas[data-readonly="false"] .step-node:not(.selected):not(.has-problems):hover {
+  border-color: var(--text);
+}
+/* Narrow enough to wrap into the room between two Steps. Clicks fall through to the Transition under it. */
+.edge-label {
+  position: absolute;
+  max-width: 112px;
+  padding: 1px 4px;
+  background: var(--work-area);
+  color: var(--text);
+  font-size: var(--text-meta);
+  line-height: 1.3;
+  text-align: center;
+  pointer-events: none;
+}
+.edge-label.has-problems {
+  color: var(--status-failed);
+}
+/* Where the mode switch would reach the zoom controls, they move above its line. */
+@media (max-width: 1000px) {
+  .react-flow__controls {
+    bottom: 48px;
+  }
+}
+
+/* Confirmations and status beside the Workflow's name. */
+.action-bar.action-bar .delete-confirm {
+  height: 28px;
+  padding: 0 2px 0 0.6rem;
+  white-space: nowrap;
+}
+.action-bar.action-bar .delete-confirm button {
+  height: 22px;
+}
+.action-bar.action-bar button.danger,
+.discard-confirm button.danger {
+  background: var(--status-failed);
+  border-color: var(--status-failed);
+  color: var(--work-area);
+}
+.action-bar.action-bar button.danger:hover {
+  background: color-mix(in srgb, var(--status-failed) 85%, black);
+}
+.discard-confirm p {
+  margin: 0;
+}
+/* A status with nothing to press is plain text, so it isn't taken for a button. */
+.action-bar.action-bar .status-pill:not(:has(button)) {
+  width: max-content;
+  max-width: 40ch;
+  background: var(--work-area);
+  border: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-small);
+}
+
+/* A diff keeps its lines, and scrolls sideways for the long ones. An Output wraps. */
+.run-panel-notices pre,
+.feed-output pre {
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+}
+.feed-output summary {
+  cursor: pointer;
+}
+.feed-output pre {
+  max-height: 20rem;
+  overflow: auto;
+  margin: 0.25rem 0 0;
+  padding: 0.35rem;
+  background: var(--work-area);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.run-panel-notices pre {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.perf-none {
+  margin: 0;
+  color: var(--text-secondary);
+}
+/* A pause is something to act on, not an error. */
+.run-paused-note {
+  color: var(--status-waiting);
+}
+:root[data-mode="run"] ::placeholder {
+  color: var(--text-secondary);
+}
+/* Cancel ends the Run for good, so it is marked as destructive. */
+.action-bar.action-bar button.cancel {
+  color: var(--status-failed);
+}
+.run-view .action-bar.action-bar .status-pill[role="alert"] {
+  color: var(--status-failed);
+}
+
+/* Run panel: each Step opens and closes, and what waits on the Operator has full-size controls. */
+.side-panel .feed-step::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 0.6rem 1px 0;
+  border: solid var(--text-secondary);
+  border-width: 2px 2px 0 0;
+  rotate: 45deg;
+}
+.side-panel .feed-step[aria-expanded="true"]::before {
+  rotate: 135deg;
+}
+.run-panel-waiting pre {
+  flex-shrink: 0;
+  padding: 0.35rem 0.6rem;
+  background: var(--work-area);
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+/* Runs band: Runs waiting for approval and the history are the same kind of row. */
+.run-approvals {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.run-approvals li + li {
+  margin-top: 0.35rem;
+}
+.run-approvals button {
+  width: 100%;
+  border-color: var(--status-waiting);
+  text-align: left;
+}
+.run-approvals small {
+  display: block;
+  font-weight: 400;
+}
+/* A Run still going has nothing to delete, and keeps the same width as the others. */
+.run-history-row:not(:has(.run-history-delete)) {
+  padding-right: calc(28px + 0.35rem);
+}
+.run-history .run-history-open[aria-current="true"] {
+  background: var(--frame-muted);
+  border-color: var(--on-frame);
+}
+.run-history-confirm button.danger {
+  background: var(--status-failed);
+  border-color: var(--status-failed);
+  color: var(--frame);
+}
+
+/* Run Inputs */
+.start-popup small {
+  color: var(--text-secondary);
+  font-size: var(--text-small);
+}
+.start-popup label:has(> input[type="checkbox"]) {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.start-popup label:has(> input[type="checkbox"]) > small {
+  flex-basis: 100%;
+}
+.start-popup p {
+  margin: 0.5rem 0 0;
+  overflow-wrap: anywhere;
+}
+.start-popup p:first-child {
+  margin-top: 0;
+}
+
+/* A Step's Output fields, one line each until opened, and where their values lead. The panel starts 240px wide. */
+.field-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.details-form .step-resources .field-list {
+  display: block;
+}
+.details-form .step-resources .field-list li {
+  display: block;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  padding: 0;
+}
+.details-form button.field-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  background: none;
+  padding: 4px 0;
+  text-align: left;
+}
+.details-form button.field-line:hover {
+  background: var(--frame-muted);
+}
+.field-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.details-form .field-line small {
+  margin: 0;
+}
+.field-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 10px 18px;
+  font-size: var(--text-small);
+}
+.details-form .field-body label:not(.field-required) {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.field-body input:not([type="checkbox"]),
+.field-body select,
+.field-body textarea {
+  width: 100%;
+  min-width: 0;
+}
+.field-options,
+.field-items {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.field-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.details-form .field-option input {
+  flex: 1;
+  width: auto;
+}
+.field-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.details-form .field-problem {
+  margin: 0 0 4px 18px;
+  font-size: var(--text-small);
+}
+.details-form label.field-required {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-small);
+}
+.details-form label.route-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+.route-row select {
+  width: 100%;
+  min-width: 0;
+}
+.details-form label.field-required small {
+  margin: 0;
 }

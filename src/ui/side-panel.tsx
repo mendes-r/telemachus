@@ -66,19 +66,16 @@ export function SidePanel({
   widthKey,
   hidden,
   onHidden,
-  tab = "‹",
   children,
 }: {
   /** What the panel is called, for its controls: "Run panel". */
   name: string;
-  /** The heading at its top. */
+  /** The heading at its top, and the label of the strip when hidden. */
   title: string;
   /** Where the browser remembers its width. */
   widthKey: string;
   hidden: boolean;
   onHidden: (hidden: boolean) => void;
-  /** What the strip of a hidden panel shows. */
-  tab?: ReactNode;
   children: ReactNode;
 }) {
   const [width, setWidth] = usePanelWidth(widthKey);
@@ -86,7 +83,7 @@ export function SidePanel({
     return (
       <aside aria-label={name} className="side-panel hidden">
         <button type="button" aria-label={`Show ${name}`} onClick={() => onHidden(false)}>
-          {tab}
+          {title}
         </button>
       </aside>
     );

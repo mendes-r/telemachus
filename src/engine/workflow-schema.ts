@@ -28,43 +28,51 @@ export const FileAccessSchema = z.object({
   paths: z.array(z.string().min(1)).min(1).default(["**"]),
 });
 
-export const OutputSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("text") }),
-  z.object({ type: z.literal("json"), schema: z.record(z.string(), z.unknown()) }),
-]);
+/** The types one item of a list can be made of: every type but `list`. */
+export const ITEM_FIELD_TYPES = ["text", "number", "yes-no", "choice"] as const;
+export const FIELD_TYPES = [...ITEM_FIELD_TYPES, "list"] as const;
+export type FieldType = (typeof FIELD_TYPES)[number];
+
+/** Names and options may be empty here, so a Workflow mid-edit still saves and loads; validation reports them. */
+const fieldShape = {
+  name: z.string(),
+  /** What goes in the field, told to the model. */
+  description: z.string().optional(),
+  required: z.boolean().default(true),
+  /** The values a `choice` allows. */
+  options: z.array(z.string()).optional(),
+};
+
+export const ItemFieldSchema = z.object({ ...fieldShape, type: z.enum(ITEM_FIELD_TYPES) });
+
+export const OutputFieldSchema = z.object({
+  ...fieldShape,
+  type: z.enum(FIELD_TYPES),
+  /** What each item of a `list` holds. Absent means each item is a text. */
+  fields: z.array(ItemFieldSchema).optional(),
+});
+
+/** An Output with no fields is free text. */
+export const OutputSchema = z.object({ fields: z.array(OutputFieldSchema).default([]) });
 
 export const ModelRefSchema = z.object({
   provider: z.enum(PROVIDERS).default("anthropic"),
   name: z.string().min(1),
 });
 
-/** A scoring declared by a Step. It runs after the Step completes and never decides routing. */
-export const EvalSchema = z.discriminatedUnion("type", [
-  z.object({
-    id: z.string().min(1),
-    type: z.literal("judge"),
-    /** What the judge model is asked to grade the Step's Output against. */
-    rubric: z.string().min(1),
-    model: ModelRefSchema,
-  }),
-]);
-
-/**
- * A Guard sits on a Transition. Output schema: the source Step's Output must validate against the schema it declares.
- * Operator approval: the Run pauses until the Operator approves the Step's Output, or rejects it with a comment.
- */
-export const GuardSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("output-schema") }),
-  z.object({ type: z.literal("operator-approval") }),
-]);
+/** A Guard sits on a Transition. Operator approval: the Run pauses until the Operator approves the Step's Output. */
+export const GuardSchema = z.discriminatedUnion("type", [z.object({ type: z.literal("operator-approval") })]);
 
 export const TransitionSchema = z.object({
   from: z.string().min(1),
   to: z.string().min(1),
+  /** The values of the source Step's deciding field that take this Transition. Read only when the Step branches. */
+  when: z.array(z.string()).optional(),
   guard: GuardSchema.optional(),
 });
 
-/** How many Turns a Step may take to produce its Output when its Workflow doesn't say. */
+/** The limits every Step gets when its Workflow doesn't say. */
+export const DEFAULT_MAX_ATTEMPTS = 3;
 export const DEFAULT_MAX_TURNS = 25;
 
 export const StepSchema = z.object({
@@ -78,16 +86,9 @@ export const StepSchema = z.object({
   instruction: z.string(),
   /** The MCP tools this Step may call; nothing else is offered. */
   mcpTools: z.array(McpToolRefSchema).default([]),
-  /** Earlier Steps' Outputs this Step explicitly asks for, by Step id. */
-  reads: z.array(z.string()).default([]),
-  output: OutputSchema.default({ type: "text" }),
-  evals: z.array(EvalSchema).default([]),
-  /** How many times the Step may run before a failed Guard exhausts it. */
-  maxAttempts: z.number().int().min(1).default(3),
-  /** How many Turns the Step may take to produce its Output before the Run fails, or `unlimited`. */
-  maxTurns: z.union([z.number().int().min(1), z.literal("unlimited")]).default(DEFAULT_MAX_TURNS),
-  /** What happens when attempts run out: the Run fails, or pauses for the Operator. */
-  onExhausted: z.enum(["fail", "pause"]).default("fail"),
+  output: OutputSchema.default({ fields: [] }),
+  /** The Output field whose value picks the Transition, when several leave the Step. */
+  decidedBy: z.string().optional(),
   model: z.object({
     provider: z.enum(PROVIDERS).default("anthropic"),
     name: z.string().min(1),
@@ -102,6 +103,13 @@ export const StepSchema = z.object({
     .default({ required: [], available: [] }),
 });
 
+/** Connected Steps that share one model context. The box a canvas draws around them is derived, never stored. */
+export const ContextBoundSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().optional(),
+  steps: z.array(z.string().min(1)),
+});
+
 /** The Workflow file's shape. Rules across Steps and Transitions live in validation.ts. */
 export const WorkflowSchema = z.object({
   name: z.string().min(1),
@@ -110,12 +118,23 @@ export const WorkflowSchema = z.object({
   layout: z.record(z.string(), z.object({ x: z.number(), y: z.number() })).optional(),
   steps: z.array(StepSchema).min(1),
   transitions: z.array(TransitionSchema).default([]),
+  /** Absent means every Step starts from its upstream Outputs alone. */
+  contextBounds: z.array(ContextBoundSchema).optional(),
+  /** How many times each Step may fail its checks in a row before the Run pauses for the Operator. */
+  maxAttempts: z.number().int().min(1).default(DEFAULT_MAX_ATTEMPTS),
+  /** How many Turns each Step may take to produce its Output before the Run fails, or `unlimited`. */
+  maxTurns: z.union([z.number().int().min(1), z.literal("unlimited")]).default(DEFAULT_MAX_TURNS),
 });
 
+/** The ends of a Transition, which is how one is told apart from another. */
+export type TransitionRef = { from: string; to: string };
+
+export type ContextBound = z.infer<typeof ContextBoundSchema>;
 export type Workflow = z.infer<typeof WorkflowSchema>;
 export type RunInputDecl = z.infer<typeof RunInputSchema>;
-export type Eval = z.infer<typeof EvalSchema>;
 export type Step = z.infer<typeof StepSchema>;
+export type OutputField = z.infer<typeof OutputFieldSchema>;
+export type ItemField = z.infer<typeof ItemFieldSchema>;
 
 /** Whether the Operator is answering Operator Questions in a Run that says nothing about it. */
 export const ANSWERING_BY_DEFAULT = true;

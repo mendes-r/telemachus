@@ -1,5 +1,5 @@
-import { useState } from "react";
 import { problemText } from "../engine/validation.js";
+import { WarningSign } from "./warning-sign.js";
 
 export interface PopupProblem {
   message: string;
@@ -10,55 +10,47 @@ export interface PopupProblem {
 }
 
 /**
- * The open Workflow's problems, floating at the top right of the content area, where they can't be
- * missed. A Workflow with problems is saved but can't run, so this stays up until they are fixed; it can be folded to
- * a single line.
+ * The open Workflow's problems: a red warning sign at the top right of the content area, which opens the list. A
+ * Workflow with problems is saved but can't run, so the sign stays until they are fixed.
  */
 export function ProblemsPopup({
   problems,
   heading,
   onSelectStep,
+  defaultOpen,
 }: {
   problems: PopupProblem[];
   /** What the problems mean here, for example that the Workflow can't run yet. */
   heading: string;
   onSelectStep?: (step: string) => void;
+  /** Open from the start, where there is nothing else to look at. */
+  defaultOpen?: boolean;
 }) {
-  const [folded, setFolded] = useState(false);
   if (problems.length === 0) return null;
-  const count = `${problems.length} ${problems.length === 1 ? "problem" : "problems"}`;
+  const label = `${problems.length} ${problems.length === 1 ? "problem" : "problems"}: ${heading}`;
   return (
-    <aside className="problems-popup" aria-label="Workflow problems" data-folded={folded}>
-      <div className="problems-popup-head">
-        <strong>
-          {count}: {heading}
-        </strong>
-        <button
-          type="button"
-          className="problems-popup-fold"
-          aria-expanded={!folded}
-          aria-label={folded ? "Show problems" : "Hide problems"}
-          onClick={() => setFolded(!folded)}
-        >
-          {folded ? "Show" : "Hide"}
-        </button>
-      </div>
-      {!folded && (
-        <ul aria-label="Validation problems">
-          {problems.map((p, i) => (
-            <li key={`${i}:${p.message}`}>
-              {p.step && onSelectStep ? (
-                <button type="button" className="problems-popup-step" onClick={() => onSelectStep(p.step!)}>
-                  {p.step}:
-                </button>
-              ) : p.step ? (
-                <strong>{p.step}: </strong>
-              ) : null}{" "}
-              {problemText(p)}
-            </li>
-          ))}
-        </ul>
-      )}
-    </aside>
+    <WarningSign
+      className="problems-popup"
+      name="Workflow problems"
+      label={label}
+      count={problems.length}
+      defaultOpen={defaultOpen}
+    >
+      <strong>{label}</strong>
+      <ul aria-label="Validation problems">
+        {problems.map((p, i) => (
+          <li key={`${i}:${p.message}`}>
+            {p.step && onSelectStep ? (
+              <button type="button" className="warning-sign-step" onClick={() => onSelectStep(p.step!)}>
+                {p.step}:
+              </button>
+            ) : p.step ? (
+              <strong>{p.step}: </strong>
+            ) : null}{" "}
+            {problemText(p)}
+          </li>
+        ))}
+      </ul>
+    </WarningSign>
   );
 }

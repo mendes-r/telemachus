@@ -324,7 +324,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
   });
   /** Why each Provider a Workflow uses can't be used, by Provider. */
   const providerProblems = async (wf: Workflow) => {
-    const used = new Set(wf.steps.flatMap((s) => [s.model.provider, ...s.evals.map((e) => e.model.provider)]));
+    const used = new Set(wf.steps.map((s) => s.model.provider));
     const problems: Record<string, { problem: string; detail?: string }> = {};
     for (const provider of used) {
       const { usable, problem, detail } = await catalog.usability(provider);

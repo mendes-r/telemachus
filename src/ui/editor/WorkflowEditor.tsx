@@ -8,6 +8,7 @@ import { InventoryScreen } from "../inventory.js";
 import { ProblemsPopup } from "../problems-popup.js";
 import { useInventory, useLoadedWorkflows } from "../use-live-data.js";
 import { edgeId, WorkflowCanvas } from "./canvas.js";
+import { BoundPanel, StepsPanel } from "./bound-panels.js";
 import { ProvidersProvider } from "./providers.js";
 import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
 import { SkillPanel } from "./skill-panel.js";
@@ -34,7 +35,7 @@ const DetailsIcon = (
   </svg>
 );
 
-type Selection = { step?: string; transition?: string; skill?: string };
+type Selection = { step?: string; steps?: string[]; bound?: string; transition?: string; skill?: string };
 
 /** Builder mode: create, open, edit, save and delete Workflows on a canvas. */
 export function WorkflowEditor({
@@ -61,16 +62,19 @@ export function WorkflowEditor({
 
   // Selection and the delete confirmation belong to one draft: when the draft is replaced by the file's content,
   // or the Workflow is deleted, they start again.
-  const [view, setView] = useState<{ loads: number; selection: Selection | null; confirmingDelete: boolean }>({
-    loads: 0,
-    selection: null,
-    confirmingDelete: false,
-  });
+  const [view, setView] = useState<{
+    loads: number;
+    selection: Selection | null;
+    confirmingDelete: boolean;
+    /** What the last edit changed beyond what was asked, such as a Context Bound it split. */
+    notes: string[];
+  }>({ loads: 0, selection: null, confirmingDelete: false, notes: [] });
   const fresh: typeof view =
-    view.loads === doc.loads ? view : { loads: doc.loads, selection: null, confirmingDelete: false };
-  const { selection, confirmingDelete } = fresh;
-  const setSelection = (next: Selection | null) => setView({ loads: doc.loads, selection: next, confirmingDelete });
-  const setConfirmingDelete = (next: boolean) => setView({ loads: doc.loads, selection, confirmingDelete: next });
+    view.loads === doc.loads ? view : { loads: doc.loads, selection: null, confirmingDelete: false, notes: [] };
+  const { selection, confirmingDelete, notes } = fresh;
+  const setSelection = (next: Selection | null) => setView({ ...fresh, loads: doc.loads, selection: next });
+  const setConfirmingDelete = (next: boolean) => setView({ ...fresh, loads: doc.loads, confirmingDelete: next });
+  const setNotes = (next: string[]) => setView((v) => ({ ...(v.loads === doc.loads ? v : fresh), notes: next }));
   const select = (next: Selection | null) => {
     guarded(() => {
       if (skillDoc.path) skillDoc.close();
@@ -105,6 +109,8 @@ export function WorkflowEditor({
   }, []);
 
   const step = draft?.steps.find((s) => s.id === selection?.step);
+  const steps = (selection?.steps ?? []).filter((id) => draft?.steps.some((s) => s.id === id));
+  const boundId = draft?.contextBounds?.find((b) => b.id === selection?.bound)?.id;
   const transition = draft?.transitions.find((t) => edgeId(t.from, t.to) === selection?.transition);
 
   const openId = doc.id;
@@ -118,7 +124,7 @@ export function WorkflowEditor({
       <>
         <p>
           This file is not a valid Workflow, so it can't be edited here. It reloads when you fix it in your editor. Its
-          problems are listed at the top left.
+          problems are listed at the top right.
         </p>
       </>
     ) : (
@@ -133,10 +139,13 @@ export function WorkflowEditor({
           stepId={step.id}
           onChange={doc.edit}
           onRenamed={(id) => setSelection({ step: id })}
+          onNotice={setNotes}
         />
       )}
+      {steps.length > 1 && <StepsPanel workflow={draft} steps={steps} onChange={doc.edit} />}
+      {boundId && <BoundPanel workflow={draft} boundId={boundId} onChange={doc.edit} />}
       {transition && <TransitionPanel workflow={draft} from={transition.from} to={transition.to} onChange={doc.edit} />}
-      {!step && !transition && (
+      {!step && !transition && steps.length < 2 && !boundId && (
         <>
           <p>
             <label>
@@ -157,6 +166,7 @@ export function WorkflowEditor({
             <p>Discard unsaved changes to this skill?</p>
             <button
               type="button"
+              className="danger"
               onClick={() => {
                 const run = confirmDiscard;
                 setConfirmDiscard(null);
@@ -181,6 +191,7 @@ export function WorkflowEditor({
                 <WorkflowList
                   entries={doc.entries.map((w) => ({ id: w.id, name: w.workflow?.name ?? w.id, valid: w.valid }))}
                   openId={openId}
+                  loading={loaded === undefined}
                   onOpen={(id) =>
                     guarded(() => {
                       if (skillDoc.path) skillDoc.close();
@@ -215,7 +226,12 @@ export function WorkflowEditor({
                 />
               ),
             },
-            { id: "details", label: "Details", icon: DetailsIcon, panel: details },
+            {
+              id: "details",
+              label: "Details",
+              icon: DetailsIcon,
+              panel: <div className="details-form">{details}</div>,
+            },
           ]}
           openId={band}
           onChange={setBand}
@@ -224,6 +240,9 @@ export function WorkflowEditor({
           <h2>Workflow editor</h2>
           {openId && (
             <ProblemsPopup
+              // Its own for each Workflow, so one opened for one is not open for the next.
+              key={`${openId}:${!!draft}`}
+              defaultOpen={!draft}
               problems={draft ? doc.problems : fileProblems.map((message) => ({ message }))}
               heading={
                 draft ? "this Workflow can't run until they are fixed" : "this file can't be shown on the canvas"
@@ -231,12 +250,20 @@ export function WorkflowEditor({
               onSelectStep={draft ? (id) => select({ step: id }) : undefined}
             />
           )}
+          {!openId && (
+            <p className="canvas-empty">
+              No Workflow open. Choose one in the Workflows panel on the left, or create one there.
+            </p>
+          )}
           {openId && draft && (
             <WorkflowCanvas
               key={openId}
               workflow={draft}
               problems={doc.problems}
               selectedStep={selection?.step}
+              selectedSteps={selection?.steps}
+              selectedBound={selection?.bound}
+              onNotice={setNotes}
               selectedTransition={selection?.transition}
               onChange={doc.edit}
               onSelect={select}
@@ -256,8 +283,8 @@ export function WorkflowEditor({
                     setConfirmingDelete(false);
                   }}
                 >
-                  <span>Delete {openName}?</span>
-                  <button type="button" onClick={() => void doc.remove()}>
+                  <span>Delete {openName} and its file?</span>
+                  <button type="button" className="danger" onClick={() => void doc.remove()}>
                     Delete
                   </button>
                   <button type="button" autoFocus onClick={() => setConfirmingDelete(false)}>
@@ -272,9 +299,17 @@ export function WorkflowEditor({
                 {doc.status}
               </span>
             )}
+            {notes.length > 0 && (
+              <span className="status-pill" role="status" aria-label="Context Bound changes">
+                {notes.join(" ")}{" "}
+                <button type="button" onClick={() => setNotes([])}>
+                  Dismiss
+                </button>
+              </span>
+            )}
             {doc.fileChanged && (
               <span className="status-pill" role="alert">
-                The file changed on disk.{" "}
+                The file changed on disk. Save overwrites it; reloading drops your edits.{" "}
                 <button type="button" onClick={doc.reload}>
                   Reload from file
                 </button>

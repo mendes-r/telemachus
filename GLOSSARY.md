@@ -1,6 +1,6 @@
 # Telemachus
 
-Telemachus extends an existing AI workspace with workflows whose order is enforced, not merely described. It reads the workspace's own resources where they already live and adds only what it needs to define, run and measure workflows.
+Telemachus extends an existing AI workspace with workflows whose order is enforced, not merely described: the graph decides, the model works. It reads the workspace's own resources where they already live and adds only what it needs to define, run and measure workflows.
 
 ## Language
 
@@ -29,15 +29,15 @@ The committed state of a **Workflow** that a **Run** used. Performance is compar
 _Avoid_: Revision, release
 
 **Step**:
-One node of a **Workflow**: an instruction, a model, and the skills and MCP tools that are the only **Resources** available while it is active.
-_Avoid_: Node, stage, task, agent
+One node of a **Workflow**: an instruction, a model, and the skills and MCP tools that are the only **Resources** available while it is active. Telemachus starts it when a **Transition** leads to it: no model starts, briefs or judges a **Step**, and none chooses the next one. So a **Step** is not a sub-agent.
+_Avoid_: Node, stage, task, agent, sub-agent
 
 **Turn**:
-One model call within a **Step**, plus the tool calls it requested. Not a chat exchange: one reply can take several Turns. A **Step** repeats Turns until it produces its **Output** or reaches its Turn limit, which the **Designer** sets for each **Step** or leaves unlimited. A **Step** that reaches the limit without an **Output** fails the **Run**. The Turns each **Step** took are measured.
+One model call within a **Step**, plus the tool calls it requested. Not a chat exchange: one reply can take several Turns. A **Step** repeats Turns until it produces its **Output** or reaches its Turn limit, which the **Designer** sets once for the whole **Workflow** or leaves unlimited. A **Step** that reaches the limit without an **Output** fails the **Run**. The Turns each **Step** took are measured.
 _Avoid_: Iteration, cycle, loop
 
 **Provider**:
-The service a **Step** or **Eval** reaches its model through and is billed by. It is one of two kinds: an **API Provider**, reached with its own key (or locally, for Ollama), or a **Subscription Provider**, reached through a subscription the user already has in Claude Code or Copilot. A **Provider** only runs the model; the **Step** still decides which tools, skills and files it can reach. The editor lists only what Telemachus supports, says which kind each is, and shows why one can't be used yet (no key, not signed in).
+The service a **Step** reaches its model through and is billed by. It is one of two kinds: an **API Provider**, reached with its own key (or locally, for Ollama), or a **Subscription Provider**, reached through a subscription the user already has in Claude Code or Copilot. A **Provider** only runs the model; the **Step** still decides which tools, skills and files it can reach. The editor lists only what Telemachus supports, says which kind each is, and shows why one can't be used yet (no key, not signed in).
 _Avoid_: Backend. A **Provider** is not a host.
 
 **API Provider**:
@@ -56,28 +56,32 @@ A skill a **Step** loads into context before it begins.
 A skill a **Step** may load on demand. Skills the **Step** doesn't declare can't be loaded at all.
 
 **Transition**:
-A directed edge between two **Steps**, and the only way a **Run** can move from one to the other. It may carry a **Guard**.
+A directed edge between two **Steps**, and the only way a **Run** can move from one to the other. Out of a branching **Step** it names the deciding values that take it. It may carry a **Guard**.
 _Avoid_: Edge, link, connection
 
 **Output**:
-What a **Step** declares it hands on when it finishes. Only the **Steps** that a **Transition** leads to can read it.
+What a **Step** hands on when it finishes: free text, or the **Output Fields** it declares. Only the **Steps** that a **Transition** leads to can read it.
 _Avoid_: Result, answer, artifact
 
+**Output Field**:
+One named value a **Step** declares its **Output** holds: a text, a number, a yes/no, a choice among options, or a list. A declared field is always checked. When several **Transitions** leave a **Step**, one required choice or yes/no field decides which is taken: the **Designer** says which values take which **Transition**.
+_Avoid_: Schema, property, parameter, variable
+
+**Context Bound**:
+A connected set of two or more **Steps** of a **Workflow** that share one model context: each **Step** in it continues from everything the earlier **Steps** in it read, did and were told. A **Step** belongs to at most one, and what it may do is still set by its own declaration: the bound decides only what it remembers.
+_Avoid_: Session, thread, conversation, memory, group
+
 **Guard**:
-An optional, checkable fact that must be true before a **Transition** can be taken, such as an **Output** matching its schema or an **Operator** approving it. A model claiming that it is done is never a **Guard**.
+An optional fact that must be true before a **Transition** can be taken: an **Operator** approving the **Output**. It does not decide which **Transition** is taken. A model claiming that it is done is never a **Guard**.
 _Avoid_: Condition, rule, check
 
 **Operator Question**:
-What an active **Step** asks the **Operator**, waiting until the Operator answers. Only a **Step** its **Designer** allows to ask can ask one. The answers are read only by the **Step** that asked, during that visit to it (a later attempt of the same visit is given them too): they never reach later **Steps** or an **Eval**, except through the **Step**'s **Output**. An **Operator Question** takes no **Turn** of its own; the **Operator Questions** a **Step** asked and the time it waited for answers are measured.
+What an active **Step** asks the **Operator**, waiting until the Operator answers. Only a **Step** its **Designer** allows to ask can ask one. The answers are read only by the **Step** that asked, during that visit to it (a later attempt of the same visit is given them too): they never reach later **Steps**, except through the **Step**'s **Output** or, for the later **Steps** of its **Context Bound**, through the context they share. An **Operator Question** takes no **Turn** of its own; the **Operator Questions** a **Step** asked and the time it waited for answers are measured.
 _Avoid_: Chat, conversation, message, prompt, interjection
 
 **Answer**:
 What the **Operator** replies to an **Operator Question**, given back to the **Step** as the result of its question. An **Answer** has no authority: it grants no tool, path or approval. Not an **Output**.
 _Avoid_: Response, reply, Output
-
-**Eval**:
-A score given to a **Step** for measuring quality, possibly by a model acting as judge. An **Eval** never decides which **Transition** a **Run** takes.
-_Avoid_: Guard, test, check
 
 **Run**:
 One execution of a **Workflow**, from its first **Step** to completion or failure, isolated from other **Runs** and from the user's working copy.

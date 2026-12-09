@@ -18,8 +18,6 @@ steps:
   - id: write
     instruction: ${instruction}
     model: { name: writer }
-    evals:
-      - { id: concise, type: judge, rubric: Is it concise?, model: { name: judge } }
   - id: polish
     instruction: Polish it.
     model: { name: writer }
@@ -30,34 +28,30 @@ const git = (...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: ws.dir, encoding: "utf8" }).trim();
 const usage = (i: number, o: number) => ({ input_tokens: i, output_tokens: o, total_tokens: i + o });
 const reply = (text: string, i: number, o: number) => new AIMessage({ content: text, usage_metadata: usage(i, o) });
-const verdict = (score: number) => new AIMessage(`{"score": ${score}, "reason": "ok"}`);
 
-/** An engine whose writer and judge play the given scripts, in order, across all Runs. */
-function engineWith(writer: AIMessage[], judge: AIMessage[], env: Record<string, string> = {}) {
+/** An engine whose writer plays the given script, in order, across all Runs. */
+function engineWith(writer: AIMessage[], env: Record<string, string> = {}) {
   const w = new ScriptedChatModel(writer);
-  const j = new ScriptedChatModel(judge);
   return openEngine({
     workspaceDir: ws.dir,
     env: { ANTHROPIC_API_KEY: "k", ...env },
-    chatModelFactory: (spec) => (spec.model === "judge" ? j : w),
+    chatModelFactory: () => w,
     pricing: { writer: { inputPerMTok: 1000, outputPerMTok: 2000 } },
   });
 }
 
-it("shows cost, tokens, latency, attempts and Eval scores per Run and per Step", async () => {
+it("shows cost, tokens, latency, and attempts per Run and per Step", async () => {
   ws = createFixtureWorkspace({ [FILE]: workflow("Write.") });
-  const engine = await engineWith([reply("A", 1000, 500), reply("B", 200, 100)], [verdict(0.8)]);
+  const engine = await engineWith([reply("A", 1000, 500), reply("B", 200, 100)]);
   const run = await (await engine.startRun("summarise", {})).done;
 
   const { runs } = await engine.performance();
   expect(runs).toHaveLength(1);
   expect(runs[0]).toMatchObject({ runId: run.id, workflowId: "summarise", status: "succeeded", draft: false });
-  expect(runs[0].total).toMatchObject({ inputTokens: 1200, outputTokens: 600, attempts: 2, turns: 3 });
+  expect(runs[0].total).toMatchObject({ inputTokens: 1200, outputTokens: 600, attempts: 2, turns: 2 });
   expect(runs[0].total.costUsd).toBeCloseTo(2.4, 6);
   expect(runs[0].steps.write).toMatchObject({ inputTokens: 1000, outputTokens: 500, attempts: 1 });
   expect(runs[0].steps.write.costUsd).toBeCloseTo(2, 6);
-  expect(runs[0].steps.write.scores).toMatchObject([{ id: "concise", score: 0.8, reason: "ok" }]);
-  expect(runs[0].steps.polish.scores).toEqual([]);
 });
 
 const edit = (instruction: string, commit: boolean) => {
@@ -70,19 +64,16 @@ const edit = (instruction: string, commit: boolean) => {
 it("compares Workflow Versions of a Workflow with mean figures, leaving Draft Runs out", async () => {
   ws = createFixtureWorkspace({ [FILE]: workflow("Write v1.") });
   const v1 = git("rev-parse", "HEAD");
-  const engine = await engineWith(
-    [
-      reply("a", 100, 100),
-      reply("b", 100, 100), // v1 run 1: 200 in, 200 out
-      reply("a", 300, 100),
-      reply("b", 300, 100), // v1 run 2: 600 in, 200 out
-      reply("a", 50, 10),
-      reply("b", 50, 10), // v2
-      reply("a", 9999, 9999),
-      reply("b", 9999, 9999), // draft
-    ],
-    [verdict(0.5), verdict(0.7), verdict(0.9), verdict(0.1)],
-  );
+  const engine = await engineWith([
+    reply("a", 100, 100),
+    reply("b", 100, 100), // v1 run 1: 200 in, 200 out
+    reply("a", 300, 100),
+    reply("b", 300, 100), // v1 run 2: 600 in, 200 out
+    reply("a", 50, 10),
+    reply("b", 50, 10), // v2
+    reply("a", 9999, 9999),
+    reply("b", 9999, 9999), // draft
+  ]);
   await (
     await engine.startRun("summarise", {})
   ).done;
@@ -105,12 +96,10 @@ it("compares Workflow Versions of a Workflow with mean figures, leaving Draft Ru
   expect(wf.versions.map((v) => v.version)).toEqual([v2, v1]); // newest first
   const [b, a] = wf.versions;
   expect(a.runCount).toBe(2);
-  expect(a.mean).toMatchObject({ inputTokens: 400, outputTokens: 200, attempts: 2, turns: 3 });
+  expect(a.mean).toMatchObject({ inputTokens: 400, outputTokens: 200, attempts: 2, turns: 2 });
   expect(a.steps.write).toMatchObject({ inputTokens: 200, outputTokens: 100 });
-  expect(a.steps.write.scores.concise).toBeCloseTo(0.6, 6);
   expect(b.runCount).toBe(1);
   expect(b.mean).toMatchObject({ inputTokens: 100, outputTokens: 20 });
-  expect(b.steps.write.scores.concise).toBeCloseTo(0.9, 6);
 });
 
 it("shows how often each approval Guard was rejected", async () => {
@@ -156,11 +145,10 @@ it("links each Run and Step to its Langfuse trace when LANGFUSE_BASE_URL is conf
   const exporter = new InMemorySpanExporter();
   const tracerProvider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
   const model = new ScriptedChatModel([reply("A", 1, 1), reply("B", 1, 1)]);
-  const judge = new ScriptedChatModel([verdict(1)]);
   const engine = await openEngine({
     workspaceDir: ws.dir,
     env: { ANTHROPIC_API_KEY: "k", LANGFUSE_BASE_URL: BASE },
-    chatModelFactory: (spec) => (spec.model === "judge" ? judge : model),
+    chatModelFactory: () => model,
     tracerProvider,
   });
   await (
@@ -178,7 +166,7 @@ it("links each Run and Step to its Langfuse trace when LANGFUSE_BASE_URL is conf
 
 it("has no trace links without Langfuse, and still works with no tracing at all", async () => {
   ws = createFixtureWorkspace({ [FILE]: workflow("Write.") });
-  const engine = await engineWith([reply("A", 1, 1), reply("B", 1, 1)], [verdict(1)]);
+  const engine = await engineWith([reply("A", 1, 1), reply("B", 1, 1)]);
   await (
     await engine.startRun("summarise", {})
   ).done;

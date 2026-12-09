@@ -27,6 +27,7 @@ export const SIGNED_IN = { email: "someone@example.com", subscriptionType: "max"
 export function fakeClaudeQuery(scripts: FakeScript[], account: object = SIGNED_IN, models: object[] = []) {
   const sessions: FakeSessionLog[] = [];
   const probes: FakeSessionLog[] = [];
+  let sessionCount = 0;
   const query = ((request: { prompt: AsyncIterable<any>; options: any }) => {
     const { options, prompt } = request;
     const log = { options, closed: false };
@@ -66,17 +67,27 @@ export function fakeClaudeQuery(scripts: FakeScript[], account: object = SIGNED_
       listTools: async () => (await (await connect()).listTools()).tools,
     };
     let generator: AsyncGenerator<unknown> | undefined;
+    // A session says which it is on every message; a resumed one is the session it resumes.
+    let sessionId = "";
     const iterator = () => {
       if (!generator) {
         const script = scripts.shift();
         if (!script) throw new Error("fakeClaudeQuery: no script left");
         sessions.push(log);
+        sessionId = options.resume ?? `sess-${++sessionCount}`;
         generator = script(claude);
       }
       return generator;
     };
     return {
-      [Symbol.asyncIterator]: () => ({ next: () => iterator().next() }),
+      [Symbol.asyncIterator]: () => ({
+        next: async () => {
+          const next = await iterator().next();
+          if (!next.done && next.value && typeof next.value === "object")
+            (next.value as { session_id?: string }).session_id ??= sessionId;
+          return next;
+        },
+      }),
       async initializationResult() {
         probes.push(log);
         return { account, models };

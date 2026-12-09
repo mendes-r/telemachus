@@ -1,16 +1,17 @@
 import type { McpServerResource } from "./mcp.js";
-import { type Workflow } from "./workflow-schema.js";
+import { connectedPieces, modelChanged } from "./bound-shape.js";
+import { decidingField, decidingValues, FIELD_NAME, transitionsFrom } from "./output-fields.js";
+import { type ItemField, type OutputField, type Step, type Workflow } from "./workflow-schema.js";
 
 export type ProblemRule =
   | "duplicate-step"
   | "missing-instruction"
   | "unknown-step"
   | "duplicate-transition"
-  | "guard-without-schema"
+  | "invalid-field"
   | "unreachable-step"
   | "loop-without-exit"
-  | "branch-without-next"
-  | "invalid-read"
+  | "undecided-branch"
   | "invalid-input"
   | "unknown-skill"
   | "unknown-mcp-server"
@@ -18,7 +19,8 @@ export type ProblemRule =
   | "mcp-server-unavailable"
   | "unknown-mcp-tool"
   | "provider-unusable"
-  | "invalid-file";
+  | "invalid-file"
+  | "invalid-context-bound";
 
 /** A problem with a Workflow, tied to the Step, Transition or Run Input it concerns. */
 export interface WorkflowProblem {
@@ -55,6 +57,74 @@ export interface ValidationInventory {
 
 const INPUT_NAME = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 
+/** What is wrong with the names and options of a Step's Output fields. */
+function fieldProblems(step: Step): string[] {
+  const problems: string[] = [];
+  const check = (fields: (OutputField | ItemField)[], inside: string) => {
+    const seen = new Set<string>();
+    for (const field of fields) {
+      const label = `Step "${step.id}": Output field "${inside}${field.name}"`;
+      if (field.name === "") problems.push(`Step "${step.id}" has an Output field with no name`);
+      else if (!FIELD_NAME.test(field.name))
+        problems.push(`${label} must start with a letter or underscore and use only letters, digits, "_" and "-"`);
+      else if (seen.has(field.name)) problems.push(`${label} is declared twice`);
+      seen.add(field.name);
+      if (field.type === "choice") {
+        const options = field.options ?? [];
+        if (options.length === 0) problems.push(`${label} is a choice with no options`);
+        else if (options.includes("")) problems.push(`${label} has an empty option`);
+        else if (new Set(options).size < options.length) problems.push(`${label} lists an option twice`);
+      }
+      if ("fields" in field && field.type === "list" && field.fields) check(field.fields, `${field.name}.`);
+    }
+  };
+  check(step.output.fields, "");
+  return problems;
+}
+
+/** A Step with several Transitions needs a field that picks one, with every value leading to exactly one. */
+function branchProblems(wf: Workflow, step: Step): WorkflowProblem[] {
+  const rule = "undecided-branch";
+  const field = decidingField(step);
+  if (!field)
+    return [
+      {
+        rule,
+        step: step.id,
+        message: `Step "${step.id}" has several outgoing Transitions: choose the Choice or Yes/no field that decides which is taken`,
+      },
+    ];
+  const problems: WorkflowProblem[] = [];
+  const values = decidingValues(field);
+  const out = transitionsFrom(wf, step.id);
+  for (const value of values) {
+    const taking = out.filter((t) => t.when?.includes(value)).length;
+    if (taking !== 1)
+      problems.push({
+        rule,
+        step: step.id,
+        message: `Step "${step.id}": ${taking === 0 ? "no Transition is" : "more than one Transition is"} taken when ${field.name} is "${value}"`,
+      });
+  }
+  for (const t of out) {
+    const transition = { from: t.from, to: t.to };
+    const unknown = t.when?.find((v) => !values.includes(v));
+    if (unknown !== undefined)
+      problems.push({
+        rule,
+        transition,
+        message: `Transition ${t.from} -> ${t.to} names "${unknown}", which ${field.name} can't be`,
+      });
+    else if (!t.when?.length)
+      problems.push({
+        rule,
+        transition,
+        message: `Transition ${t.from} -> ${t.to} is never taken: give it a value of ${field.name}`,
+      });
+  }
+  return problems;
+}
+
 /** Checks everything about a Workflow that can be known before it runs. Pure: never starts anything. */
 export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory): WorkflowProblem[] {
   const problems: WorkflowProblem[] = [];
@@ -75,7 +145,7 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
 
   const ids = new Set<string>();
   for (const step of wf.steps) {
-    if (ids.has(step.id)) add({ rule: "duplicate-step", step: step.id, message: `Duplicate step id "${step.id}"` });
+    if (ids.has(step.id)) add({ rule: "duplicate-step", step: step.id, message: `Two Steps are named "${step.id}"` });
     ids.add(step.id);
     if (step.instruction.trim() === "")
       add({
@@ -95,13 +165,6 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
           transition,
           message: `Unknown step "${t[side]}" in Transition ${t.from} -> ${t.to}`,
         });
-    const source = wf.steps.find((s) => s.id === t.from);
-    if (t.guard?.type === "output-schema" && source && source.output.type !== "json")
-      add({
-        rule: "guard-without-schema",
-        transition,
-        message: `Step "${t.from}" must declare a json Output schema for an output-schema Guard (Transition ${t.from} -> ${t.to})`,
-      });
     const targets = out.get(t.from) ?? [];
     if (targets.includes(t.to))
       add({ rule: "duplicate-transition", transition, message: `Duplicate Transition from "${t.from}" to "${t.to}"` });
@@ -134,27 +197,31 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
         step: step.id,
         message: `Step "${step.id}" is in a loop with no exit: no path leads to a Step that ends the Run`,
       });
-    if ((out.get(step.id) ?? []).length > 1) {
-      const props =
-        step.output.type === "json"
-          ? (step.output.schema as { properties?: Record<string, unknown> }).properties
-          : undefined;
-      if (!props || !("next" in props))
-        add({
-          rule: "branch-without-next",
-          step: step.id,
-          message: `Step "${step.id}" has several outgoing Transitions, so its Output must be JSON whose schema includes "next"`,
-        });
+    for (const message of fieldProblems(step)) add({ rule: "invalid-field", step: step.id, message });
+    if ((out.get(step.id) ?? []).length > 1) for (const p of branchProblems(wf, step)) add(p);
+  }
+
+  const claimed = new Map<string, string>();
+  for (const bound of wf.contextBounds ?? []) {
+    const wrong = (message: string) => add({ rule: "invalid-context-bound", message });
+    const label = `Context Bound "${bound.name ?? bound.id}"`;
+    const members = [...new Set(bound.steps)];
+    if (members.length < 2) wrong(`${label} must hold at least two Steps`);
+    for (const id of members) {
+      if (!ids.has(id)) wrong(`${label} names unknown Step "${id}"`);
+      const other = claimed.get(id);
+      if (other !== undefined && other !== bound.id) wrong(`Step "${id}" is in more than one Context Bound`);
+      claimed.set(id, bound.id);
     }
-    for (const r of step.reads) {
-      if (!ids.has(r))
-        add({ rule: "invalid-read", step: step.id, message: `Step "${step.id}" reads unknown step "${r}"` });
-      else if (r === step.id || !reach(r).has(step.id))
-        add({
-          rule: "invalid-read",
-          step: step.id,
-          message: `Step "${step.id}" reads "${r}", which does not run before it`,
-        });
+    const known = members.filter((id) => ids.has(id));
+    // One host's transcript (tool calls, results) can't be replayed faithfully into another.
+    const providers = [...new Set(wf.steps.filter((s) => members.includes(s.id)).map((s) => s.model.provider))];
+    if (providers.length > 1)
+      wrong(`${label} mixes Providers (${providers.join(", ")}): every Step in a bound must use the same Provider`);
+    if (known.length >= 2 && known.length === members.length) {
+      // Connected when Transitions between its own Steps join them all, in either direction.
+      if (connectedPieces(wf.transitions, known).length > 1)
+        wrong(`${label} is not connected: its Steps must be joined by Transitions between them`);
     }
   }
 
@@ -170,18 +237,6 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
           message: `Step "${step.id}" uses Provider "${step.model.provider}": ${stepProblem.problem}`,
           detail: stepProblem.detail,
         });
-      for (const e of step.evals) {
-        // The Step's own message already says it for the same Provider.
-        if (e.model.provider === step.model.provider) continue;
-        const problem = inventory.providerProblems?.[e.model.provider];
-        if (problem)
-          add({
-            rule: "provider-unusable",
-            step: step.id,
-            message: `Eval "${e.id}" of Step "${step.id}" uses Provider "${e.model.provider}": ${problem.problem}`,
-            detail: problem.detail,
-          });
-      }
       for (const name of [...step.skills.required, ...step.skills.available])
         if (!skills.has(name))
           add({
@@ -221,4 +276,29 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
     }
   }
   return problems;
+}
+
+/** A non-blocking note on a Step: the Workflow can still run. */
+export interface WorkflowWarning {
+  step: string;
+  message: string;
+}
+
+export const MODEL_CHANGE_WARNING =
+  "Different model from the previous Step in this Context Bound: it re-reads the whole context.";
+
+/** What is worth knowing about a Workflow that does not stop it running. Pure, and fine on a Workflow with problems. */
+export function workflowWarnings(wf: Workflow): WorkflowWarning[] {
+  const warnings: WorkflowWarning[] = [];
+  const model = (id: string) => wf.steps.find((s) => s.id === id)?.model;
+  for (const bound of wf.contextBounds ?? [])
+    for (const step of bound.steps) {
+      const own = model(step);
+      const changed = wf.transitions.some((t) => {
+        const before = t.to === step && t.from !== step && bound.steps.includes(t.from) ? model(t.from) : undefined;
+        return !!own && !!before && modelChanged(before, own);
+      });
+      if (changed && !warnings.some((w) => w.step === step)) warnings.push({ step, message: MODEL_CHANGE_WARNING });
+    }
+  return warnings;
 }

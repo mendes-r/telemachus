@@ -10,9 +10,9 @@ import { McpUsageError, startMcpHost, type McpHost, type McpUsageErrorCode } fro
 import type { ProviderCatalog } from "./provider-catalog.js";
 import type { Env } from "./providers.js";
 import { fail, type Telemetry } from "./telemetry.js";
-import type { EvalResult } from "./scoring.js";
 import type { SkillDef } from "./interpreter.js";
 import type { RunStore } from "./run-store.js";
+import { KeptSessions } from "./kept-sessions.js";
 import type { RunWorktree, WorkspaceGit } from "./workspace-git.js";
 import type { SkillResource } from "./resources.js";
 import { ANSWERING_BY_DEFAULT, type RunInputDecl, type Workflow } from "./workflow-schema.js";
@@ -23,9 +23,12 @@ export type RunStatus = "running" | "paused" | "succeeded" | "failed" | "cancell
 
 export type RunEvent =
   | { type: "run-started" }
-  | { type: "step-started"; step: string }
+  /** `continues` names the Step whose Context Bound context this Step carries on from; absent when it starts fresh. */
+  | { type: "step-started"; step: string; continues?: string }
   /** A Turn of the Step's current attempt has started; `turn` counts from 1. */
   | { type: "turn"; step: string; turn: number }
+  /** The Provider compacted the Step's context because it outgrew the model: the model may have lost detail. */
+  | { type: "compacted"; step: string; tokensBefore?: number; tokensAfter?: number }
   | { type: "skill-loaded"; step: string; skill: string; how: "required" | "on-demand" }
   | { type: "skill-refused"; step: string; skill: string }
   | { type: "activity"; step: string; text: string }
@@ -42,9 +45,9 @@ export type RunEvent =
     }
   | { type: "step-output"; step: string; output: string }
   | { type: "attempt-failed"; step: string; attempt: number; maxAttempts: number; errors: string[]; output: string }
-  /** `limit` marks a pause for a subscription limit, the only pause that can be resumed. */
-  | { type: "run-paused"; step: string; reason: string; limit?: boolean; resetsAt?: string }
-  /** The Operator resumed a limit pause; the Step runs again from its start. */
+  /** `resumable` marks a pause the Operator can resume: a subscription limit, or a Step out of attempts. */
+  | { type: "run-paused"; step: string; reason: string; resumable?: boolean; resetsAt?: string }
+  /** The Operator resumed a pause; the Step runs again from its start. */
   | { type: "run-resumed"; step: string }
   | { type: "approval-requested"; step: string; output: string }
   | { type: "approval-decided"; step: string; decision: "approved" | "rejected"; comment?: string }
@@ -81,7 +84,6 @@ export type RunEvent =
       /** The Step was interrupted by a subscription limit; a later measurement of it includes this one. */
       partial?: boolean;
     }
-  | { type: "step-scored"; step: string; result: EvalResult }
   | { type: "run-finished"; status: "succeeded" | "failed" | "cancelled"; error?: string };
 
 export type QuestionOutcome = "answered" | "no-operator" | "cancelled" | "refused";
@@ -133,12 +135,10 @@ export interface RunRecord {
   error?: string;
   outputs: Record<string, string>;
   measurements: Measurements;
-  /** Eval results per Step id. */
-  scores: Record<string, EvalResult[]>;
   events: RunEvent[];
   /** The Step Output a paused Run is waiting for the Operator to approve or reject. */
   pendingApproval?: { step: string; output: string };
-  /** The subscription limit a paused Run is waiting out before the Operator resumes it. */
+  /** Why a paused Run waits for the Operator to resume it: a subscription limit, or a Step out of attempts. */
   pendingResume?: { step: string; reason: string; resetsAt?: string };
   /** OpenTelemetry trace of the Run, when tracing was on. */
   traceId?: string;
@@ -313,7 +313,6 @@ export class Runs {
         startedAt: new Date().toISOString(),
         outputs: {},
         measurements: emptyMeasurements(),
-        scores: {},
         events: [],
         approvals: [],
         questions: [],
@@ -355,25 +354,20 @@ export class Runs {
   }
 
   /**
-   * Throws `missing-key` naming the Step, or the Eval and its own Provider, that lacks an API key. A Subscription
+   * Throws `missing-key` naming the Step that lacks an API key. A Subscription
    * Provider that is signed out is reported by validation, not here.
    */
   private checkKeys(workflow: Workflow): void {
     for (const step of workflow.steps) {
-      const users = [
-        { who: `Step "${step.id}"`, provider: step.model.provider },
-        ...step.evals.map((e) => ({ who: `Eval "${e.id}" of Step "${step.id}"`, provider: e.model.provider })),
-      ];
-      for (const { who, provider } of users) {
-        // Keys only: asking a Subscription Provider's host may start it, and validation has already done that.
-        const missing = this.deps.catalog.missingKeys(provider);
-        if (missing.length)
-          throw new EngineError(
-            "missing-key",
-            `${who} uses ${provider}, but ${missing.join(", ")} is not set. Add it to your environment or the Workspace .env file.`,
-            missing,
-          );
-      }
+      const { provider } = step.model;
+      // Keys only: asking a Subscription Provider's host may start it, and validation has already done that.
+      const missing = this.deps.catalog.missingKeys(provider);
+      if (missing.length)
+        throw new EngineError(
+          "missing-key",
+          `Step "${step.id}" uses ${provider}, but ${missing.join(", ")} is not set. Add it to your environment or the Workspace .env file.`,
+          missing,
+        );
     }
   }
 
@@ -431,7 +425,6 @@ export class Runs {
         recordStep(record.measurements, event.step, event.measure);
         if (event.spanId) (record.stepSpans ??= {})[event.step] = event.spanId;
       }
-      if (event.type === "step-scored") (record.scores[event.step] ??= []).push(event.result);
       if (event.type === "question-answered") record.questions.push(questionsOf([event])[0]);
       if (event.type === "approval-decided")
         record.approvals.push({
@@ -455,6 +448,8 @@ export class Runs {
         record.branch && record.worktree && record.baseCommit
           ? { branch: record.branch, worktree: record.worktree, baseCommit: record.baseCommit }
           : undefined;
+      // Sessions the hosts keep for Context Bounds live only as long as this drive of the Run.
+      const kept = new KeptSessions();
       try {
         emit(resume?.event ?? { type: "run-started" });
         if (!resume && !answeringOf(record)) emit({ type: "answering-changed", answering: false });
@@ -467,6 +462,7 @@ export class Runs {
           hostFor: (spec) => this.deps.catalog.adapterFor(spec),
           workspaceContext: await this.deps.workspaceContext(),
           skills: await this.deps.skills(),
+          skillsNow: () => this.deps.skills(),
           runInputs: record.inputs,
           toolsFor: (step) => host.toolsFor(step),
           costOf: (spec, usage) => this.deps.catalog.costOf(spec, usage),
@@ -479,6 +475,7 @@ export class Runs {
           signal: abort.signal,
           emit,
           questions,
+          kept,
         });
         const cancelled = new Promise<never>((_, reject) =>
           abort.signal.addEventListener("abort", () => reject(new Error("Run cancelled by the Operator")), {
@@ -493,7 +490,13 @@ export class Runs {
         invoking.catch(() => {});
         const result = (await Promise.race([invoking, cancelled])) as {
           __interrupt__?: {
-            value: { kind?: "approval" | "limit"; step: string; reason?: string; output?: string; resetsAt?: string };
+            value: {
+              kind: "approval" | "limit" | "exhausted";
+              step: string;
+              reason?: string;
+              output?: string;
+              resetsAt?: string;
+            };
           }[];
         };
         const paused = result.__interrupt__?.[0]?.value;
@@ -506,7 +509,7 @@ export class Runs {
             step: paused.step,
             reason: `Waiting for the Operator to approve Step "${paused.step}"`,
           });
-        } else if (paused?.kind === "limit") {
+        } else if (paused) {
           const hit = {
             step: paused.step,
             reason: paused.reason ?? "",
@@ -515,11 +518,7 @@ export class Runs {
           record.status = "paused";
           record.pendingResume = hit;
           record.error = hit.reason;
-          emit({ type: "run-paused", limit: true, ...hit });
-        } else if (paused) {
-          record.status = "paused";
-          record.error = paused.reason;
-          emit({ type: "run-paused", step: paused.step, reason: paused.reason ?? "" });
+          emit({ type: "run-paused", resumable: true, ...hit });
         } else record.status = "succeeded";
       } catch (e) {
         if (abort.signal.aborted) record.status = "cancelled";
@@ -529,6 +528,8 @@ export class Runs {
           fail(runSpan, e);
         }
       } finally {
+        // Finished, failed, cancelled or paused: nothing will resume a kept session now (a resumed Run replays).
+        await kept.endAll();
         await host.stop();
       }
       runSpan.end();
@@ -590,12 +591,16 @@ export class Runs {
     });
   }
 
-  /** Runs the Step a subscription limit interrupted again, then carries on with the Run. */
+  /** Runs the Step that a subscription limit or its last attempt stopped, then carries on with the Run. */
   resume(id: string): Promise<RunHandle> {
-    return this.continuePaused(id, "not-resumable", `Run "${id}" is not paused for a subscription limit`, (record) =>
-      record.pendingResume
-        ? { event: { type: "run-resumed", step: record.pendingResume.step }, value: true }
-        : undefined,
+    return this.continuePaused(
+      id,
+      "not-resumable",
+      `Run "${id}" is not paused in a way that can be resumed`,
+      (record) =>
+        record.pendingResume
+          ? { event: { type: "run-resumed", step: record.pendingResume.step }, value: true }
+          : undefined,
     );
   }
 

@@ -1,8 +1,10 @@
 # Telemachus v1: enforced Workflows for AI Workspaces
 
+> **Changed since v1.** Evals were removed. A Step is given the latest Output of every Step with a Transition into it, with no "reads" setting. Maximum attempts and maximum Turns are set once per Workflow; a Step out of attempts always pauses the Run, which can be resumed, and an Operator's rejection doesn't count as an attempt. The text below is the spec as first written.
+
 ## Problem Statement
 
-Teams that keep AI Resources in git (AGENTS.md, skills and MCP server configs) describe their workflows in Markdown: "first write a plan, then implement only what the plan says, then review". The model reads those instructions and usually follows them, but nothing makes it. It can skip a stage, act outside its remit, or claim work is done when it isn't. The more a team depends on a workflow, the more costly that non-determinism becomes.
+Teams that keep AI Resources in git (AGENTS.md, skills and MCP server configs) describe their workflows in Markdown: "first write a plan, then implement only what the plan says, then review". The model reads those instructions and usually follows them, but nothing makes it: the model itself decides what happens next. It can skip a stage, act outside its remit, or claim work is done when it isn't. Better instructions don't fix this. As long as a model chooses the next stage, the order is a suggestion, and the more a team depends on a workflow, the more costly that non-determinism becomes.
 
 Earlier attempts to fix this failed on conventions. VS Code, Copilot CLI, Claude Code, Cursor and IntelliJ all store Resources differently, and tools that tried to own or sync every format never caught up. Teams also don't want a tool that takes over their Workspace: the Resources must keep working in their IDEs with or without it.
 
@@ -12,9 +14,11 @@ Finally, there is no way to tell whether a workflow is actually performing: what
 
 Telemachus is a local web app, started from inside a Workspace, that adds enforced **Workflows** to it without taking ownership of anything already there.
 
+Its core idea: **the graph decides, the model works.** Telemachus, not a model, runs the Workflow graph: it starts each Step, checks its Guards and takes the next Transition. Inside a Step, a model works with only the instruction, skills, tools and files the Step gives it. A Step is not a sub-agent: no model starts, briefs or judges another, and none chooses the next Step. The graph runs on LangGraph, used only as a durable state machine whose checkpoints and interrupts let a Run pause for the Operator, survive a restart and resume where it stopped (ADR 0001).
+
 - It **reads Resources in place**: AGENTS.md, skills and MCP configs from every location the common hosts use. It shows them as one **Inventory** and flags conflicts. It never moves or rewrites them.
 - In **Builder mode**, a **Designer** draws a **Workflow** on a canvas: **Steps** joined by **Transitions**. Each Step declares its instruction, model, **Required Skills** and **Available Skills**, MCP tools, the file paths it may touch, its **Outputs**, and its **Evals**. The Workflow is saved as a declarative file under `.telemachus`, next to the Resources, and is versioned with git like everything else.
-- In **Run mode**, an **Operator** starts a **Run** by filling in the Workflow's **Run Inputs**. Telemachus executes the Run itself. The order of Steps is fixed by the graph, so the model cannot skip or invent a Step. Each Step sees only its own Resources plus the **Workspace Context**, and only the Outputs of the Steps that lead to it. Optional **Guards** (an Output schema, or Operator approval) must hold before a Transition is taken. A failed Guard sends the Step back with feedback.
+- In **Run mode**, an **Operator** starts a **Run** by filling in the Workflow's **Run Inputs**. Telemachus executes the Run itself. The order of Steps is fixed by the graph, so the model cannot skip or invent a Step. Each Step sees only its own Resources plus the **Workspace Context**, and only the Outputs of the Steps that lead to it, unless it shares a **Context Bound** with an earlier Step, in which case it also continues what that Step read, did and said (ADR 0010). Optional **Guards** (an Output schema, or Operator approval) must hold before a Transition is taken. A failed Guard sends the Step back with feedback.
 - Each Run works on its own git branch, isolated from the Operator's working copy. When it completes, the Operator reviews the diff and merges it with their normal git workflow. Telemachus never merges or pushes.
 - The **Performance** screen shows cost, latency, retries and Eval scores per Run and per **Workflow Version**, so the effect of changing a Workflow can be measured.
 
@@ -52,7 +56,7 @@ Telemachus is a local web app, started from inside a Workspace, that adds enforc
 25. As a Designer, I want to enable built-in file and shell tools per Step, read-only by default, so that writing and running commands are explicit grants.
 26. As a Designer, I want to limit a Step's file access to declared path patterns, so that, for example, an implementation Step can't edit files outside the source tree.
 27. As a Designer, I want to declare a Step's Outputs as text or JSON with a schema, so that the next Step receives a well-defined hand-off.
-28. As a Designer, I want a Step to see only the Outputs of the Steps whose Transitions lead directly to it, so that data flows only where I've drawn it.
+28. As a Designer, I want a Step to see only the Outputs of the Steps whose Transitions lead directly to it, so that data flows only where I've drawn it. (A Step that shares a **Context Bound** with an earlier Step also continues that Step's transcript: ADR 0010.)
 29. As a Designer, I want to explicitly declare that a Step reads an earlier Step's Output by name, so that non-adjacent data flow is visible in the Workflow and never implicit.
 30. As a Designer, I want to declare the Workflow's Run Inputs (name, type, description), so that every Run starts from the same structured information.
 31. As a Designer, I want only the first Step to receive the Run Inputs, so that data-flow rules apply from the start.
@@ -155,7 +159,7 @@ Telemachus is a local web app, started from inside a Workspace, that adds enforc
 ### Behaviour rules
 
 - **Topology is the main enforcement.** A Run moves only along declared Transitions. Steps are never tools the model can call.
-- **Output visibility.** A Step receives only the Outputs of its direct predecessors, plus any earlier Step Outputs it explicitly declares by name. Only the first Step receives the Run Inputs.
+- **Output visibility.** A Step receives only the Outputs of its direct predecessors, plus any earlier Step Outputs it explicitly declares by name. Only the first Step receives the Run Inputs. A Step in a Context Bound also continues the transcript of the earlier Steps of its bound, and then receives only the Outputs from outside the bound (ADR 0010).
 - **Branch selection.** When a Step has several outgoing Transitions, its structured output includes a `next` field. That field is limited to the target Steps of its declared Transitions.
 - **Guards** are optional on any Transition. v1 has two types:
   - **Output schema:** the source Step's Output validates against its declared schema.
@@ -196,7 +200,8 @@ Telemachus is a local web app, started from inside a Workspace, that adds enforc
 
 ## Out of Scope
 
-- Hooks and sub-agents as Resources (planned for later).
+- Hooks as Resources (planned for later).
+- Sub-agents as a mechanism, for good: a Step can't start one, and Telemachus never orchestrates with one. Reading a host's sub-agent definitions as a source for a Step's instruction and tools may come later.
 - Containerised Runs and command Guards (for example "tests pass"). These are on the near-term roadmap, as the sandbox and as what command Guards need.
 - A CLI, and starting Runs from an IDE through a Telemachus MCP server.
 - Parallel Steps and fan-out.

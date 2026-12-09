@@ -12,6 +12,8 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Inventory, ProviderInfo } from "../../src/engine/index.js";
 import { WorkflowSchema } from "../../src/engine/workflow-schema.js";
 import { WorkflowEditor } from "../../src/ui/editor/WorkflowEditor.js";
+import { BoundPanel, StepContext, StepsPanel } from "../../src/ui/editor/bound-panels.js";
+import { NextStepSection } from "../../src/ui/editor/output-fields.js";
 import { TransitionPanel } from "../../src/ui/editor/panels.js";
 import { ModeToggle } from "../../src/ui/mode-toggle.js";
 
@@ -58,17 +60,24 @@ const workflow = WorkflowSchema.parse({
       mcpTools: [{ server: "{server}", tool: "{tool}" }],
       files: {},
       shell: true,
-      reads: ["{step}"],
-      output: { type: "json", schema: { type: "object" } },
-      maxTurns: "unlimited",
-      evals: [{ id: "{id}", type: "judge", rubric: "Good.", model }],
+      output: {
+        fields: [
+          { name: "{field}", type: "choice", options: ["yes", "no"] },
+          { name: "items", type: "list", fields: [] },
+          { name: "last", type: "text" },
+        ],
+      },
+      decidedBy: "{field}",
     },
     { id: "third", instruction: "Third.", model },
+    { id: "fourth", instruction: "Fourth.", model },
   ],
   transitions: [
     { from: "{step}", to: "second" },
-    { from: "second", to: "third" },
+    { from: "second", to: "third", when: ["yes"] },
+    { from: "second", to: "fourth", when: ["no"] },
   ],
+  contextBounds: [{ id: "shared", steps: ["{step}", "second"] }],
 });
 
 type EditorProps = Parameters<typeof WorkflowEditor>[0];
@@ -158,6 +167,9 @@ interface Page {
   read(selector?: string): void;
 }
 
+/** The problems' warning sign, for the one problem the sample is given. */
+const PROBLEMS = "1 problem: this Workflow can't run until they are fixed";
+
 /** Each part of Builder mode, by the labels on it. */
 async function builderMode() {
   const panel = (band: string) => `[aria-label="${band} panel"]`;
@@ -170,7 +182,7 @@ async function builderMode() {
         page.read(".dock-content > :not(.canvas)");
         await page.click("Delete Workflow");
         page.read('[role="toolbar"]');
-        await page.click("Hide problems");
+        await page.click(PROBLEMS);
         page.read('[aria-label="Workflow problems"]');
       })),
       ...(await screen(createElement(ModeToggle, { mode: "builder", onChange: () => {} }), async (page) =>
@@ -191,11 +203,38 @@ async function builderMode() {
       page.read(panel("Details"));
     }),
     step: await screen(editor(true), async (page) => {
+      await page.click(PROBLEMS);
       await page.click("second:");
       page.read(panel("Details"));
+      // One field is open at a time, and a Choice and a List show different controls.
+      await page.click("{field}Choice");
+      page.read(panel("Details"));
+      await page.click("itemsList");
+      page.read(panel("Details"));
     }),
+    // A branching Step with no field that could decide.
+    undecided: await screen(
+      createElement(NextStepSection, {
+        workflow: { ...workflow, steps: workflow.steps.map((s) => ({ ...s, output: { fields: [] } })) },
+        stepId: "second",
+        onChange: () => {},
+      }),
+      async (page) => page.read(),
+    ),
     transition: await screen(
       createElement(TransitionPanel, { workflow, from: "{step}", to: "second", onChange: () => {} }),
+      async (page) => page.read(),
+    ),
+    steps: await screen(
+      createElement(StepsPanel, { workflow, steps: ["{step}", "third"], onChange: () => {} }),
+      async (page) => page.read(),
+    ),
+    bound: await screen(createElement(BoundPanel, { workflow, boundId: "shared", onChange: () => {} }), async (page) =>
+      page.read(),
+    ),
+    // A Step in no bound, joined to one.
+    joinable: await screen(
+      createElement(StepContext, { workflow, stepId: "third", onChange: () => {} }),
       async (page) => page.read(),
     ),
     workflow: await screen(editor(true), async (page) => {
@@ -217,9 +256,10 @@ const SECTIONS: Record<string, Part[]> = {
   "The Workflows band": ["workflows"],
   "The canvas": ["canvas"],
   "The Inventory band": ["inventory", "canvas"],
-  "Step settings": ["step"],
+  "Step settings": ["step", "undecided"],
   "Skill settings": ["skill"],
   "Transition settings": ["transition", "step"],
+  "Context Bounds": ["bound", "joinable", "steps", "step", "canvas"],
   "Workflow settings": ["workflow"],
   "Only in the YAML file": ["inventory", "step", "workflow"],
   "Designing a Workflow": ["canvas", "inventory", "step", "transition", "workflow"],

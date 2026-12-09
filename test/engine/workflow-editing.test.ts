@@ -29,8 +29,6 @@ steps:
       name: claude-sonnet-4-5
   - id: polish
     instruction: Polish the draft.
-    reads:
-      - draft
     model:
       name: claude-sonnet-4-5
 transitions:
@@ -79,7 +77,7 @@ describe("creating, saving and deleting Workflows", () => {
     const e = await start();
     await e.createWorkflow("Plain");
     const text = readFileSync(file("plain"), "utf8");
-    expect(text).not.toMatch(/mcpTools|reads: \[\]|evals|maxAttempts|onExhausted/);
+    expect(text).not.toMatch(/mcpTools|maxAttempts|maxTurns/);
     await e.saveWorkflow("plain", (await e.workflows())[0]!.workflow!);
     expect(readFileSync(file("plain"), "utf8")).toBe(text);
   });
