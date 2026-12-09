@@ -99,6 +99,8 @@ export type RunEvent =
       /** OpenTelemetry span of the Step's last attempt. */ spanId?: string;
       /** The Step was interrupted by a subscription limit; a later measurement of it includes this one. */
       partial?: boolean;
+      /** The Step failed the Run, or the Run was cancelled during it: it is never measured again. */
+      failed?: boolean;
     }
   | { type: "run-finished"; status: "succeeded" | "failed" | "cancelled"; error?: string };
 

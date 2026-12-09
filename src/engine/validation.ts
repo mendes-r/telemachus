@@ -1,7 +1,7 @@
 import type { McpServerResource } from "./mcp.js";
 import { connectedPieces, modelChanged } from "./bound-shape.js";
 import { decidingField, decidingValues, FIELD_NAME, transitionsFrom } from "./output-fields.js";
-import { type ItemField, type OutputField, type Step, type Workflow } from "./workflow-schema.js";
+import { type ContextBound, type ItemField, type OutputField, type Step, type Workflow } from "./workflow-schema.js";
 
 export type ProblemRule =
   | "duplicate-step"
@@ -33,6 +33,8 @@ export interface WorkflowProblem {
    */
   detail?: string;
   step?: string;
+  /** The Output Field of `step` it concerns, as its path: `name`, or `list.name` for a field of a list's items. */
+  field?: string;
   transition?: { from: string; to: string };
   input?: string;
 }
@@ -57,28 +59,65 @@ export interface ValidationInventory {
 
 const INPUT_NAME = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 
-/** What is wrong with the names and options of a Step's Output fields. */
-function fieldProblems(step: Step): string[] {
-  const problems: string[] = [];
+/** What is wrong with the names and options of a Step's Output fields, each with the path of the field it concerns. */
+function fieldProblems(step: Step): { message: string; field: string }[] {
+  const problems: { message: string; field: string }[] = [];
   const check = (fields: (OutputField | ItemField)[], inside: string) => {
     const seen = new Set<string>();
     for (const field of fields) {
-      const label = `Step "${step.id}": Output field "${inside}${field.name}"`;
-      if (field.name === "") problems.push(`Step "${step.id}" has an Output field with no name`);
+      const path = `${inside}${field.name}`;
+      const add = (message: string) => problems.push({ message, field: path });
+      const label = `Step "${step.id}": Output field "${path}"`;
+      if (field.name === "") add(`Step "${step.id}" has an Output field with no name`);
       else if (!FIELD_NAME.test(field.name))
-        problems.push(`${label} must start with a letter or underscore and use only letters, digits, "_" and "-"`);
-      else if (seen.has(field.name)) problems.push(`${label} is declared twice`);
+        add(`${label} must start with a letter or underscore and use only letters, digits, "_" and "-"`);
+      else if (seen.has(field.name)) add(`${label} is declared twice`);
       seen.add(field.name);
       if (field.type === "choice") {
         const options = field.options ?? [];
-        if (options.length === 0) problems.push(`${label} is a choice with no options`);
-        else if (options.includes("")) problems.push(`${label} has an empty option`);
-        else if (new Set(options).size < options.length) problems.push(`${label} lists an option twice`);
+        if (options.length === 0) add(`${label} is a choice with no options`);
+        else if (options.includes("")) add(`${label} has an empty option`);
+        else if (new Set(options).size < options.length) add(`${label} lists an option twice`);
       }
       if ("fields" in field && field.type === "list" && field.fields) check(field.fields, `${field.name}.`);
     }
   };
   check(step.output.fields, "");
+  return problems;
+}
+
+/**
+ * Why `text` can't be the id of the Step `stepId`, or null if it can. Builder mode refuses such a rename before it
+ * reaches the Workflow, since Transitions, layout and Context Bounds refer to Steps by id.
+ */
+export function stepIdProblem(wf: Workflow, stepId: string, text: string): string | null {
+  if (text === "") return "A Step needs a name.";
+  if (wf.steps.some((s) => s.id !== stepId && s.id === text)) return `Another Step is already called "${text}".`;
+  return null;
+}
+
+/** What is wrong with one Context Bound of a Workflow: its size, its Steps, its Provider, its shape. */
+export function boundProblems(wf: Workflow, bound: ContextBound): string[] {
+  const problems: string[] = [];
+  const ids = new Set(wf.steps.map((s) => s.id));
+  const label = `Context Bound "${bound.name ?? bound.id}"`;
+  const members = [...new Set(bound.steps)];
+  if (members.length < 2) problems.push(`${label} must hold at least two Steps`);
+  for (const id of members) {
+    if (!ids.has(id)) problems.push(`${label} names unknown Step "${id}"`);
+    else if ((wf.contextBounds ?? []).some((b) => b.id !== bound.id && b.steps.includes(id)))
+      problems.push(`Step "${id}" is in more than one Context Bound`);
+  }
+  const known = members.filter((id) => ids.has(id));
+  // One host's transcript (tool calls, results) can't be replayed faithfully into another.
+  const providers = [...new Set(wf.steps.filter((s) => members.includes(s.id)).map((s) => s.model.provider))];
+  if (providers.length > 1)
+    problems.push(
+      `${label} mixes Providers (${providers.join(", ")}): every Step in a bound must use the same Provider`,
+    );
+  // Connected when Transitions between its own Steps join them all, in either direction.
+  if (known.length >= 2 && known.length === members.length && connectedPieces(wf.transitions, known).length > 1)
+    problems.push(`${label} is not connected: its Steps must be joined by Transitions between them`);
   return problems;
 }
 
@@ -197,33 +236,18 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
         step: step.id,
         message: `Step "${step.id}" is in a loop with no exit: no path leads to a Step that ends the Run`,
       });
-    for (const message of fieldProblems(step)) add({ rule: "invalid-field", step: step.id, message });
+    for (const { message, field } of fieldProblems(step)) add({ rule: "invalid-field", step: step.id, field, message });
     if ((out.get(step.id) ?? []).length > 1) for (const p of branchProblems(wf, step)) add(p);
   }
 
-  const claimed = new Map<string, string>();
-  for (const bound of wf.contextBounds ?? []) {
-    const wrong = (message: string) => add({ rule: "invalid-context-bound", message });
-    const label = `Context Bound "${bound.name ?? bound.id}"`;
-    const members = [...new Set(bound.steps)];
-    if (members.length < 2) wrong(`${label} must hold at least two Steps`);
-    for (const id of members) {
-      if (!ids.has(id)) wrong(`${label} names unknown Step "${id}"`);
-      const other = claimed.get(id);
-      if (other !== undefined && other !== bound.id) wrong(`Step "${id}" is in more than one Context Bound`);
-      claimed.set(id, bound.id);
-    }
-    const known = members.filter((id) => ids.has(id));
-    // One host's transcript (tool calls, results) can't be replayed faithfully into another.
-    const providers = [...new Set(wf.steps.filter((s) => members.includes(s.id)).map((s) => s.model.provider))];
-    if (providers.length > 1)
-      wrong(`${label} mixes Providers (${providers.join(", ")}): every Step in a bound must use the same Provider`);
-    if (known.length >= 2 && known.length === members.length) {
-      // Connected when Transitions between its own Steps join them all, in either direction.
-      if (connectedPieces(wf.transitions, known).length > 1)
-        wrong(`${label} is not connected: its Steps must be joined by Transitions between them`);
-    }
-  }
+  // A Step in two bounds is said once, though each of its bounds finds it.
+  const told = new Set<string>();
+  for (const bound of wf.contextBounds ?? [])
+    for (const message of boundProblems(wf, bound))
+      if (!told.has(message)) {
+        told.add(message);
+        add({ rule: "invalid-context-bound", message });
+      }
 
   if (inventory) {
     const skills = new Set(inventory.skills);
