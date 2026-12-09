@@ -1,4 +1,5 @@
 import type { Measure, RunEvent } from "../engine/index.js";
+import { sumMeasures, visitMeasurements } from "../engine/measurements.js";
 import { ANSWERING_BY_DEFAULT } from "../engine/workflow-schema.js";
 import type { StepStatus } from "./editor/canvas.js";
 
@@ -154,36 +155,14 @@ export function reduceRun(events: RunEvent[]): RunModel {
 
 /** What a Run measured, for the whole Run or for one Step. */
 export interface RunDetails {
+  /** One measurement per Visit. */
   measured: Of<"step-measured">[];
   /** The sum of `measured`. */
   total: Measure;
 }
 
-const ofType = <T extends RunEvent["type"]>(events: RunEvent[], type: T) =>
-  events.filter((e): e is Of<T> => e.type === type);
-
 export function runDetails(model: RunModel, step: string | null): RunDetails {
   const shown = step ? model.events.filter((e) => "step" in e && e.step === step) : model.events;
-  // A measurement taken at a resumable pause is part of the Step's next one.
-  const measured = ofType(shown, "step-measured").filter(
-    (e, i, all) => !e.partial || !all.slice(i + 1).some((later) => later.step === e.step),
-  );
-  const sum = (f: (m: Measure) => number) => measured.reduce((n, e) => n + f(e.measure), 0);
-  return {
-    measured,
-    total: {
-      inputTokens: sum((m) => m.inputTokens),
-      inheritedInputTokens: sum((m) => m.inheritedInputTokens ?? 0),
-      ownInputTokens: sum((m) => m.ownInputTokens ?? m.inputTokens),
-      outputTokens: sum((m) => m.outputTokens),
-      costUsd: sum((m) => m.costUsd),
-      estimatedCostUsd: sum((m) => m.estimatedCostUsd),
-      latencyMs: sum((m) => m.latencyMs),
-      attempts: sum((m) => m.attempts),
-      turns: sum((m) => m.turns),
-      credits: sum((m) => m.credits),
-      questions: sum((m) => m.questions),
-      waitedMs: sum((m) => m.waitedMs),
-    },
-  };
+  const measured = visitMeasurements(shown);
+  return { measured, total: sumMeasures(measured.map((e) => e.measure)) };
 }

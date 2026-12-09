@@ -36,6 +36,10 @@ _Avoid_: Node, stage, task, agent, sub-agent
 One model call within a **Step**, plus the tool calls it requested. Not a chat exchange: one reply can take several Turns. A **Step** repeats Turns until it produces its **Output** or reaches its Turn limit, which the **Designer** sets once for the whole **Workflow** or leaves unlimited. A **Step** that reaches the limit without an **Output** fails the **Run**. The Turns each **Step** took are measured.
 _Avoid_: Iteration, cycle, loop
 
+**Visit**:
+One time a **Run** enters a **Step** through a **Transition**, or as its first **Step**. A **Step** in a loop has several. Within a visit the **Step** may take several attempts: a retry after a rejected approval, or after a resume, is the same visit. A **Step**'s measurements are the sum of its visits, and the number of visits is measured.
+_Avoid_: Iteration, pass, execution
+
 **Provider**:
 The service a **Step** reaches its model through and is billed by. It is one of two kinds: an **API Provider**, reached with its own key (or locally, for Ollama), or a **Subscription Provider**, reached through a subscription the user already has in Claude Code or Copilot. A **Provider** only runs the model; the **Step** still decides which tools, skills and files it can reach. The editor lists only what Telemachus supports, says which kind each is, and shows why one can't be used yet (no key, not signed in).
 _Avoid_: Backend. A **Provider** is not a host.

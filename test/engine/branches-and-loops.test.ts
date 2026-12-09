@@ -115,6 +115,11 @@ it("loops back to an earlier Step and exits; Output visibility follows the direc
   // Each visit starts counting Turns afresh.
   const turns = record.events.flatMap((e) => (e.type === "step-measured" ? [e.measure.turns] : []));
   expect(turns).toEqual([1, 1, 1, 1, 1]);
+  // A Step's figures are the sum of its Visits.
+  expect(record.measurements.steps.implement).toMatchObject({ turns: 2, visits: 2 });
+  expect(record.measurements.steps.review).toMatchObject({ turns: 2, visits: 2 });
+  expect(record.measurements.total).toMatchObject({ turns: 5, visits: 5 });
+  expect((await engine.getRun(record.id))?.measurements).toEqual(record.measurements);
 });
 
 it("starts a new visit after a branch that skips the Step's approval", async () => {

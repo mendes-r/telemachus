@@ -1,8 +1,9 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AIMessage } from "@langchain/core/messages";
-import { afterEach, expect, it } from "vitest";
-import { openEngine } from "../../src/engine/index.js";
+import { afterEach, describe, expect, it } from "vitest";
+import { openEngine, type RunEvent } from "../../src/engine/index.js";
+import { emptyMeasure, measurementsOf, visitMeasurements, type Measure } from "../../src/engine/measurements.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
@@ -84,4 +85,68 @@ it("reads Run records written before Operator Questions were measured as 0 quest
   const { runs, workflows } = await engine.performance();
   expect(runs[0].total.questions).toBe(0);
   expect(workflows[0].versions[0].mean.waitedMs).toBe(0);
+});
+
+describe("measurementsOf", () => {
+  const one = (turns: number): Measure => ({ ...emptyMeasure(), turns, attempts: 1, visits: 1 });
+  const measured = (step: string, turns: number, partial = false): RunEvent => ({
+    type: "step-measured",
+    step,
+    measure: one(turns),
+    ...(partial ? { partial: true } : {}),
+  });
+  const decided = (decision: "approved" | "rejected"): RunEvent => ({ type: "approval-decided", step: "a", decision });
+  const started = (step: string): RunEvent => ({ type: "step-started", step });
+
+  it("adds up a Step's Visits", () => {
+    const m = measurementsOf([
+      started("a"),
+      measured("a", 2),
+      started("b"),
+      measured("b", 1),
+      started("a"),
+      measured("a", 3),
+    ]);
+    expect(m.steps.a).toMatchObject({ turns: 5, visits: 2, attempts: 2 });
+    expect(m.total).toMatchObject({ turns: 6, visits: 3 });
+  });
+
+  it("lets a measurement taken at a resumable pause give way to the one that continues it", () => {
+    const m = measurementsOf([
+      started("a"),
+      measured("a", 2, true),
+      { type: "run-resumed", step: "a" },
+      measured("a", 3),
+    ]);
+    expect(m.steps.a).toMatchObject({ turns: 3, visits: 1 });
+  });
+
+  it("keeps a rejected approval's retry in the same Visit; a Step reached again by a loop is a new one", () => {
+    const visit = [started("a"), measured("a", 1), decided("rejected"), measured("a", 2), decided("approved")];
+    expect(visitMeasurements(visit)).toHaveLength(1);
+    expect(measurementsOf([...visit, started("a"), measured("a", 4)]).steps.a).toMatchObject({ turns: 6, visits: 2 });
+  });
+
+  it("counts a measurement saved before Visits were counted as one Visit", () => {
+    const { visits: _v, ...old } = one(2);
+    const m = measurementsOf([started("a"), { type: "step-measured", step: "a", measure: old as Measure }]);
+    expect(m.steps.a.visits).toBe(1);
+  });
+});
+
+it("recomputes an earlier record's figures from its events, so every Visit of a looped Step counts", async () => {
+  const engine = await setup();
+  const record = await (await engine.startRun("summarise", {})).done;
+  const visit = record.events.find((e) => e.type === "step-measured")!;
+  const { visits: _v, ...old } = (visit as Extract<RunEvent, { type: "step-measured" }>).measure;
+  // As an earlier Telemachus saved a Step visited twice: both measurements, but only the last one in the figures.
+  const again: RunEvent[] = [{ type: "step-started", step: "write" }, { ...visit, measure: old } as RunEvent];
+  const events = record.events.flatMap((e) => (e === visit ? [{ ...e, measure: old }, ...again] : [e]));
+  const file = join(ws.dir, ".telemachus/runs", `${record.id}.json`);
+  writeFileSync(file, JSON.stringify({ ...record, events, measurements: { steps: { write: old }, total: old } }));
+
+  const stored = await engine.getRun(record.id);
+  expect(stored?.measurements.steps.write).toMatchObject({ inputTokens: 2000, turns: 2, visits: 2 });
+  expect(stored?.measurements.total).toMatchObject({ inputTokens: 2000, turns: 2, visits: 2 });
+  expect((await engine.performance()).runs[0].total.turns).toBe(2);
 });

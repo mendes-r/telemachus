@@ -1,4 +1,6 @@
-/** What one Step (or a whole Run, summed) cost: tokens, money, time, tries, Turns. */
+import type { RunEvent } from "./runs.js";
+
+/** What one Visit of a Step (or a Step's Visits, or a whole Run, summed) cost: tokens, money, time, tries, Turns. */
 export interface Measure {
   inputTokens: number;
   /**
@@ -21,6 +23,8 @@ export interface Measure {
   questions: number;
   /** Time spent waiting for the Operator's answers; already taken out of `latencyMs`. */
   waitedMs: number;
+  /** Visits measured: 1 for one Visit's measurement. Absent from measurements saved before Visits were counted. */
+  visits: number;
 }
 
 export interface Measurements {
@@ -48,6 +52,7 @@ export const emptyMeasure = (): Measure => ({
   credits: 0,
   questions: 0,
   waitedMs: 0,
+  visits: 0,
 });
 export const emptyMeasurements = (): Measurements => ({ steps: {}, total: emptyMeasure() });
 
@@ -56,24 +61,55 @@ export function costUsd(price: ModelPrice | undefined, inputTokens: number, outp
   return (inputTokens * price.inputPerMTok + outputTokens * price.outputPerMTok) / 1e6;
 }
 
-/** Records one Step's Measure and re-sums the Run total. */
-export function recordStep(m: Measurements, step: string, measure: Measure): void {
-  m.steps[step] = measure;
-  const total = emptyMeasure();
-  for (const s of Object.values(m.steps)) {
-    total.inputTokens += s.inputTokens;
-    total.inheritedInputTokens += s.inheritedInputTokens ?? 0;
-    // A Run recorded before the split has only its input tokens, all of them its own.
-    total.ownInputTokens += s.ownInputTokens ?? s.inputTokens;
-    total.outputTokens += s.outputTokens;
-    total.costUsd += s.costUsd;
-    total.estimatedCostUsd += s.estimatedCostUsd;
-    total.latencyMs += s.latencyMs;
-    total.attempts += s.attempts;
-    total.turns += s.turns;
-    total.credits += s.credits;
-    total.questions += s.questions;
-    total.waitedMs += s.waitedMs;
+type Measured = Extract<RunEvent, { type: "step-measured" }>;
+
+/**
+ * The measurement of each Visit, in the order the Visits began. A `step-started` begins a Visit; a retry, an Operator's
+ * rejection or a resume goes on with the same one. Within a Visit every measurement includes the earlier ones (one taken
+ * at a resumable pause, or before the Operator rejected the Output), so a Visit's last measurement stands for it.
+ */
+export function visitMeasurements(events: readonly RunEvent[]): Measured[] {
+  const visits: Measured[] = [];
+  const current = new Map<string, number>();
+  for (const e of events) {
+    if (e.type === "step-started") current.delete(e.step);
+    else if (e.type === "step-measured") {
+      const at = current.get(e.step) ?? visits.length;
+      visits[at] = e;
+      current.set(e.step, at);
+    }
   }
-  m.total = total;
+  return visits;
+}
+
+/** Adds `b` into `a`. */
+function add(a: Measure, b: Measure): Measure {
+  return {
+    inputTokens: a.inputTokens + b.inputTokens,
+    inheritedInputTokens: a.inheritedInputTokens + (b.inheritedInputTokens ?? 0),
+    // A Run recorded before the split has only its input tokens, all of them its own.
+    ownInputTokens: a.ownInputTokens + (b.ownInputTokens ?? b.inputTokens),
+    outputTokens: a.outputTokens + b.outputTokens,
+    costUsd: a.costUsd + b.costUsd,
+    estimatedCostUsd: a.estimatedCostUsd + (b.estimatedCostUsd ?? 0),
+    latencyMs: a.latencyMs + b.latencyMs,
+    attempts: a.attempts + b.attempts,
+    turns: a.turns + (b.turns ?? 0),
+    credits: a.credits + (b.credits ?? 0),
+    questions: a.questions + (b.questions ?? 0),
+    waitedMs: a.waitedMs + (b.waitedMs ?? 0),
+    // A measurement saved before Visits were counted is one Visit's.
+    visits: a.visits + (b.visits ?? 1),
+  };
+}
+
+/** The sum of some Visits' measurements. */
+export const sumMeasures = (measures: readonly Measure[]): Measure => measures.reduce(add, emptyMeasure());
+
+/** What a Run measured, from its events: each Step's Visits summed, and the whole Run. */
+export function measurementsOf(events: readonly RunEvent[]): Measurements {
+  const visits = visitMeasurements(events);
+  const steps: Record<string, Measure> = {};
+  for (const v of visits) steps[v.step] = add(steps[v.step] ?? emptyMeasure(), v.measure);
+  return { steps, total: sumMeasures(visits.map((v) => v.measure)) };
 }

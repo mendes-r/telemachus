@@ -614,6 +614,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             // The Provider says which unit its spend counts in; the others are zero.
             ...deps.costOf({ provider: step.model.provider, model: step.model.name }, spent),
             attempts,
+            visits: 1,
           },
           ...(partial ? { partial: true } : {}),
         });
