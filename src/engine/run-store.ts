@@ -1,25 +1,29 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { measurementsOf } from "./measurements.js";
 import type { RunRecord } from "./runs.js";
 
 export const RUNS_DIR = ".telemachus/runs";
 
-/** Fills in figures a record written by an earlier Telemachus doesn't have: they read as 0. */
+/**
+ * Fills in figures a record written by an earlier Telemachus doesn't have: they read as 0, and Visits as 1 each.
+ * The Run's figures are worked out again from its measurements, which every record has kept among its events: an
+ * earlier Telemachus kept only the last Visit of a looped Step in them.
+ */
 function upgrade(record: RunRecord): RunRecord {
-  const measures = [
-    record.measurements?.total,
-    ...Object.values(record.measurements?.steps ?? {}),
-    ...(record.events ?? []).flatMap((e) => (e.type === "step-measured" ? [e.measure] : [])),
-  ];
-  for (const m of measures) {
-    if (!m) continue;
+  const events = record.events ?? [];
+  for (const e of events) {
+    if (e.type !== "step-measured") continue;
+    const m = e.measure;
     m.turns ??= 0;
     m.estimatedCostUsd ??= 0;
     m.credits ??= 0;
     m.questions ??= 0;
     m.waitedMs ??= 0;
+    m.visits ??= 1;
   }
+  record.measurements = measurementsOf(events);
   return record;
 }
 

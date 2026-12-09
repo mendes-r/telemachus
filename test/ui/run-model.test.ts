@@ -18,6 +18,7 @@ const measure = (n: number) => ({
   credits: 0,
   questions: n,
   waitedMs: n * 5,
+  visits: 1,
 });
 const started = (step: string): RunEvent => ({ type: "step-started", step });
 const output = (step: string, text: string): RunEvent => ({ type: "step-output", step, output: text });
@@ -238,12 +239,27 @@ describe("runDetails", () => {
       credits: 0,
       questions: 3,
       waitedMs: 15,
+      visits: 2,
     });
   });
 
   it("narrows to one Step", () => {
     const d = runDetails(model, "b");
     expect(d.measured.map((e) => e.step)).toEqual(["b"]);
+  });
+
+  it("counts a rejected approval's retry as the same Visit, not a second one", () => {
+    const visit = (n: number): RunEvent => ({
+      type: "step-measured",
+      step: "a",
+      measure: { ...measure(n), attempts: n },
+    });
+    const d = runDetails(
+      reduceRun([started("a"), visit(1), requested("a", "A"), paused("a"), decided("a", "rejected"), visit(2)]),
+      "a",
+    );
+    expect(d.measured).toHaveLength(1);
+    expect(d.total).toMatchObject({ turns: 2, attempts: 2, visits: 1 });
   });
 });
 

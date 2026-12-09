@@ -34,8 +34,8 @@ const headline = (m: Measure): [string, string][] => [
   ["Tokens", `${compact(m.inputTokens)} in · ${compact(m.outputTokens)} out`],
 ];
 
-/** The figures one only looks for when something stands out. */
-const detail = (m: Measure): [string, string][] => [
+/** The figures one only looks for when something stands out. A Step reached again by a loop says how many Visits it had. */
+const detail = (m: Measure, step = false): [string, string][] => [
   ...(m.inheritedInputTokens
     ? ([["Input tokens", `${compact(m.inheritedInputTokens)} inherited · ${compact(m.ownInputTokens)} own`]] as [
         string,
@@ -43,6 +43,7 @@ const detail = (m: Measure): [string, string][] => [
       ][])
     : []),
   ["Turns", num(m.turns)],
+  ...(step && m.visits > 1 ? ([["Visits", num(m.visits)]] as [string, string][]) : []),
   ["Attempts", num(m.attempts)],
   ...(m.questions ? ([["Questions", num(m.questions)]] as [string, string][]) : []),
   ...(m.waitedMs ? ([["Waited for you", duration(m.waitedMs)]] as [string, string][]) : []),
@@ -106,7 +107,7 @@ function Steps({
                 <div className="perf-share" title="Share of the Run's time">
                   <span style={{ width: `${total.latencyMs ? (100 * m.latencyMs) / total.latencyMs : 0}%` }} />
                 </div>
-                <Figures figures={[...headline(m), ...detail(m)]} />
+                <Figures figures={[...headline(m), ...detail(m, true)]} />
               </>
             )}
             {calls.length === 0 ? (

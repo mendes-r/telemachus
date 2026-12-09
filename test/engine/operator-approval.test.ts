@@ -95,6 +95,9 @@ it("rejecting with a comment sends the Run back into the Step with the comment a
     ["rejected", "Too long"],
     ["approved", undefined],
   ]);
+  // A rejection sends the Run back into the same Visit: its second measurement includes the first.
+  expect(done.measurements.steps.draft).toMatchObject({ attempts: 2, turns: 2, visits: 1 });
+  expect(done.measurements.total).toMatchObject({ turns: 3, visits: 2 });
 });
 
 it("rejections don't count as attempts, however many there are", async () => {

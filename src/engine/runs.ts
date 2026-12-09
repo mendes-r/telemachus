@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { MISSING_SHELL_MESSAGE } from "./shell-tool.js";
-import { emptyMeasurements, recordStep, type Measure, type Measurements } from "./measurements.js";
+import { emptyMeasurements, measurementsOf, type Measure, type Measurements } from "./measurements.js";
 import { isSpanContextValid } from "@opentelemetry/api";
 import { Command } from "@langchain/langgraph";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
@@ -422,7 +422,7 @@ export class Runs {
       if (event.type !== "reasoning") record.events.push(event);
       if (event.type === "step-output") record.outputs[event.step] = event.output;
       if (event.type === "step-measured") {
-        recordStep(record.measurements, event.step, event.measure);
+        record.measurements = measurementsOf(record.events);
         if (event.spanId) (record.stepSpans ??= {})[event.step] = event.spanId;
       }
       if (event.type === "question-answered") record.questions.push(questionsOf([event])[0]);
