@@ -6,9 +6,6 @@
   <circle cx="100" cy="100" r="92" fill="#1b1512"/>
   <circle cx="100" cy="100" r="86" fill="none" stroke="#c8643b" stroke-width="1.5"/>
   <g clip-path="url(#tondo)">
-    <!-- bow -->
-    <path d="M152 42 C 172 82, 172 124, 150 166" fill="none" stroke="#efe6d2" stroke-width="3.5" stroke-linecap="round"/>
-    <path d="M152 42 L 150 166" stroke="#efe6d2" stroke-width="1"/>
     <!-- shoulders and neck -->
     <path d="M40 200 C 44 176, 62 166, 84 162 L 86 136 L 118 140 L 120 160 C 140 164, 156 176, 160 200 Z" fill="#c8643b"/>
     <!-- himation over the shoulder -->
