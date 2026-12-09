@@ -57,7 +57,7 @@ describe("a subscription limit", () => {
     expect(record.status).toBe("paused");
     expect(record.pendingResume).toEqual({ step: "b", ...limit });
     expect(record.error).toBe("Five-hour limit reached");
-    expect(record.events.at(-1)).toEqual({ type: "run-paused", step: "b", resumable: true, ...limit });
+    expect(record.events.at(-1)).toEqual({ type: "run-paused", kind: "limit", step: "b", ...limit });
     // The interrupted attempt's tokens and Turns are measured, but it is not counted as an attempt.
     expect(record.measurements.steps.b).toMatchObject({ inputTokens: 20, turns: 2, attempts: 0 });
   });
@@ -167,7 +167,7 @@ describe("the Run view of a limit pause", () => {
     const { record } = await start(hitInB);
     const view = reduceRun(record.events);
     expect(view.phase).toBe("paused");
-    expect(view.paused).toMatchObject({ resumable: true, resetsAt: RESETS });
+    expect(view.pause).toMatchObject({ kind: "limit", resetsAt: RESETS });
     expect(view.stepStatus.b).toBe("waiting");
     const resumed = reduceRun([...record.events, { type: "run-resumed", step: "b" }]);
     expect(resumed.phase).toBe("live");

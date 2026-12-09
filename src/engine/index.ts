@@ -14,6 +14,7 @@ import { openCheckpointer } from "./checkpoints.js";
 import { aggregatePerformance, type Performance } from "./performance.js";
 import { WorkspaceGit } from "./workspace-git.js";
 import { EngineError, Runs, type RunEvent, type RunHandle, type RunRecord } from "./runs.js";
+import { pendingApprovals, type PendingApproval } from "./run-state.js";
 import { problemText, validateWorkflow, type ValidationResult } from "./validation.js";
 import {
   createWorkflow,
@@ -56,6 +57,7 @@ export type { Measure, Measurements, ModelPrice, Pricing } from "./measurements.
 export type { Performance, RunPerformance, StepPerformance } from "./performance.js";
 export { questionsOf } from "./runs.js";
 export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunRecord } from "./runs.js";
+export type { PendingApproval, RunPause, RunState } from "./run-state.js";
 export type { WorkflowEntry } from "./workflows.js";
 export type { ProblemRule, ValidationResult, WorkflowProblem } from "./validation.js";
 
@@ -91,14 +93,6 @@ export interface RunWorkflow {
   workflow: Workflow | null;
   /** True when the Workflow file has changed since the Run started: edited, committed over, or deleted. */
   changedSince: boolean;
-}
-
-export interface PendingApproval {
-  runId: string;
-  workflowName: string;
-  startedAt: string;
-  step: string;
-  output: string;
 }
 
 export interface Engine {
@@ -476,12 +470,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     runDiff: (id) => runs.diff(id),
     discardRun: (id) => runs.discard(id),
     deleteRun: (id) => runs.delete(id),
-    pendingApprovals: async () =>
-      (await runs.list()).flatMap((r) =>
-        r.status === "paused" && r.pendingApproval
-          ? [{ runId: r.id, workflowName: r.workflowName, startedAt: r.startedAt, ...r.pendingApproval }]
-          : [],
-      ),
+    pendingApprovals: async () => pendingApprovals(await runs.list()),
     approveRun: (id) => runs.approve(id),
     resumeRun: (id) => runs.resume(id),
     answerRun: (id, answer) => runs.answer(id, answer),

@@ -398,6 +398,8 @@ export interface ApprovalRequest {
   kind: "approval";
   step: string;
   output: string;
+  /** The Step the Transition leads to: where approving takes the Run. */
+  to: string;
 }
 
 const noSpend = () => ({
@@ -424,6 +426,9 @@ export interface ExhaustedRequest {
   step: string;
   reason: string;
 }
+
+/** What the graph stops with when the Run must wait on the Operator. */
+export type PauseRequest = ApprovalRequest | LimitRequest | ExhaustedRequest;
 
 /** The node a Step goes to when it runs out of attempts. */
 const exhaustedId = (step: string) => `${step}~exhausted`;
@@ -721,6 +726,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         kind: "approval",
         step: t.from,
         output: state.outputs[t.from],
+        to: t.to,
       } satisfies ApprovalRequest) as ApprovalDecision;
       if (decision.approved)
         return {

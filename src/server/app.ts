@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { stream, streamSSE } from "hono/streaming";
 import { EngineError, type Engine, type EngineErrorCode, type RunEvent } from "../engine/index.js";
+import { streamIsOver } from "../engine/run-state.js";
 
 /** HTTP status of every typed engine error. Adding an error code without a status is a compile error. */
 const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
@@ -232,11 +233,9 @@ export function createApp(engine: Engine): Hono {
         if (!replaying && (event.type === "run-finished" || event.type === "run-paused")) chain.then(finish);
       });
       replaying = false;
-      // Over once paused or finished. A Run whose status has changed but whose run-finished is not announced yet is
-      // still ending, so the stream stays open for it.
+      // Over once paused or finished: the Run's status is the fold of its events, so it changes only with them.
       const current = await engine.getRun(id);
-      if (!current || current.status === "paused" || current.events.some((e) => e.type === "run-finished"))
-        chain.then(finish);
+      if (!current || streamIsOver(current)) chain.then(finish);
       stream.onAbort(finish);
       await finished;
       unsubscribe();

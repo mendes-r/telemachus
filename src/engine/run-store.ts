@@ -23,6 +23,11 @@ function upgrade(record: RunRecord): RunRecord {
     m.waitedMs ??= 0;
     m.visits ??= 1;
   }
+  // An approval decided before its time was kept in the event has it in the record's approvals, in the same order.
+  const decided = events.filter((e) => e.type === "approval-decided");
+  decided.forEach((e, i) => {
+    if (e.at === undefined && record.approvals?.[i]) e.at = record.approvals[i].at;
+  });
   record.measurements = measurementsOf(events);
   return record;
 }

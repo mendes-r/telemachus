@@ -1,4 +1,5 @@
 import type { Inventory, PendingApproval, Performance, RunRecord, WorkflowEntry } from "../engine/index.js";
+import { pendingApprovals } from "../engine/run-state.js";
 import type { Api } from "./api.js";
 
 /** One piece of server data that many components read and that stays fresh while any of them is on screen. */
@@ -63,14 +64,6 @@ function createStore<T>(source: Source<T>): Store<T> {
     },
   };
 }
-
-/** The Runs waiting at an approval Guard, from the Run history. The engine's `pendingApprovals()` gives the same. */
-export const pendingApprovals = (runs: RunRecord[]): PendingApproval[] =>
-  runs.flatMap((r) =>
-    r.status === "paused" && r.pendingApproval
-      ? [{ runId: r.id, workflowName: r.workflowName, startedAt: r.startedAt, ...r.pendingApproval }]
-      : [],
-  );
 
 /**
  * The server's data as stores. Each is fetched once and then kept fresh by the server's stream, however many components
