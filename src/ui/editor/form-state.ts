@@ -73,7 +73,7 @@ export function setUnlimitedTurns(wf: Workflow, on: boolean): Workflow {
 
 /** Why `text` can't be the id of the Step `stepId`, or null if it can. */
 export function stepIdProblem(wf: Workflow, stepId: string, text: string): string | null {
-  if (text === "") return "A Step id can't be empty.";
+  if (text === "") return "A Step needs a name.";
   if (wf.steps.some((s) => s.id !== stepId && s.id === text)) return `Another Step is already called "${text}".`;
   return null;
 }

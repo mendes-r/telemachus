@@ -56,13 +56,13 @@ export function ModelFields({
             ))}
           </select>
         </label>
-        <button type="button" aria-label={`Reload the list for ${label}`} onClick={refresh}>
+        <button type="button" aria-label={`Refresh ${label} list`} onClick={refresh}>
           Refresh
         </button>
       </div>
       {models.length > 0 && (
         <label>
-          {label} choices{" "}
+          {label}{" "}
           <select
             value={freeText ? OTHER : value.name}
             onChange={(e) => {
@@ -98,6 +98,7 @@ export function ModelFields({
       {offer?.modelsProblem && (
         <span role="status" className="field-note">
           {offer.modelsProblem}
+          {models.length === 0 && " Type the model's name instead."}
         </span>
       )}
       {error && (

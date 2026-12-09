@@ -137,9 +137,11 @@ export function InventoryScreen({
 }) {
   // Live: the engine pushes a fresh Inventory when Resource files change.
   const inventory = useInventory();
-  if (!inventory) return <p>Loading inventory...</p>;
+  if (!inventory) return <p>Loading Inventory…</p>;
   const warnings = [
-    ...inventory.conflicts.map((c) => `${c.kind} ${c.name} is defined differently in ${c.paths.join(", ")}`),
+    ...inventory.conflicts.map(
+      (c) => `${c.kind === "skill" ? "Skill" : "MCP server"} ${c.name} is defined differently in ${c.paths.join(", ")}`,
+    ),
     ...inventory.problems.map((p) => `${p.path}: ${p.message}`),
   ];
   return (
@@ -195,9 +197,10 @@ export function InventoryScreen({
           </Group>
         ) : (
           <section key={s.name} className="block-group unavailable" aria-label={s.name}>
-            <h3 title={s.reason}>
+            <h3>
               {s.name} <small>({s.status === "needs-setup" ? "needs setup" : s.status})</small>
             </h3>
+            {s.reason && <p className="field-note">{s.reason}</p>}
           </section>
         ),
       )}

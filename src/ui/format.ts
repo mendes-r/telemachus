@@ -1,5 +1,26 @@
 import type { Measure } from "../engine/index.js";
 
+/**
+ * An Output as a person reads it. A Step with declared fields hands on JSON, shown as each field's name and value, with
+ * the line breaks inside a value kept. Anything else is shown as it is.
+ */
+export function readableOutput(output: string, hasFields: boolean): string {
+  if (!hasFields) return output;
+  let value: unknown;
+  try {
+    value = JSON.parse(output);
+  } catch {
+    return output;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return output;
+  return Object.entries(value)
+    .map(([name, v]) => {
+      const text = typeof v === "string" ? v : typeof v === "boolean" ? (v ? "yes" : "no") : JSON.stringify(v, null, 2);
+      return text.includes("\n") ? `${name}:\n${text}` : `${name}: ${text}`;
+    })
+    .join("\n\n");
+}
+
 /** Two decimals, or four for an amount that would otherwise round away to nothing. */
 const amount = (n: number) => n.toFixed(n < 0.01 ? 4 : 2);
 

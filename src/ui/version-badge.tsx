@@ -9,8 +9,13 @@ export function VersionBadge({
       run.draftReason === "skill"
         ? `The skill "${run.draftSkill}" had uncommitted changes`
         : "The Workflow file had uncommitted changes";
-    return <strong title={title}>Draft</strong>;
+    return <strong title={title}>Draft Run</strong>;
   }
-  if (run.workflowVersion) return <code title="Workflow Version">{run.workflowVersion.slice(0, 7)}</code>;
+  if (run.workflowVersion)
+    return (
+      <span title="Workflow Version">
+        Version <code>{run.workflowVersion.slice(0, 7)}</code>
+      </span>
+    );
   return null;
 }

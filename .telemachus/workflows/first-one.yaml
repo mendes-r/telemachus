@@ -1,17 +1,23 @@
 name: Matt Flow
 maxTurns: unlimited
 layout:
-  Asker:
-    x: -463.98398393296236
-    y: -146.45373953391632
+  Grill:
+    x: -596.6095471269402
+    y: -365.996446345191
   Implementer:
-    x: -107.53773817652389
-    y: -122.35159425188112
+    x: -555.21466399825
+    y: -79.16510089606722
   PR:
-    x: 226.90850757991456
-    y: -99.65300973025936
+    x: -208.0480927378002
+    y: -72.07947391704242
+  to Spec:
+    x: -294.31073209421527
+    y: -363.3566561433742
+  to Tickets:
+    x: 10.377844445609952
+    y: -327.43869450906413
 steps:
-  - id: Asker
+  - id: Grill
     instruction: >-
       Your first action is to call ask_operator. Put every question, including
       each
@@ -22,11 +28,10 @@ steps:
       that ends the Step.
 
 
-      DO NOT IMPLEMENT THE ASKED CHANGES, JUST OUTPUT TICKET(S) TO ORCHESTRATE
-      THE CHANGES by using the to-tickets skill
+      Finish by giving the decision value
     model:
       provider: claude-code
-      name: claude-haiku-4-5-20251001
+      name: sonnet
     files:
       write: false
       paths:
@@ -38,16 +43,27 @@ steps:
         - grilling
         - domain-modeling
       available:
-        - to-spec
-        - to-tickets
         - research
+    output:
+      fields:
+        - name: summary
+          type: text
+          required: false
+        - name: decision
+          description: to Spec if the change is big enough to need a spec first; to
+            Tickets if it can go straight to tickets.
+          options:
+            - to Spec
+            - to Tickets
+          type: choice
+    decidedBy: decision
   - id: Implementer
     instruction: |-
       Implement the tickets receiven.
       Give to the next step a small summary of the changes
     model:
       provider: claude-code
-      name: claude-haiku-4-5-20251001
+      name: sonnet
     files:
       write: true
       paths:
@@ -68,21 +84,65 @@ steps:
       skill for the body. Reply with the PR URL, or the exact error if it fails.
     model:
       provider: claude-code
-      name: claude-haiku-4-5-20251001
+      name: haiku
     files:
       write: false
       paths:
         - "**"
     shell: true
-    questions: true
     skills:
       required:
         - pr
       available:
         - domain-modeling
         - code-review
+  - id: to Spec
+    instruction: Describe what this Step should do.
+    model:
+      provider: claude-code
+      name: sonnet
+    files:
+      write: true
+      paths:
+        - "**"
+    skills:
+      required:
+        - to-spec
+      available:
+        - domain-modeling
+  - id: to Tickets
+    instruction: Describe what this Step should do.
+    model:
+      provider: claude-code
+      name: sonnet
+    files:
+      write: true
+      paths:
+        - "**"
+    skills:
+      required:
+        - to-tickets
+      available:
+        - domain-modeling
 transitions:
-  - from: Asker
-    to: Implementer
   - from: Implementer
     to: PR
+  - from: Grill
+    to: to Spec
+    when:
+      - to Spec
+  - from: Grill
+    to: to Tickets
+    when:
+      - to Tickets
+  - from: to Spec
+    to: to Tickets
+  - from: to Tickets
+    to: Implementer
+contextBounds:
+  - id: bound-1
+    name: Grilling
+    steps:
+      - Grill
+      - to Spec
+      - to Tickets
