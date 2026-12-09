@@ -77,7 +77,9 @@ npm run check     # lint, typecheck, tests and build
 npm run test:e2e  # browser smoke tests
 ```
 
-Work is tracked as tickets in [`.scratch`](.scratch), and decisions are in [`docs/adr`](docs/adr).
+Open work is tracked as tickets in [`.scratch`](.scratch) (finished tickets are deleted; `git log` keeps them), and decisions are in [`docs/adr`](docs/adr).
+
+Agent skills are not all versioned: `.gitignore` tracks only the ones this workflow uses under `.claude/skills`. Install the rest from [`skills-lock.json`](skills-lock.json) with the skills CLI (not verified here).
 
 ## Licence
 

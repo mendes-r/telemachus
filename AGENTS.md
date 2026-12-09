@@ -24,7 +24,7 @@ Keep it short. Detail belongs in `docs/` or the ADRs, linked from the README. Ch
 ## Working here
 
 - `npm run check` (lint, typecheck, tests, build) must pass. `npm run test:e2e` for UI changes.
-- Work is tracked as tickets in `.scratch/<feature>/issues/`, each with a `Status:`. Close a ticket by setting it to `resolved` and ticking its criteria.
+- Work is tracked as tickets in `.scratch/<feature>/issues/`, each with a `Status:`. Close a ticket by setting it to `resolved` and ticking its criteria; delete resolved tickets in a later cleanup, as git history keeps them.
 - Record decisions that are hard to reverse as an ADR in `docs/adr/`.
 - The opt-in smoke tests (`TELEMACHUS_CLAUDE_SMOKE`, `TELEMACHUS_COPILOT_SMOKE`) use the user's own subscriptions. Don't run them without being asked.
 - Telemachus never merges or pushes the user's branches. Keep it that way.
