@@ -39,8 +39,22 @@ describe("sharing a context", () => {
     expect(shareContextProblem(wf, ["a", "d"])).toMatch(/joined by Transitions/);
     expect(shareContextProblem(wf, ["a", "b"])).toBeNull();
     const shared = shareContext(wf, ["a", "b"]);
-    expect(shareContextProblem(shared, ["b", "c"])).toMatch(/"b" is already in/);
+    expect(shareContextProblem(shared, ["b", "c"])).toMatch(/"b" is in more than one Context Bound/);
     expect(shareContext(shared, ["b", "c"])).toBe(shared);
+  });
+
+  it("refuses Steps that use different Providers, as validation would once it is saved", () => {
+    const wf = chain();
+    const mixed = {
+      ...wf,
+      steps: wf.steps.map((s) => (s.id === "b" ? { ...s, model: { ...s.model, provider: "ollama" as const } } : s)),
+    };
+    expect(shareContextProblem(mixed, ["a", "b"])).toMatch(/mixes Providers/);
+    expect(shareContext(mixed, ["a", "b"])).toBe(mixed);
+    // Nor can such a Step join a bound later.
+    const shared = shareContext(mixed, ["c", "d"]);
+    expect(joinableBounds(shared, "b")).toEqual([]);
+    expect(joinableBounds(shared, "e").map((b) => b.id)).toEqual(["bound-1"]);
   });
 
   it("gives each bound its own id", () => {

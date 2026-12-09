@@ -83,7 +83,7 @@ export function runLog(model: RunModel): RunLog {
       problems.push({ title: "Run failed", reason: e.error, fix: /Turns/.test(e.error) ? TURNS : undefined });
     }
   }
-  if (model.paused && !model.pending)
-    problems.push({ step: model.paused.step, title: "Run paused", reason: model.paused.reason });
+  if (model.pause && model.pause.kind !== "approval")
+    problems.push({ step: model.pause.step, title: "Run paused", reason: model.pause.reason });
   return { problems, steps: [...steps.values()] };
 }

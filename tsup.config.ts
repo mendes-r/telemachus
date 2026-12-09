@@ -3,7 +3,7 @@ import { defineConfig } from "tsup";
 export default defineConfig({
   entry: ["src/cli.ts", "src/engine/index.ts"],
   format: ["esm"],
-  clean: false,
+  clean: true, // Vite rebuilds dist/ui after this, and stale chunks would otherwise ship in the package
   // Files the engine reads at run time, copied beside the built code: the Guide's know-how.
   publicDir: "src/engine/shipped",
   target: "node22",

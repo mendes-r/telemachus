@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { canDecide, decidingField, decidingValues, FIELD_NAME, transitionsFrom } from "../../engine/output-fields.js";
+import { canDecide, decidingField, decidingValues, transitionsFrom } from "../../engine/output-fields.js";
+import type { WorkflowProblem } from "../../engine/validation.js";
 import {
   FIELD_TYPES,
   ITEM_FIELD_TYPES,
@@ -60,18 +61,6 @@ function NameInput({
   );
 }
 
-/** What is wrong with a field, said on its row so it shows while the field is closed. */
-function fieldProblem(field: OutputField): string | null {
-  if (field.name === "") return "Give it a name.";
-  if (!FIELD_NAME.test(field.name)) return "Use letters, digits, _ and - only, not starting with a digit.";
-  if (field.type === "choice") {
-    if (!field.options?.length) return "Add at least one option.";
-    if (field.options.includes("")) return "An option is empty.";
-  }
-  const item = field.type === "list" ? field.fields?.map(fieldProblem).find(Boolean) : undefined;
-  return item ? `An item field needs attention: ${item}` : null;
-}
-
 function Options({ field, onChange }: { field: OutputField; onChange: (next: OutputField) => void }) {
   const options = field.options ?? [];
   const set = (next: string[]) => onChange({ ...field, options: next });
@@ -123,6 +112,8 @@ function FieldList({
   items,
   addLabel,
   decidedBy,
+  problems,
+  path = "",
   onChange,
 }: {
   fields: OutputField[];
@@ -130,6 +121,10 @@ function FieldList({
   addLabel: string;
   /** The field that picks the Transition, which must stay required. */
   decidedBy?: string;
+  /** Validation's problems with the Step's Output Fields, each naming the path of its field. */
+  problems: readonly WorkflowProblem[];
+  /** What the paths of these fields start with: the list's name and a dot, for the fields of its items. */
+  path?: string;
   /** `changed` is the position of the one field edited in place, if that is what happened. */
   onChange: (fields: OutputField[], changed?: number) => void;
 }) {
@@ -152,7 +147,9 @@ function FieldList({
       <ul className="field-list">
         {fields.map((field, i) => {
           const isOpen = open === i;
-          const problem = fieldProblem(field);
+          // Said on the field's row, so it shows while the field is closed: its own problems, then its items'.
+          const own = `${path}${field.name}`;
+          const problem = problems.find((p) => p.field === own) ?? problems.find((p) => p.field?.startsWith(`${own}.`));
           const decides = !items && decidedBy === field.name && canDecide(field);
           return (
             <li key={i}>
@@ -176,7 +173,7 @@ function FieldList({
               </button>
               {problem && (
                 <p role="alert" className="field-problem">
-                  {problem}
+                  {problem.message}
                 </p>
               )}
               {isOpen && (
@@ -244,6 +241,8 @@ function FieldList({
                       <FieldList
                         items
                         addLabel="Add item field"
+                        problems={problems}
+                        path={`${own}.`}
                         fields={field.fields}
                         onChange={(next) => set(i, { ...field, fields: next as typeof field.fields })}
                       />
@@ -308,7 +307,12 @@ const Section = ({ name, children }: { name: string; children: ReactNode }) => (
 );
 
 /** What a Step hands on: free text, or the fields it declares. */
-export function OutputSection({ workflow, stepId, onChange }: Props) {
+export function OutputSection({
+  workflow,
+  stepId,
+  onChange,
+  problems = [],
+}: Props & { problems?: readonly WorkflowProblem[] }) {
   const step = workflow.steps.find((s) => s.id === stepId);
   if (!step) return null;
   return (
@@ -318,6 +322,7 @@ export function OutputSection({ workflow, stepId, onChange }: Props) {
         addLabel="Add field"
         fields={step.output.fields}
         decidedBy={step.decidedBy}
+        problems={problems}
         onChange={(fields, changed) => onChange(form.setFields(workflow, stepId, fields, changed))}
       />
     </Section>

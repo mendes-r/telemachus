@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { stepIdProblem } from "../../src/engine/validation.js";
 import { WorkflowSchema, type Workflow } from "../../src/engine/workflow-schema.js";
 import {
   addInput,
@@ -15,7 +16,6 @@ import {
   setGuard,
   setQuestions,
   setUnlimitedTurns,
-  stepIdProblem,
   toggleMcpTool,
   toggleSkill,
 } from "../../src/ui/editor/form-state.js";

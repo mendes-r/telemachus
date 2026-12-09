@@ -494,8 +494,13 @@ button.remove:focus-visible {
 .react-flow__handle {
   width: 10px;
   height: 10px;
-  border: 2px solid var(--edge);
-  background: var(--work-area);
+  border: 2px solid var(--border);
+  background: transparent;
+}
+/* The output is told from the input by being filled in the accent colour. */
+.react-flow__handle.source {
+  border-color: var(--accent);
+  background: var(--accent);
 }
 
 /* Dock */

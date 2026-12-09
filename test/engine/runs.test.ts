@@ -95,7 +95,7 @@ it("emits live events: step start, model activity, Output, finish; late subscrib
   expect(replay).toEqual(live);
 });
 
-it("a subscriber that joins after a Run's status has changed, before run-finished is announced, still gets run-finished", async () => {
+it("a subscriber that joins after a Run's last Step is measured, before run-finished is announced, still gets run-finished", async () => {
   const { model, engine: p } = setup();
   const engine = await p;
   // The window is real work (stopping MCP servers, committing the Run's branch), so poll until a Run is inside it.
@@ -104,9 +104,10 @@ it("a subscriber that joins after a Run's status has changed, before run-finishe
     model.script.push(new AIMessage("The summary."));
     const { id, done } = await engine.startRun("summarise", { topic: "t", words: 1 });
     for (;;) {
-      const record = (await engine.getRun(id))!;
-      if (record.status !== "running") {
-        joinedInTheWindow = !record.events.some((e) => e.type === "run-finished");
+      const { events } = (await engine.getRun(id))!;
+      const ended = events.some((e) => e.type === "run-finished");
+      if (ended || events.some((e) => e.type === "step-measured")) {
+        joinedInTheWindow = !ended;
         break;
       }
       await new Promise((resolve) => setImmediate(resolve));
@@ -116,7 +117,7 @@ it("a subscriber that joins after a Run's status has changed, before run-finishe
     await done;
     expect(seen.at(-1), `attempt ${attempt}`).toMatchObject({ type: "run-finished", status: "succeeded" });
   }
-  expect(joinedInTheWindow, "never observed a Run between its status change and run-finished").toBe(true);
+  expect(joinedInTheWindow, "never observed a Run between its last measurement and run-finished").toBe(true);
 });
 
 it("enforces Run Input types and required-ness before the Run starts", async () => {

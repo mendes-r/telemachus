@@ -1,5 +1,6 @@
 import type { Measure, RunEvent } from "../engine/index.js";
-import { ANSWERING_BY_DEFAULT } from "../engine/workflow-schema.js";
+import { sumMeasures, visitMeasurements } from "../engine/measurements.js";
+import { runState, type RunPause } from "../engine/run-state.js";
 import type { StepStatus } from "./editor/canvas.js";
 
 type Of<T extends RunEvent["type"]> = Extract<RunEvent, { type: T }>;
@@ -28,10 +29,8 @@ export interface RunModel {
   /** The Run's status as the Operator reads it. */
   status: string;
   finished?: Of<"run-finished">;
-  /** The pause the Run is waiting in. Never set once the Run has finished. */
-  paused?: Of<"run-paused">;
-  /** The Step Output awaiting the Operator, while paused. */
-  pending?: Of<"approval-requested">;
+  /** The pause the Run is waiting in: an Output to approve, or a Step to resume. Never set once the Run has finished. */
+  pause?: RunPause;
   /** The question the Operator has yet to answer: a Step is waiting for it. Never set once the Run has finished. */
   question?: Of<"question-asked">;
   /** Whether the Operator is answering Operator Questions: the last switch in the events, on by default. */
@@ -88,32 +87,10 @@ export function followStream(stream: RunStream | undefined, key: string, event: 
 }
 
 export function reduceRun(events: RunEvent[]): RunModel {
+  // Where the Run stands is the engine's own fold of the same events, so Run mode and the Run record always agree.
+  const { status, pause, question, answering } = runState(events);
   const finished = events.find((e) => e.type === "run-finished");
-  // Paused now: the latest pause is not followed by a decision or a resume, and the Run has not been cancelled out of it.
-  const lastPause = events.findLastIndex((e) => e.type === "run-paused");
-  const lastPauseEvent = lastPause >= 0 ? events[lastPause] : undefined;
-  const paused =
-    !finished &&
-    lastPauseEvent?.type === "run-paused" &&
-    !events.slice(lastPause).some((e) => e.type === "approval-decided" || e.type === "run-resumed")
-      ? lastPauseEvent
-      : undefined;
-  // An approval pause announces the Output and then the pause, one after the other. Any other pause (a Step out of
-  // attempts) has nothing to approve, even if an earlier Step asked for approval.
-  const beforePause = lastPause > 0 ? events[lastPause - 1] : undefined;
-  const pending = paused && beforePause?.type === "approval-requested" ? beforePause : undefined;
-
-  // The question waited on is the first one asked and not yet closed, found by id. A Run record saved before
-  // questions had ids pairs them by order instead: its Nth answer closes its Nth question.
-  const answered = events.filter((e) => e.type === "question-answered");
-  const closedIds = new Set(answered.flatMap((e) => (e.questionId ? [e.questionId] : [])));
-  const closedWithoutId = answered.filter((e) => !e.questionId).length;
-  const asked = events.filter((e) => e.type === "question-asked");
-  const open = [
-    ...asked.filter((e) => !e.questionId).slice(closedWithoutId),
-    ...asked.filter((e) => e.questionId && !closedIds.has(e.questionId)),
-  ];
-  const question = finished ? undefined : open[0];
+  const paused = !!pause;
 
   // The path taken: one entry per visit, so a Step reached again by a loop appears again.
   const visits: Visit[] = [];
@@ -139,51 +116,26 @@ export function reduceRun(events: RunEvent[]): RunModel {
   return {
     events,
     phase: events.length === 0 ? "loading" : finished ? "finished" : paused ? "paused" : "live",
-    status: finished ? finished.status : paused ? "paused" : "running",
+    status,
     finished,
-    paused,
-    pending,
-    question,
-    answering:
-      events.findLast((e): e is Of<"answering-changed"> => e.type === "answering-changed")?.answering ??
-      ANSWERING_BY_DEFAULT,
+    ...(pause ? { pause } : {}),
+    ...(question ? { question } : {}),
+    answering,
     visits,
-    stepStatus: deriveStepStatus(visits, finished?.status, paused?.step, question?.step),
+    stepStatus: deriveStepStatus(visits, finished?.status, pause?.step, question?.step),
   };
 }
 
 /** What a Run measured, for the whole Run or for one Step. */
 export interface RunDetails {
+  /** One measurement per Visit. */
   measured: Of<"step-measured">[];
   /** The sum of `measured`. */
   total: Measure;
 }
 
-const ofType = <T extends RunEvent["type"]>(events: RunEvent[], type: T) =>
-  events.filter((e): e is Of<T> => e.type === type);
-
 export function runDetails(model: RunModel, step: string | null): RunDetails {
   const shown = step ? model.events.filter((e) => "step" in e && e.step === step) : model.events;
-  // A measurement taken at a resumable pause is part of the Step's next one.
-  const measured = ofType(shown, "step-measured").filter(
-    (e, i, all) => !e.partial || !all.slice(i + 1).some((later) => later.step === e.step),
-  );
-  const sum = (f: (m: Measure) => number) => measured.reduce((n, e) => n + f(e.measure), 0);
-  return {
-    measured,
-    total: {
-      inputTokens: sum((m) => m.inputTokens),
-      inheritedInputTokens: sum((m) => m.inheritedInputTokens ?? 0),
-      ownInputTokens: sum((m) => m.ownInputTokens ?? m.inputTokens),
-      outputTokens: sum((m) => m.outputTokens),
-      costUsd: sum((m) => m.costUsd),
-      estimatedCostUsd: sum((m) => m.estimatedCostUsd),
-      latencyMs: sum((m) => m.latencyMs),
-      attempts: sum((m) => m.attempts),
-      turns: sum((m) => m.turns),
-      credits: sum((m) => m.credits),
-      questions: sum((m) => m.questions),
-      waitedMs: sum((m) => m.waitedMs),
-    },
-  };
+  const measured = visitMeasurements(shown);
+  return { measured, total: sumMeasures(measured.map((e) => e.measure)) };
 }

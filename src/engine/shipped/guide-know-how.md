@@ -11,7 +11,7 @@ Names in bold below are labels as they are on screen. A part in braces, as in `{
 - At the top left are the open Workflow's name and two icon buttons, **Save** and **Delete Workflow**. Ctrl+S (Cmd+S on a Mac) saves too. Nothing is saved until you do.
 - **Delete Workflow** asks first: **Delete** removes the Workflow's file, **Cancel** keeps it.
 - If the file changes on disk while you have unsaved edits, **Reload from file** appears. It takes the file's content and drops your edits; saving instead overwrites the file. With no unsaved edits the change is loaded by itself.
-- A Workflow with problems is saved but can't run. A red warning sign at the top right of the canvas counts them; click it to list them, and again to close the list. Click a Step's name there to open that Step. The list is checked when the Workflow is opened or saved, so save to see whether a fix worked.
+- A Workflow with problems is saved but can't run. A red warning sign at the top right of the canvas counts them; click it to list them, and again to close the list. Click a Step's name there to open that Step. The list is of the Workflow as it is on screen, unsaved edits included: it is checked again a moment after each edit, so a fix shows there before you save.
 - The switch between **Builder** and **Run** changes mode. Run mode is where Runs are started, watched and reviewed. It can't be opened without a Workflow that is open and free of problems. A Run uses the saved file, so save first.
 
 ## The Workflows band
@@ -85,12 +85,12 @@ To change which Steps a Transition joins, remove it and drag a new one.
 
 A Context Bound is a set of connected Steps that share one model context. Builder mode draws a dashed box around its Steps and moves it with them.
 
-- To make one, select two or more Steps joined by Transitions (see "The canvas") and choose **Share context** in **Details**. It is shown once more than one Step is selected, and is disabled, with the reason beside it, when the selected Steps are not joined by Transitions between them, or when one is already in a bound. A Step can be in only one bound.
+- To make one, select two or more Steps joined by Transitions (see "The canvas") and choose **Share context** in **Details**. It is shown once more than one Step is selected, and is disabled, with the reason beside it, when the selected Steps are not joined by Transitions between them, use different Providers, or when one is already in a bound. A Step can be in only one bound.
 - To add a Step to a bound, first join it by a Transition to one of the bound's Steps. Then either click the Step and choose **Add to Context Bound** under Context, or select the bound and pick it under **Add Step**.
 - Click the dashed box to select the bound: its line turns solid. **Details** then shows its **Bound name**, which is optional and shown on the box, and **Delete Context Bound**. Deleting a bound leaves its Steps and Transitions as they are.
 - A single Step's settings show its bound under Context, or, when it is in none, how to share one. **Remove from Context Bound** takes just that Step out. A bound left with one Step is removed.
 - Removing a Step or a Transition can leave a bound's Steps no longer joined. The bound is then split into its joined pieces, a piece left with one Step is removed, and a message at the bottom says what changed.
-- All Steps of a bound must use the same Provider, or the Workflow has a problem. A Step whose model differs from that of the Step before it in the bound is marked with a warning sign in the top right corner of the bound's box (click it to read the warning) and warned about in its settings, because it re-reads the whole context.
+- All Steps of a bound must use the same Provider: Steps that use different ones can't share a context or join a bound, and changing the Provider of a Step already in one gives the Workflow a problem. A Step whose model differs from that of the Step before it in the bound is marked with a warning sign in the top right corner of the bound's box (click it to read the warning) and warned about in its settings, because it re-reads the whole context.
 - A Transition into a bound from a Step outside it is labelled "Starts a fresh context": the Step it enters inherits nothing.
 - A long bound can outgrow the model's context window. Claude Code and Copilot compact their own context, and the Run panel notes each compaction because the model may have lost detail. An API Provider can't compact, so the Run fails and says which bound and Step outgrew the model; split the bound or use a model with a larger window.
 

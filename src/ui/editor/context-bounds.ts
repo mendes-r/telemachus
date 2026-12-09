@@ -1,4 +1,5 @@
 import { connectedPieces } from "../../engine/bound-shape.js";
+import { boundProblems } from "../../engine/validation.js";
 import type { ContextBound, TransitionRef, Workflow } from "../../engine/workflow-schema.js";
 
 /**
@@ -22,35 +23,39 @@ const label = (b: ContextBound) => `Context Bound "${b.name || b.id}"`;
 export const boundOf = (wf: Workflow, stepId: string): ContextBound | undefined =>
   wf.contextBounds?.find((b) => b.steps.includes(stepId));
 
-/** Why `ids` can't share a context, or null when they can. */
+/** The Workflow with a new bound of `ids`, in the order the Steps are listed, and that bound. */
+function withNewBound(wf: Workflow, ids: string[]): { workflow: Workflow; bound: ContextBound } {
+  const bounds = wf.contextBounds ?? [];
+  let n = bounds.length + 1;
+  while (bounds.some((b) => b.id === `bound-${n}`)) n++;
+  const bound = { id: `bound-${n}`, steps: wf.steps.map((s) => s.id).filter((id) => ids.includes(id)) };
+  return { workflow: withBounds(wf, [...bounds, bound]), bound };
+}
+
+/** Why `ids` can't share a context, or null when they can: validation's own rules for the bound it would make. */
 export function shareContextProblem(wf: Workflow, ids: string[]): string | null {
   const steps = [...new Set(ids)].filter((id) => wf.steps.some((s) => s.id === id));
   if (steps.length < 2) return "Select two or more Steps to share a context.";
-  const taken = steps.find((id) => boundOf(wf, id));
-  if (taken) return `Step "${taken}" is already in ${label(boundOf(wf, taken)!)}. A Step can be in only one.`;
-  if (connectedPieces(wf.transitions, steps).length > 1)
-    return "The selected Steps must be joined by Transitions between them.";
-  return null;
+  const { workflow, bound } = withNewBound(wf, steps);
+  return boundProblems(workflow, bound)[0] ?? null;
 }
 
 /** Makes a bound of `ids`, in the order the Steps are listed. */
 export function shareContext(wf: Workflow, ids: string[]): Workflow {
-  if (shareContextProblem(wf, ids)) return wf;
-  const bounds = wf.contextBounds ?? [];
-  let n = bounds.length + 1;
-  while (bounds.some((b) => b.id === `bound-${n}`)) n++;
-  const steps = wf.steps.map((s) => s.id).filter((id) => ids.includes(id));
-  return withBounds(wf, [...bounds, { id: `bound-${n}`, steps }]);
+  return shareContextProblem(wf, ids) ? wf : withNewBound(wf, ids).workflow;
 }
 
-/** The bounds a Step in none can be added to: those a Transition joins it to. */
+/** The bounds a Step in none can be added to: those a Transition joins it to, and that validation would allow it in. */
 export function joinableBounds(wf: Workflow, stepId: string): ContextBound[] {
   if (boundOf(wf, stepId)) return [];
-  return (wf.contextBounds ?? []).filter((b) =>
-    wf.transitions.some(
-      (t) => (t.from === stepId && b.steps.includes(t.to)) || (t.to === stepId && b.steps.includes(t.from)),
-    ),
-  );
+  return (wf.contextBounds ?? []).filter((b) => {
+    const joined = { ...b, steps: [...b.steps, stepId] };
+    const workflow = withBounds(
+      wf,
+      (wf.contextBounds ?? []).map((x) => (x.id === b.id ? joined : x)),
+    );
+    return boundProblems(workflow, joined).length === 0;
+  });
 }
 
 /** The Steps that can be added to a bound. */

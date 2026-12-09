@@ -22,6 +22,8 @@ export interface DocumentState {
   failure: string | null;
   /** How many times the draft has been replaced by the file's content. Anything tied to the old draft is stale. */
   loads: number;
+  /** How many edits the draft has had, so what was worked out from an earlier draft is known to be out of date. */
+  edits: number;
 }
 
 export const closedDocument: DocumentState = {
@@ -33,6 +35,7 @@ export const closedDocument: DocumentState = {
   message: "",
   failure: null,
   loads: 0,
+  edits: 0,
 };
 
 /**
@@ -61,6 +64,7 @@ const load = (state: DocumentState, entry: WorkflowEntry): DocumentState => ({
   message: "",
   failure: null,
   loads: state.loads + 1,
+  edits: state.edits,
 });
 
 export function reduceDocument(state: DocumentState, event: DocumentEvent): DocumentState {
@@ -68,7 +72,9 @@ export function reduceDocument(state: DocumentState, event: DocumentEvent): Docu
     case "opened":
       return load(state, event.entry);
     case "edited":
-      return state.id === null ? state : { ...state, draft: event.draft, dirty: true, failure: null };
+      return state.id === null
+        ? state
+        : { ...state, draft: event.draft, dirty: true, failure: null, edits: state.edits + 1 };
     case "saved":
       if (state.id !== event.entry.id) return state;
       return {
@@ -89,13 +95,13 @@ export function reduceDocument(state: DocumentState, event: DocumentEvent): Docu
       return state.dirty ? { ...state, fileChanged: true } : load(state, entry);
     }
     case "deleted":
-      return { ...closedDocument, loads: state.loads + 1 };
+      return { ...closedDocument, loads: state.loads + 1, edits: state.edits };
   }
 }
 
 /** The last answer validation gave, and what it was asked about. */
 export interface Checked {
-  /** Names the Workflow and the content of its file that were checked. */
+  /** Names the Workflow and the draft (or, with no draft, the content of its file) that were checked. */
   key: string;
   /** The Inventory it was checked against. */
   inventory: unknown;
@@ -118,7 +124,7 @@ export function problemCheck(checked: Checked, key: string, inventory: unknown):
 export function runBlocker(open: {
   id: string | null;
   draft: Workflow | null;
-  /** The draft's problems, as validation last reported them. */
+  /** The draft's problems, as validation last reported them: the draft on screen, not the saved file. */
   problems: readonly unknown[];
   /** Whether the saved file is a valid Workflow; undefined until the file is listed. */
   savedValid: boolean | undefined;

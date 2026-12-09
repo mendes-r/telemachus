@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { stream, streamSSE } from "hono/streaming";
 import { EngineError, type Engine, type EngineErrorCode, type RunEvent } from "../engine/index.js";
+import { streamIsOver } from "../engine/run-state.js";
 
 /** HTTP status of every typed engine error. Adding an error code without a status is a compile error. */
 const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
@@ -42,9 +43,37 @@ export type GuideLine =
   | { type: "answer"; reply: string }
   | { type: "failed"; status: number; code?: EngineErrorCode; error: string };
 
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/** The name in a Host header, without its port: `localhost:4300` → `localhost`, `[::1]:4300` → `[::1]`. */
+const hostnameOf = (host: string) => host.replace(/:\d+$/, "").toLowerCase();
+
+/** Whether an Origin is this server itself: the same host and port as the request's Host, or loopback when it has none. */
+const sameServer = (origin: string, host: string | undefined) => {
+  try {
+    const { host: originHost } = new URL(origin);
+    return host === undefined ? LOOPBACK.has(hostnameOf(originHost)) : originHost === host.toLowerCase();
+  } catch {
+    return false;
+  }
+};
+
 /** Thin HTTP adapter over the engine: parses requests, maps typed errors to statuses, streams events. */
 export function createApp(engine: Engine): Hono {
   const app = new Hono();
+
+  // Only this machine's own page may drive Telemachus: a Run executes shell tools in the Workspace. A Host that isn't
+  // loopback is DNS rebinding; a change whose Origin isn't this server is another site's page (browsers always send
+  // Origin on a cross-site POST, even as text/plain). Clients that send no Origin, such as curl, are not a browser.
+  app.use("*", async (c, next) => {
+    const host = c.req.header("host");
+    if (host !== undefined && !LOOPBACK.has(hostnameOf(host))) return c.text("Forbidden", 403);
+    const origin = c.req.header("origin");
+    if (!SAFE_METHODS.has(c.req.method) && origin !== undefined && !sameServer(origin, host))
+      return c.text("Forbidden", 403);
+    await next();
+  });
 
   /** Runs `action`; an EngineError becomes `{ code, error, problems }` with the status from the table, anything else is rethrown. */
   const guarded = async (c: Context, action: () => Promise<Response>) => {
@@ -148,6 +177,10 @@ export function createApp(engine: Engine): Hono {
     const result = await engine.validateWorkflow(c.req.param("id"));
     return result ? c.json(result) : c.json({ error: "No such Workflow" }, 404);
   });
+  // The problems of a draft, as if it were saved as this Workflow. Saves nothing.
+  app.post("/api/workflows/:id/validation", async (c) =>
+    c.json(await engine.validateDraft(c.req.param("id"), await c.req.json().catch(() => ({})))),
+  );
 
   app.post("/api/runs", async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as {
@@ -232,11 +265,9 @@ export function createApp(engine: Engine): Hono {
         if (!replaying && (event.type === "run-finished" || event.type === "run-paused")) chain.then(finish);
       });
       replaying = false;
-      // Over once paused or finished. A Run whose status has changed but whose run-finished is not announced yet is
-      // still ending, so the stream stays open for it.
+      // Over once paused or finished: the Run's status is the fold of its events, so it changes only with them.
       const current = await engine.getRun(id);
-      if (!current || current.status === "paused" || current.events.some((e) => e.type === "run-finished"))
-        chain.then(finish);
+      if (!current || streamIsOver(current)) chain.then(finish);
       stream.onAbort(finish);
       await finished;
       unsubscribe();

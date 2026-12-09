@@ -144,7 +144,10 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Invalid Workflows are saved too: the returned entry carries their problems. */
       save: (id: string, workflow: Workflow) => request<WorkflowEntry>("PUT", `/api/workflows/${enc(id)}`, workflow),
       remove: async (id: string) => void (await request("DELETE", `/api/workflows/${enc(id)}`)),
-      /** Undefined if there is no such Workflow. */
+      /** The problems `draft` would have if it were saved as the Workflow `id`. Saves nothing. */
+      validateDraft: (id: string, draft: Workflow) =>
+        request<ValidationResult>("POST", `/api/workflows/${enc(id)}/validation`, draft),
+      /** The problems of the Workflow's saved file. Undefined if there is no such Workflow. */
       validate: async (id: string) => {
         try {
           return await request<ValidationResult>("GET", `/api/workflows/${enc(id)}/validation`);

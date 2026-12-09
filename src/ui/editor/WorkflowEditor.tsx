@@ -140,6 +140,7 @@ export function WorkflowEditor({
           onChange={doc.edit}
           onRenamed={(id) => setSelection({ step: id })}
           onNotice={setNotes}
+          problems={doc.problems}
         />
       )}
       {steps.length > 1 && <StepsPanel workflow={draft} steps={steps} onChange={doc.edit} />}

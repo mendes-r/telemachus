@@ -1,6 +1,25 @@
 {
   "name": "telemachus",
   "version": "0.0.0",
+  "description": "Enforced Workflows for AI Workspaces: the graph decides, the model works.",
+  "keywords": [
+    "ai",
+    "agents",
+    "workflow",
+    "langgraph",
+    "mcp",
+    "claude-code",
+    "copilot",
+    "agents-md"
+  ],
+  "homepage": "https://github.com/mendes-r/telemachus#readme",
+  "bugs": {
+    "url": "https://github.com/mendes-r/telemachus/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mendes-r/telemachus.git"
+  },
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -22,7 +41,9 @@
     "prepare": "husky",
     "lint": "oxlint",
     "format": "prettier --write .",
-    "check": "npm run lint && npm run typecheck && npm test && npm run build"
+    "check": "npm run lint && npm run typecheck && npm test && npm run build",
+    "prepack": "npm run build",
+    "smoke:packed": "node scripts/packed-smoke.mjs"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

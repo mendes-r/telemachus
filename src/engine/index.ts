@@ -14,10 +14,12 @@ import { openCheckpointer } from "./checkpoints.js";
 import { aggregatePerformance, type Performance } from "./performance.js";
 import { WorkspaceGit } from "./workspace-git.js";
 import { EngineError, Runs, type RunEvent, type RunHandle, type RunRecord } from "./runs.js";
+import { pendingApprovals, type PendingApproval } from "./run-state.js";
 import { problemText, validateWorkflow, type ValidationResult } from "./validation.js";
 import {
   createWorkflow,
   deleteWorkflow,
+  draftEntry,
   listWorkflows,
   parseWorkflow,
   saveWorkflow,
@@ -56,6 +58,7 @@ export type { Measure, Measurements, ModelPrice, Pricing } from "./measurements.
 export type { Performance, RunPerformance, StepPerformance } from "./performance.js";
 export { questionsOf } from "./runs.js";
 export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunRecord } from "./runs.js";
+export type { PendingApproval, RunPause, RunState } from "./run-state.js";
 export type { WorkflowEntry } from "./workflows.js";
 export type { ProblemRule, ValidationResult, WorkflowProblem } from "./validation.js";
 
@@ -91,14 +94,6 @@ export interface RunWorkflow {
   workflow: Workflow | null;
   /** True when the Workflow file has changed since the Run started: edited, committed over, or deleted. */
   changedSince: boolean;
-}
-
-export interface PendingApproval {
-  runId: string;
-  workflowName: string;
-  startedAt: string;
-  step: string;
-  output: string;
 }
 
 export interface Engine {
@@ -140,6 +135,8 @@ export interface Engine {
   onWorkflowsChange(listener: (workflows: WorkflowEntry[]) => void): () => void;
   /** Checks a Workflow against the rules and the live Inventory. Undefined if there is no such Workflow. */
   validateWorkflow(workflowId: string): Promise<ValidationResult | undefined>;
+  /** The problems `workflow` would have if it were saved as the Workflow `workflowId`: Builder mode's draft. */
+  validateDraft(workflowId: string, workflow: unknown): Promise<ValidationResult>;
   /** Validates Inputs and provider keys, then starts a Run in the background. Throws EngineError for fixable problems. */
   startRun(workflowId: string, inputs: Record<string, unknown>, options?: { answering?: boolean }): Promise<RunHandle>;
   getRun(id: string): Promise<RunRecord | undefined>;
@@ -356,14 +353,17 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     const entry = (await listWorkflows(workspaceDir)).find((w) => w.id === id);
     return entry && withInventory(entry, configOnly);
   };
-  const validate = async (id: string): Promise<ValidationResult | undefined> => {
-    const entry = await workflowEntry(id);
-    if (!entry) return undefined;
+  /** The problems of an entry, the file's or a draft's: one entry point, through the same Inventory-aware rules. */
+  const validationOf = (entry: WorkflowEntry): ValidationResult => {
     if (!entry.workflow) {
       const problems = (entry.problems ?? []).map((message) => ({ rule: "invalid-file" as const, message }));
       return { valid: false, problems };
     }
     return { valid: entry.valid, problems: entry.issues ?? [] };
+  };
+  const validate = async (id: string): Promise<ValidationResult | undefined> => {
+    const entry = await workflowEntry(id);
+    return entry && validationOf(entry);
   };
   const runListeners = new Set<(runs: RunRecord[]) => void>();
   let publishing = false;
@@ -446,6 +446,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       return () => void wfListeners.delete(listener);
     },
     validateWorkflow: validate,
+    validateDraft: async (id, doc) => validationOf(await withInventory(draftEntry(id, doc))),
     startRun: (id, inputs, options) => runs.start(id, inputs, options),
     getRun: (id) => runs.get(id),
     runWorkflow: async (id) => {
@@ -476,12 +477,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     runDiff: (id) => runs.diff(id),
     discardRun: (id) => runs.discard(id),
     deleteRun: (id) => runs.delete(id),
-    pendingApprovals: async () =>
-      (await runs.list()).flatMap((r) =>
-        r.status === "paused" && r.pendingApproval
-          ? [{ runId: r.id, workflowName: r.workflowName, startedAt: r.startedAt, ...r.pendingApproval }]
-          : [],
-      ),
+    pendingApprovals: async () => pendingApprovals(await runs.list()),
     approveRun: (id) => runs.approve(id),
     resumeRun: (id) => runs.resume(id),
     answerRun: (id, answer) => runs.answer(id, answer),

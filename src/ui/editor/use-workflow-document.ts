@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import type { WorkflowProblem } from "../../engine/validation.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
 import type { WorkflowEntry } from "../../engine/workflows.js";
@@ -8,6 +8,9 @@ import { addStep } from "./form-state.js";
 import { closedDocument, documentStatus, problemCheck, reduceDocument, type Checked } from "./workflow-document.js";
 
 const byId = (a: WorkflowEntry, b: WorkflowEntry) => a.id.localeCompare(b.id);
+
+/** How long after the Designer's last edit the draft is checked. */
+const CHECK_DELAY_MS = 300;
 
 /**
  * Builder mode's Workflow list and the one Workflow open for editing: the draft, whether it is saved, and what the
@@ -33,25 +36,34 @@ export function useWorkflowDocument() {
     [],
   );
 
-  // Checked again whenever what the file holds changes (on open, on reload and on save) and when the Inventory
+  // The draft on screen is what is checked, so its problems are those of what the canvas draws. With no draft (a file
+  // that isn't a Workflow) the file is. Checked again on every edit, on reload and save, and when the Inventory
   // changes, because a problem that was a missing skill goes away when the skill appears.
-  const checkKey = `${state.id}:${state.baseline}:${saves}`;
+  const { id, draft } = state;
+  const checkKey = `${id}:${state.baseline}:${saves}:${state.loads}:${state.edits}`;
+  // Which Workflow was last checked: a newly opened one is checked at once, an edited one once the Designer pauses.
+  const lastChecked = useRef<string | null>(null);
   useEffect(() => {
-    if (!state.id) return;
+    if (!id) return;
     let current = true;
     const answer = (problems: WorkflowProblem[], failed = false) => {
-      if (current) setChecked({ key: checkKey, inventory, problems, failed });
+      if (!current) return;
+      lastChecked.current = id;
+      setChecked({ key: checkKey, inventory, problems, failed });
     };
-    api.workflows
-      .validate(state.id)
-      .then((v) => answer(v?.problems ?? []))
-      // Validation is advisory: if it can't run, the editor shows no problems rather than blocking the edit.
-      .catch(() => answer([], true));
+    const ask = () =>
+      (draft ? api.workflows.validateDraft(id, draft) : api.workflows.validate(id))
+        .then((v) => answer(v?.problems ?? []))
+        // Validation is advisory: if it can't run, the editor shows no problems rather than blocking the edit.
+        .catch(() => answer([], true));
+    // Until the answer comes, the last one stays on screen, so problems don't blink while the Designer types.
+    const timer = setTimeout(ask, lastChecked.current === id ? CHECK_DELAY_MS : 0);
     return () => {
       current = false;
+      clearTimeout(timer);
     };
-  }, [state.id, checkKey, inventory]);
-  const problems = state.id && checked.key.startsWith(`${state.id}:`) ? checked.problems : [];
+  }, [id, draft, checkKey, inventory]);
+  const problems = id && checked.key.startsWith(`${id}:`) ? checked.problems : [];
 
   const entry = entries.find((w) => w.id === state.id);
 

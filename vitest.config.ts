@@ -3,7 +3,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     include: ["test/**/*.test.ts"],
-    setupFiles: ["test/setup/clean-git-env.ts"],
+    setupFiles: ["test/setup/clean-git-env.ts", "test/setup/run-state-invariant.ts"],
     testTimeout: 20000,
     pool: "forks",
   },

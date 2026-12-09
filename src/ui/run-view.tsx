@@ -58,7 +58,10 @@ export function RunView({
   const { model, run, workflow, changedSince, actions, actionError } = useRun(runId);
   // The latest click on a Step of the graph: a new object each time, so clicking the same Step again jumps again.
   const [picked, setPicked] = useState<{ step: string } | null>(null);
-  const { finished, paused, pending, question } = model;
+  const { finished, pause, question } = model;
+  const pending = pause?.kind === "approval" ? pause : undefined;
+  // A subscription limit or a Step out of attempts is resumed; an approval is decided instead.
+  const stopped = pause && pause.kind !== "approval" ? pause : undefined;
   const branch = useRunBranch(runId, finished !== undefined);
   const live = !finished && (pending || question || model.phase === "live" || model.phase === "paused");
   // Until the first event arrives nothing is known, so no status is claimed.
@@ -77,10 +80,10 @@ export function RunView({
       )}
       {finished?.error && <p role="alert">{finished.error}</p>}
       {/* An approval or a question says for itself, at the foot of the panel, why the Run waits. */}
-      {paused && !pending && !question && (
+      {stopped && !question && (
         <p role="status" className="run-paused-note">
-          Paused at {paused.step}: {paused.reason}
-          {paused.resetsAt && ` (the limit resets ${when(paused.resetsAt)})`}
+          Paused at {stopped.step}: {stopped.reason}
+          {stopped.kind === "limit" && stopped.resetsAt && ` (the limit resets ${when(stopped.resetsAt)})`}
         </p>
       )}
     </>
@@ -146,7 +149,7 @@ export function RunView({
             />
           )}
           {/* A subscription limit or a Step out of attempts can be resumed; an approval is decided instead. */}
-          {live && !pending && !question && paused?.resumable && (
+          {live && !question && stopped && (
             <button type="button" onClick={() => void actions.resume()}>
               Resume
             </button>

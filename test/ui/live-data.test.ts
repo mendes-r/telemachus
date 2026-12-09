@@ -2,7 +2,7 @@ import { AIMessage } from "@langchain/core/messages";
 import { afterEach, describe, expect, it } from "vitest";
 import { openEngine, type Engine, type RunRecord, type WorkflowEntry } from "../../src/engine/index.js";
 import type { Api } from "../../src/ui/api.js";
-import { createLiveData, pendingApprovals } from "../../src/ui/live-data.js";
+import { createLiveData } from "../../src/ui/live-data.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
@@ -215,7 +215,7 @@ describe("the Run history, approvals and performance", () => {
   });
 });
 
-describe("pendingApprovals against the engine's own", () => {
+describe("pending approvals", () => {
   let ws: FixtureWorkspace;
   let engine: Engine;
   afterEach(async () => {
@@ -223,7 +223,7 @@ describe("pendingApprovals against the engine's own", () => {
     ws?.cleanup();
   });
 
-  it("gives the same answer for Runs that are paused, running, finished and cancelled", async () => {
+  it("list only the Runs waiting at an approval Guard, not finished or cancelled ones", async () => {
     ws = createFixtureWorkspace({
       ".telemachus/workflows/a.yaml": `
 name: Approved
@@ -240,18 +240,18 @@ transitions:
       chatModelFactory: () =>
         new ScriptedChatModel([new AIMessage("Draft"), new AIMessage("Done"), new AIMessage("Draft 2")]),
     });
-    expect(pendingApprovals(await engine.listRuns())).toEqual(await engine.pendingApprovals());
+    expect(await engine.pendingApprovals()).toEqual([]);
 
     const waiting = await (await engine.startRun("a", {})).done;
-    expect(pendingApprovals(await engine.listRuns())).toEqual(await engine.pendingApprovals());
-    expect(await engine.pendingApprovals()).toHaveLength(1);
+    expect(await engine.pendingApprovals()).toEqual([
+      { runId: waiting.id, workflowName: "Approved", startedAt: waiting.startedAt, step: "draft", output: "Draft" },
+    ]);
 
     await (
       await engine.approveRun(waiting.id)
     ).done;
     const second = await (await engine.startRun("a", {})).done;
     await engine.cancelRun(second.id);
-    expect(pendingApprovals(await engine.listRuns())).toEqual(await engine.pendingApprovals());
     expect(await engine.pendingApprovals()).toEqual([]);
   });
 });

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Inventory } from "../../engine/index.js";
 import { decidingField, decidingValues, transitionsFrom } from "../../engine/output-fields.js";
-import { workflowWarnings } from "../../engine/validation.js";
+import { stepIdProblem, workflowWarnings, type WorkflowProblem } from "../../engine/validation.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
 import { StepContext } from "./bound-panels.js";
 import * as form from "./form-state.js";
@@ -72,14 +72,21 @@ export function StepPanel({
   onChange,
   onRenamed,
   onNotice,
-}: Props & { stepId: string; onRenamed: (id: string) => void; onNotice?: (notes: string[]) => void }) {
+  problems = [],
+}: Props & {
+  stepId: string;
+  onRenamed: (id: string) => void;
+  onNotice?: (notes: string[]) => void;
+  /** The draft's problems, as validation last reported them: those of this Step's Output Fields show on their rows. */
+  problems?: readonly WorkflowProblem[];
+}) {
   const step = workflow.steps.find((s) => s.id === stepId);
   // What is typed in a field belongs to the Step it was typed for. Not keyed by Step: a rename moves the selection to
   // the new id, and remounting then would drop focus from the field being typed in.
   const [idEdit, setIdEdit] = useState<{ for: string; text: string } | null>(null);
   if (!step) return null;
   const idText = idEdit?.for === step.id ? idEdit.text : step.id;
-  const idProblem = form.stepIdProblem(workflow, step.id, idText);
+  const idProblem = stepIdProblem(workflow, step.id, idText);
   const skills = inventory ? skillOptions(inventory) : [];
   const tools = inventory ? mcpToolOptions(inventory) : [];
   const patch = (p: Partial<typeof step>) => onChange(form.patchStep(workflow, step.id, p));
@@ -103,7 +110,7 @@ export function StepPanel({
             onChange={(e) => {
               const text = e.target.value;
               setIdEdit({ for: step.id, text });
-              if (form.stepIdProblem(workflow, step.id, text) !== null || text === step.id) return;
+              if (stepIdProblem(workflow, step.id, text) !== null || text === step.id) return;
               onChange(form.renameStep(workflow, step.id, text));
               onRenamed(text);
             }}
@@ -220,7 +227,13 @@ export function StepPanel({
         )}
       </section>
 
-      <OutputSection key={`output:${step.id}`} workflow={workflow} stepId={step.id} onChange={onChange} />
+      <OutputSection
+        key={`output:${step.id}`}
+        workflow={workflow}
+        stepId={step.id}
+        onChange={onChange}
+        problems={problems.filter((p) => p.step === step.id && p.field !== undefined)}
+      />
       <NextStepSection workflow={workflow} stepId={step.id} onChange={onChange} />
       <StepContext workflow={workflow} stepId={step.id} onChange={onChange} onNotice={onNotice} />
     </fieldset>

@@ -398,6 +398,8 @@ export interface ApprovalRequest {
   kind: "approval";
   step: string;
   output: string;
+  /** The Step the Transition leads to: where approving takes the Run. */
+  to: string;
 }
 
 const noSpend = () => ({
@@ -424,6 +426,9 @@ export interface ExhaustedRequest {
   step: string;
   reason: string;
 }
+
+/** What the graph stops with when the Run must wait on the Operator. */
+export type PauseRequest = ApprovalRequest | LimitRequest | ExhaustedRequest;
 
 /** The node a Step goes to when it runs out of attempts. */
 const exhaustedId = (step: string) => `${step}~exhausted`;
@@ -574,6 +579,30 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
               )
             : e;
         fail(span, error);
+        // The Step fails the Run (or the Run was cancelled under it) and is never measured again, so measure it now.
+        // What the failing attempt spent is lost with the throw: only its time, and what earlier attempts spent, count.
+        const { questions, waitedMs } = asking?.finish() ?? { questions: 0, waitedMs: 0 };
+        const before = state.spent[step.id] ?? noSpend();
+        const spent = {
+          ...before,
+          latencyMs: before.latencyMs + Math.max(0, Math.round(performance.now() - started) - waitedMs),
+          questions: (before.questions ?? 0) + questions,
+          waitedMs: (before.waitedMs ?? 0) + waitedMs,
+        };
+        deps.emit({
+          type: "step-measured",
+          step: step.id,
+          ...(isSpanContextValid(span.spanContext()) ? { spanId: span.spanContext().spanId } : {}),
+          measure: {
+            ...spent,
+            inheritedInputTokens: spent.inheritedInputTokens ?? 0,
+            ownInputTokens: spent.inputTokens - (spent.inheritedInputTokens ?? 0),
+            ...deps.costOf({ provider: step.model.provider, model: step.model.name }, spent),
+            attempts: attempt,
+            visits: 1,
+          },
+          failed: true,
+        });
         await kept?.drop(host, taken);
         throw error;
       } finally {
@@ -614,6 +643,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             // The Provider says which unit its spend counts in; the others are zero.
             ...deps.costOf({ provider: step.model.provider, model: step.model.name }, spent),
             attempts,
+            visits: 1,
           },
           ...(partial ? { partial: true } : {}),
         });
@@ -720,6 +750,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         kind: "approval",
         step: t.from,
         output: state.outputs[t.from],
+        to: t.to,
       } satisfies ApprovalRequest) as ApprovalDecision;
       if (decision.approved)
         return {
