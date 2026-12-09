@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120" width="240" height="120" role="img" aria-label="Telemachus">
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M34 12 C 70 40, 70 80, 34 108" stroke="#e6edf3" stroke-width="7"/>
+    <path d="M34 12 L 34 108" stroke="#e6edf3" stroke-width="2"/>
+    <circle cx="112" cy="60" r="11" stroke="#58a6ff" stroke-width="4"/>
+    <circle cx="152" cy="60" r="11" stroke="#58a6ff" stroke-width="4"/>
+    <circle cx="192" cy="60" r="11" stroke="#58a6ff" stroke-width="4"/>
+    <path d="M22 60 L 222 60" stroke="#e6edf3" stroke-width="4"/>
+    <path d="M210 50 L 226 60 L 210 70" stroke="#e6edf3" stroke-width="4"/>
+    <path d="M22 60 L 14 52 M22 60 L 14 68 M32 60 L 24 52 M32 60 L 24 68" stroke="#e6edf3" stroke-width="3"/>
+  </g>
+</svg>
