@@ -54,7 +54,13 @@ it("reaching an approval Guard pauses the Run with the Step's Output pending for
   expect(record.finishedAt).toBeUndefined();
   expect(record.pendingApproval).toEqual({ step: "draft", output: "Draft v1" });
   expect(publish.calls).toHaveLength(0);
-  expect(record.events.map((e) => e.type)).toContain("approval-requested");
+  // One event announces the pause, the Output it waits on, and where approving leads.
+  expect(record.events.at(-1)).toMatchObject({
+    type: "run-paused",
+    kind: "approval",
+    output: "Draft v1",
+    to: "publish",
+  });
   expect((await engine.getRun(record.id))?.pendingApproval?.output).toBe("Draft v1");
 });
 

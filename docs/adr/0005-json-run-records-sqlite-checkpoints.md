@@ -1,5 +1,7 @@
 # Run records are JSON files; only LangGraph checkpoints live in SQLite
 
+> Amended by [ADR 0012](0012-a-run-record-is-the-fold-of-its-events.md): a record's status, pause, Outputs and measurements are the fold of its events.
+
 The spec first described the Run store as a single SQLite database. We split it: each Run record (Workflow Version or Draft flag, Inputs, status, Outputs, approvals and comments, per-Step measurements, Eval scores, events) is one JSON file at `.telemachus/runs/<id>.json`, written atomically (write to a uniquely named temp file, then rename). LangGraph checkpoints stay in SQLite at `.telemachus/runs/checkpoints.sqlite`, because the checkpointer library provides and owns that schema. The directory is git-ignored by a `.gitignore` inside it.
 
 ## Context

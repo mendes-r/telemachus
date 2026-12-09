@@ -7,6 +7,7 @@ import { PerformanceScreen } from "./performance.js";
 import { ProblemsPopup } from "./problems-popup.js";
 import { RunView } from "./run-view.js";
 import type { PendingApproval, RunRecord, WorkflowEntry } from "../engine/index.js";
+import { isFinished } from "../engine/run-state.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { api, errorMessage } from "./api.js";
 import { when } from "./format.js";
@@ -151,7 +152,7 @@ function History({
                   </span>
                 </small>
               </button>
-              {r.status !== "running" && r.status !== "paused" && (
+              {isFinished(r.status) && (
                 <button
                   type="button"
                   className="icon-only run-history-delete"

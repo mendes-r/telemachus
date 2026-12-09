@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { MISSING_SHELL_MESSAGE } from "./shell-tool.js";
-import { emptyMeasurements, measurementsOf, type Measure, type Measurements } from "./measurements.js";
+import { emptyMeasurements, type Measure, type Measurements } from "./measurements.js";
 import { isSpanContextValid } from "@opentelemetry/api";
 import { Command } from "@langchain/langgraph";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
-import { buildGraph, type ApprovalDecision } from "./interpreter.js";
+import { buildGraph, type ApprovalDecision, type PauseRequest } from "./interpreter.js";
+import { isFinished, runState, streamIsOver, type ApprovalRecord, type RunPause, type RunState } from "./run-state.js";
 import { OperatorQuestions } from "./operator-questions.js";
 import { McpUsageError, startMcpHost, type McpHost, type McpUsageErrorCode } from "./mcp-host.js";
 import type { ProviderCatalog } from "./provider-catalog.js";
@@ -45,12 +46,27 @@ export type RunEvent =
     }
   | { type: "step-output"; step: string; output: string }
   | { type: "attempt-failed"; step: string; attempt: number; maxAttempts: number; errors: string[]; output: string }
-  /** `resumable` marks a pause the Operator can resume: a subscription limit, or a Step out of attempts. */
-  | { type: "run-paused"; step: string; reason: string; resumable?: boolean; resetsAt?: string }
+  /**
+   * The Run waits on the Operator: to approve `output` at an approval Guard (approving leads `to` a Step), or to resume
+   * a Step a subscription limit stopped or that ran out of attempts. A Run saved before pauses had a `kind` announced an
+   * approval by an `approval-requested` just before, and marked any other pause `resumable`.
+   */
+  | {
+      type: "run-paused";
+      step: string;
+      reason: string;
+      kind?: RunPause["kind"];
+      output?: string;
+      to?: string;
+      resetsAt?: string;
+      resumable?: boolean;
+    }
   /** The Operator resumed a pause; the Step runs again from its start. */
   | { type: "run-resumed"; step: string }
+  /** Only in Runs saved before `run-paused` had a `kind`: the Output the pause that follows waits on. */
   | { type: "approval-requested"; step: string; output: string }
-  | { type: "approval-decided"; step: string; decision: "approved" | "rejected"; comment?: string }
+  /** `at` is absent in Runs saved before it was kept in the event. */
+  | { type: "approval-decided"; step: string; decision: "approved" | "rejected"; comment?: string; at?: string }
   /** The Operator switched answering on or off, or started the Run with it off. */
   | { type: "answering-changed"; answering: boolean }
   /** A Step put a question to the Operator and is waiting for the answer. */
@@ -110,6 +126,10 @@ export function questionsOf(events: RunEvent[]): OperatorQuestion[] {
   });
 }
 
+/**
+ * A Run's record. Its status, error, pause, Outputs, measurements, approvals, questions, answering and Step spans are
+ * the fold of its events (`runState`), written by `keepState` and never set by hand (ADR 0012).
+ */
 export interface RunRecord {
   id: string;
   workflowId: string;
@@ -145,7 +165,7 @@ export interface RunRecord {
   /** OpenTelemetry span id of each Step's last attempt, by Step id. */
   stepSpans?: Record<string, string>;
   /** The Operator's decisions at approval Guards, in order. */
-  approvals: { step: string; decision: "approved" | "rejected"; comment?: string; at: string }[];
+  approvals: ApprovalRecord[];
   /** False while the Operator is not answering Operator Questions. Absent means answering (`ANSWERING_BY_DEFAULT`). */
   answering?: boolean;
   /** Every Operator Question the Run's Steps asked, closed ones only, in order. */
@@ -228,18 +248,63 @@ export function validateInputs(decls: RunInputDecl[], inputs: Record<string, unk
   return problems;
 }
 
-/** A Run that is no longer paused waits for nothing. */
-function clearPause(record: RunRecord): void {
-  delete record.pendingApproval;
-  delete record.pendingResume;
+/** Writes the fold of the record's events into the record's own fields: the one place they are set (ADR 0012). */
+export function keepState(record: RunRecord): RunState {
+  const state = runState(record.events);
+  const { pause } = state;
+  record.status = state.status;
+  record.outputs = state.outputs;
+  record.measurements = state.measurements;
+  record.approvals = state.approvals;
+  record.questions = state.questions;
+  record.answering = state.answering;
+  const optional = {
+    error: state.error,
+    pendingApproval: pause?.kind === "approval" ? { step: pause.step, output: pause.output } : undefined,
+    pendingResume:
+      pause && pause.kind !== "approval"
+        ? {
+            step: pause.step,
+            reason: pause.reason,
+            ...("resetsAt" in pause && pause.resetsAt ? { resetsAt: pause.resetsAt } : {}),
+          }
+        : undefined,
+    stepSpans: Object.keys(state.stepSpans).length ? state.stepSpans : undefined,
+  };
+  for (const [key, value] of Object.entries(optional)) {
+    if (value === undefined) delete record[key as keyof typeof optional];
+    else Object.assign(record, { [key]: value });
+  }
+  return state;
+}
+
+/** Keeps an event in the Run's record and the record's fields in step with it. */
+function keepEvent(record: RunRecord, event: RunEvent): void {
+  record.events.push(event);
+  keepState(record);
+}
+
+/** The event announcing the pause the graph stopped in. */
+function pauseEvent(pause: PauseRequest): Extract<RunEvent, { type: "run-paused" }> {
+  if (pause.kind === "approval")
+    return {
+      type: "run-paused",
+      kind: "approval",
+      step: pause.step,
+      reason: `Waiting for the Operator to approve Step "${pause.step}"`,
+      output: pause.output,
+      to: pause.to,
+    };
+  return {
+    type: "run-paused",
+    kind: pause.kind,
+    step: pause.step,
+    reason: pause.reason,
+    ...(pause.kind === "limit" && pause.resetsAt ? { resetsAt: pause.resetsAt } : {}),
+  };
 }
 
 type Listener = (event: RunEvent) => void;
-
-/** Whether the Operator is answering a Run's Operator Questions. A record that says nothing is answering. */
-export function answeringOf(record: { answering?: boolean }): boolean {
-  return record.answering ?? ANSWERING_BY_DEFAULT;
-}
 
 /** A question a Step is waiting on. Answered in the order asked. */
 interface LiveRun {
@@ -410,7 +475,8 @@ export class Runs {
     const abort = new AbortController();
     const questions = new OperatorQuestions({
       emit: (event) => emit(event),
-      answering: answeringOf(record),
+      // A new Run's setting is in the record it starts from; a resumed Run's is the fold of its events, kept there too.
+      answering: record.answering ?? ANSWERING_BY_DEFAULT,
       signal: abort.signal,
     });
     const entry: LiveRun = { record, questions, listeners, abort, emit: (event) => emit(event) };
@@ -419,20 +485,7 @@ export class Runs {
     this.deps.changed?.();
     const emit: Listener = (event) => {
       if (abort.signal.aborted) return; // a cancelled Run's lingering work says nothing more
-      if (event.type !== "reasoning") record.events.push(event);
-      if (event.type === "step-output") record.outputs[event.step] = event.output;
-      if (event.type === "step-measured") {
-        record.measurements = measurementsOf(record.events);
-        if (event.spanId) (record.stepSpans ??= {})[event.step] = event.spanId;
-      }
-      if (event.type === "question-answered") record.questions.push(questionsOf([event])[0]);
-      if (event.type === "approval-decided")
-        record.approvals.push({
-          step: event.step,
-          decision: event.decision,
-          ...(event.comment !== undefined ? { comment: event.comment } : {}),
-          at: new Date().toISOString(),
-        });
+      if (event.type !== "reasoning") keepEvent(record, event);
       for (const l of listeners) l(event);
     };
 
@@ -450,9 +503,14 @@ export class Runs {
           : undefined;
       // Sessions the hosts keep for Context Bounds live only as long as this drive of the Run.
       const kept = new KeptSessions();
+      // A new Run started with answering off says so as its second event; its record holds the setting until then.
+      const startsNotAnswering = !resume && record.answering === false;
+      // How the Run ends, when it ends by failing or being cancelled; and the pause the graph stopped in, if any.
+      let ending: { status: "failed" | "cancelled"; error?: string } | undefined;
+      let paused: PauseRequest | undefined;
       try {
         emit(resume?.event ?? { type: "run-started" });
-        if (!resume && !answeringOf(record)) emit({ type: "answering-changed", answering: false });
+        if (startsNotAnswering) emit({ type: "answering-changed", answering: false });
         if (!wt) {
           wt = await this.deps.git.createWorktree(record.id);
           Object.assign(record, wt);
@@ -488,43 +546,13 @@ export class Runs {
           signal: abort.signal,
         });
         invoking.catch(() => {});
-        const result = (await Promise.race([invoking, cancelled])) as {
-          __interrupt__?: {
-            value: {
-              kind: "approval" | "limit" | "exhausted";
-              step: string;
-              reason?: string;
-              output?: string;
-              resetsAt?: string;
-            };
-          }[];
-        };
-        const paused = result.__interrupt__?.[0]?.value;
-        if (paused?.kind === "approval") {
-          record.status = "paused";
-          record.pendingApproval = { step: paused.step, output: paused.output ?? "" };
-          emit({ type: "approval-requested", step: paused.step, output: paused.output ?? "" });
-          emit({
-            type: "run-paused",
-            step: paused.step,
-            reason: `Waiting for the Operator to approve Step "${paused.step}"`,
-          });
-        } else if (paused) {
-          const hit = {
-            step: paused.step,
-            reason: paused.reason ?? "",
-            ...(paused.resetsAt ? { resetsAt: paused.resetsAt } : {}),
-          };
-          record.status = "paused";
-          record.pendingResume = hit;
-          record.error = hit.reason;
-          emit({ type: "run-paused", resumable: true, ...hit });
-        } else record.status = "succeeded";
+        const result = (await Promise.race([invoking, cancelled])) as { __interrupt__?: { value: PauseRequest }[] };
+        paused = result.__interrupt__?.[0]?.value;
+        if (paused) emit(pauseEvent(paused));
       } catch (e) {
-        if (abort.signal.aborted) record.status = "cancelled";
+        if (abort.signal.aborted) ending = { status: "cancelled" };
         else {
-          record.status = "failed";
-          record.error = e instanceof Error ? e.message : String(e);
+          ending = { status: "failed", error: e instanceof Error ? e.message : String(e) };
           fail(runSpan, e);
         }
       } finally {
@@ -535,26 +563,23 @@ export class Runs {
       runSpan.end();
       // The branch carries the Run's work, so the Operator can diff it.
       if (wt) await this.deps.git.commitChanges(wt, `Run ${record.id}`).catch(() => {});
-      if (record.status === "paused" && abort.signal.aborted) {
-        // Cancelled in the instant between pausing and being saved.
-        record.status = "cancelled";
-        clearPause(record);
-      }
-      if (record.status === "paused") {
+      if (paused && !ending && !abort.signal.aborted) {
         // Not finished: the pause is already announced by "run-paused"; the checkpoint keeps the Run's state.
         await this.deps.store.save(record);
         this.live.delete(record.id);
         this.deps.changed?.();
         return record;
       }
+      // A Run cancelled in the instant between pausing and being saved is cancelled, not paused.
+      ending ??= paused ? { status: "cancelled" } : undefined;
       record.finishedAt = new Date().toISOString();
       // Persist before announcing the end, so a client that sees "run-finished" can rely on the stored Run.
       const finished: RunEvent = {
         type: "run-finished",
-        status: record.status as "succeeded" | "failed" | "cancelled",
-        ...(record.error ? { error: record.error } : {}),
+        status: ending?.status ?? "succeeded",
+        ...(ending?.error ? { error: ending.error } : {}),
       };
-      record.events.push(finished);
+      keepEvent(record, finished);
       await this.deps.store.save(record);
       await this.checkpointer().deleteThread(record.id);
       this.live.delete(record.id);
@@ -586,6 +611,7 @@ export class Runs {
         step,
         decision: decision.approved ? "approved" : "rejected",
         ...(decision.comment !== undefined ? { comment: decision.comment } : {}),
+        at: new Date().toISOString(),
       };
       return { event, value: { approved: decision.approved, comment: decision.comment } };
     });
@@ -626,17 +652,14 @@ export class Runs {
       throw new EngineError("answering-required", "Say whether the Operator is answering: true or false");
     const live = this.live.get(id);
     if (live) {
-      await live.questions.setAnswering(answering, () => {
-        live.record.answering = answering;
-        return this.deps.store.save(live.record);
-      });
+      // The switch is announced as an event, which keeps the record's setting.
+      await live.questions.setAnswering(answering, () => this.deps.store.save(live.record));
       return;
     }
     const record = await this.deps.store.get(id);
     if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
     if (record.status !== "paused") throw new EngineError("run-not-active", `Run "${id}" is not running or paused`);
-    record.answering = answering;
-    record.events.push({ type: "answering-changed", answering });
+    keepEvent(record, { type: "answering-changed", answering });
     await this.deps.store.save(record);
     this.deps.changed?.();
   }
@@ -665,9 +688,7 @@ export class Runs {
         );
       const shellPath = await this.preflight(record.workflowId, entry.workflow);
       const host = await this.startHost(entry.workflow);
-      record.status = "running";
-      clearPause(record);
-      delete record.error;
+      // The event announcing what the Operator did sets the Run going again in its record.
       return this.drive(record, entry.workflow, host, shellPath, resume);
     } finally {
       this.deciding.delete(id);
@@ -686,10 +707,8 @@ export class Runs {
     const record = await this.deps.store.get(id);
     if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
     if (record.status !== "paused") throw new EngineError("run-not-active", `Run "${id}" is not running or paused`);
-    record.status = "cancelled";
-    clearPause(record);
     record.finishedAt = new Date().toISOString();
-    record.events.push({ type: "run-finished", status: "cancelled" });
+    keepEvent(record, { type: "run-finished", status: "cancelled" });
     await this.deps.store.save(record);
     await this.checkpointer().deleteThread(id);
     this.deps.changed?.();
@@ -708,10 +727,12 @@ export class Runs {
   async recover(): Promise<void> {
     for (const record of await this.deps.store.list()) {
       if (record.status !== "running" || drivenElsewhere(record.pid)) continue;
-      record.status = "failed";
-      record.error = "Telemachus stopped while this Run was going";
       record.finishedAt = new Date().toISOString();
-      record.events.push({ type: "run-finished", status: "failed", error: record.error });
+      keepEvent(record, {
+        type: "run-finished",
+        status: "failed",
+        error: "Telemachus stopped while this Run was going",
+      });
       // Whatever the Run had changed goes on its branch, as when a Run ends normally.
       if (record.branch && record.worktree && record.baseCommit)
         await this.deps.git.commitChanges(record as RunRecord & RunWorktree, `Run ${record.id}`).catch(() => {});
@@ -764,7 +785,7 @@ export class Runs {
   async delete(id: string): Promise<void> {
     const record = await this.get(id);
     if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
-    if (this.live.has(id) || record.status === "running" || record.status === "paused")
+    if (this.live.has(id) || !isFinished(record.status))
       throw new EngineError("run-active", `Run "${id}" is not finished: cancel it first`);
     if (!record.discarded && record.branch && record.worktree && record.baseCommit)
       await this.deps.git.removeWorktree(record as RunRecord & RunWorktree).catch(() => {});
@@ -787,9 +808,8 @@ export class Runs {
     if (live) {
       const replayed = [...live.record.events];
       for (const e of replayed) listener(e);
-      // Already announced in the replay. A Run whose status has changed is not over until run-finished is announced:
-      // that waits on stopping MCP servers and committing the Run's branch, so a listener must still be added.
-      if (live.record.status === "paused" || replayed.some((e) => e.type === "run-finished")) return () => {};
+      // Already announced in the replay: the Run's status is the fold of its events, so it changes only with them.
+      if (streamIsOver(live.record)) return () => {};
       live.listeners.add(listener);
       return () => live.listeners.delete(listener);
     }

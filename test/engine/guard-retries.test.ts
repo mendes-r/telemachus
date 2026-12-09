@@ -71,7 +71,7 @@ it("a model that never succeeds pauses the Run after the default 3 attempts, and
   expect(record.finishedAt).toBeUndefined();
   expect(record.error).toMatch(/out of attempts/);
   expect(record.pendingResume?.step).toBe("a");
-  expect(record.events).toContainEqual(expect.objectContaining({ type: "run-paused", resumable: true }));
+  expect(record.events).toContainEqual(expect.objectContaining({ type: "run-paused", kind: "exhausted", step: "a" }));
   expect(ma.calls).toHaveLength(3);
   expect(mb.calls).toHaveLength(0);
   expect(record.outputs.a).toBeUndefined();

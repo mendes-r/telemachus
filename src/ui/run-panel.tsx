@@ -1,6 +1,5 @@
 import { useLayoutEffect, useState, type ReactNode } from "react";
-import { routeFor, transitionsFrom } from "../engine/output-fields.js";
-import type { QuestionOutcome } from "../engine/index.js";
+import type { QuestionOutcome, RunPause } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { readableOutput } from "./format.js";
 import { runFeed, type CallType, type FeedItem, type FeedSection } from "./run-feed.js";
@@ -83,20 +82,17 @@ function Question({ step, question, actions }: { step: string; question: string;
 
 /** The Step Output a paused Run waits on, with Approve and Reject. */
 function Approval({
-  step,
-  output,
+  pause: { step, output, to: next },
   workflow,
   actions,
 }: {
-  step: string;
-  output: string;
-  /** The Workflow the Run used, if it can be read back: it says where approving leads. */
+  pause: Extract<RunPause, { kind: "approval" }>;
+  /** The Workflow the Run used, if it can be read back: it says whether the Output is a set of Output Fields. */
   workflow?: Workflow | null;
   actions: RunActions;
 }) {
   const [comment, setComment] = useState("");
   const source = workflow?.steps.find((s) => s.id === step);
-  const next = source && (routeFor(workflow!, source, output) ?? transitionsFrom(workflow!, step)[0]?.to);
   return (
     <section aria-label="Pending approval" className="side-panel-pinned run-panel-waiting">
       <h3>Approve the Output of {step}?</h3>
@@ -150,7 +146,8 @@ export function RunPanel({
   children?: ReactNode;
 }) {
   const sections = runFeed(model);
-  const { question, pending } = model;
+  const { question } = model;
+  const pending = model.pause?.kind === "approval" ? model.pause : undefined;
   const [hidden, setHidden] = useState(false);
   /** The sections the Operator opened or closed, against their own default. */
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
@@ -163,7 +160,7 @@ export function RunPanel({
   const waiting = question
     ? `question:${question.questionId ?? question.askedAt}`
     : pending
-      ? `approval:${pending.step}:${model.events.indexOf(pending)}`
+      ? `approval:${pending.step}:${model.events.findLastIndex((e) => e.type === "run-paused")}`
       : null;
   const [seen, setSeen] = useState<{ waiting: string | null; picked: typeof picked }>({ waiting: null, picked: null });
   if (waiting !== seen.waiting || picked !== seen.picked) {
@@ -229,7 +226,7 @@ export function RunPanel({
         </button>
       )}
       {pending ? (
-        <Approval step={pending.step} output={pending.output} workflow={workflow} actions={actions} />
+        <Approval pause={pending} workflow={workflow} actions={actions} />
       ) : (
         question && (
           <Question

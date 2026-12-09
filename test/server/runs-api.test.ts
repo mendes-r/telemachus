@@ -91,11 +91,12 @@ it("ends a Run's event stream with run-finished even when it is opened just as t
   let openedInTheWindow = false;
   for (let attempt = 0; attempt < 5 && !openedInTheWindow; attempt++) {
     const { id } = await engine.startRun("hello", { who: "Ada" });
-    // Poll until the Run's status has changed but its run-finished event has not been announced yet.
+    // Poll until the Run's last Step is measured but its run-finished event has not been announced yet.
     for (;;) {
-      const record = (await engine.getRun(id))!;
-      if (record.status !== "running") {
-        openedInTheWindow = !record.events.some((e) => e.type === "run-finished");
+      const { events } = (await engine.getRun(id))!;
+      const ended = events.some((e) => e.type === "run-finished");
+      if (ended || events.some((e) => e.type === "step-measured")) {
+        openedInTheWindow = !ended;
         break;
       }
       await new Promise((resolve) => setImmediate(resolve));
@@ -108,7 +109,7 @@ it("ends a Run's event stream with run-finished even when it is opened just as t
     expect(types.at(-1), `attempt ${attempt}`).toBe("run-finished");
     await engine.idle();
   }
-  expect(openedInTheWindow, "never observed a Run between its status change and run-finished").toBe(true);
+  expect(openedInTheWindow, "never observed a Run between its last measurement and run-finished").toBe(true);
 });
 
 it("serves a finished Run's diff and lets the Operator discard its branch", async () => {
