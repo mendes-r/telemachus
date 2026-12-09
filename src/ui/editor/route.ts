@@ -189,3 +189,30 @@ export function labelPoint(points: Point[]): Point {
   }
   return best.at;
 }
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/**
+ * The route a glide shows at progress `t` (0 to 1) from `from` to `to`. The two ends are always those of `to`, so a
+ * line stays on its Steps' handles; only the bends in between move. When the routes have different numbers of bends,
+ * the shorter one repeats its last bend (or, with none, its start) until they match.
+ */
+export function blendRoutes(from: Point[], to: Point[], t: number): Point[] {
+  if (to.length < 2 || from.length < 2 || t >= 1) return to;
+  const a = from.slice(1, -1);
+  const b = to.slice(1, -1);
+  const pad = (bends: Point[], n: number, fallback: Point) =>
+    bends.length >= n ? bends : [...bends, ...Array.from({ length: n - bends.length }, () => bends.at(-1) ?? fallback)];
+  const n = Math.max(a.length, b.length);
+  const [pa, pb] = [pad(a, n, to[0]!), pad(b, n, to[0]!)];
+  const bends = pa.map((p, i) => ({ x: lerp(p.x, pb[i]!.x, t), y: lerp(p.y, pb[i]!.y, t) }));
+  return [to[0]!, ...bends, to.at(-1)!];
+}
+
+/** A change of route that is too big to follow as it happens, such as flipping to the other side of a Step. */
+const JUMP = 48;
+/** Whether a route replaces `before` with something different in kind, not just a Step nudged a little. */
+export function isRouteJump(before: Point[], after: Point[]): boolean {
+  if (before.length !== after.length) return true;
+  return before.some((p, i) => Math.hypot(p.x - after[i]!.x, p.y - after[i]!.y) > JUMP);
+}
