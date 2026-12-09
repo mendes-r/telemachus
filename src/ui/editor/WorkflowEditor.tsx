@@ -283,7 +283,7 @@ export function WorkflowEditor({
                     setConfirmingDelete(false);
                   }}
                 >
-                  <span>Delete {openName}?</span>
+                  <span>Delete {openName} and its file?</span>
                   <button type="button" className="danger" onClick={() => void doc.remove()}>
                     Delete
                   </button>
@@ -309,7 +309,7 @@ export function WorkflowEditor({
             )}
             {doc.fileChanged && (
               <span className="status-pill" role="alert">
-                The file changed on disk.{" "}
+                The file changed on disk. Save overwrites it; reloading drops your edits.{" "}
                 <button type="button" onClick={doc.reload}>
                   Reload from file
                 </button>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { compact, duration, when } from "../../src/ui/format.js";
+import { errorMessage } from "../../src/ui/api.js";
+import { compact, duration, readableOutput, when } from "../../src/ui/format.js";
 
 describe("figures as the Performance band shows them", () => {
   it.each([
@@ -23,4 +24,21 @@ describe("figures as the Performance band shows them", () => {
     expect(when("2026-03-05T14:07:09")).toMatch(/5.*(14|2):07/);
     expect(when("2026-03-05T14:07:09")).not.toMatch(/2026|:09/);
   });
+});
+
+describe("an Output as the Operator reads it", () => {
+  const output = JSON.stringify({ verdict: "pass", done: true, draft: "# Notes\n- one" });
+
+  it("shows declared fields by name, keeping line breaks", () =>
+    expect(readableOutput(output, true)).toBe("verdict: pass\n\ndone: yes\n\ndraft:\n# Notes\n- one"));
+
+  it("leaves free text, and anything that isn't a set of fields, as it is", () => {
+    expect(readableOutput(output, false)).toBe(output);
+    expect(readableOutput("Draft v1", true)).toBe("Draft v1");
+    expect(readableOutput("[1]", true)).toBe("[1]");
+  });
+});
+
+it("says the server can't be reached rather than showing the browser's TypeError", () => {
+  expect(errorMessage(new TypeError("Failed to fetch"))).toMatch(/^Can't reach Telemachus/);
 });

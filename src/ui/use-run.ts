@@ -50,6 +50,8 @@ export function useRun(runId: string) {
   }, [runId, streamKey]);
   const events = stream?.runId === runId ? stream.events : NO_EVENTS;
 
+  // The record is read again once the Run finishes: its branch is made after the Run has started.
+  const done = events.some((e) => e.type === "run-finished");
   const [header, setHeader] = useState<{ runId: string; run: RunRecord }>();
   useEffect(() => {
     let current = true;
@@ -61,7 +63,7 @@ export function useRun(runId: string) {
     return () => {
       current = false;
     };
-  }, [runId]);
+  }, [runId, done]);
   const loaded = header?.runId === runId ? header : undefined;
   // The Workflow the Run used, read back by the engine. It is fetched again whenever the Workflow list changes, so an
   // edit to the file while the Run is open shows as a changed-since notice.

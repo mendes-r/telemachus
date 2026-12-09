@@ -137,8 +137,8 @@ describe("stepIdProblem", () => {
     expect(stepIdProblem(wf(), "a", "a")).toBeNull();
   });
 
-  it("refuses an empty id", () => {
-    expect(stepIdProblem(wf(), "a", "")).toMatch(/empty/);
+  it("refuses an empty name", () => {
+    expect(stepIdProblem(wf(), "a", "")).toMatch(/needs a name/);
   });
 
   it("refuses an id that another Step has, and says which", () => {

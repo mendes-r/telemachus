@@ -145,7 +145,7 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
 
   const ids = new Set<string>();
   for (const step of wf.steps) {
-    if (ids.has(step.id)) add({ rule: "duplicate-step", step: step.id, message: `Duplicate step id "${step.id}"` });
+    if (ids.has(step.id)) add({ rule: "duplicate-step", step: step.id, message: `Two Steps are named "${step.id}"` });
     ids.add(step.id);
     if (step.instruction.trim() === "")
       add({
