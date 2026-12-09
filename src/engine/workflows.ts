@@ -118,6 +118,12 @@ export function toFileForm(wf: Workflow): Record<string, unknown> {
  * Writes a Workflow to its file, creating it if new. Invalid Workflows are saved too: the Designer
  * may be half-way through an edit. A Workflow that means the same as what is on disk is not rewritten.
  */
+/** What a Workflow `doc` would be as the entry of a saved file, without saving it: read back from what Save writes. */
+export function draftEntry(id: string, doc: unknown): WorkflowEntry {
+  const parsed = WorkflowSchema.safeParse(doc);
+  return parseWorkflow(id, stringify(parsed.success ? toFileForm(parsed.data) : doc));
+}
+
 export async function saveWorkflow(workspaceDir: string, id: string, doc: unknown): Promise<WorkflowEntry> {
   if (!ID_PATTERN.test(id)) throw new EngineError("unknown-workflow", `"${id}" is not a valid Workflow id`);
   const existing = await findFile(workspaceDir, id);

@@ -260,7 +260,8 @@ test("Output fields are built in Details, and one of them decides the next Step"
   await expect(output.getByLabel("Name")).toBeFocused();
   await page.keyboard.type("verdict");
   await output.getByLabel("Type").selectOption("choice");
-  await expect(output.getByRole("alert")).toContainText("Add at least one option");
+  // Validation's own words, for the draft: nothing is saved yet.
+  await expect(output.getByRole("alert")).toContainText("is a choice with no options");
   await output.getByRole("button", { name: "Add option" }).click();
   await page.keyboard.type("pass");
   await output.getByRole("button", { name: "Add option" }).click();

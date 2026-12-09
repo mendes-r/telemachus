@@ -19,6 +19,7 @@ import { problemText, validateWorkflow, type ValidationResult } from "./validati
 import {
   createWorkflow,
   deleteWorkflow,
+  draftEntry,
   listWorkflows,
   parseWorkflow,
   saveWorkflow,
@@ -134,6 +135,8 @@ export interface Engine {
   onWorkflowsChange(listener: (workflows: WorkflowEntry[]) => void): () => void;
   /** Checks a Workflow against the rules and the live Inventory. Undefined if there is no such Workflow. */
   validateWorkflow(workflowId: string): Promise<ValidationResult | undefined>;
+  /** The problems `workflow` would have if it were saved as the Workflow `workflowId`: Builder mode's draft. */
+  validateDraft(workflowId: string, workflow: unknown): Promise<ValidationResult>;
   /** Validates Inputs and provider keys, then starts a Run in the background. Throws EngineError for fixable problems. */
   startRun(workflowId: string, inputs: Record<string, unknown>, options?: { answering?: boolean }): Promise<RunHandle>;
   getRun(id: string): Promise<RunRecord | undefined>;
@@ -350,14 +353,17 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     const entry = (await listWorkflows(workspaceDir)).find((w) => w.id === id);
     return entry && withInventory(entry, configOnly);
   };
-  const validate = async (id: string): Promise<ValidationResult | undefined> => {
-    const entry = await workflowEntry(id);
-    if (!entry) return undefined;
+  /** The problems of an entry, the file's or a draft's: one entry point, through the same Inventory-aware rules. */
+  const validationOf = (entry: WorkflowEntry): ValidationResult => {
     if (!entry.workflow) {
       const problems = (entry.problems ?? []).map((message) => ({ rule: "invalid-file" as const, message }));
       return { valid: false, problems };
     }
     return { valid: entry.valid, problems: entry.issues ?? [] };
+  };
+  const validate = async (id: string): Promise<ValidationResult | undefined> => {
+    const entry = await workflowEntry(id);
+    return entry && validationOf(entry);
   };
   const runListeners = new Set<(runs: RunRecord[]) => void>();
   let publishing = false;
@@ -440,6 +446,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       return () => void wfListeners.delete(listener);
     },
     validateWorkflow: validate,
+    validateDraft: async (id, doc) => validationOf(await withInventory(draftEntry(id, doc))),
     startRun: (id, inputs, options) => runs.start(id, inputs, options),
     getRun: (id) => runs.get(id),
     runWorkflow: async (id) => {
