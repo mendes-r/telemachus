@@ -150,3 +150,22 @@ it("recomputes an earlier record's figures from its events, so every Visit of a 
   expect(stored?.measurements.total).toMatchObject({ inputTokens: 2000, turns: 2, visits: 2 });
   expect((await engine.performance()).runs[0].total.turns).toBe(2);
 });
+
+it("measures a Step that fails the Run, though it never finished", async () => {
+  ws = createFixtureWorkspace({ ".telemachus/workflows/summarise.yaml": WORKFLOW });
+  const engine = await openEngine({
+    workspaceDir: ws.dir,
+    env: { ANTHROPIC_API_KEY: "k" },
+    // A scripted model with no replies left throws when it is called.
+    chatModelFactory: () => new ScriptedChatModel([]),
+  });
+  const record = await (await engine.startRun("summarise", {})).done;
+
+  expect(record.status).toBe("failed");
+  expect(record.events.find((e) => e.type === "step-measured")).toMatchObject({ step: "write", failed: true });
+  expect(record.measurements.steps.write).toMatchObject({ attempts: 1, visits: 1 });
+  const { runs, workflows } = await engine.performance();
+  expect(runs[0].steps.write).toMatchObject({ attempts: 1, visits: 1 });
+  // A failed Run stays out of the comparison between Workflow Versions.
+  expect(workflows).toEqual([]);
+});

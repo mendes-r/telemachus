@@ -37,7 +37,7 @@ One model call within a **Step**, plus the tool calls it requested. Not a chat e
 _Avoid_: Iteration, cycle, loop
 
 **Visit**:
-One time a **Run** enters a **Step** through a **Transition**, or as its first **Step**. A **Step** in a loop has several. Within a visit the **Step** may take several attempts: a retry after a rejected approval, or after a resume, is the same visit. A **Step**'s measurements are the sum of its visits, and the number of visits is measured.
+One time a **Run** enters a **Step** through a **Transition**, or as its first **Step**. A **Step** in a loop has several. Within a visit the **Step** may take several attempts: a retry after a rejected approval, or after a resume, is the same visit. A **Step**'s measurements are the sum of its visits, and the number of visits is measured. A **Step** that fails the **Run** is still measured for the time and attempts of its visit, though what its last attempt spent is lost.
 _Avoid_: Iteration, pass, execution
 
 **Provider**:
