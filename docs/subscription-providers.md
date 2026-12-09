@@ -50,11 +50,9 @@ Record what you find in the ticket for the adapter, and tick its smoke-test crit
 
 ## Open decisions
 
-Three small design questions came out of the code review. Each has a ticket:
+One small design question is still open, in a ticket:
 
-- [06: A judge hitting a subscription limit](../.scratch/subscription-providers/issues/06-judge-limit-pauses-the-run.md)
 - [07: Copilot quota errors that waiting won't fix](../.scratch/subscription-providers/issues/07-copilot-quota-errors-that-waiting-wont-fix.md)
-- [08: "Host" in the code, "Provider" in the glossary](../.scratch/subscription-providers/issues/08-host-or-provider-in-the-code.md)
 
 ## Before Telemachus is distributed
 
