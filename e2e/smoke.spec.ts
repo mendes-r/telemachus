@@ -867,3 +867,42 @@ test("a finished Run can be deleted from history, after confirming", async ({ pa
   await history.getByRole("group", { name: "Confirm delete" }).getByRole("button", { name: "Delete" }).click();
   await expect(remove).toHaveCount(before - 1);
 });
+
+test("a Transition glides to its new route instead of jumping, and a Step's handles are told apart", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Sharing");
+  const step = page.getByTestId("step-three");
+  await expect(step.getByLabel("Input", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("step-one").getByLabel("Output", { exact: true })).toBeVisible();
+  await expect(step.getByLabel("Input", { exact: true })).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(step.getByLabel("Output", { exact: true })).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+
+  const at = (await step.boundingBox())!;
+  await page.mouse.move(at.x + 40, at.y + 10);
+  await page.mouse.down();
+  // Sample the line's path on every frame, starting as the Step makes one big move.
+  const sampled = page.evaluate(
+    () =>
+      new Promise<string[]>((resolve) => {
+        const seen: string[] = [];
+        const start = performance.now();
+        const frame = () => {
+          const d = document.querySelector(".react-flow__edge-path")?.getAttribute("d");
+          const all = [...document.querySelectorAll(".react-flow__edge-path")]
+            .map((e) => e.getAttribute("d"))
+            .join("|");
+          if (d && seen.at(-1) !== all) seen.push(all);
+          if (performance.now() - start < 700) requestAnimationFrame(frame);
+          else resolve(seen);
+        };
+        requestAnimationFrame(frame);
+      }),
+  );
+  await page.mouse.move(at.x + 40, at.y + 400, { steps: 1 });
+  await page.mouse.up();
+  const paths = await sampled;
+  // One jump would show at most the path before and the path after.
+  expect(paths.length).toBeGreaterThan(4);
+});
