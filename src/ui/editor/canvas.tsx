@@ -26,7 +26,7 @@ import { BoundWarnings } from "./bound-warnings.js";
 import { DRAG_TYPE, endDrag, readDropped } from "./drag.js";
 import { deleteBound, deleteSteps, deleteTransitions, startsFreshContext } from "./context-bounds.js";
 import { addResource, addStep, type SkillKind } from "./form-state.js";
-import { labelPoint, roundedPath, routeTransition, type Point, type Rect } from "./route.js";
+import { blendRoutes, isRouteJump, labelPoint, roundedPath, routeTransition, type Point, type Rect } from "./route.js";
 
 export type StepStatus = "not-started" | "running" | "waiting" | "succeeded" | "failed";
 
@@ -127,7 +127,7 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
       title={data.instruction}
       className={`step-node${data.problems.length ? " has-problems" : ""}${selected ? " selected" : ""}${data.status ? ` step-status-${data.status}` : ""}`}
     >
-      <Handle type="target" position={Position.Left} />
+      <Handle type="target" position={Position.Left} aria-label="Input" />
       {(data.questions || data.asking) && (
         <span
           className={`question-tag${data.asking ? " asking" : ""}`}
@@ -189,7 +189,7 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
       </Part>
       <Part label="Model" icon={BodyIcon} items={[data.model]} />
       <Part label="Tools" icon={ToolsIcon} items={data.tools} />
-      <Handle type="source" position={Position.Right} />
+      <Handle type="source" position={Position.Right} aria-label="Output" />
     </div>
   );
 }
@@ -216,12 +216,47 @@ type RoutedEdgeData = { points: Point[]; lines: string[]; invalid: boolean };
 /** Corners are drawn soft, as n8n draws its connections. */
 const EDGE_RADIUS = 24;
 
+const GLIDE_MS = 200;
+const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
+
+/**
+ * The route to draw for `target`. A route that changes in kind glides from the old one to the new over GLIDE_MS; the
+ * ends of the line always follow `target`, and a small change (a Step being dragged) is followed at once.
+ *
+ * The glide deliberately ignores `prefers-reduced-motion`: it is a short change of shape, not a sweep across the screen.
+ */
+function useGlide(target: Point[]): Point[] {
+  const [glide, setGlide] = useState({ target, from: target, t: 1, run: 0 });
+  let current = glide;
+  if (target !== glide.target && !sameRoute(target, glide.target)) {
+    const shown = blendRoutes(glide.from, glide.target, easeInOut(glide.t));
+    current = isRouteJump(glide.target, target)
+      ? { target, from: shown, t: 0, run: glide.run + 1 }
+      : { ...glide, target };
+    setGlide(current);
+  }
+  const { run } = current;
+  useEffect(() => {
+    if (run === 0) return;
+    const began = performance.now();
+    let frame = requestAnimationFrame(function step(now) {
+      const t = Math.min(1, (now - began) / GLIDE_MS);
+      setGlide((g) => (g.run === run ? { ...g, t } : g));
+      if (t < 1) frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [run]);
+  return blendRoutes(current.from, current.target, easeInOut(current.t));
+}
+const sameRoute = (a: Point[], b: Point[]) =>
+  a.length === b.length && a.every((p, i) => p.x === b[i]!.x && p.y === b[i]!.y);
+
 /**
  * A Transition drawn along its route, which keeps clear of every Step. Its label is HTML so it can wrap: the room between
  * two Steps is narrower than most labels.
  */
 function RoutedEdge({ data, markerEnd, style, interactionWidth }: EdgeProps<Edge<RoutedEdgeData>>) {
-  const points = data?.points ?? [];
+  const points = useGlide(data?.points ?? []);
   const at = labelPoint(points);
   return (
     <>

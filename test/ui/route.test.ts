@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { labelPoint, roundedPath, routeTransition, type Point, type Rect } from "../../src/ui/editor/route.js";
+import {
+  blendRoutes,
+  isRouteJump,
+  labelPoint,
+  roundedPath,
+  routeTransition,
+  type Point,
+  type Rect,
+} from "../../src/ui/editor/route.js";
 
 const box = (x: number, y: number, width = 220, height = 150): Rect => ({ x, y, width, height });
 
@@ -102,5 +110,54 @@ describe("a Transition dragged past a Step", () => {
     const below = routeTransition(a, c, [a, box(340, -80), c]);
     const moved = routeTransition(a, c, [a, box(340, 400), c], below);
     expect(Math.max(...moved.map((p) => p.y))).toBeLessThan(150);
+  });
+});
+
+describe("blendRoutes", () => {
+  const p = (x: number, y: number): Point => ({ x, y });
+  const from = [p(0, 0), p(10, 0), p(10, -100), p(90, -100), p(90, 0), p(100, 0)];
+  const to = [p(0, 0), p(10, 0), p(10, 100), p(90, 100), p(90, 0), p(100, 0)];
+
+  it("starts at the old bends and ends at the new route", () => {
+    expect(blendRoutes(from, to, 0)).toEqual(from);
+    expect(blendRoutes(from, to, 1)).toEqual(to);
+  });
+  it("moves the bends part of the way in between, keeping the ends", () => {
+    const mid = blendRoutes(from, to, 0.5);
+    expect(mid[2]).toEqual(p(10, 0));
+    expect(mid[0]).toEqual(p(0, 0));
+    expect(mid.at(-1)).toEqual(p(100, 0));
+  });
+  it("takes its ends from the new route, even when the old one ended elsewhere", () => {
+    const moved = to.map((q) => ({ x: q.x, y: q.y + 20 }));
+    const mid = blendRoutes(from, moved, 0.3);
+    expect(mid[0]).toEqual(moved[0]);
+    expect(mid.at(-1)).toEqual(moved.at(-1));
+  });
+  it("blends routes with different numbers of bends", () => {
+    const straight = [p(0, 0), p(100, 0)];
+    for (const t of [0, 0.5, 1]) {
+      const a = blendRoutes(straight, to, t);
+      const b = blendRoutes(to, straight, t);
+      expect(a[0]).toEqual(p(0, 0));
+      expect(a.at(-1)).toEqual(p(100, 0));
+      expect(a.length).toBe(to.length);
+      expect(b.length).toBe(t >= 1 ? 2 : to.length);
+      expect(b.every((q) => Number.isFinite(q.x) && Number.isFinite(q.y))).toBe(true);
+    }
+  });
+});
+
+describe("isRouteJump", () => {
+  const line = (y: number): Point[] => [
+    { x: 0, y: 0 },
+    { x: 10, y },
+    { x: 20, y },
+    { x: 30, y: 0 },
+  ];
+  it("follows a small move and glides a big one", () => {
+    expect(isRouteJump(line(0), line(5))).toBe(false);
+    expect(isRouteJump(line(-100), line(100))).toBe(true);
+    expect(isRouteJump(line(0), line(0).slice(1))).toBe(true);
   });
 });

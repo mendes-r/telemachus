@@ -1,21 +1,21 @@
-name: Matt's Flow
+name: Matt Flow
 maxTurns: unlimited
 layout:
   Grill:
-    x: -676.6095471269402
-    y: -400.996446345191
+    x: -629.7220952978776
+    y: -365.996446345191
   Implementer:
-    x: -507.21466399825
-    y: -71.16510089606722
+    x: 169.8366552755108
+    y: -446.70898890607305
   PR:
-    x: -191.0480927378002
-    y: 18.920526082957565
+    x: 461.3156423212772
+    y: -454.35355566025066
   to Spec:
-    x: -294.31073209421527
-    y: -363.3566561433742
+    x: -332.99967290893596
+    y: -554.5397541623013
   to Tickets:
-    x: 10.377844445609952
-    y: -327.43869450906413
+    x: -148.81846956404908
+    y: -245.02673948419312
 steps:
   - id: Grill
     instruction: >-
@@ -139,8 +139,6 @@ transitions:
     to: to Tickets
   - from: to Tickets
     to: Implementer
-    guard:
-      type: operator-approval
 contextBounds:
   - id: bound-1
     name: Grilling
