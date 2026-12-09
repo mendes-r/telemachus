@@ -24,12 +24,9 @@ Open <http://localhost:4300> (`PORT=... make demo` to change it). Pick the _Rele
 
 ## Use it on a real Workspace
 
-1. **Build Telemachus once.** From this repository:
-
-   ```
-   npm install
-   npm run build
-   ```
+1. **Get Telemachus.** It needs Node 22.12 or newer.
+   - From npm: `npx telemachus` runs the latest release with nothing to install first. Not yet: no version has been published to npm, so use a checkout for now.
+   - From a checkout of this repository: `npm install`, then `npm run build`.
 
 2. **Prepare the Workspace.** It must be a git repository with at least one commit. Your existing `AGENTS.md`, skills and MCP configs are picked up where they are.
 
@@ -47,12 +44,13 @@ Open <http://localhost:4300> (`PORT=... make demo` to change it). Pick the _Rele
 
    ```
    cd /path/to/your/workspace
-   node /path/to/telemachus/dist/cli.js
+   npx telemachus                               # once published to npm
+   node /path/to/telemachus/dist/cli.js         # from a checkout
    ```
 
-   It serves the UI on a free local port and opens your browser. Set `PORT` to fix the port, or `TELEMACHUS_NO_OPEN=1` to stop it opening the browser.
+   It serves the UI on a free local port and opens your browser. You can name the Workspace instead of changing into it (`telemachus /path/to/your/workspace`), and `--help` lists the options. Set `PORT` to fix the port, or `TELEMACHUS_NO_OPEN=1` to stop it opening the browser. It refuses to start on a folder that is not a git repository with a commit, and says why.
 
-   From a checkout of Telemachus, `make run /path/to/your/workspace` builds and does the same (`make run REPO=...` if the path has spaces). Checked by running it on a Telemachus checkout, and on a path that is not a git repo for its error message.
+   From a checkout, `make run /path/to/your/workspace` builds and does the same (`make run REPO=...` if the path has spaces). Checked by running it on a Telemachus checkout, and on a path that is not a git repo for its error message.
 
 5. **Design a Workflow** in Builder mode. It is saved as `.telemachus/workflows/<name>.yaml`, next to your resources, and versioned with git like the rest. The [sample Workflow](demo/workspace/.telemachus/workflows/release-notes.yaml) shows the format.
 
@@ -75,7 +73,10 @@ More, including what is left out and what is kept: [The Guide](docs/guide.md). N
 ```
 npm run check     # lint, typecheck, tests and build
 npm run test:e2e  # browser smoke tests
+npm run smoke:packed  # install the packed tarball in an empty folder and start it
 ```
+
+[CONTRIBUTING.md](CONTRIBUTING.md) has the rest, [SECURITY.md](SECURITY.md) says what Telemachus can reach and how to report a vulnerability, and [Releasing](docs/releasing.md) says how a version is published. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 Open work is tracked as tickets in [`.scratch`](.scratch) (a finished feature's folder is deleted; `git log` keeps it), and decisions are in [`docs/adr`](docs/adr).
 

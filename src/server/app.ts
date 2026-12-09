@@ -43,9 +43,37 @@ export type GuideLine =
   | { type: "answer"; reply: string }
   | { type: "failed"; status: number; code?: EngineErrorCode; error: string };
 
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/** The name in a Host header, without its port: `localhost:4300` → `localhost`, `[::1]:4300` → `[::1]`. */
+const hostnameOf = (host: string) => host.replace(/:\d+$/, "").toLowerCase();
+
+/** Whether an Origin is this server itself: the same host and port as the request's Host, or loopback when it has none. */
+const sameServer = (origin: string, host: string | undefined) => {
+  try {
+    const { host: originHost } = new URL(origin);
+    return host === undefined ? LOOPBACK.has(hostnameOf(originHost)) : originHost === host.toLowerCase();
+  } catch {
+    return false;
+  }
+};
+
 /** Thin HTTP adapter over the engine: parses requests, maps typed errors to statuses, streams events. */
 export function createApp(engine: Engine): Hono {
   const app = new Hono();
+
+  // Only this machine's own page may drive Telemachus: a Run executes shell tools in the Workspace. A Host that isn't
+  // loopback is DNS rebinding; a change whose Origin isn't this server is another site's page (browsers always send
+  // Origin on a cross-site POST, even as text/plain). Clients that send no Origin, such as curl, are not a browser.
+  app.use("*", async (c, next) => {
+    const host = c.req.header("host");
+    if (host !== undefined && !LOOPBACK.has(hostnameOf(host))) return c.text("Forbidden", 403);
+    const origin = c.req.header("origin");
+    if (!SAFE_METHODS.has(c.req.method) && origin !== undefined && !sameServer(origin, host))
+      return c.text("Forbidden", 403);
+    await next();
+  });
 
   /** Runs `action`; an EngineError becomes `{ code, error, problems }` with the status from the table, anything else is rethrown. */
   const guarded = async (c: Context, action: () => Promise<Response>) => {

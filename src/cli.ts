@@ -13,16 +13,38 @@ import {
   loadWorkspaceEnv,
   openEngine,
 } from "./engine/index.js";
+import { parseCliArgs, USAGE, workspaceProblem } from "./cli-args.js";
 import { createApp } from "./server/app.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const uiDir = [join(here, "ui"), join(here, "..", "dist", "ui")].find((d) => existsSync(d));
 
-const env = loadWorkspaceEnv(process.cwd());
+const request = parseCliArgs(process.argv.slice(2), process.cwd());
+if (request.kind === "help") {
+  process.stdout.write(USAGE);
+  process.exit(0);
+}
+if (request.kind === "version") {
+  // package.json sits one folder up both from dist/cli.js and from src/cli.ts.
+  console.log((JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8")) as { version: string }).version);
+  process.exit(0);
+}
+if (request.kind === "error") {
+  process.stderr.write(`${request.message}\n\n${USAGE}`);
+  process.exit(2);
+}
+const { workspaceDir } = request;
+const problem = workspaceProblem(workspaceDir);
+if (problem) {
+  console.error(problem);
+  process.exit(1);
+}
+
+const env = loadWorkspaceEnv(workspaceDir);
 const tracerProvider = createTracerProvider(env);
 const engine = await openEngine({
   tracerProvider,
-  workspaceDir: process.cwd(),
+  workspaceDir,
   env,
   chatModelFactory: (spec) => createChatModel(spec, env),
   hosts: { "claude-code": claudeCodeHost(), copilot: createCopilotHost() },
