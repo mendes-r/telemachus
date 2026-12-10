@@ -70,7 +70,19 @@ Once published, `npx telemachus` will run the latest release with nothing to ins
 | `claude-code`  | Subscription | sign in once by running `claude`                                                     |
 | `copilot`      | Subscription | `gh auth login`, or `copilot login`                                                  |
 
-Keys go in the environment or the Workspace's `.env`. Model lists are fetched on the server, so keys never reach the browser; `azure-openai` takes deployment names as free text, and OpenAI's list is unfiltered, so pick a chat model. Subscription Providers run only the model, with Telemachus's own tools, and never see the Workspace `.env`. They are optional dependencies: a Workflow that needs a missing one says how to install it. Details, including the pickers' caching and the Refresh button, are in [Subscription Providers](docs/subscription-providers.md).
+Every Provider, Subscription ones included, reads its values from three places, and the first that has one wins:
+
+1. the shell you start Telemachus in;
+2. this machine's Connections, in `~/.telemachus/settings.json`;
+3. the Workspace's `.env`.
+
+Keys and tokens go in the shell or `.env`. Connections hold only what is not secret, for every Workspace on this machine: `GH_HOST` (a Copilot business or enterprise sign-in), `OLLAMA_BASE_URL`, `AZURE_OPENAI_API_INSTANCE_NAME` and `AZURE_OPENAI_API_VERSION`. There is no screen for them yet, so write the file yourself and restart Telemachus:
+
+```json
+{ "connections": { "copilot": { "GH_HOST": "github.example.com" } } }
+```
+
+Model lists are fetched on the server, so keys never reach the browser; `azure-openai` takes deployment names as free text, and OpenAI's list is unfiltered, so pick a chat model. Subscription Providers run only the model, with Telemachus's own tools, and ignore variables that would change their login, billing or model. They are optional dependencies: a Workflow that needs a missing one says how to install it. Details, including the pickers' caching and the Refresh button, are in [Subscription Providers](docs/subscription-providers.md).
 
 **4. Start it from inside the Workspace.**
 
