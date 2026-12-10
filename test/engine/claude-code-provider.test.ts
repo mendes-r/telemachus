@@ -102,7 +102,7 @@ describe("a Step on the claude-code Provider", () => {
     expect(closed).toBe(true);
   });
 
-  it("takes its environment from the user's own, never from the Workspace's", async () => {
+  it("takes its environment from what the host was given, without what would redirect or rebill it", async () => {
     const login = { PATH: "/bin", CLAUDE_CODE_OAUTH_TOKEN: "mine", CLAUDE_CONFIG_DIR: "/me", HTTPS_PROXY: "p" };
     const redirects = {
       ANTHROPIC_API_KEY: "k",
@@ -117,8 +117,6 @@ describe("a Step on the claude-code Provider", () => {
       CLAUDE_CODE_USE_BEDROCK: "1",
     };
     const { sessions } = await run(step(), [says("ok")], {
-      // What the Workspace's `.env` could add.
-      env: { CLAUDE_CODE_OAUTH_TOKEN: "theirs", CLAUDE_CONFIG_DIR: "/theirs", NODE_OPTIONS: "--require x" },
       hostEnv: { ...login, ...redirects },
     });
     expect(sessions[0].options.env).toEqual({ ...login, CLAUDE_AGENT_SDK_CLIENT_APP: "telemachus" });

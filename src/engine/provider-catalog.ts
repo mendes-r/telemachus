@@ -1,5 +1,6 @@
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { chatModelHost, type ChatModelHostOptions } from "./chat-model-host.js";
+import { CONNECTION_VALUES, type ValueSource } from "./connections.js";
 import type { HostAdapter, HostModel, HostStatus } from "./host.js";
 import { costUsd, type Pricing } from "./measurements.js";
 import type { Env, ModelSpec } from "./providers.js";
@@ -12,6 +13,15 @@ export const MODEL_LIST_TIMEOUT_MS = 5_000;
 export const STATUS_TIMEOUT_MS = 30_000;
 /** How long a status or the Provider list is trusted: Workflows are validated on every list, save and start. */
 const CACHE_TTL_MS = 30_000;
+
+/** One value a Provider reads from the environment, and whether it was found. Never the value itself. */
+export interface ProviderValue {
+  name: string;
+  /** A key or token. The others are what a Connection may hold. */
+  secret: boolean;
+  /** Where it was found; absent when it is not set. */
+  source?: ValueSource;
+}
 
 /** One Provider Telemachus supports, as the editor's picker shows it. */
 export interface ProviderInfo {
@@ -27,6 +37,8 @@ export interface ProviderInfo {
   models: HostModel[];
   /** Why the list of models is empty though the Provider is usable: the call failed or ran out of time. */
   modelsProblem?: string;
+  /** The keys, tokens and Connection values the Provider reads. A subscription login needs none of them. */
+  values: ProviderValue[];
 }
 
 export interface Usability {
@@ -74,10 +86,14 @@ export interface ProviderCatalog {
    */
   adapterFor(spec: ModelSpec, options?: ChatModelHostOptions): HostAdapter;
   costOf(spec: ModelSpec, usage: Usage): Cost;
+  /** Drops what is cached, because the environment changed. */
+  forget(): void;
 }
 
 export interface ProviderCatalogOptions {
   env: Env;
+  /** Where a value of `env` comes from. Without it, every set value is the shell's. */
+  sourceOf?: (name: string) => ValueSource | undefined;
   hosts?: Partial<Record<SubscriptionProvider, HostAdapter>>;
   chatModelFactory(spec: ModelSpec): BaseChatModel;
   pricing?: Pricing;
@@ -130,6 +146,8 @@ type Entry =
       listsAll?: boolean;
       /** The unit it reports its spend in. */
       cost: "estimated-usd" | "credits";
+      /** A token it signs in with when set, instead of the stored login. */
+      token: string;
     };
 
 const ENTRIES: Record<Provider, Entry> = {
@@ -137,19 +155,20 @@ const ENTRIES: Record<Provider, Entry> = {
   openai: { kind: "api", requiredEnv: ["OPENAI_API_KEY"], lister: LISTERS.openai },
   "azure-openai": { kind: "api", requiredEnv: ["AZURE_OPENAI_API_KEY"] },
   ollama: { kind: "api", requiredEnv: [], lister: LISTERS.ollama, listsAll: true },
-  "claude-code": { kind: "subscription", cost: "estimated-usd" },
-  copilot: { kind: "subscription", cost: "credits", listsAll: true },
+  "claude-code": { kind: "subscription", cost: "estimated-usd", token: "CLAUDE_CODE_OAUTH_TOKEN" },
+  copilot: { kind: "subscription", cost: "credits", token: "COPILOT_GITHUB_TOKEN", listsAll: true },
 };
 
 /** Remembers `make()` per key for `CACHE_TTL_MS`; `fresh` always recomputes. */
 function ttlCache<T>() {
   const entries = new Map<string, { at: number; value: T }>();
-  return (key: string, fresh: boolean, make: () => T): T => {
+  const get = (key: string, fresh: boolean, make: () => T): T => {
     let entry = entries.get(key);
     if (fresh || !entry || Date.now() - entry.at > CACHE_TTL_MS)
       entries.set(key, (entry = { at: Date.now(), value: make() }));
     return entry.value;
   };
+  return Object.assign(get, { clear: () => entries.clear() });
 }
 
 export function createProviderCatalog(options: ProviderCatalogOptions): ProviderCatalog {
@@ -157,6 +176,16 @@ export function createProviderCatalog(options: ProviderCatalogOptions): Provider
   const fetchFn = options.fetch ?? fetch;
   const entryOf = (provider: string): Entry | undefined => ENTRIES[provider as Provider];
   const missingEnv = (entry: Entry & { kind: "api" }) => entry.requiredEnv.filter((name) => !env[name]);
+
+  const sourceOf = options.sourceOf ?? ((name: string): ValueSource | undefined => (env[name] ? "shell" : undefined));
+  const valuesOf = (id: Provider, entry: Entry): ProviderValue[] => {
+    const secrets = entry.kind === "api" ? entry.requiredEnv : [entry.token];
+    const connection: string[] = (CONNECTION_VALUES as Partial<Record<Provider, string[]>>)[id] ?? [];
+    return [...secrets, ...connection].map((name) => {
+      const source = sourceOf(name);
+      return { name, secret: secrets.includes(name), ...(source ? { source } : {}) };
+    });
+  };
 
   const statuses = ttlCache<Promise<HostStatus>>();
   /** What a host says, or one problem when it can't say in time. Asking may start the host's runtime. */
@@ -215,6 +244,7 @@ export function createProviderCatalog(options: ProviderCatalogOptions): Provider
       id,
       kind: entry.kind,
       label: entry.kind === "api" ? `${id} · API` : `${id} · subscription (SDK)`,
+      values: valuesOf(id, entry),
     };
     const usability = await usabilityOf(id, fresh);
     if (!usability.usable) {
@@ -269,6 +299,11 @@ export function createProviderCatalog(options: ProviderCatalogOptions): Provider
       const host = hosts[spec.provider as SubscriptionProvider];
       if (!host) throw new Error(`Provider "${spec.provider}" is not available`);
       return host;
+    },
+    forget() {
+      statuses.clear();
+      listCache.clear();
+      apiModels.clear();
     },
     costOf(spec, usage) {
       const entry = entryOf(spec.provider);

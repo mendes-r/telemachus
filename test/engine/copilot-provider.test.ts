@@ -244,8 +244,6 @@ describe("signing in to Copilot", () => {
     const seen: unknown[] = [];
     const { copilot } = await run(step(), [reply("ok")], {
       hostEnv,
-      // What the Workspace's `.env` could add.
-      env: { COPILOT_GITHUB_TOKEN: "github_pat_theirs", GH_HOST: "theirs" },
       ghToken: async (e) => (seen.push(e), "gho_fromgh"),
     });
     expect(copilot.options[0].gitHubToken).toBe("gho_fromgh");

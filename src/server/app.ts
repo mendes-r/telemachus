@@ -5,6 +5,7 @@ import { streamIsOver } from "../engine/run-state.js";
 
 /** HTTP status of every typed engine error. Adding an error code without a status is a compile error. */
 const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
+  "invalid-connection": 400,
   "invalid-question": 400,
   "provider-unusable": 400,
   "limit-reached": 429,
@@ -129,6 +130,14 @@ export function createApp(engine: Engine): Hono {
   );
   app.delete("/api/model-profiles/:name", (c) =>
     guarded(c, async () => c.json(await engine.deleteModelProfile(c.req.param("name")!))),
+  );
+  // This machine's Connections: every value a Provider's Connection may hold, none of them secret.
+  app.get("/api/connections", (c) => c.json(engine.connections()));
+  // Saves some of one Provider's values; an empty one is removed. A key or token is refused.
+  app.put("/api/connections/:provider", (c) =>
+    guarded(c, async () =>
+      c.json(engine.saveConnection(c.req.param("provider"), await c.req.json().catch(() => undefined))),
+    ),
   );
   // One question to the Guide, with the conversation so far. The server keeps none of it. The answer is streamed as it
   // is written, and hanging up ends the model call: that is how the browser stops one.

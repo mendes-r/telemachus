@@ -4,6 +4,14 @@
 
 Both adapters were built and tested against fakes of the SDKs, checked against the SDKs' type definitions. Nothing has run against a real Claude Code or Copilot session yet.
 
+## What a Subscription Provider reads from the environment
+
+The same merged environment as every other Provider ([ADR 0014](adr/0014-model-profiles-in-the-workspace-connections-per-machine.md)): the shell, then this machine's Connections (`~/.telemachus/settings.json`), then the Workspace's `.env`. So `GH_HOST` for a Copilot business or enterprise login can be set in any of the three, and both the Copilot runtime and the `gh auth token` call get it.
+
+Each adapter still strips the variables that would bill an API key, send requests elsewhere or change the model (`OVERRIDES` in `src/engine/claude-code-host.ts` and `src/engine/copilot-host.ts`), wherever they were set. `COPILOT_GITHUB_TOKEN` is handed to the runtime as the login instead. Everything else passes through, so a Workspace's `.env` can now change what the host process sees: a proxy, `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `NODE_OPTIONS`. Read the `.env` of a repository you did not write before starting Telemachus in it.
+
+A saved Connection applies at once. The Copilot runtime reads `GH_HOST` only as it starts, so it is restarted the next time it is needed with no session open; a Run in progress keeps the old host until its sessions close. The shell and `.env` are read once, when Telemachus starts. Not verified against a real Copilot enterprise host.
+
 ## Smoke tests: what to watch
 
 The smoke tests are off by default and use your own subscription, so run them yourself, on a machine where you are signed in:

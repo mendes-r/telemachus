@@ -1,4 +1,6 @@
 import type {
+  ConnectionProvider,
+  Connections,
   EngineErrorCode,
   GuideAnswer,
   GuideListening,
@@ -139,6 +141,13 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
         request<ModelProfiles>("PUT", `/api/model-profiles/${enc(name)}`, changes),
       /** Rejects with code `model-profile-in-use`, its `problems` listing the Steps, while any names it. */
       remove: (name: string) => request<ModelProfiles>("DELETE", `/api/model-profiles/${enc(name)}`),
+    },
+    connections: {
+      /** This machine's Connections: every value a Provider's Connection may hold, empty when not set. */
+      get: () => request<Connections>("GET", "/api/connections"),
+      /** Saves some of one Provider's values; an empty one is removed. A key or token is refused. */
+      save: (provider: ConnectionProvider, values: Record<string, string>) =>
+        request<Connections>("PUT", `/api/connections/${enc(provider)}`, values),
     },
     guide: {
       /** One question to the Guide, with the conversation so far. */

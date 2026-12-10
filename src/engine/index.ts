@@ -1,6 +1,7 @@
 import { watch, type FSWatcher } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fixedEnvironment, type Connections, type Environment } from "./connections.js";
 import { createProviderCatalog, type ProviderInfo } from "./provider-catalog.js";
 import { readMcpServers, type McpServerResource, type ToolListCache } from "./mcp.js";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
@@ -65,7 +66,18 @@ export type {
 
 export type { ModelSpec } from "./providers.js";
 export { createTracerProvider, langfuseExporterConfig } from "./telemetry.js";
-export { loadWorkspaceEnv, createChatModel } from "./providers.js";
+export { createChatModel } from "./providers.js";
+export type { ProviderValue } from "./provider-catalog.js";
+export {
+  CONNECTION_VALUES,
+  defaultSettingsFile,
+  openEnvironment,
+  type ConnectionProvider,
+  type Connections,
+  type Environment,
+  type EnvironmentOptions,
+  type ValueSource,
+} from "./connections.js";
 export { EngineError, type EngineErrorCode } from "./runs.js";
 export type { Measure, Measurements, ModelPrice, Pricing } from "./measurements.js";
 export type { Performance, RunPerformance, StepPerformance } from "./performance.js";
@@ -193,6 +205,10 @@ export interface Engine {
    * discarded. Not on every event of a running Run: a Run's own events come from `subscribe`. Returns an unsubscribe function.
    */
   onRunsChange(listener: (runs: RunRecord[]) => void): () => void;
+  /** This machine's Connections: every value a Provider's Connection may hold, empty when not set. */
+  connections(): Connections;
+  /** Saves some of one Provider's Connection values; see `Environment.saveConnection`. */
+  saveConnection(provider: string, values: unknown): Connections;
   /** Unified diff of a finished Run's branch against where it started. Throws EngineError if running or discarded. */
   runDiff(id: string): Promise<string>;
   /** Removes a finished Run's worktree and branch. Telemachus never merges or pushes. */
@@ -230,7 +246,9 @@ export interface EngineOptions {
   fetch?: typeof fetch;
   /** How long an API Provider's model list may take. Defaults to 5 seconds. */
   modelListTimeoutMs?: number;
-  /** Environment used to find model provider keys. Defaults to process.env. */
+  /** The merged environment and this machine's Connections, from `openEnvironment`. */
+  environment?: Environment;
+  /** Without `environment`: the values used to find model provider keys. Defaults to process.env. */
   env?: Record<string, string | undefined>;
   /** USD per million tokens by model name, used to compute cost. Unlisted models cost 0. */
   pricing?: Pricing;
@@ -258,7 +276,8 @@ async function findAgentsMd(root: string, rel = ""): Promise<string[]> {
 
 export async function openEngine(options: EngineOptions): Promise<Engine> {
   const { workspaceDir } = options;
-  const env = options.env ?? process.env;
+  const environment = options.environment ?? fixedEnvironment(options.env ?? process.env);
+  const env = environment.values;
   const mcpCache: ToolListCache = new Map();
   const listeners = new Set<(inventory: Inventory) => void>();
   let watcher: FSWatcher | undefined;
@@ -358,6 +377,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
   const inventory = computeInventory;
   const catalog = createProviderCatalog({
     env,
+    sourceOf: environment.sourceOf,
     hosts: options.hosts,
     chatModelFactory: options.chatModelFactory,
     pricing: options.pricing,
@@ -489,6 +509,14 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     deleteModelProfile: async (name) => {
       await deleteModelProfile(workspaceDir, name);
       return modelProfiles();
+    },
+    connections: () => environment.connections(),
+    saveConnection(provider, values) {
+      const saved = environment.saveConnection(provider, values);
+      // What was learnt about the Providers was learnt with the old values.
+      catalog.forget();
+      if (wfWatcher) wfSchedule(null);
+      return saved;
     },
     // Not inventory(): that also reads AGENTS.md, which the Guide is not given.
     askGuide: (question, listening) =>
