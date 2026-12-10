@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { RunEvent, RunRecord, RunWorkflow } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
-import { api, errorMessage } from "./api.js";
+import { api } from "./api.js";
+import { failureOf, type Failure } from "./model-profile-refusal.js";
 import { followStream, reduceRun, type RunStream } from "./run-model.js";
 import { useLoadedWorkflows } from "./use-live-data.js";
 
@@ -50,7 +51,8 @@ export function useRun(runId: string) {
   }, [runId, streamKey]);
   const events = stream?.runId === runId ? stream.events : NO_EVENTS;
 
-  // The record is read again once the Run finishes: its branch is made after the Run has started.
+  // The record is read again once the Run finishes, since its branch is made after the Run has started, and after the
+  // Operator acts, since a resumed Run may have Steps that name another Model Profile.
   const done = events.some((e) => e.type === "run-finished");
   const [header, setHeader] = useState<{ runId: string; run: RunRecord }>();
   useEffect(() => {
@@ -63,7 +65,7 @@ export function useRun(runId: string) {
     return () => {
       current = false;
     };
-  }, [runId, done]);
+  }, [runId, done, generation]);
   const loaded = header?.runId === runId ? header : undefined;
   // The Workflow the Run used, read back by the engine. It is fetched again whenever the Workflow list changes, so an
   // edit to the file while the Run is open shows as a changed-since notice.
@@ -85,7 +87,7 @@ export function useRun(runId: string) {
   const workflow: Workflow | null | undefined = shown?.workflow;
   const changedSince = shown?.changedSince ?? false;
 
-  const [failure, setFailure] = useState<{ runId: string; message: string } | null>(null);
+  const [failure, setFailure] = useState<(Failure & { runId: string }) | null>(null);
   async function act(action: () => Promise<unknown>) {
     try {
       await action();
@@ -93,7 +95,7 @@ export function useRun(runId: string) {
       followers.get(runId)?.forEach((reopen) => reopen());
       return true;
     } catch (e) {
-      setFailure({ runId, message: errorMessage(e) });
+      setFailure({ runId, ...failureOf(e) });
       return false;
     }
   }
@@ -104,7 +106,7 @@ export function useRun(runId: string) {
       setFailure(null);
       return true;
     } catch (e) {
-      setFailure({ runId, message: errorMessage(e) });
+      setFailure({ runId, ...failureOf(e) });
       return false;
     }
   }
@@ -122,6 +124,6 @@ export function useRun(runId: string) {
     workflow,
     changedSince,
     actions,
-    actionError: failure?.runId === runId ? failure.message : null,
+    actionError: failure?.runId === runId ? failure : null,
   };
 }
