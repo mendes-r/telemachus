@@ -704,7 +704,9 @@ export class Runs {
       // The Run's lingering work says nothing once aborted, so the open questions are closed first.
       live.questions.cancel();
       live.abort.abort();
-      return live.done;
+      const settled = await live.done;
+      // A Run cancelled while it was saving its pause is paused when it settles: it is cancelled as a paused Run.
+      if (settled.status !== "paused") return settled;
     }
     const record = await this.deps.store.get(id);
     if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
@@ -796,8 +798,11 @@ export class Runs {
   }
 
   async list(): Promise<RunRecord[]> {
+    // A Run live when reading starts may pause or end, and leave the live Runs, before its saved record is read:
+    // its live record, the newest, wins, whether it was live before reading the store or only after.
+    const before = [...this.live.values()];
     const stored = await this.deps.store.list();
-    const liveRecords = [...this.live.values()].map((l) => l.record);
+    const liveRecords = [...new Set([...before, ...this.live.values()])].map((l) => l.record);
     const ids = new Set(liveRecords.map((r) => r.id));
     return [...liveRecords, ...stored.filter((r) => !ids.has(r.id))].sort((a, b) =>
       b.startedAt.localeCompare(a.startedAt),
