@@ -15,7 +15,7 @@ const yaml = (instruction: string) =>
   `name: W\nsteps:\n  - { id: a, instruction: ${JSON.stringify(instruction)}, model: { name: m } }\n`;
 const valid = (instruction = "Do A.", id = "w") => parseWorkflow(id, yaml(instruction));
 /** A file that fails the schema (a Step's model has no name), so it holds no Workflow. */
-const broken = (id = "w") => parseWorkflow(id, yaml("Do A.").replace("name: m", 'name: ""'));
+const broken = (id = "w") => parseWorkflow(id, yaml("Do A.").replace("{ name: m }", "3"));
 
 describe("whether the open Workflow's problems are known", () => {
   const inventory = {};

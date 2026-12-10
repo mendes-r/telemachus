@@ -1,4 +1,5 @@
 import { connectedPieces } from "../../engine/bound-shape.js";
+import type { ModelProfile } from "../../engine/model-profile.js";
 import { boundProblems } from "../../engine/validation.js";
 import type { ContextBound, TransitionRef, Workflow } from "../../engine/workflow-schema.js";
 
@@ -33,20 +34,20 @@ function withNewBound(wf: Workflow, ids: string[]): { workflow: Workflow; bound:
 }
 
 /** Why `ids` can't share a context, or null when they can: validation's own rules for the bound it would make. */
-export function shareContextProblem(wf: Workflow, ids: string[]): string | null {
+export function shareContextProblem(wf: Workflow, ids: string[], profiles: readonly ModelProfile[]): string | null {
   const steps = [...new Set(ids)].filter((id) => wf.steps.some((s) => s.id === id));
   if (steps.length < 2) return "Select two or more Steps to share a context.";
   const { workflow, bound } = withNewBound(wf, steps);
-  return boundProblems(workflow, bound)[0] ?? null;
+  return boundProblems(workflow, bound, profiles)[0] ?? null;
 }
 
 /** Makes a bound of `ids`, in the order the Steps are listed. */
-export function shareContext(wf: Workflow, ids: string[]): Workflow {
-  return shareContextProblem(wf, ids) ? wf : withNewBound(wf, ids).workflow;
+export function shareContext(wf: Workflow, ids: string[], profiles: readonly ModelProfile[]): Workflow {
+  return shareContextProblem(wf, ids, profiles) ? wf : withNewBound(wf, ids).workflow;
 }
 
 /** The bounds a Step in none can be added to: those a Transition joins it to, and that validation would allow it in. */
-export function joinableBounds(wf: Workflow, stepId: string): ContextBound[] {
+export function joinableBounds(wf: Workflow, stepId: string, profiles: readonly ModelProfile[]): ContextBound[] {
   if (boundOf(wf, stepId)) return [];
   return (wf.contextBounds ?? []).filter((b) => {
     const joined = { ...b, steps: [...b.steps, stepId] };
@@ -54,16 +55,21 @@ export function joinableBounds(wf: Workflow, stepId: string): ContextBound[] {
       wf,
       (wf.contextBounds ?? []).map((x) => (x.id === b.id ? joined : x)),
     );
-    return boundProblems(workflow, joined).length === 0;
+    return boundProblems(workflow, joined, profiles).length === 0;
   });
 }
 
 /** The Steps that can be added to a bound. */
-export const joinableSteps = (wf: Workflow, boundId: string): string[] =>
-  wf.steps.map((s) => s.id).filter((id) => joinableBounds(wf, id).some((b) => b.id === boundId));
+export const joinableSteps = (wf: Workflow, boundId: string, profiles: readonly ModelProfile[]): string[] =>
+  wf.steps.map((s) => s.id).filter((id) => joinableBounds(wf, id, profiles).some((b) => b.id === boundId));
 
-export function addStepToBound(wf: Workflow, boundId: string, stepId: string): Workflow {
-  if (!joinableBounds(wf, stepId).some((b) => b.id === boundId)) return wf;
+export function addStepToBound(
+  wf: Workflow,
+  boundId: string,
+  stepId: string,
+  profiles: readonly ModelProfile[],
+): Workflow {
+  if (!joinableBounds(wf, stepId, profiles).some((b) => b.id === boundId)) return wf;
   return withBounds(
     wf,
     (wf.contextBounds ?? []).map((b) =>

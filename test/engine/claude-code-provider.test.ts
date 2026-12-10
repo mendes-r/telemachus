@@ -383,15 +383,19 @@ describe("Claude Code not signed in", () => {
     expect(entry.valid).toBe(false);
     expect(entry.issues).toEqual([
       {
-        rule: "provider-unusable",
+        rule: "unusable-model-profile",
         step: "a",
-        message:
-          'Step "a" uses Provider "claude-code": Claude Code is not signed in with a Claude subscription. Run `claude` in a terminal and sign in with it.',
+        modelProfile: expect.stringMatching(/^Claude Code · /),
+        reason: expect.stringContaining("not signed in"),
+        message: expect.stringMatching(/^Step "a" uses Model Profile "Claude Code · [^"]+", which can't be used: /),
       },
     ]);
-    await expect(engine.startRun("w", {})).rejects.toMatchObject({ code: "invalid-workflow" });
+    expect(entry.problems![0]).toContain(
+      "Claude Code is not signed in with a Claude subscription. Run `claude` in a terminal and sign in with it.",
+    );
+    await expect(engine.startRun("w", {})).rejects.toMatchObject({ code: "model-profile-unusable" });
     const saved = await engine.saveWorkflow("w", entry.workflow);
-    expect(saved.workflow?.steps[0].model.provider).toBe("claude-code");
+    expect(saved.workflow?.steps[0].model).toMatch(/^Claude Code · /);
     // Asked once, not once per validation, and no model session was started.
     expect(probes).toHaveLength(1);
     expect(probes[0].closed).toBe(true);

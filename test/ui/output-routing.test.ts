@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { WorkflowSchema, type OutputField, type Workflow } from "../../src/engine/workflow-schema.js";
 import { createDecisionField, setDecidedBy, setFields, setRoute } from "../../src/ui/editor/form-state.js";
 
-const model = { name: "m" };
+const model = "m";
 const verdict: OutputField = { name: "verdict", type: "choice", options: ["pass", "revise"], required: true };
 const wf = (fields: OutputField[] = [verdict]): Workflow =>
   WorkflowSchema.parse({

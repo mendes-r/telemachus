@@ -212,7 +212,7 @@ describe("what a listed problem quotes from outside the Workflow", () => {
     expect(sentToModel).toContain('- Step "b" uses MCP server "unset", which needs setup (the editor says why)');
     expect(sentToModel).toContain('- Step "c" uses MCP server "down", which is failed (the editor says why)');
     expect(sentToModel).toMatch(
-      /- Step "d" uses Provider "copilot": Copilot is not signed in.*\(the editor says why\)/,
+      /- Step "d" uses Model Profile "Copilot · [^"]+", which can't be used: Copilot is not signed in.*\(the editor says why\)/,
     );
   });
 });

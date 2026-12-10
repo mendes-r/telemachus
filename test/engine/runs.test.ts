@@ -147,9 +147,9 @@ it("refuses to start with a clear message when the provider key is missing", asy
   const engine = await p;
   const err = await engine.startRun("summarise", { topic: "x", words: 1 }).catch((e) => e);
   expect(err).toBeInstanceOf(EngineError);
-  expect(err.code).toBe("missing-key");
+  expect(err.code).toBe("model-profile-unusable");
   expect(err.message).toContain("ANTHROPIC_API_KEY");
-  expect(err.message).toContain("write");
+  expect(err.message).toContain('Model Profile "Anthropic · ');
   expect(model.calls).toHaveLength(0);
   expect(await engine.listRuns()).toEqual([]);
 });

@@ -59,7 +59,7 @@ Once published, `npx telemachus` will run the latest release with nothing to ins
 
 **2. Prepare the Workspace.** It must be a git repository with at least one commit. Your `AGENTS.md`, skills and MCP configs are picked up where they are.
 
-**3. Choose a Provider for each Step.** A Step names a Provider and a model.
+**3. Choose a Provider for each Step.** A Step names a Model Profile: a name for one model of one Provider, such as `fast`. They are kept in `.telemachus/model-profiles.yaml`, to commit with your Workflows. Picking a Provider and model on a Step adds one when you save; rename them, or choose the default, by editing the file.
 
 | Provider       | Kind         | Needs                                                                                |
 | -------------- | ------------ | ------------------------------------------------------------------------------------ |
@@ -81,7 +81,7 @@ node /path/to/telemachus/dist/cli.js     # npx telemachus, once published
 
 It serves the UI on a free local port and opens your browser. You can pass the Workspace path instead of changing into it, and `--help` lists the options. Set `PORT` to fix the port, or `TELEMACHUS_NO_OPEN=1` to keep the browser closed. It refuses a folder that is not a git repository with a commit, and says why. From a checkout, `make run /path/to/your/workspace` builds and starts in one go (`make run REPO=...` if the path has spaces).
 
-**5. Design a Workflow** in Builder mode. It is saved as `.telemachus/workflows/<name>.yaml` and versioned with git like the rest; the [sample Workflow](demo/workspace/.telemachus/workflows/release-notes.yaml) shows the format.
+**5. Design a Workflow** in Builder mode. It is saved as `.telemachus/workflows/<name>.yaml` and versioned with git like the rest; the [sample Workflow](demo/workspace/.telemachus/workflows/release-notes.yaml) and its [Model Profiles](demo/workspace/.telemachus/model-profiles.yaml) show the format. A Run with an uncommitted change to its Workflow, a skill or a Model Profile it uses is a Draft Run, left out of performance comparisons. Files that name a Provider and model on each Step still load, and are rewritten when you save a change.
 
 A Step starts from your `AGENTS.md`, its own instruction and skills, and the Outputs of the Steps that lead to it. To let connected Steps share one model context, select them and choose **Share context**. This draws a Context Bound, saved as `contextBounds`. All Steps of a bound must use the same Provider. Its transcript is kept with the Run, in the git-ignored Run store. See [ADR 0010](docs/adr/0010-telemachus-owns-the-context-of-a-context-bound.md) and [Context Bounds on a subscription Provider](docs/subscription-providers.md#context-bounds-resuming-a-kept-session).
 

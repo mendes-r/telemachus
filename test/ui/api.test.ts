@@ -63,6 +63,7 @@ const HELLO = {
 
 it("creates, saves, validates, lists and removes Workflows through the engine's own types", async () => {
   const api = await clientFor({}, { ANTHROPIC_API_KEY: "k" });
+  await api.modelProfiles.add({ name: "fast", provider: "anthropic", model: "m" });
   const created = await api.workflows.create("Starter");
   expect(created).toMatchObject({ valid: true, workflow: { name: "Starter" } });
 
@@ -75,6 +76,26 @@ it("creates, saves, validates, lists and removes Workflows through the engine's 
   await api.workflows.remove(created.id);
   expect(await api.workflows.list()).toEqual([]);
   await expect(api.workflows.remove(created.id)).rejects.toMatchObject({ code: "unknown-workflow", status: 404 });
+});
+
+it("adds, changes and removes Model Profiles, naming the Steps in the way of a removal", async () => {
+  const api = await clientFor(HELLO, { ANTHROPIC_API_KEY: "k" });
+  // A name with the characters a URL gives meaning to.
+  await api.modelProfiles.add({ name: "a/b 50% · ?#", provider: "openai", model: "x" });
+  const renamed = await api.modelProfiles.update("a/b 50% · ?#", { name: "c/d", default: true });
+  expect(renamed.profiles[0]).toMatchObject({ name: "c/d", default: true, usable: false });
+  expect((await api.modelProfiles.remove("c/d")).profiles.map((p) => p.name)).toEqual(["Anthropic · m"]);
+  await expect(api.modelProfiles.remove("Anthropic · m")).rejects.toMatchObject({
+    code: "model-profile-in-use",
+    status: 409,
+    problems: ['Workflow "Hello", Step "greet"'],
+  });
+  await expect(api.modelProfiles.update("gone", {})).rejects.toMatchObject({ status: 404 });
+  await expect(api.modelProfiles.add({ name: "", provider: "openai", model: "x" })).rejects.toMatchObject({
+    code: "invalid-model-profile",
+    status: 400,
+  });
+  expect((await api.modelProfiles.list({ fresh: true })).profiles).toHaveLength(1);
 });
 
 it("starts a Run, replays its events, and serves the record, history, approvals and performance", async () => {
@@ -114,7 +135,7 @@ it("rejects with an ApiError carrying the engine's code, message and status", as
   const api = await clientFor(HELLO, {});
   const missingKey = await api.runs.start("hello", { who: "Ada" }).catch((e) => e);
   expect(missingKey).toBeInstanceOf(ApiError);
-  expect(missingKey).toMatchObject({ code: "missing-key", status: 400 });
+  expect(missingKey).toMatchObject({ code: "model-profile-unusable", status: 400 });
   expect(missingKey.message).toContain("ANTHROPIC_API_KEY");
 
   await expect(api.runs.get("nope")).rejects.toMatchObject({ status: 404, message: "No such Run" });

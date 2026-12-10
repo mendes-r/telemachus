@@ -61,6 +61,11 @@ export interface ProviderCatalog {
   list(options?: { fresh?: boolean }): Promise<ProviderInfo[]>;
   /** Whether a Step may use the Provider now, and why not. The one answer for both kinds. */
   usability(provider: string, options?: { fresh?: boolean }): Promise<Usability>;
+  /**
+   * Whether a Model Profile may be used now: its Provider is usable and, for a Provider whose model list is the whole
+   * of what it offers (Ollama, Copilot), the model is on it. Other lists leave out aliases that work.
+   */
+  modelUsability(spec: ModelSpec, options?: { fresh?: boolean }): Promise<Usability>;
   /** The environment variables an API Provider lacks. Reads the environment only: never asks a host. */
   missingKeys(provider: string): string[];
   /**
@@ -117,9 +122,12 @@ type Entry =
       requiredEnv: string[];
       /** How it lists its models. Azure has deployment names, not a key-only list, so it has none. */
       lister?: Lister;
+      /** Its list holds every model it can run, so one that is not on it can't be used. */
+      listsAll?: boolean;
     }
   | {
       kind: "subscription";
+      listsAll?: boolean;
       /** The unit it reports its spend in. */
       cost: "estimated-usd" | "credits";
     };
@@ -128,9 +136,9 @@ const ENTRIES: Record<Provider, Entry> = {
   anthropic: { kind: "api", requiredEnv: ["ANTHROPIC_API_KEY"], lister: LISTERS.anthropic },
   openai: { kind: "api", requiredEnv: ["OPENAI_API_KEY"], lister: LISTERS.openai },
   "azure-openai": { kind: "api", requiredEnv: ["AZURE_OPENAI_API_KEY"] },
-  ollama: { kind: "api", requiredEnv: [], lister: LISTERS.ollama },
+  ollama: { kind: "api", requiredEnv: [], lister: LISTERS.ollama, listsAll: true },
   "claude-code": { kind: "subscription", cost: "estimated-usd" },
-  copilot: { kind: "subscription", cost: "credits" },
+  copilot: { kind: "subscription", cost: "credits", listsAll: true },
 };
 
 /** Remembers `make()` per key for `CACHE_TTL_MS`; `fresh` always recomputes. */
@@ -227,6 +235,22 @@ export function createProviderCatalog(options: ProviderCatalogOptions): Provider
   };
 
   const listCache = ttlCache<Promise<ProviderInfo[]>>();
+  const apiModels = ttlCache<Promise<HostModel[]>>();
+
+  const modelUsabilityOf = async ({ provider, model }: ModelSpec, fresh: boolean): Promise<Usability> => {
+    const usability = await usabilityOf(provider, fresh);
+    const entry = entryOf(provider);
+    if (!usability.usable || !entry?.listsAll) return usability;
+    const sub = provider as SubscriptionProvider;
+    // A list that can't be had rules nothing out.
+    const models =
+      entry.kind === "subscription"
+        ? (await hostStatus(sub, hosts[sub]!, false)).models
+        : await apiModels(provider, fresh, () => listApiModels(provider as Provider, entry.lister!).catch(() => []));
+    // Ollama reads a name without a tag as its `latest`.
+    const offered = models.length === 0 || models.some((m) => m.id === model || m.id === `${model}:latest`);
+    return offered ? usability : { usable: false, problem: `${provider} does not offer the model "${model}"` };
+  };
 
   return {
     list(opts = {}) {
@@ -234,6 +258,7 @@ export function createProviderCatalog(options: ProviderCatalogOptions): Provider
       return listCache("all", fresh, () => Promise.all(PROVIDERS.map((id) => infoOf(id, fresh))));
     },
     usability: (provider, opts = {}) => usabilityOf(provider, opts.fresh ?? false),
+    modelUsability: (spec, opts = {}) => modelUsabilityOf(spec, opts.fresh ?? false),
     missingKeys(provider) {
       const entry = entryOf(provider);
       return entry?.kind === "api" ? missingEnv(entry) : [];
