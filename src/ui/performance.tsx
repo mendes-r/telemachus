@@ -1,5 +1,5 @@
-import type { Measure } from "../engine/index.js";
-import { compact, cost, duration, num, when } from "./format.js";
+import type { Measure, RunRecord } from "../engine/index.js";
+import { compact, cost, duration, modelLabel, num, when } from "./format.js";
 import { runLog, type LogProblem, type RunLog } from "./run-log.js";
 import { runDetails, type RunModel } from "./run-model.js";
 import { usePerformance } from "./use-live-data.js";
@@ -80,8 +80,10 @@ function Steps({
   steps,
   total,
   links,
+  models,
 }: {
   model: RunModel;
+  models?: RunRecord["models"];
   steps: RunLog["steps"];
   total: Measure;
   links: Record<string, string | undefined>;
@@ -102,6 +104,7 @@ function Steps({
               <strong>{step}</strong>
               <TraceLink href={links[step]} />
             </div>
+            {models?.[step] && <small className="perf-model">{modelLabel(models[step])}</small>}
             {measured.length > 0 && (
               <>
                 <div className="perf-share" title="Share of the Run's time">
@@ -178,6 +181,7 @@ function CurrentRun({ runId }: { runId: string }) {
             model={model}
             steps={steps}
             total={total}
+            models={run?.models}
             links={Object.fromEntries(Object.entries(stored?.steps ?? {}).map(([id, s]) => [id, s.traceUrl]))}
           />
         </>

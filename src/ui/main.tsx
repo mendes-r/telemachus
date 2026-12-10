@@ -9,6 +9,10 @@ import { ModeToggle, type Mode } from "./mode-toggle.js";
 import { RunMode } from "./run-mode.js";
 import { useApprovals } from "./use-live-data.js";
 
+/** Stands in until the settings view exists: replace it with whatever opens that view. */
+const openSettings = () =>
+  window.alert("There is no settings view yet. Model Profiles are in .telemachus/model-profiles.yaml.");
+
 function App() {
   const [mode, setMode] = useState<Mode>("builder");
   const approvals = useApprovals();
@@ -25,7 +29,12 @@ function App() {
         {mode === "builder" ? (
           <WorkflowEditor doc={doc} guide={guide} />
         ) : (
-          <RunMode approvals={approvals} openWorkflowId={doc.id} openLayout={doc.draft?.layout} />
+          <RunMode
+            approvals={approvals}
+            openWorkflowId={doc.id}
+            openLayout={doc.draft?.layout}
+            onOpenSettings={openSettings}
+          />
         )}
       </main>
       <ModeToggle

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /** The e2e server writes its fixture Workspace's path here on start. */
 const workspaceDir = () => readFileSync(join(tmpdir(), "telemachus-e2e-workspace.txt"), "utf8");
@@ -17,6 +17,34 @@ async function startRun(page: Page, name: string) {
   await page.getByRole("button", { name: "Workflows", exact: true }).click();
   await page.getByRole("region", { name: "Workflows panel" }).getByRole("button", { name }).click();
   await page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Start Run" }).click();
+}
+
+/** The server's refusal of a start or resume whose Model Profiles can't be used on this machine. */
+const unusableModelProfiles = {
+  status: 400,
+  json: {
+    code: "model-profile-unusable",
+    error: 'Model Profile "fast": Set ANTHROPIC_API_KEY; Model Profile "deep": Set OPENAI_API_KEY',
+    problems: ['Model Profile "fast": Set ANTHROPIC_API_KEY', 'Model Profile "deep": Set OPENAI_API_KEY'],
+  },
+};
+
+/** Presses "Open settings" inside `within`. Until the settings view exists, that says where Model Profiles are. */
+async function openSettings(page: Page, within: Locator) {
+  let said = "";
+  page.once("dialog", (dialog) => {
+    said = dialog.message();
+    void dialog.dismiss();
+  });
+  await within.getByRole("button", { name: "Open settings" }).click();
+  await expect.poll(() => said).toContain("model-profiles.yaml");
+}
+
+/** The refusal lists each Model Profile on its own, and leads to the settings view. */
+async function expectRefusal(page: Page) {
+  const refusal = page.getByRole("alert").filter({ hasText: "can't be used" });
+  await expect(refusal.getByRole("listitem")).toHaveText(unusableModelProfiles.json.problems);
+  await openSettings(page, refusal);
 }
 
 test("the app starts with the Workflows band open, a blank canvas, and Run mode off until a Workflow is open", async ({
@@ -293,6 +321,10 @@ test("a Run paused because a Step ran out of attempts has nothing to approve, an
   const actions = page.getByRole("toolbar", { name: "Run actions" });
   await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
   await expect(actions.getByRole("button", { name: "Resume" })).toBeVisible();
+
+  await page.route("**/api/runs/*/resume", (route) => route.fulfill(unusableModelProfiles));
+  await actions.getByRole("button", { name: "Resume" }).click();
+  await expectRefusal(page);
 
   await actions.getByRole("button", { name: "Cancel Run" }).click();
   await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("cancelled");
@@ -744,6 +776,8 @@ test("the Run panel follows a Run, collapses finished Steps, hides until needed,
   await first.click();
   await expect(panel.getByText("The outline.")).toBeVisible();
   await expect(panel.getByRole("img", { name: "Skill" })).toBeVisible();
+  // The open Step says which Model Profile it used.
+  await expect(panel.getByRole("listitem").filter({ hasText: "The outline." })).toContainText("Claude Code · m");
   await expect(panel.getByText("house-style")).toBeVisible();
 
   await panel.getByRole("button", { name: "Hide Run panel" }).click();
@@ -802,6 +836,7 @@ test("the start button stays visible on hover, and the Performance band shows on
   await expect(steps).toContainText("outline");
   await expect(steps).toContainText("write");
   await expect(band).not.toContainText("Approved");
+  await expect(steps.getByRole("listitem").filter({ hasText: "outline" })).toContainText("Claude Code · m");
 
   // Nothing went wrong, so there is no Problems section. What each Step ran is under the Step's own figures.
   await expect(band.getByRole("region", { name: "Problems" })).toHaveCount(0);
@@ -905,4 +940,35 @@ test("a Transition glides to its new route instead of jumping, and a Step's hand
   const paths = await sampled;
   // One jump would show at most the path before and the path after.
   expect(paths.length).toBeGreaterThan(4);
+});
+
+test("a Run refused for an unusable Model Profile lists each one and links to the settings", async ({ page }) => {
+  await page.goto("/");
+  await openWorkflow(page, "Approved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.route("**/api/runs", (route) =>
+    route.request().method() === "POST" ? route.fulfill(unusableModelProfiles) : route.fallback(),
+  );
+  await startRun(page, "Approved");
+  await expectRefusal(page);
+});
+
+test("a Workflow whose Model Profile can't be used here says why and links to the settings", async ({ page }) => {
+  writeFileSync(
+    join(workspaceDir(), ".telemachus/workflows/signed-out.yaml"),
+    "name: Signed out\nsteps:\n  - { id: only, instruction: Work., model: { provider: copilot, name: m } }\n",
+  );
+  await page.goto("/");
+  await openWorkflow(page, "Approved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Workflows", exact: true }).click();
+  await page
+    .getByRole("region", { name: "Workflows panel" })
+    .getByRole("button", { name: /^Signed out/ })
+    .click();
+
+  const popup = page.getByRole("complementary", { name: "Workflow problems" });
+  await popup.getByRole("button", { name: /^1 problem:/ }).click();
+  await expect(popup).toContainText(/Model Profile "Copilot · m", which can't be used: Copilot is not signed in/);
+  await openSettings(page, popup);
 });

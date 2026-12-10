@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState, type ReactNode } from "react";
-import type { QuestionOutcome, RunPause } from "../engine/index.js";
+import type { QuestionOutcome, RunPause, RunRecord } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
-import { readableOutput } from "./format.js";
+import { modelLabel, readableOutput } from "./format.js";
 import { runFeed, type CallType, type FeedItem, type FeedSection } from "./run-feed.js";
 import type { RunModel } from "./run-model.js";
 import { SidePanel, useFollow } from "./side-panel.js";
@@ -135,10 +135,13 @@ export function RunPanel({
   picked,
   actions,
   workflow,
+  models,
   children,
 }: {
   model: RunModel;
   workflow?: Workflow | null;
+  /** What each Step ran on, from the Run's record. Absent for Runs recorded before Model Profiles. */
+  models?: RunRecord["models"];
   /** The latest click on a Step of the graph: its latest section is opened and scrolled to. */
   picked: { step: string } | null;
   actions: RunActions;
@@ -196,6 +199,7 @@ export function RunPanel({
               </button>
               {isOpen(s) && (
                 <div className="feed-body">
+                  {models?.[s.step] && <p className="feed-model">{modelLabel(models[s.step]!)}</p>}
                   {s.continues && <p className="feed-continues">Continues the context of Step {s.continues}</p>}
                   {s.items.map((item, i) => (
                     <Item key={i} item={item} />

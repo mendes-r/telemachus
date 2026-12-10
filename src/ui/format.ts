@@ -1,4 +1,5 @@
 import type { Measure } from "../engine/index.js";
+import { PROVIDER_LABELS, type ResolvedModel } from "../engine/model-profile.js";
 
 /**
  * An Output as a person reads it. A Step with declared fields hands on JSON, shown as each field's name and value, with
@@ -57,3 +58,9 @@ export const compact = (n: number) => COMPACT.format(n < 1000 ? Math.round(n) : 
 const WHEN = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 /** When a Run started, as short as a list needs. */
 export const when = (iso: string) => WHEN.format(new Date(iso));
+
+/** What a Step ran on: "fast — Copilot · gpt-5-mini". A name made from the Provider and model is not said twice. */
+export function modelLabel({ profile, provider, model }: ResolvedModel): string {
+  const resolved = `${PROVIDER_LABELS[provider]} · ${model}`;
+  return profile === resolved ? resolved : `${profile} — ${resolved}`;
+}
