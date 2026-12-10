@@ -10,7 +10,7 @@ Every Step, and the Guide, has its own Provider and model dropdowns. Copilot wit
 
 - **Model Profiles**, in `.telemachus/model-profiles.yaml` (committed): each has `name`, `provider`, `model`. Only those three for now. The model may be free-typed ("Other…") for Providers without a model list. Names are unique within the Workspace, compared without regard to case, and may contain spaces. One is marked the Workspace default.
 - A Step stores `model: <name>`. The Step and Guide dropdowns list Model Profiles only, shown as "fast — Copilot · gpt-5-mini", ending with "＋ New Model Profile…", which opens the settings view.
-- **Connections**, in `~/.telemachus/settings.json` (this machine, all Workspaces): each Provider's non-secret connection values: Copilot `GH_HOST`, `OLLAMA_BASE_URL`, `AZURE_OPENAI_INSTANCE_NAME`, `AZURE_OPENAI_API_VERSION`. Keys and tokens are never stored there. The view shows whether each was found, and where.
+- **Connections**, in `~/.telemachus/settings.json` (this machine, all Workspaces): each Provider's non-secret connection values: Copilot `GH_HOST`, `OLLAMA_BASE_URL`, `AZURE_OPENAI_API_INSTANCE_NAME`, `AZURE_OPENAI_API_VERSION`. Keys and tokens are never stored there. The view shows whether each was found, and where.
 - **One merged environment** for every Provider, Subscription ones included: the shell, then Connections, then the Workspace `.env`.
 - **Settings view**: a gear icon in the top bar, in both modes. Two labelled sections: *Model Profiles (this Workspace, committed)* and *Connections (this machine only)*.
 - **Guide**: keeps its choice per browser (`telemachus.guide.model` in localStorage), now a Model Profile name. Unusable Model Profiles can't be picked. The default is the first usable one.
