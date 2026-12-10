@@ -3,6 +3,7 @@ import { ActionBar, ActionCircle } from "./action-bar.js";
 import { Dock } from "./dock.js";
 import { withLayout, WorkflowCanvas } from "./editor/canvas.js";
 import { approvalsLabel } from "./mode-toggle.js";
+import { failureOf, OpenSettingsButton, UnusableModelProfiles, type Failure } from "./model-profile-refusal.js";
 import { PerformanceScreen } from "./performance.js";
 import { ProblemsPopup } from "./problems-popup.js";
 import { RunView } from "./run-view.js";
@@ -18,16 +19,16 @@ import { useLoadedRuns, useLoadedWorkflows } from "./use-live-data.js";
  * The green triangle beside the Workflow's name. It starts the Run at once, or first asks, under the name, for the Run
  * Inputs the Workflow declares.
  */
-function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) => void) {
+function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) => void, onOpenSettings: () => void) {
   const decls = entry?.workflow?.inputs ?? [];
   const [asking, setAsking] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string | boolean>>({});
   // Why the last start failed, and of which Workflow: another one doesn't show it.
-  const [failure, setFailure] = useState<{ id: string; message: string } | null>(null);
+  const [failure, setFailure] = useState<(Failure & { id: string }) | null>(null);
   // A start takes a moment, and a second press would start a second Run.
   const [starting, setStarting] = useState(false);
   const open = !!entry && asking === entry.id;
-  const error = failure && failure.id === entry?.id ? failure.message : null;
+  const error = failure && failure.id === entry?.id ? failure : null;
 
   async function start() {
     if (starting) return;
@@ -44,7 +45,7 @@ function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) =
       setFailure(null);
       onStarted(id);
     } catch (e) {
-      setFailure({ id: entry!.id, message: errorMessage(e) });
+      setFailure({ id: entry!.id, ...failureOf(e) });
     }
     setStarting(false);
   }
@@ -95,7 +96,11 @@ function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) =
           </button>
         </form>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error?.unusable ? (
+        <UnusableModelProfiles problems={error.unusable} onOpenSettings={onOpenSettings} />
+      ) : (
+        error && <p role="alert">{error.message}</p>
+      )}
     </div>
   );
   return { press, form, starting };
@@ -213,8 +218,11 @@ export function RunMode({
   approvals,
   openWorkflowId = null,
   openLayout,
+  onOpenSettings,
 }: {
   approvals: PendingApproval[];
+  /** Opens the settings view, where Model Profiles and Connections are fixed. */
+  onOpenSettings: () => void;
   /** The Workflow open in Builder mode, already selected here. */
   openWorkflowId?: string | null;
   /** Where Builder mode has its Steps, saved or not. Positions have no effect on Runs. */
@@ -231,10 +239,17 @@ export function RunMode({
   const entry = workflows.find((w) => w.id === selected);
   const shown = entry?.workflow && withLayout(entry.workflow, entry.id === openWorkflowId ? openLayout : undefined);
 
-  const start = useStartRun(entry?.valid ? entry : undefined, (id) => {
-    open(id);
-    setBand(null);
-  });
+  const start = useStartRun(
+    entry?.valid ? entry : undefined,
+    (id) => {
+      open(id);
+      setBand(null);
+    },
+    onOpenSettings,
+  );
+  const modelProfileProblem = entry?.issues?.some(
+    (i) => i.rule === "unusable-model-profile" || i.rule === "unknown-model-profile",
+  );
 
   const workflowsPanel = (
     <div className="workflow-list">
@@ -315,7 +330,13 @@ export function RunMode({
       />
       <div className="dock-content">
         {opened ? (
-          <RunView key={opened.nth} runId={opened.id} openWorkflowId={openWorkflowId} openLayout={openLayout} />
+          <RunView
+            key={opened.nth}
+            runId={opened.id}
+            openWorkflowId={openWorkflowId}
+            openLayout={openLayout}
+            onOpenSettings={onOpenSettings}
+          />
         ) : (
           <section aria-label="Run view">
             <SettingsButton />
@@ -330,6 +351,7 @@ export function RunMode({
                     ? "this Workflow can't run until they are fixed in Builder mode"
                     : "this file can't be shown or run"
                 }
+                action={modelProfileProblem && <OpenSettingsButton onClick={onOpenSettings} />}
               />
             )}
             <ActionBar label="Run actions" title={shown?.name}>

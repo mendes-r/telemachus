@@ -2235,3 +2235,19 @@ button.primary:disabled:hover {
 .settings-refusal {
   margin: 0.5rem 0;
 }
+
+/* What a Step ran on, in the Run panel and in Performance. */
+.feed-model,
+.perf-model {
+  color: var(--text-secondary);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+.perf-model {
+  display: block;
+}
+.unusable-profiles ul {
+  margin: 0.5rem 0;
+  padding-left: 1.25rem;
+  overflow-wrap: anywhere;
+}

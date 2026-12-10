@@ -8,6 +8,7 @@ import { runBlocker } from "./editor/workflow-document.js";
 import { useGuide } from "./guide/use-guide.js";
 import { ModeToggle, type Mode } from "./mode-toggle.js";
 import { RunMode } from "./run-mode.js";
+import { openSettings } from "./settings/open-settings.js";
 import { SettingsView } from "./settings/settings-view.js";
 import { useApprovals } from "./use-live-data.js";
 
@@ -27,7 +28,12 @@ function App() {
         {mode === "builder" ? (
           <WorkflowEditor doc={doc} guide={guide} />
         ) : (
-          <RunMode approvals={approvals} openWorkflowId={doc.id} openLayout={doc.draft?.layout} />
+          <RunMode
+            approvals={approvals}
+            openWorkflowId={doc.id}
+            openLayout={doc.draft?.layout}
+            onOpenSettings={() => openSettings()}
+          />
         )}
       </main>
       <ModeToggle

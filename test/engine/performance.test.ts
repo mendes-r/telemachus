@@ -102,6 +102,35 @@ it("compares Workflow Versions of a Workflow with mean figures, leaving Draft Ru
   expect(b.mean).toMatchObject({ inputTokens: 100, outputTokens: 20 });
 });
 
+it("keeps Runs of one Version apart when their Model Profile stood for different models", async () => {
+  const profiles = (model: string) => `profiles:\n  - { name: fast, provider: anthropic, model: ${model} }\n`;
+  const repoint = (model: string) => {
+    writeFileSync(join(ws.dir, ".telemachus/model-profiles.yaml"), profiles(model));
+    git("add", "-A");
+    git("commit", "-m", model);
+  };
+  ws = createFixtureWorkspace({
+    [FILE]: "name: Summarise\nsteps:\n  - { id: write, instruction: Write., model: fast }\n",
+    ".telemachus/model-profiles.yaml": profiles("writer"),
+  });
+  const engine = await engineWith([reply("a", 100, 10), reply("a", 300, 10), reply("a", 7000, 10)]);
+  const run = async () => (await engine.startRun("summarise", {})).done;
+  const first = await run();
+  await run();
+  repoint("bigger");
+  const third = await run();
+  expect(third.workflowVersion).toBe(first.workflowVersion);
+
+  const [wf] = (await engine.performance()).workflows;
+  expect(wf.versions.map((v) => [v.version, v.models?.write.model, v.runCount, v.mean.inputTokens])).toEqual([
+    [first.workflowVersion, "bigger", 1, 7000],
+    [first.workflowVersion, "writer", 2, 200],
+  ]);
+  expect((await engine.performance()).runs[0].models).toEqual({
+    write: { profile: "fast", provider: "anthropic", model: "bigger" },
+  });
+});
+
 it("shows how often each approval Guard was rejected", async () => {
   ws = createFixtureWorkspace({
     ".telemachus/workflows/pub.yaml": `
