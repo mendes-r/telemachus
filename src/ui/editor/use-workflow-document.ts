@@ -4,7 +4,7 @@ import type { Workflow } from "../../engine/workflow-schema.js";
 import type { WorkflowEntry } from "../../engine/workflows.js";
 import { api, errorMessage } from "../api.js";
 import { live, useInventory, useWorkflows } from "../use-live-data.js";
-import { addStep } from "./form-state.js";
+import { addStepWithDefault } from "./new-step.js";
 import { closedDocument, documentStatus, problemCheck, reduceDocument, type Checked } from "./workflow-document.js";
 
 const byId = (a: WorkflowEntry, b: WorkflowEntry) => a.id.localeCompare(b.id);
@@ -25,6 +25,9 @@ export function useWorkflowDocument() {
   const [saves, setSaves] = useState(0);
   // A Workflow's problems also depend on the Inventory (a skill that is gone, a tool that is not available).
   const inventory = useInventory();
+
+  // So does whether its Model Profiles exist and can be used.
+  useEffect(() => live.modelProfiles.subscribe(() => setSaves((n) => n + 1)), []);
 
   // The list changes on disk, hand edits included: the open Workflow may need reloading, or flagging if it has edits.
   useEffect(
@@ -125,7 +128,12 @@ export function useWorkflowDocument() {
     },
     reload: () => entry && dispatch({ type: "opened", entry }),
     edit: (draft: Workflow) => dispatch({ type: "edited", draft }),
-    addStep: () => state.draft && dispatch({ type: "edited", draft: addStep(state.draft) }),
+    addStep: () => {
+      const next = state.draft && addStepWithDefault(state.draft);
+      if (next) dispatch({ type: "edited", draft: next });
+    },
+    /** Takes a Model Profile's new name into the draft. */
+    renameModelProfile: (from: string, to: string) => dispatch({ type: "profileRenamed", from, to }),
     create,
     save,
     remove,

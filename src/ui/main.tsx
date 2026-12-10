@@ -1,12 +1,14 @@
 import "./styles.css";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { ProvidersProvider } from "./editor/providers.js";
 import { useWorkflowDocument } from "./editor/use-workflow-document.js";
 import { WorkflowEditor } from "./editor/WorkflowEditor.js";
 import { runBlocker } from "./editor/workflow-document.js";
 import { useGuide } from "./guide/use-guide.js";
 import { ModeToggle, type Mode } from "./mode-toggle.js";
 import { RunMode } from "./run-mode.js";
+import { SettingsView } from "./settings/settings-view.js";
 import { useApprovals } from "./use-live-data.js";
 
 function App() {
@@ -20,7 +22,7 @@ function App() {
     document.documentElement.dataset.mode = mode;
   }, [mode]);
   return (
-    <>
+    <ProvidersProvider>
       <main className="app-content docked">
         {mode === "builder" ? (
           <WorkflowEditor doc={doc} guide={guide} />
@@ -39,7 +41,13 @@ function App() {
           savedValid: doc.entry?.valid,
         })}
       />
-    </>
+      <SettingsView
+        onRename={(from, to) => {
+          doc.renameModelProfile(from, to);
+          guide.renameModelProfile(from, to);
+        }}
+      />
+    </ProvidersProvider>
   );
 }
 

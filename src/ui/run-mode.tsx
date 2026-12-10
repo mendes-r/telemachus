@@ -6,6 +6,7 @@ import { approvalsLabel } from "./mode-toggle.js";
 import { PerformanceScreen } from "./performance.js";
 import { ProblemsPopup } from "./problems-popup.js";
 import { RunView } from "./run-view.js";
+import { SettingsButton } from "./settings/settings-button.js";
 import type { PendingApproval, RunRecord, WorkflowEntry } from "../engine/index.js";
 import { isFinished } from "../engine/run-state.js";
 import type { Workflow } from "../engine/workflow-schema.js";
@@ -317,6 +318,7 @@ export function RunMode({
           <RunView key={opened.nth} runId={opened.id} openWorkflowId={openWorkflowId} openLayout={openLayout} />
         ) : (
           <section aria-label="Run view">
+            <SettingsButton />
             {entry && shown && <WorkflowCanvas key={entry.id} workflow={shown} readOnly />}
             {entry && !entry.valid && (
               <ProblemsPopup

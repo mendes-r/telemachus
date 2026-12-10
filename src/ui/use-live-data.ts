@@ -11,6 +11,8 @@ const NONE: never[] = [];
 
 /** The Workspace's Model Profiles. Empty until the first list arrives. */
 export const useModelProfiles = () => useStore(live.modelProfiles)?.profiles ?? NONE;
+/** The list with why the file can't be read, if it can't. Undefined until it has arrived. */
+export const useLoadedModelProfiles = () => useStore(live.modelProfiles);
 
 /** Every Workflow in the Workspace, live. Empty until the first list arrives. */
 export const useWorkflows = () => useStore(live.workflows) ?? NONE;

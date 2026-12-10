@@ -230,3 +230,42 @@ describe("opening Run mode", () => {
     expect(runBlocker({ id: "w", draft, problems: [], savedValid: true })).toBeNull();
   });
 });
+
+describe("renaming a Model Profile", () => {
+  const named = (model: string) =>
+    parseWorkflow("w", `name: W\nsteps:\n  - { id: a, instruction: Do A., model: ${model} }\n`);
+
+  it("takes the new name into the draft, and the file that was rewritten with it is no change", () => {
+    const state = run([
+      { type: "opened", entry: named("fast") },
+      { type: "profileRenamed", from: "Fast", to: "quick" },
+    ]);
+    expect(state.draft!.steps[0]!.model).toBe("quick");
+    expect(state.dirty).toBe(false);
+    expect(run([{ type: "listed", entries: [named("quick")] }], state)).toBe(state);
+  });
+
+  it("keeps unsaved edits, without calling the rewritten file a change made elsewhere", () => {
+    const entry = named("fast");
+    const state = run([
+      { type: "opened", entry },
+      { type: "edited", draft: withInstruction(draftOf(entry), "Do it twice.") },
+      { type: "profileRenamed", from: "fast", to: "quick" },
+      { type: "listed", entries: [named("quick")] },
+    ]);
+    expect(state.draft!.steps[0]).toMatchObject({ model: "quick", instruction: "Do it twice." });
+    expect(state).toMatchObject({ dirty: true, fileChanged: false });
+  });
+
+  it("forgets a change seen while the files were only half rewritten", () => {
+    const entry = named("fast");
+    const state = run([
+      { type: "opened", entry },
+      { type: "edited", draft: withInstruction(draftOf(entry), "Do it twice.") },
+      { type: "profileRenamed", from: "fast", to: "quick" },
+      { type: "listed", entries: [named("fast")] },
+      { type: "listed", entries: [named("quick")] },
+    ]);
+    expect(state).toMatchObject({ dirty: true, fileChanged: false });
+  });
+});
