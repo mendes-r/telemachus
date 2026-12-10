@@ -16,8 +16,8 @@ import { problemText } from "./validation.js";
 const filled = z.string().refine((s) => s.trim() !== "");
 const MessageSchema = z.object({ role: z.enum(["designer", "guide"]), text: filled });
 const QuestionSchema = z.object({
-  /** The Model Profile to answer through, by name; or a Provider and model. */
-  model: z.union([filled, z.object({ provider: filled, name: filled })]),
+  /** The Model Profile to answer through, by name. */
+  model: filled,
   /** The conversation so far, oldest first, ending with what the Designer asks now. */
   messages: z
     .array(MessageSchema)
@@ -95,15 +95,12 @@ export async function askGuide(
 ): Promise<GuideAnswer> {
   const parsed = QuestionSchema.safeParse(asked);
   if (!parsed.success)
-    throw new EngineError("invalid-question", "Pick a Provider and model for the Guide, and ask it something.");
+    throw new EngineError("invalid-question", "Pick a Model Profile for the Guide, and ask it something.");
   const question = parsed.data;
-  let model: { provider: string; name: string };
-  if (typeof question.model === "string") {
-    const found = resolveModel(await profiles(), question.model);
-    if (!found) throw new EngineError("unknown-model-profile", `No Model Profile "${question.model}"`);
-    model = { provider: found.provider, name: found.model };
-  } else model = question.model;
-  const { provider, name } = model;
+  const found = resolveModel(await profiles(), question.model);
+  if (!found) throw new EngineError("unknown-model-profile", `No Model Profile "${question.model}"`);
+  const { provider, model } = found;
+  const spec = { provider, model };
   const problem = await problemWith(catalog, provider);
   if (problem) throw new EngineError("provider-unusable", problem);
 
@@ -115,8 +112,8 @@ export async function askGuide(
   try {
     run = await runTurns({
       // Nothing of a conversation with the Guide is traced, whatever the shell asks of LangChain.
-      host: catalog.adapterFor({ provider, model: name }, { langSmith: false }),
-      model,
+      host: catalog.adapterFor(spec, { langSmith: false }),
+      model: spec,
       systemPrompt: systemPrompt(knowHow, context),
       opening: [transcript(question.messages)],
       // None, so there is nothing it can do but answer.

@@ -19,7 +19,7 @@ import { useLoadedRuns, useLoadedWorkflows } from "./use-live-data.js";
  * The green triangle beside the Workflow's name. It starts the Run at once, or first asks, under the name, for the Run
  * Inputs the Workflow declares.
  */
-function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) => void, onOpenSettings: () => void) {
+function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) => void) {
   const decls = entry?.workflow?.inputs ?? [];
   const [asking, setAsking] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string | boolean>>({});
@@ -97,7 +97,7 @@ function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) =
         </form>
       )}
       {error?.unusable ? (
-        <UnusableModelProfiles problems={error.unusable} onOpenSettings={onOpenSettings} />
+        <UnusableModelProfiles problems={error.unusable} />
       ) : (
         error && <p role="alert">{error.message}</p>
       )}
@@ -218,11 +218,8 @@ export function RunMode({
   approvals,
   openWorkflowId = null,
   openLayout,
-  onOpenSettings,
 }: {
   approvals: PendingApproval[];
-  /** Opens the settings view, where Model Profiles and Connections are fixed. */
-  onOpenSettings: () => void;
   /** The Workflow open in Builder mode, already selected here. */
   openWorkflowId?: string | null;
   /** Where Builder mode has its Steps, saved or not. Positions have no effect on Runs. */
@@ -239,14 +236,10 @@ export function RunMode({
   const entry = workflows.find((w) => w.id === selected);
   const shown = entry?.workflow && withLayout(entry.workflow, entry.id === openWorkflowId ? openLayout : undefined);
 
-  const start = useStartRun(
-    entry?.valid ? entry : undefined,
-    (id) => {
-      open(id);
-      setBand(null);
-    },
-    onOpenSettings,
-  );
+  const start = useStartRun(entry?.valid ? entry : undefined, (id) => {
+    open(id);
+    setBand(null);
+  });
   const modelProfileProblem = entry?.issues?.some(
     (i) => i.rule === "unusable-model-profile" || i.rule === "unknown-model-profile",
   );
@@ -330,13 +323,7 @@ export function RunMode({
       />
       <div className="dock-content">
         {opened ? (
-          <RunView
-            key={opened.nth}
-            runId={opened.id}
-            openWorkflowId={openWorkflowId}
-            openLayout={openLayout}
-            onOpenSettings={onOpenSettings}
-          />
+          <RunView key={opened.nth} runId={opened.id} openWorkflowId={openWorkflowId} openLayout={openLayout} />
         ) : (
           <section aria-label="Run view">
             <SettingsButton />
@@ -351,7 +338,7 @@ export function RunMode({
                     ? "this Workflow can't run until they are fixed in Builder mode"
                     : "this file can't be shown or run"
                 }
-                action={modelProfileProblem && <OpenSettingsButton onClick={onOpenSettings} />}
+                action={modelProfileProblem && <OpenSettingsButton />}
               />
             )}
             <ActionBar label="Run actions" title={shown?.name}>

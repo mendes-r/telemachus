@@ -5,6 +5,7 @@ import { openEngine, type Engine, type EngineOptions, type GuideQuestion } from 
 import { fakeClaudeQuery } from "../support/fake-claude-query.js";
 import { fakeCopilot, reply } from "../support/fake-copilot.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
+import { GUIDE_PROFILES } from "../support/guide-profiles.js";
 import { StreamingChatModel, untilAborted } from "../support/streaming-chat-model.js";
 
 let ws: FixtureWorkspace;
@@ -15,7 +16,7 @@ afterEach(async () => {
 });
 
 async function open(options: Partial<EngineOptions> = {}) {
-  ws = createFixtureWorkspace();
+  ws = createFixtureWorkspace(GUIDE_PROFILES);
   engine = await openEngine({
     workspaceDir: ws.dir,
     env: { ANTHROPIC_API_KEY: "k" },
@@ -27,7 +28,7 @@ async function open(options: Partial<EngineOptions> = {}) {
 }
 
 const ask = (provider = "anthropic"): GuideQuestion => ({
-  model: { provider, name: "m" },
+  model: provider,
   messages: [{ role: "designer", text: "How do I save?" }],
 });
 

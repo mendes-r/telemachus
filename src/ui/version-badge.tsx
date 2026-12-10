@@ -1,18 +1,18 @@
 import type { RunRecord } from "../engine/index.js";
 
+type Run = Pick<RunRecord, "draft" | "draftReason" | "draftSkill" | "draftModelProfile" | "workflowVersion">;
+
+/** What had uncommitted changes, by the reason the Run is a Draft. Records from before reasons were kept have none. */
+const UNCOMMITTED: Record<NonNullable<Run["draftReason"]>, (run: Run) => string> = {
+  workflow: () => "The Workflow file",
+  skill: (run) => `The skill "${run.draftSkill}"`,
+  "model-profile": (run) => `The Model Profile "${run.draftModelProfile}"`,
+};
+
 /** Draft Runs used an uncommitted Workflow file, skill or Model Profile and have no Workflow Version. */
-export function VersionBadge({
-  run,
-}: {
-  run: Pick<RunRecord, "draft" | "draftReason" | "draftSkill" | "draftModelProfile" | "workflowVersion">;
-}) {
+export function VersionBadge({ run }: { run: Run }) {
   if (run.draft) {
-    const title =
-      run.draftReason === "skill"
-        ? `The skill "${run.draftSkill}" had uncommitted changes`
-        : run.draftReason === "model-profile"
-          ? `The Model Profile "${run.draftModelProfile}" had uncommitted changes`
-          : "The Workflow file had uncommitted changes";
+    const title = `${UNCOMMITTED[run.draftReason ?? "workflow"](run)} had uncommitted changes`;
     return <strong title={title}>Draft Run</strong>;
   }
   if (run.workflowVersion)

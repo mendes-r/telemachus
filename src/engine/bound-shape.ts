@@ -1,3 +1,4 @@
+import type { ModelSpec } from "./providers.js";
 import type { TransitionRef } from "./workflow-schema.js";
 
 /**
@@ -26,7 +27,5 @@ export function connectedPieces(transitions: TransitionRef[], ids: string[]): st
  * Whether a Step moving to `next` from `previous` within a Context Bound changes model, so the Provider's session
  * can't be continued and the whole context is read again. Builder mode warns on it and the engine replays on it.
  */
-export const modelChanged = (
-  previous: { provider: string; model: string },
-  next: { provider: string; model: string },
-): boolean => previous.provider !== next.provider || previous.model !== next.model;
+export const modelChanged = (previous: ModelSpec, next: ModelSpec): boolean =>
+  previous.provider !== next.provider || previous.model !== next.model;

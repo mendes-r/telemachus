@@ -95,9 +95,9 @@ export function StepContext({
 
 /** The selected Context Bound: its optional name, its Steps, and deleting it. */
 export function BoundPanel({ workflow, boundId, onChange }: Props & { boundId: string }) {
+  const profiles = useModelProfiles();
   const bound = workflow.contextBounds?.find((b) => b.id === boundId);
   if (!bound) return null;
-  const profiles = useModelProfiles();
   const joinable = joinableSteps(workflow, boundId, profiles);
   return (
     <fieldset aria-label="Context Bound settings" className="panel-subject">

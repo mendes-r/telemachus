@@ -232,11 +232,18 @@ describe("a Workflow with Provider and model written on its Steps", () => {
     expect((await only(e)).workflow!.steps.map((s) => s.model)).toEqual(["fast", "Deep thinker", "fast"]);
   });
 
-  it("is left alone by a save that changes nothing", async () => {
+  it("is written with names, and the Model Profiles they need, when the Designer saves it unedited", async () => {
     const e = await start({ [FLOW]: INLINE });
     await e.saveWorkflow("flow", (await only(e)).workflow);
-    expect(read(FLOW)).toBe(INLINE);
-    expect(existsSync(join(ws.dir, PROFILES))).toBe(false);
+    expect(read(FLOW)).toContain("model: Anthropic · small");
+    expect(read(FLOW)).not.toContain("provider");
+    expect((await e.modelProfiles()).profiles.map((p) => p.saved)).toEqual([true, true]);
+  });
+
+  it("is then left alone by a save that changes nothing", async () => {
+    const e = await start({ [PROFILES]: profiles(), [FLOW]: `# kept\n${NAMED}` });
+    await e.saveWorkflow("flow", (await only(e)).workflow);
+    expect(read(FLOW)).toBe(`# kept\n${NAMED}`);
   });
 
   it("writes names, and the Model Profiles they need, when the Designer saves a change", async () => {
@@ -312,14 +319,50 @@ transitions:
     expect((await e.workflows()).every((w) => w.valid)).toBe(true);
   });
 
-  it("saves a Model Profile made from inline models under its new name, with the Steps naming it", async () => {
+  it("writes nothing for one made from inline models until the Designer saves", async () => {
     const e = await start({ [FLOW]: INLINE });
     await e.updateModelProfile("Anthropic · small", { name: "fast" });
+    expect(read(FLOW)).toBe(INLINE);
+    expect(existsSync(join(ws.dir, PROFILES))).toBe(false);
     expect((await only(e)).workflow!.steps.map((s) => s.model)).toEqual(["fast", "OpenAI · big", "fast"]);
-    expect(read(FLOW)).toContain("# kept as written");
+    expect((await e.modelProfiles()).profiles).toMatchObject([
+      { name: "fast", provider: "anthropic", model: "small", saved: false },
+      { name: "OpenAI · big", saved: false },
+    ]);
+
+    expect((await e.saveWorkflow("flow", (await only(e)).workflow)).valid).toBe(true);
+    expect(read(FLOW)).toContain("model: fast");
     expect((await e.modelProfiles()).profiles).toMatchObject([
       { name: "fast", saved: true },
-      { name: "OpenAI · big", saved: false },
+      { name: "OpenAI · big", saved: true },
+    ]);
+  });
+
+  it("keeps the new name through a second rename before saving", async () => {
+    const e = await start({ [FLOW]: INLINE });
+    await e.updateModelProfile("Anthropic · small", { name: "fast" });
+    await e.updateModelProfile("fast", { name: "quick" });
+    expect((await only(e)).workflow!.steps.map((s) => s.model)).toEqual(["quick", "OpenAI · big", "quick"]);
+    expect(existsSync(join(ws.dir, PROFILES))).toBe(false);
+  });
+
+  it("points one made from inline models elsewhere on save, in every Workflow that has those models", async () => {
+    const other = ".telemachus/workflows/other.yaml";
+    const e = await start({ [FLOW]: INLINE, [other]: INLINE });
+    await e.updateModelProfile("Anthropic · small", { name: "fast", model: "newer" });
+    expect(read(other)).toBe(INLINE);
+    expect(existsSync(join(ws.dir, PROFILES))).toBe(false);
+    // The files are committed, but a Run would not use what they say.
+    const record = await (await e.startRun("flow", {})).done;
+    expect(record).toMatchObject({ draft: true, draftReason: "model-profile", draftModelProfile: "fast" });
+    expect(record.models!.a).toEqual({ profile: "fast", provider: "anthropic", model: "newer" });
+
+    const flow = (await e.workflows()).find((w) => w.id === "flow")!;
+    await e.saveWorkflow("flow", flow.workflow);
+    expect(read(PROFILES)).toContain("model: newer");
+    expect((await e.workflows()).map((w) => w.workflow!.steps.map((s) => s.model))).toEqual([
+      ["fast", "OpenAI · big", "fast"],
+      ["fast", "OpenAI · big", "fast"],
     ]);
   });
 
@@ -372,6 +415,19 @@ describe("a Run is a Draft when a Model Profile it uses has an uncommitted chang
     const e = await start({ [FLOW]: NAMED });
     write(PROFILES, profiles());
     expect(await run(e)).toMatchObject({ draft: true, draftReason: "model-profile" });
+  });
+
+  it("is not a Draft when committed in a Workspace that is a folder of the repository", async () => {
+    ws = createFixtureWorkspace({ [`sub/${PROFILES}`]: profiles(), [`sub/${FLOW}`]: NAMED });
+    engine = await openEngine({
+      workspaceDir: join(ws.dir, "sub"),
+      env: { ANTHROPIC_API_KEY: "k" },
+      chatModelFactory: () => new ScriptedChatModel([new AIMessage("done")]),
+    });
+    const record = await run(engine);
+    expect(record).toMatchObject({ draft: false });
+    // The Workflow the Run used is read back from that commit too.
+    expect((await engine.runWorkflow(record.id))!.workflow).toMatchObject({ name: "Flow" });
   });
 
   it("is not a Draft when only a Model Profile it does not use, or the default, changed", async () => {
@@ -461,5 +517,41 @@ contextBounds:
     expect((await only(e)).problems).toEqual([
       'Context Bound "shared" mixes Providers (anthropic, openai): every Step in a bound must use the same Provider',
     ]);
+  });
+});
+
+describe("a Workflow file that can't be parsed", () => {
+  const CONFLICTED = `name: Other
+<<<<<<< HEAD
+steps:
+  - { id: x, instruction: X., model: fast }
+=======
+steps: []
+>>>>>>> theirs
+`;
+  const files = { [PROFILES]: profiles(), [FLOW]: NAMED, ".telemachus/workflows/other.yaml": CONFLICTED };
+  const refused = {
+    code: "workflow-unreadable",
+    message: expect.stringContaining(".telemachus/workflows/other.yaml"),
+  };
+
+  it("keeps any Model Profile from being deleted, since it may use it", async () => {
+    const e = await start(files);
+    await expect(e.deleteModelProfile("Deep thinker")).rejects.toMatchObject(refused);
+    expect(read(PROFILES)).toBe(profiles());
+  });
+
+  it("keeps a Model Profile from being renamed or pointed elsewhere, writing nothing", async () => {
+    const e = await start(files);
+    await expect(e.updateModelProfile("fast", { name: "quick" })).rejects.toMatchObject(refused);
+    await expect(e.updateModelProfile("fast", { model: "newer" })).rejects.toMatchObject(refused);
+    expect(read(PROFILES)).toBe(profiles());
+    expect(read(FLOW)).toBe(NAMED);
+  });
+
+  it("does not keep another one from being made the default", async () => {
+    const e = await start(files);
+    await e.updateModelProfile("Deep thinker", { default: true });
+    expect(read(PROFILES)).toContain("default: Deep thinker");
   });
 });

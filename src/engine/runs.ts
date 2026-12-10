@@ -18,7 +18,16 @@ import type { RunWorktree, WorkspaceGit } from "./workspace-git.js";
 import type { SkillResource } from "./resources.js";
 import { ANSWERING_BY_DEFAULT, type RunInputDecl, type Workflow } from "./workflow-schema.js";
 import type { WorkflowEntry } from "./workflows.js";
-import { findModelProfile, resolveModel, sameName, type ModelProfile, type ResolvedModel } from "./model-profile.js";
+import {
+  findModelProfile,
+  inlineModel,
+  profileNamedBy,
+  resolveModel,
+  sameName,
+  samePair,
+  type ModelProfile,
+  type ResolvedModel,
+} from "./model-profile.js";
 import { MODEL_PROFILES_FILE, parseModelProfiles, stepsOf, type WorkspaceProfiles } from "./model-profiles-file.js";
 import { problemText } from "./validation.js";
 
@@ -205,6 +214,7 @@ export type EngineErrorCode =
   | "model-profile-exists"
   | "model-profile-in-use"
   | "model-profiles-unreadable"
+  | "workflow-unreadable"
   | "model-profile-unusable"
   | "unknown-run"
   | "run-active"
@@ -472,18 +482,19 @@ export class Runs {
   }
 
   /**
-   * The name of the first Model Profile a Step of the Workflow file names whose Provider or model differs from what is
+   * The name of the first Model Profile a Step of the Workflow file uses whose Provider or model differs from what is
    * committed, since a Run reads them from the working copy. A model written inline is committed with the file itself,
-   * and which Model Profile is the default changes nothing about a Run.
+   * so it differs only once a change not saved yet points it elsewhere. Which Model Profile is the default changes
+   * nothing about a Run.
    */
   private async firstUncommittedModelProfile(file: string, current: WorkspaceProfiles): Promise<string | undefined> {
     const source = current.workflows.find((w) => w.file === file)?.source ?? "";
-    const names = stepsOf(source).steps.flatMap((s) => (typeof s.model === "string" ? [s.model] : []));
     const committed = parseModelProfiles((await this.deps.git.fileAt("HEAD", MODEL_PROFILES_FILE)) ?? "").profiles;
-    for (const name of names) {
-      const now = findModelProfile(current.profiles, name);
-      const then = findModelProfile(committed, name);
-      if (now && (!then || then.provider !== now.provider || then.model !== now.model)) return now.name;
+    for (const { model } of stepsOf(source).steps) {
+      const now = profileNamedBy(current.profiles, model);
+      if (!now) continue;
+      const then = inlineModel(model) ?? findModelProfile(committed, now.name);
+      if (!then || !samePair(then, now)) return now.name;
     }
     return undefined;
   }

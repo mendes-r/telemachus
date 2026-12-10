@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, expect, it, vi } from "vitest";
 import { createChatModel, openEngine, type Engine } from "../../src/engine/index.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
+import { GUIDE_PROFILES } from "../support/guide-profiles.js";
 
 let ws: FixtureWorkspace;
 let engine: Engine;
@@ -80,12 +81,12 @@ async function openAgainst(url: string) {
   vi.stubEnv("ANTHROPIC_BASE_URL", url);
   vi.stubEnv("OPENAI_BASE_URL", url);
   const env = { ANTHROPIC_API_KEY: "k", OPENAI_API_KEY: "k", OLLAMA_BASE_URL: url };
-  ws = createFixtureWorkspace();
+  ws = createFixtureWorkspace(GUIDE_PROFILES);
   engine = await openEngine({ workspaceDir: ws.dir, env, chatModelFactory: (spec) => createChatModel(spec, env) });
 }
 
 const question = (provider: string) => ({
-  model: { provider, name: "m" },
+  model: provider,
   messages: [{ role: "designer" as const, text: "How?" }],
 });
 

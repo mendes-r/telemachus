@@ -3,7 +3,7 @@ import type { ModelProfileInfo, ModelProfiles, NewModelProfile } from "../../eng
 import { findModelProfile, sameName } from "../../engine/model-profile.js";
 import { api, ApiError, errorMessage } from "../api.js";
 import { ModelFields } from "../editor/model-fields.js";
-import { profileLabel } from "../model-profile-options.js";
+import { profileLabel, replacedProfiles } from "../model-profile-options.js";
 import { live, useLoadedModelProfiles } from "../use-live-data.js";
 import { reloadWorkflows } from "./reload.js";
 
@@ -33,9 +33,14 @@ function RefusalNote({ refusal }: { refusal: Refusal }) {
   );
 }
 
-/** Shows what a change resolved to at once, and refreshes the Workflows it may have rewritten or fixed. */
-async function applied(change: Promise<ModelProfiles>) {
+/**
+ * Shows what a change resolved to at once, and refreshes the Workflows it may have rewritten or fixed. A name the
+ * change replaced is handed to `onRename`, as a rename is.
+ */
+async function applied(change: Promise<ModelProfiles>, onRename: (from: string, to: string) => void) {
+  const before = live.modelProfiles.get()?.profiles ?? [];
   const next = await change;
+  for (const [from, to] of replacedProfiles(before, next.profiles)) onRename(from, to);
   live.modelProfiles.update(() => next);
   reloadWorkflows();
 }
@@ -107,7 +112,7 @@ function ProfileItem({
   const { name } = profile;
   const change = (promise: Promise<ModelProfiles>) => {
     setRefusal(undefined);
-    applied(promise).catch((e: unknown) => setRefusal(refusalOf(e)));
+    applied(promise, onRename).catch((e: unknown) => setRefusal(refusalOf(e)));
   };
   const save = async (next: NewModelProfile) => {
     const to = next.name.trim();
@@ -117,7 +122,7 @@ function ProfileItem({
     const renaming = to !== name && (sameName(to, name) || !findModelProfile(all, to));
     if (renaming) onRename(name, to);
     try {
-      await applied(api.modelProfiles.update(name, next));
+      await applied(api.modelProfiles.update(name, next), onRename);
     } catch (e) {
       if (renaming) onRename(to, name);
       throw e;
@@ -134,7 +139,8 @@ function ProfileItem({
       </div>
       <p className="field-note">
         {steps === 0 ? "No Step uses it." : `Used by ${steps} Step${steps === 1 ? "" : "s"}.`}
-        {!profile.saved && " Made from a Workflow file: it is written when you save that Workflow, or change it here."}
+        {!profile.saved &&
+          " Made from a Workflow file: it is written, with any change you make here, when you save that Workflow."}
       </p>
       {profile.usable ? (
         <p className="settings-state" data-usable="true">
@@ -194,7 +200,8 @@ export function ModelProfilesSection({
       <h3>Model Profiles (this Workspace, committed)</h3>
       <p className="field-note">
         A name for one model of one Provider, which Steps and the Guide pick. Changes here are written at once to{" "}
-        <code>.telemachus/model-profiles.yaml</code>: commit it with your Workflows. New Steps get the default.
+        <code>.telemachus/model-profiles.yaml</code> (except to one marked Not saved yet): commit it with your
+        Workflows. New Steps get the default.
       </p>
       {loaded?.problem && <p role="alert">{loaded.problem}</p>}
       {!loaded && <p role="status">Loading Model Profiles…</p>}
@@ -209,7 +216,7 @@ export function ModelProfilesSection({
           initial={{ name: "", provider: "", model: "" }}
           submit="Add Model Profile"
           onSubmit={async (profile) => {
-            await applied(api.modelProfiles.add(profile));
+            await applied(api.modelProfiles.add(profile), onRename);
             setAdding(false);
           }}
           onCancel={() => setAdding(false)}

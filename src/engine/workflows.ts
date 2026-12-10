@@ -3,9 +3,9 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { parse, stringify } from "yaml";
 import { upgradeModels, upgradeWorkflow } from "./legacy-workflow.js";
-import type { ModelProfile } from "./model-profile.js";
+import { inlineModel, type ModelProfile } from "./model-profile.js";
 import { keepModelProfiles } from "./model-profiles-edit.js";
-import { loadModelProfiles, WORKFLOWS_DIR } from "./model-profiles-file.js";
+import { loadModelProfiles, stepsOf, WORKFLOWS_DIR } from "./model-profiles-file.js";
 import { EngineError } from "./runs.js";
 import { validateWorkflow, type WorkflowProblem } from "./validation.js";
 import {
@@ -107,16 +107,17 @@ export function toFileForm(wf: Workflow): Record<string, unknown> {
   return out;
 }
 
-/**
- * Writes a Workflow to its file, creating it if new. Invalid Workflows are saved too: the Designer
- * may be half-way through an edit. A Workflow that means the same as what is on disk is not rewritten.
- */
 /** What a Workflow `doc` would be as the entry of a saved file, without saving it: read back from what Save writes. */
 export function draftEntry(id: string, doc: unknown, profiles: readonly ModelProfile[]): WorkflowEntry {
   const parsed = WorkflowSchema.safeParse(doc);
   return parseWorkflow(id, stringify(parsed.success ? toFileForm(parsed.data) : doc), profiles);
 }
 
+/**
+ * Writes a Workflow to its file, creating it if new. Invalid Workflows are saved too: the Designer
+ * may be half-way through an edit. A Workflow that means the same as what is on disk is not rewritten,
+ * unless the file still has a Provider and model on a Step: saving is what writes their Model Profiles.
+ */
 export async function saveWorkflow(workspaceDir: string, id: string, doc: unknown): Promise<WorkflowEntry> {
   if (!ID_PATTERN.test(id)) throw new EngineError("unknown-workflow", `"${id}" is not a valid Workflow id`);
   const existing = await findFile(workspaceDir, id);
@@ -128,8 +129,10 @@ export async function saveWorkflow(workspaceDir: string, id: string, doc: unknow
   const next = parsed.success ? parsed.data : undefined;
   let unchanged = false;
   if (existing && next) {
-    const current = parseWorkflow(id, await readFile(existing, "utf8"), profiles).workflow;
-    unchanged = current !== undefined && isDeepStrictEqual(current, next);
+    const source = await readFile(existing, "utf8");
+    const current = parseWorkflow(id, source, profiles).workflow;
+    const inline = stepsOf(source).steps.some((s) => inlineModel(s.model));
+    unchanged = !inline && current !== undefined && isDeepStrictEqual(current, next);
   }
   if (!unchanged) {
     if (next) {

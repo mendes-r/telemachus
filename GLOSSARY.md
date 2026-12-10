@@ -49,7 +49,7 @@ A name the **Workspace** gives to one model of one **Provider**, such as "fast" 
 _Avoid_: Model alias, preset, model config
 
 **Connection**:
-What one machine needs to reach a **Provider**: where it signs in, which address it calls, which key it found. It belongs to that machine, never to the **Workspace**, so the same **Model Profile** can be reached through a different **Connection** on a teammate's machine.
+How one machine reaches a **Provider**: where it signs in and which address it calls. It is kept on that machine, not in the **Workspace**, so the same **Model Profile** can be reached through a different **Connection** on a teammate's machine. It holds no keys or tokens: those come from the shell or the **Workspace**'s `.env`.
 _Avoid_: Provider settings, credentials, account
 
 **API Provider**:

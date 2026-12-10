@@ -19,6 +19,7 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "model-profile-exists": 409,
   "model-profile-in-use": 409,
   "model-profiles-unreadable": 409,
+  "workflow-unreadable": 409,
   "model-profile-unusable": 400,
   "missing-shell": 400,
   "comment-required": 400,

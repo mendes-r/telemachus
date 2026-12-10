@@ -23,6 +23,7 @@ import {
   type ToolResult,
   type TranscriptMessage,
 } from "./host.js";
+import type { ModelSpec } from "./providers.js";
 import { runTurns, type TurnTool } from "./turn-loop.js";
 import {
   ASKING_PARAGRAPH,
@@ -43,7 +44,7 @@ export interface SkillDef {
 
 export interface StepContext {
   /** The Provider and model the Step's Model Profile stands for in this Run. */
-  model: { provider: string; model: string };
+  model: ModelSpec;
   /** Every skill in the Inventory; a Step can only reach the ones it declares. */
   skills?: SkillDef[];
   /** AGENTS.md content given to every Step. */
@@ -87,19 +88,19 @@ export interface StepContext {
 }
 
 /** The adapter that runs the model loop for a Step. */
-export type HostFor = (spec: { provider: string; model: string }) => HostAdapter;
+export type HostFor = (spec: ModelSpec) => HostAdapter;
 
 export interface InterpreterDeps {
   hostFor: HostFor;
   /** By Step id, what each Step's Model Profile stood for when the Run started. */
-  models: Record<string, { provider: string; model: string }>;
+  models: Record<string, ModelSpec>;
   workspaceContext: StepContext["workspaceContext"];
   skills: SkillDef[];
   /** Reads the Inventory's skills as they are now; a Step in a Context Bound uses it to see a skill changed since an earlier Step. Required, so leaving it out can't silently skip a changed skill. */
   skillsNow(): Promise<SkillDef[]>;
   runInputs: Record<string, string | number | boolean>;
   toolsFor?(step: Step): StructuredToolInterface[];
-  costOf(spec: { provider: string; model: string }, usage: Usage): Cost;
+  costOf(spec: ModelSpec, usage: Usage): Cost;
   telemetry: Telemetry;
   runSpan: Span;
   runId: string;
@@ -332,7 +333,7 @@ export async function runStep(
   // A Turn is one model call and the tool calls it asked for. The Step has `maxTurns` of them to produce its Output.
   const run = await runTurns({
     host,
-    model: { provider: ctx.model.provider, name: ctx.model.model },
+    model: ctx.model,
     systemPrompt: system,
     opening,
     priorMessages: bound?.prior,

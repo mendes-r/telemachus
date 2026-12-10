@@ -46,10 +46,13 @@ export class WorkspaceGit {
     return version === "" ? { draft: true } : { draft: false, version };
   }
 
-  /** The text of a file at a commit, or undefined if the commit has no such file. */
+  /**
+   * The text of a file of the Workspace at a commit, or undefined if the commit has no such file. The Workspace may be
+   * a folder of the repository, so the path is given to git as relative to it, not to the repository's root.
+   */
   async fileAt(commit: string, file: string): Promise<string | undefined> {
     try {
-      return await git(this.workspaceDir, "show", `${commit}:${file}`);
+      return await git(this.workspaceDir, "show", `${commit}:./${file}`);
     } catch {
       return undefined;
     }

@@ -72,8 +72,8 @@ describe("creating, saving and deleting Workflows", () => {
   });
 
   it("leaves the file byte-for-byte alone when an unchanged Workflow is saved", async () => {
-    const hand = `# my notes\nname: Review\nsteps:\n- {id: a, instruction: Do it, model: {name: m}}\n`;
-    const e = await start({ ".telemachus/workflows/review.yaml": hand });
+    const hand = `# my notes\nname: Review\nsteps:\n- {id: a, instruction: Do it, model: Opus}\n`;
+    const e = await start({ ".telemachus/model-profiles.yaml": PROFILES, ".telemachus/workflows/review.yaml": hand });
     await e.saveWorkflow("review", (await e.workflows())[0]!.workflow!);
     expect(readFileSync(file("review"), "utf8")).toBe(hand);
   });

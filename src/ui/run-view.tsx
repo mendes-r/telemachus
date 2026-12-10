@@ -52,10 +52,8 @@ export function RunView({
   runId,
   openWorkflowId,
   openLayout,
-  onOpenSettings,
 }: {
   runId: string;
-  onOpenSettings: () => void;
   openWorkflowId?: string | null;
   openLayout?: Workflow["layout"];
 }) {
@@ -193,7 +191,7 @@ export function RunView({
         </ActionBar>
         {actionError?.unusable && (
           <div className="start-popup">
-            <UnusableModelProfiles problems={actionError.unusable} onOpenSettings={onOpenSettings} />
+            <UnusableModelProfiles problems={actionError.unusable} />
           </div>
         )}
       </section>

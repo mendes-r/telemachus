@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse, parseDocument, stringify, type Document } from "yaml";
 import { z } from "zod";
-import { findModelProfile, inlineModel, profileFor, type ModelProfile } from "./model-profile.js";
+import { findModelProfile, inlineModel, profileFor, type InlineModel, type ModelProfile } from "./model-profile.js";
 import { PROVIDERS } from "./workflow-schema.js";
 
 export const MODEL_PROFILES_FILE = ".telemachus/model-profiles.yaml";
@@ -68,7 +68,10 @@ export async function readWorkflowSources(workspaceDir: string): Promise<Workflo
   );
 }
 
-/** The Steps of a Workflow file, as far as they can be read: each with its id and its `model` as written. */
+/**
+ * The Steps of a Workflow file, as far as they can be read: each with its id and its `model` as written. A file that
+ * isn't YAML (a merge conflict, say) has no `doc`, and what its Steps use can't be told.
+ */
 export function stepsOf(source: string): { name: string; steps: { id: string; model: unknown }[]; doc?: Document } {
   const doc = parseDocument(source);
   if (doc.errors.length > 0) return { name: "", steps: [] };
@@ -81,8 +84,30 @@ export function stepsOf(source: string): { name: string; steps: { id: string; mo
   };
 }
 
-/** A Model Profile of the Workspace. `saved` is false for one made from a Step's inline model and not yet written. */
-export type WorkspaceProfile = ModelProfile & { saved: boolean };
+/**
+ * A Model Profile of the Workspace. `saved` is false for one made from a Step's inline model and not yet written;
+ * `from` is that inline model, once the Designer has changed the Model Profile made from it.
+ */
+export type WorkspaceProfile = ModelProfile & { saved: boolean; from?: InlineModel };
+
+/**
+ * What the Designer changed about Model Profiles made from inline models, by Workspace and inline model. Nothing is
+ * written for them until a Workflow that uses one is saved, so until then the change is only remembered here.
+ */
+const unsavedChanges = new Map<string, Map<string, ModelProfile>>();
+const pairKey = ({ provider, model }: InlineModel) => JSON.stringify([provider, model]);
+
+export function holdChange(workspaceDir: string, from: InlineModel, to: ModelProfile): void {
+  const changes = unsavedChanges.get(workspaceDir) ?? new Map<string, ModelProfile>();
+  unsavedChanges.set(workspaceDir, changes.set(pairKey(from), to));
+}
+
+/** Drops the held changes whose Model Profile is among `names`, now that it is written; all of them without `names`. */
+export function forgetChanges(workspaceDir: string, names?: string[]): void {
+  if (!names) return void unsavedChanges.delete(workspaceDir);
+  const changes = unsavedChanges.get(workspaceDir);
+  for (const [key, { name }] of changes ?? []) if (names.includes(name)) changes!.delete(key);
+}
 
 export interface WorkspaceProfiles {
   /** The file's Model Profiles, then those the Workflows' inline models stand for. */
@@ -106,7 +131,13 @@ export async function loadModelProfiles(workspaceDir: string): Promise<Workspace
   for (const workflow of workflows)
     for (const { model } of stepsOf(workflow.source).steps) {
       const inline = inlineModel(model);
-      if (inline?.model) profileFor(profiles, inline, (p) => ({ ...p, saved: false }));
+      if (!inline?.model) continue;
+      profileFor(profiles, inline, (made) => {
+        const changed = unsavedChanges.get(workspaceDir)?.get(pairKey(inline));
+        return changed && !findModelProfile(profiles, changed.name)
+          ? { ...changed, from: inline, saved: false }
+          : { ...made, saved: false };
+      });
     }
   const chosen = (file.default && findModelProfile(profiles, file.default)) || profiles[0];
   return {

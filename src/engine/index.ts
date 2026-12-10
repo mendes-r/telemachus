@@ -28,7 +28,7 @@ import {
   type WorkflowEntry,
 } from "./workflows.js";
 import { resolveModel, type ModelProfile } from "./model-profile.js";
-import { loadModelProfiles, MODEL_PROFILES_FILE } from "./model-profiles-file.js";
+import { forgetChanges, loadModelProfiles, MODEL_PROFILES_FILE } from "./model-profiles-file.js";
 import {
   addModelProfile,
   deleteModelProfile,
@@ -397,7 +397,9 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
   };
   const modelProfiles = async (options: { fresh?: boolean } = {}): Promise<ModelProfiles> => {
     const loaded = await loadModelProfiles(workspaceDir);
-    const profiles = loaded.profiles.map(async (p) => {
+    const profiles = loaded.profiles.map(async ({ name, provider, model, saved }) => {
+      // Without `from`, which is the engine's own business.
+      const p = { name, provider, model, saved };
       const { usable, problem, detail } = await catalog.modelUsability(p, options);
       return {
         ...p,
@@ -504,6 +506,8 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     },
     updateModelProfile: async (name, changes) => {
       await updateModelProfile(workspaceDir, name, changes);
+      // A change to one that is not saved yet touches no file, so the watcher says nothing.
+      if (wfWatcher) wfSchedule(null);
       return modelProfiles();
     },
     deleteModelProfile: async (name) => {
@@ -610,6 +614,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       wfListeners.clear();
       runListeners.clear();
       runs.close();
+      forgetChanges(workspaceDir);
       await Promise.all(Object.values(options.hosts ?? {}).map((h) => h.close?.()));
     },
   };

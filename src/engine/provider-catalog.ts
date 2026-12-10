@@ -1,6 +1,6 @@
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { chatModelHost, type ChatModelHostOptions } from "./chat-model-host.js";
-import { CONNECTION_VALUES, type ValueSource } from "./connections.js";
+import { CONNECTION_VALUES, fixedEnvironment, type ValueSource } from "./connections.js";
 import type { HostAdapter, HostModel, HostStatus } from "./host.js";
 import { costUsd, type Pricing } from "./measurements.js";
 import type { Env, ModelSpec } from "./providers.js";
@@ -177,7 +177,7 @@ export function createProviderCatalog(options: ProviderCatalogOptions): Provider
   const entryOf = (provider: string): Entry | undefined => ENTRIES[provider as Provider];
   const missingEnv = (entry: Entry & { kind: "api" }) => entry.requiredEnv.filter((name) => !env[name]);
 
-  const sourceOf = options.sourceOf ?? ((name: string): ValueSource | undefined => (env[name] ? "shell" : undefined));
+  const sourceOf = options.sourceOf ?? fixedEnvironment(env).sourceOf;
   const valuesOf = (id: Provider, entry: Entry): ProviderValue[] => {
     const secrets = entry.kind === "api" ? entry.requiredEnv : [entry.token];
     const connection: string[] = (CONNECTION_VALUES as Partial<Record<Provider, string[]>>)[id] ?? [];

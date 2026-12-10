@@ -55,17 +55,35 @@ function generatedName({ provider, model }: InlineModel, taken: readonly ModelPr
   return name;
 }
 
-/** The first Model Profile for that Provider and model; one is made and added to `profiles` when there is none. */
+export const samePair = (a: InlineModel, b: InlineModel) => a.provider === b.provider && a.model === b.model;
+
+/**
+ * The first Model Profile an inline model stands for: one with its Provider and model, or one made from it and since
+ * pointed elsewhere without being saved yet (`from`).
+ */
+const profileOfInline = <T extends ModelProfile & { from?: InlineModel }>(
+  profiles: readonly T[],
+  inline: InlineModel,
+): T | undefined => profiles.find((p) => samePair(p, inline) || (p.from && samePair(p.from, inline)));
+
+/** The Model Profile for that inline model; one is made and added to `profiles` when there is none. */
 export function profileFor<T extends ModelProfile>(
   profiles: T[],
   inline: InlineModel,
   make: (profile: ModelProfile) => T,
 ): T {
-  const found = profiles.find((p) => p.provider === inline.provider && p.model === inline.model);
+  const found = profileOfInline(profiles, inline);
   if (found) return found;
   const made = make({ name: generatedName(inline, profiles), ...inline });
   profiles.push(made);
   return made;
+}
+
+/** The Model Profile a Step's `model` stands for, whether it is a name or an inline model. */
+export function profileNamedBy<T extends ModelProfile>(profiles: readonly T[], model: unknown): T | undefined {
+  if (typeof model === "string") return findModelProfile(profiles, model);
+  const inline = inlineModel(model);
+  return inline && profileOfInline(profiles, inline);
 }
 
 /**
@@ -73,12 +91,8 @@ export function profileFor<T extends ModelProfile>(
  * Builder mode may still hold an inline model, which is named when it is saved; its `profile` is empty until then.
  */
 export function resolveModel(profiles: readonly ModelProfile[], model: unknown): ResolvedModel | undefined {
-  if (typeof model === "string") {
-    const found = findModelProfile(profiles, model);
-    return found && { profile: found.name, provider: found.provider, model: found.model };
-  }
+  const found = profileNamedBy(profiles, model);
+  if (found) return { profile: found.name, provider: found.provider, model: found.model };
   const inline = inlineModel(model);
-  if (!inline?.model) return undefined;
-  const found = profiles.find((p) => p.provider === inline.provider && p.model === inline.model);
-  return { profile: found?.name ?? "", ...inline };
+  return inline?.model ? { profile: "", ...inline } : undefined;
 }
