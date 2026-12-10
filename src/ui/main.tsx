@@ -1,17 +1,16 @@
 import "./styles.css";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { ProvidersProvider } from "./editor/providers.js";
 import { useWorkflowDocument } from "./editor/use-workflow-document.js";
 import { WorkflowEditor } from "./editor/WorkflowEditor.js";
 import { runBlocker } from "./editor/workflow-document.js";
 import { useGuide } from "./guide/use-guide.js";
 import { ModeToggle, type Mode } from "./mode-toggle.js";
 import { RunMode } from "./run-mode.js";
+import { openSettings } from "./settings/open-settings.js";
+import { SettingsView } from "./settings/settings-view.js";
 import { useApprovals } from "./use-live-data.js";
-
-/** Stands in until the settings view exists: replace it with whatever opens that view. */
-const openSettings = () =>
-  window.alert("There is no settings view yet. Model Profiles are in .telemachus/model-profiles.yaml.");
 
 function App() {
   const [mode, setMode] = useState<Mode>("builder");
@@ -24,7 +23,7 @@ function App() {
     document.documentElement.dataset.mode = mode;
   }, [mode]);
   return (
-    <>
+    <ProvidersProvider>
       <main className="app-content docked">
         {mode === "builder" ? (
           <WorkflowEditor doc={doc} guide={guide} />
@@ -33,7 +32,7 @@ function App() {
             approvals={approvals}
             openWorkflowId={doc.id}
             openLayout={doc.draft?.layout}
-            onOpenSettings={openSettings}
+            onOpenSettings={() => openSettings()}
           />
         )}
       </main>
@@ -48,7 +47,13 @@ function App() {
           savedValid: doc.entry?.valid,
         })}
       />
-    </>
+      <SettingsView
+        onRename={(from, to) => {
+          doc.renameModelProfile(from, to);
+          guide.renameModelProfile(from, to);
+        }}
+      />
+    </ProvidersProvider>
   );
 }
 

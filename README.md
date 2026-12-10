@@ -45,7 +45,7 @@ make demo
 
 Open <http://localhost:4300> (`PORT=... make demo` to change it). Pick _Release notes_ in Builder mode, then start a Run in Run mode. [`demo/README.md`](demo/README.md) walks through it.
 
-Requires Node 22.12 or newer, and Node 24 or newer for the sample MCP servers, which are fetched with `npx` on first use. The Provider picker also offers `claude-code`: a Step or the Guide that uses it runs on your own Claude Code login, not the stand-in. On any other Provider the Guide gets only the stand-in, which says it can't really answer.
+Requires Node 22.12 or newer, and Node 24 or newer for the sample MCP servers, which are fetched with `npx` on first use. A Model Profile can also use `claude-code`: a Step or the Guide that picks it runs on your own Claude Code login, not the stand-in. On any other Provider the Guide gets only the stand-in, which says it can't really answer.
 
 ## Use it on a real Workspace
 
@@ -59,7 +59,7 @@ Once published, `npx telemachus` will run the latest release with nothing to ins
 
 **2. Prepare the Workspace.** It must be a git repository with at least one commit. Your `AGENTS.md`, skills and MCP configs are picked up where they are.
 
-**3. Choose a Provider for each Step.** A Step names a Model Profile: a name for one model of one Provider, such as `fast`. They are kept in `.telemachus/model-profiles.yaml`, to commit with your Workflows. Picking a Provider and model on a Step adds one when you save; rename them, or choose the default, by editing the file.
+**3. Set up your Providers.** A Step names a Model Profile: a name for one model of one Provider, such as `fast`. Add them in the settings view (the gear at the top right, once Telemachus is running), where you also rename them and choose the default that new Steps get. They are kept in `.telemachus/model-profiles.yaml`, to commit with your Workflows.
 
 | Provider       | Kind         | Needs                                                                                |
 | -------------- | ------------ | ------------------------------------------------------------------------------------ |
@@ -76,11 +76,7 @@ Every Provider, Subscription ones included, reads its values from three places, 
 2. this machine's Connections, in `~/.telemachus/settings.json`;
 3. the Workspace's `.env`.
 
-Keys and tokens go in the shell or `.env`. Connections hold only what is not secret, for every Workspace on this machine: `GH_HOST` (a Copilot business or enterprise sign-in), `OLLAMA_BASE_URL`, `AZURE_OPENAI_API_INSTANCE_NAME` and `AZURE_OPENAI_API_VERSION`. There is no screen for them yet, so write the file yourself and restart Telemachus:
-
-```json
-{ "connections": { "copilot": { "GH_HOST": "github.example.com" } } }
-```
+Keys and tokens go in the shell or `.env`. Connections hold only what is not secret, for every Workspace on this machine: `GH_HOST` (a Copilot business or enterprise sign-in), `OLLAMA_BASE_URL`, `AZURE_OPENAI_API_INSTANCE_NAME` and `AZURE_OPENAI_API_VERSION`. Set them under _Connections_ in the settings view, which also shows whether each Provider is ready and where its key was found.
 
 Model lists are fetched on the server, so keys never reach the browser; `azure-openai` takes deployment names as free text, and OpenAI's list is unfiltered, so pick a chat model. Subscription Providers run only the model, with Telemachus's own tools, and ignore variables that would change their login, billing or model. They are optional dependencies: a Workflow that needs a missing one says how to install it. Details, including the pickers' caching and the Refresh button, are in [Subscription Providers](docs/subscription-providers.md).
 
@@ -106,7 +102,7 @@ To send traces to Langfuse over OpenTelemetry, set `LANGFUSE_BASE_URL`, `LANGFUS
 Builder mode has a **Guide** panel on its right edge. Ask it how to do something in the editor or how to design a Workflow. It only gives instructions; it has no tools and never changes a Workflow.
 
 > [!IMPORTANT]
-> The Guide is billed by the Provider you pick for it. With each question that Provider is sent the open Workflow's draft (unsaved edits included), the problems the editor lists for it, and the names and descriptions of your Workspace's skills and MCP tools. Keep secrets out of them.
+> The Guide is billed by the Provider of the Model Profile you pick for it. With each question that Provider is sent the open Workflow's draft (unsaved edits included), the problems the editor lists for it, and the names and descriptions of your Workspace's skills and MCP tools. Keep secrets out of them.
 
 More, including what is left out and what is kept: [The Guide](docs/guide.md).
 

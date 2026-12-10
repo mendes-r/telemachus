@@ -27,7 +27,8 @@ import type { TransitionRef, Workflow } from "../../engine/workflow-schema.js";
 import { BoundWarnings } from "./bound-warnings.js";
 import { DRAG_TYPE, endDrag, readDropped } from "./drag.js";
 import { deleteBound, deleteSteps, deleteTransitions, startsFreshContext } from "./context-bounds.js";
-import { addResource, addStep, type SkillKind } from "./form-state.js";
+import { addResource, type SkillKind } from "./form-state.js";
+import { addStepWithDefault } from "./new-step.js";
 import { blendRoutes, isRouteJump, labelPoint, roundedPath, routeTransition, type Point, type Rect } from "./route.js";
 
 export type StepStatus = "not-started" | "running" | "waiting" | "succeeded" | "failed";
@@ -552,7 +553,8 @@ export function WorkflowCanvas(props: CanvasProps) {
       onChange(addResource(workflow, target, dropped, kind ?? "required"));
       return;
     }
-    const added = addStep(workflow);
+    const added = addStepWithDefault(workflow);
+    if (!added) return;
     const id = added.steps.at(-1)!.id;
     const at = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
     onChange(addResource({ ...added, layout: { ...positions, ...added.layout, [id]: at } }, id, dropped));

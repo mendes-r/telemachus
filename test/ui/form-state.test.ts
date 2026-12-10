@@ -107,10 +107,10 @@ describe("Transition and Workflow panel state", () => {
 });
 
 describe("addStep", () => {
-  it("appends a Step that passes the schema, naming the previous Step's Model Profile", () => {
-    const next = addStep(wf());
+  it("appends a Step that passes the schema, naming the Model Profile it is given", () => {
+    const next = addStep(wf(), "fast");
     expect(next.steps.map((s) => s.id)).toEqual(["a", "b", "step-3"]);
-    expect(next.steps[2]).toMatchObject({ model: "m", output: { fields: [] } });
+    expect(next.steps[2]).toMatchObject({ model: "fast", output: { fields: [] } });
     expect(WorkflowSchema.safeParse(next).success).toBe(true);
   });
 
@@ -119,7 +119,7 @@ describe("addStep", () => {
     expect(addStep(withStep3).steps.map((s) => s.id)).toEqual(["step-3", "b", "step-4"]);
   });
 
-  it("gives the first Step of an empty Workflow no Model Profile yet", () => {
+  it("has no Model Profile when it is given none", () => {
     const empty = { ...wf(), steps: [], transitions: [] };
     expect(addStep(empty).steps[0]).toMatchObject({ id: "step-1", model: "" });
   });

@@ -4,7 +4,7 @@ The **Guide** is the help in Builder mode (see the [glossary](../GLOSSARY.md)). 
 
 ## Its model and its cost
 
-Pick a Provider and model for it before asking. There is no default; your browser remembers the choice. Any Provider a Step can use works, and its use is billed by that Provider (a [subscription Provider](subscription-providers.md) counts it against your subscription).
+It answers through a Model Profile, picked at the top of its panel. Until you pick one it uses the first that can be used on this machine; your browser remembers your choice. Any Provider a Step can use works, and its use is billed by that Provider (a [subscription Provider](subscription-providers.md) counts it against your subscription).
 
 **Stop** ends the model call and keeps what had arrived. Your Provider may still bill what the call had used.
 

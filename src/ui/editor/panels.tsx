@@ -6,7 +6,7 @@ import type { Workflow } from "../../engine/workflow-schema.js";
 import { StepContext } from "./bound-panels.js";
 import * as form from "./form-state.js";
 import { useModelProfiles } from "../use-live-data.js";
-import { modelChoice, ModelFields } from "./model-fields.js";
+import { ModelProfileSelect } from "../model-profile-select.js";
 import { NextStepSection, OutputSection } from "./output-fields.js";
 import { mcpToolOptions, skillOptions } from "./pickers.js";
 
@@ -133,13 +133,7 @@ export function StepPanel({
         </label>
       </p>
       <div className="field-group">
-        {/* Until a Model Profile dropdown replaces these fields, a pick is held in the draft as a Provider and
-            model, which the server turns into a Model Profile's name when the Workflow is saved. */}
-        <ModelFields
-          label="Model"
-          value={modelChoice(profiles, step.model)}
-          onChange={(model) => patch({ model: model as unknown as string })}
-        />
+        <ModelProfileSelect label="Model Profile" value={step.model} onChange={(model) => patch({ model })} />
       </div>
       {workflowWarnings(workflow, profiles)
         .filter((w) => w.step === step.id)
