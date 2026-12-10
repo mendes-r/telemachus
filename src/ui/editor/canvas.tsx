@@ -20,7 +20,9 @@ import {
 import "@xyflow/react/style.css";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { decidingField, transitionsFrom } from "../../engine/output-fields.js";
+import { resolveModel } from "../../engine/model-profile.js";
 import { workflowWarnings, type WorkflowProblem } from "../../engine/validation.js";
+import { useModelProfiles } from "../use-live-data.js";
 import type { TransitionRef, Workflow } from "../../engine/workflow-schema.js";
 import { BoundWarnings } from "./bound-warnings.js";
 import { DRAG_TYPE, endDrag, readDropped } from "./drag.js";
@@ -376,7 +378,8 @@ export function WorkflowCanvas(props: CanvasProps) {
     };
   }, [flow]);
   // Each Context Bound is a box derived from where its Steps are drawn now; nothing of it is stored.
-  const warnings = readOnly ? [] : workflowWarnings(workflow);
+  const profiles = useModelProfiles();
+  const warnings = readOnly ? [] : workflowWarnings(workflow, profiles);
   const warningsOf = (steps: string[]) => warnings.filter((w) => steps.includes(w.step));
   const boundNodes: Node<BoundNodeData>[] = (workflow.contextBounds ?? []).flatMap((b) => {
     const rects = b.steps
@@ -415,7 +418,7 @@ export function WorkflowCanvas(props: CanvasProps) {
     data: {
       label: s.id,
       instruction: s.instruction,
-      model: s.model.name,
+      model: resolveModel(profiles, s.model)?.model ?? (typeof s.model === "string" ? s.model : ""),
       skills: [...s.skills.required, ...s.skills.available.map((name) => `${name} (available)`)],
       tools: toolLabels(s),
       problems: problems.filter((p) => p.step === s.id).map((p) => p.message),

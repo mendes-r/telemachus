@@ -41,8 +41,8 @@ describe("panel edits round-trip through the Workflow file", () => {
     let w: Workflow = WorkflowSchema.parse({
       name: "Full",
       steps: [
-        { id: "a", instruction: "A", model: { name: "m" } },
-        { id: "b", instruction: "B", model: { name: "m" } },
+        { id: "a", instruction: "A", model: "m" },
+        { id: "b", instruction: "B", model: "m" },
       ],
       transitions: [{ from: "a", to: "b" }],
       layout: { a: { x: 0, y: 0 }, b: { x: 300, y: 0 } },
@@ -50,7 +50,7 @@ describe("panel edits round-trip through the Workflow file", () => {
     w = form.addInput(w);
     w = form.patchInput(w, 0, { name: "topic", type: "boolean", description: "Why", required: false });
     w = form.patchStep(w, "b", {
-      model: { provider: "ollama", name: "llama" },
+      model: "Local llama",
       shell: true,
     });
     w = form.toggleSkill(w, "b", "required", "lint", true);

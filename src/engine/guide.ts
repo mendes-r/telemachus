@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { z } from "zod";
 import { guideContext, OpenWorkflowSchema, type GuideResources } from "./guide-context.js";
+import { resolveModel, type ModelProfile } from "./model-profile.js";
 import type { ProviderCatalog } from "./provider-catalog.js";
 import { EngineError } from "./runs.js";
 import { runTurns } from "./turn-loop.js";
@@ -15,7 +16,8 @@ import { problemText } from "./validation.js";
 const filled = z.string().refine((s) => s.trim() !== "");
 const MessageSchema = z.object({ role: z.enum(["designer", "guide"]), text: filled });
 const QuestionSchema = z.object({
-  model: z.object({ provider: filled, name: filled }),
+  /** The Model Profile to answer through, by name; or a Provider and model. */
+  model: z.union([filled, z.object({ provider: filled, name: filled })]),
   /** The conversation so far, oldest first, ending with what the Designer asks now. */
   messages: z
     .array(MessageSchema)
@@ -87,6 +89,7 @@ async function problemWith(catalog: ProviderCatalog, provider: string): Promise<
 export async function askGuide(
   catalog: ProviderCatalog,
   resources: () => Promise<GuideResources>,
+  profiles: () => Promise<ModelProfile[]>,
   asked: GuideQuestion,
   { onText, signal }: GuideListening = {},
 ): Promise<GuideAnswer> {
@@ -94,7 +97,13 @@ export async function askGuide(
   if (!parsed.success)
     throw new EngineError("invalid-question", "Pick a Provider and model for the Guide, and ask it something.");
   const question = parsed.data;
-  const { provider, name } = question.model;
+  let model: { provider: string; name: string };
+  if (typeof question.model === "string") {
+    const found = resolveModel(await profiles(), question.model);
+    if (!found) throw new EngineError("unknown-model-profile", `No Model Profile "${question.model}"`);
+    model = { provider: found.provider, name: found.model };
+  } else model = question.model;
+  const { provider, name } = model;
   const problem = await problemWith(catalog, provider);
   if (problem) throw new EngineError("provider-unusable", problem);
 
@@ -107,7 +116,7 @@ export async function askGuide(
     run = await runTurns({
       // Nothing of a conversation with the Guide is traced, whatever the shell asks of LangChain.
       host: catalog.adapterFor({ provider, model: name }, { langSmith: false }),
-      model: question.model,
+      model,
       systemPrompt: systemPrompt(knowHow, context),
       opening: [transcript(question.messages)],
       // None, so there is nothing it can do but answer.

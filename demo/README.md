@@ -1,6 +1,6 @@
 # Telemachus demo
 
-`make demo` builds the UI and serves it on http://localhost:4300 (`PORT=... make demo` to change it) over a throwaway copy of `demo/workspace`. A rule-based stand-in model (`model.ts`) replaces the LLM, so no API keys are needed. The `claude-code` Provider is wired in so the picker can offer it: a Step or a Guide that uses it runs on your own Claude Code login.
+`make demo` builds the UI and serves it on http://localhost:4300 (`PORT=... make demo` to change it) over a throwaway copy of `demo/workspace`. A rule-based stand-in model (`model.ts`) replaces the LLM, so no API keys are needed. Each Step of the sample Workflow names a Model Profile from `workspace/.telemachus/model-profiles.yaml`. The `claude-code` Provider is wired in so the picker can offer it: a Step or a Guide that uses it runs on your own Claude Code login.
 
 The model is faked; the skills and MCP servers are not. `workspace/.mcp.json` configures two open-source servers from [modelcontextprotocol/servers](https://github.com/modelcontextprotocol/servers), started with `npx`:
 

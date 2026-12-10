@@ -1,5 +1,6 @@
 import type { McpServerResource } from "./mcp.js";
 import { connectedPieces, modelChanged } from "./bound-shape.js";
+import { resolveModel, type ModelProfile } from "./model-profile.js";
 import { decidingField, decidingValues, FIELD_NAME, transitionsFrom } from "./output-fields.js";
 import { type ContextBound, type ItemField, type OutputField, type Step, type Workflow } from "./workflow-schema.js";
 
@@ -18,7 +19,8 @@ export type ProblemRule =
   | "mcp-needs-setup"
   | "mcp-server-unavailable"
   | "unknown-mcp-tool"
-  | "provider-unusable"
+  | "unknown-model-profile"
+  | "unusable-model-profile"
   | "invalid-file"
   | "invalid-context-bound";
 
@@ -37,6 +39,10 @@ export interface WorkflowProblem {
   field?: string;
   transition?: { from: string; to: string };
   input?: string;
+  /** The Model Profile it concerns, by name. */
+  modelProfile?: string;
+  /** Why that Model Profile can't be used on this machine, without the Step it was found at. */
+  reason?: string;
 }
 
 /** All of a problem, for a person to read. */
@@ -51,8 +57,12 @@ export interface ValidationResult {
 /** What a Workflow's references are checked against. Omit to check only the Workflow itself. */
 export interface ValidationInventory {
   skills: string[];
-  /** Why a Provider can't be used (no key, not signed in, not available), by Provider, from the catalog. */
-  providerProblems?: Record<string, { problem: string; detail?: string }>;
+  /** The Workspace's Model Profiles. Omit to leave the names Steps use unchecked. */
+  modelProfiles?: ModelProfile[];
+  /** Why the file of Model Profiles can't be read, if it can't. */
+  modelProfilesProblem?: string;
+  /** Why a Model Profile can't be used (no key, not signed in, model not offered), by its name. */
+  unusableProfiles?: Record<string, { problem: string; detail?: string }>;
   /** `tools` is undefined when the server was not started: its tools are then checked when a Run starts it. */
   mcpServers: (Omit<McpServerResource, "tools"> & { tools?: McpServerResource["tools"] })[];
 }
@@ -97,7 +107,7 @@ export function stepIdProblem(wf: Workflow, stepId: string, text: string): strin
 }
 
 /** What is wrong with one Context Bound of a Workflow: its size, its Steps, its Provider, its shape. */
-export function boundProblems(wf: Workflow, bound: ContextBound): string[] {
+export function boundProblems(wf: Workflow, bound: ContextBound, profiles: readonly ModelProfile[]): string[] {
   const problems: string[] = [];
   const ids = new Set(wf.steps.map((s) => s.id));
   const label = `Context Bound "${bound.name ?? bound.id}"`;
@@ -110,7 +120,8 @@ export function boundProblems(wf: Workflow, bound: ContextBound): string[] {
   }
   const known = members.filter((id) => ids.has(id));
   // One host's transcript (tool calls, results) can't be replayed faithfully into another.
-  const providers = [...new Set(wf.steps.filter((s) => members.includes(s.id)).map((s) => s.model.provider))];
+  const inside = wf.steps.filter((s) => members.includes(s.id));
+  const providers = [...new Set(inside.flatMap((s) => resolveModel(profiles, s.model)?.provider ?? []))];
   if (providers.length > 1)
     problems.push(
       `${label} mixes Providers (${providers.join(", ")}): every Step in a bound must use the same Provider`,
@@ -164,8 +175,45 @@ function branchProblems(wf: Workflow, step: Step): WorkflowProblem[] {
   return problems;
 }
 
-/** Checks everything about a Workflow that can be known before it runs. Pure: never starts anything. */
-export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory): WorkflowProblem[] {
+/** What is wrong with the Model Profile a Step names: none, unknown, or unusable here. */
+function modelProblems(step: Step, inventory: ValidationInventory): WorkflowProblem[] {
+  if (!inventory.modelProfiles) return [];
+  const resolved = resolveModel(inventory.modelProfiles, step.model);
+  if (!resolved)
+    return [
+      {
+        rule: "unknown-model-profile",
+        step: step.id,
+        ...(step.model ? { modelProfile: step.model } : {}),
+        message: step.model
+          ? `Step "${step.id}" names Model Profile "${step.model}", which this Workspace does not define`
+          : `Step "${step.id}" has no Model Profile: pick one`,
+        ...(inventory.modelProfilesProblem ? { detail: inventory.modelProfilesProblem } : {}),
+      },
+    ];
+  const unusable = inventory.unusableProfiles?.[resolved.profile];
+  if (!unusable) return [];
+  return [
+    {
+      rule: "unusable-model-profile",
+      step: step.id,
+      modelProfile: resolved.profile,
+      reason: unusable.problem,
+      message: `Step "${step.id}" uses Model Profile "${resolved.profile}", which can't be used: ${unusable.problem}`,
+      detail: unusable.detail,
+    },
+  ];
+}
+
+/**
+ * Checks everything about a Workflow that can be known before it runs. Pure: never starts anything. `profiles` say
+ * what the Steps' Model Profiles stand for, for the rules that compare models.
+ */
+export function validateWorkflow(
+  wf: Workflow,
+  inventory?: ValidationInventory,
+  profiles: readonly ModelProfile[] = inventory?.modelProfiles ?? [],
+): WorkflowProblem[] {
   const problems: WorkflowProblem[] = [];
   const add = (p: WorkflowProblem) => problems.push(p);
 
@@ -243,7 +291,7 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
   // A Step in two bounds is said once, though each of its bounds finds it.
   const told = new Set<string>();
   for (const bound of wf.contextBounds ?? [])
-    for (const message of boundProblems(wf, bound))
+    for (const message of boundProblems(wf, bound, profiles))
       if (!told.has(message)) {
         told.add(message);
         add({ rule: "invalid-context-bound", message });
@@ -253,14 +301,7 @@ export function validateWorkflow(wf: Workflow, inventory?: ValidationInventory):
     const skills = new Set(inventory.skills);
     const servers = new Map(inventory.mcpServers.map((s) => [s.name, s]));
     for (const step of wf.steps) {
-      const stepProblem = inventory.providerProblems?.[step.model.provider];
-      if (stepProblem)
-        add({
-          rule: "provider-unusable",
-          step: step.id,
-          message: `Step "${step.id}" uses Provider "${step.model.provider}": ${stepProblem.problem}`,
-          detail: stepProblem.detail,
-        });
+      for (const p of modelProblems(step, inventory)) add(p);
       for (const name of [...step.skills.required, ...step.skills.available])
         if (!skills.has(name))
           add({
@@ -312,9 +353,9 @@ export const MODEL_CHANGE_WARNING =
   "Different model from the previous Step in this Context Bound: it re-reads the whole context.";
 
 /** What is worth knowing about a Workflow that does not stop it running. Pure, and fine on a Workflow with problems. */
-export function workflowWarnings(wf: Workflow): WorkflowWarning[] {
+export function workflowWarnings(wf: Workflow, profiles: readonly ModelProfile[]): WorkflowWarning[] {
   const warnings: WorkflowWarning[] = [];
-  const model = (id: string) => wf.steps.find((s) => s.id === id)?.model;
+  const model = (id: string) => resolveModel(profiles, wf.steps.find((s) => s.id === id)?.model);
   for (const bound of wf.contextBounds ?? [])
     for (const step of bound.steps) {
       const own = model(step);

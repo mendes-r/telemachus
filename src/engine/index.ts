@@ -27,6 +27,17 @@ import {
   WORKFLOWS_DIR,
   type WorkflowEntry,
 } from "./workflows.js";
+import { resolveModel, type ModelProfile } from "./model-profile.js";
+import { loadModelProfiles, MODEL_PROFILES_FILE } from "./model-profiles-file.js";
+import {
+  addModelProfile,
+  deleteModelProfile,
+  updateModelProfile,
+  usesOf,
+  type ModelProfileChanges,
+  type ModelProfileUse,
+  type NewModelProfile,
+} from "./model-profiles-edit.js";
 import { type SubscriptionProvider, type Workflow } from "./workflow-schema.js";
 import type { HostAdapter } from "./host.js";
 import { askGuide, type GuideAnswer, type GuideListening, type GuideQuestion } from "./guide.js";
@@ -36,6 +47,8 @@ export type { GuideAnswer, GuideListening, GuideMessage, GuideQuestion } from ".
 export type { OpenWorkflow } from "./guide-context.js";
 
 export type { ProviderInfo } from "./provider-catalog.js";
+export type { ModelProfile, ResolvedModel } from "./model-profile.js";
+export type { ModelProfileChanges, ModelProfileUse, NewModelProfile } from "./model-profiles-edit.js";
 
 export { BEGIN_MESSAGE, LimitReachedError } from "./host.js";
 export { claudeCodeHost } from "./claude-code-host.js";
@@ -101,6 +114,26 @@ export interface Inventory {
   problems: InventoryProblem[];
 }
 
+/** One Model Profile as the settings view and the model dropdowns show it. */
+export interface ModelProfileInfo extends ModelProfile {
+  /** The Workspace default, which new Steps get. */
+  default: boolean;
+  /** False for one made from a Step's inline model that is not in the file yet. */
+  saved: boolean;
+  /** False when it can't be used on this machine. */
+  usable: boolean;
+  /** Why it can't be used, naming the fix. */
+  problem?: string;
+  /** The Steps that name it. It can't be deleted while there are any. */
+  usedBy: ModelProfileUse[];
+}
+
+export interface ModelProfiles {
+  profiles: ModelProfileInfo[];
+  /** Why `.telemachus/model-profiles.yaml` can't be read; nothing can be changed until it is fixed. */
+  problem?: string;
+}
+
 export interface RunWorkflow {
   /** The Workflow the Run used, or null when it can't be read back from the Workspace's history. */
   workflow: Workflow | null;
@@ -122,6 +155,17 @@ export interface Engine {
    * Never calls a model.
    */
   providers(options?: { fresh?: boolean }): Promise<ProviderInfo[]>;
+  /** The Workspace's Model Profiles, with whether each can be used here. `fresh` asks the Providers again. */
+  modelProfiles(options?: { fresh?: boolean }): Promise<ModelProfiles>;
+  /** Writes a new Model Profile. Throws EngineError for an invalid one or a name already taken. */
+  addModelProfile(profile: NewModelProfile): Promise<ModelProfiles>;
+  /**
+   * Changes a Model Profile, or makes it the default. A new name is written into every Step that names it, in every
+   * Workflow, in the same save.
+   */
+  updateModelProfile(name: string, changes: ModelProfileChanges): Promise<ModelProfiles>;
+  /** Deletes a Model Profile. Throws EngineError (`model-profile-in-use`), listing the Steps, while any names it. */
+  deleteModelProfile(name: string): Promise<ModelProfiles>;
   /** Puts a Designer's question to the Guide. Nothing about it is recorded, traced or written to disk. */
   askGuide(question: GuideQuestion, listening?: GuideListening): Promise<GuideAnswer>;
   /** Creates a starter Workflow named `name` and returns it. */
@@ -281,7 +325,8 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     }
   };
   const wfSchedule = (file: string | null) => {
-    if (file && !file.replaceAll("\\", "/").startsWith(".telemachus/workflows")) return;
+    const path = file?.replaceAll("\\", "/");
+    if (path && !path.startsWith(WORKFLOWS_DIR) && path !== MODEL_PROFILES_FILE) return;
     clearTimeout(wfTimer);
     wfTimer = setTimeout(() => void wfRefresh(), 100);
   };
@@ -339,15 +384,30 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     fetch: options.fetch,
     modelListTimeoutMs: options.modelListTimeoutMs,
   });
-  /** Why each Provider a Workflow uses can't be used, by Provider. */
-  const providerProblems = async (wf: Workflow) => {
-    const used = new Set(wf.steps.map((s) => s.model.provider));
+  /** Why each Model Profile a Workflow uses can't be used, by name. */
+  const unusableProfiles = async (wf: Workflow, profiles: ModelProfile[]) => {
     const problems: Record<string, { problem: string; detail?: string }> = {};
-    for (const provider of used) {
-      const { usable, problem, detail } = await catalog.usability(provider);
-      if (!usable && problem) problems[provider] = { problem, detail };
+    for (const step of wf.steps) {
+      const resolved = resolveModel(profiles, step.model);
+      if (!resolved || problems[resolved.profile]) continue;
+      const { usable, problem, detail } = await catalog.modelUsability(resolved);
+      if (!usable && problem) problems[resolved.profile] = { problem, detail };
     }
     return problems;
+  };
+  const modelProfiles = async (options: { fresh?: boolean } = {}): Promise<ModelProfiles> => {
+    const loaded = await loadModelProfiles(workspaceDir);
+    const profiles = loaded.profiles.map(async (p) => {
+      const { usable, problem, detail } = await catalog.modelUsability(p, options);
+      return {
+        ...p,
+        default: p.name === loaded.default,
+        usable,
+        ...(problem ? { problem: problemText({ message: problem, detail }) } : {}),
+        usedBy: usesOf(loaded, p),
+      };
+    });
+    return { profiles: await Promise.all(profiles), ...(loaded.problem ? { problem: loaded.problem } : {}) };
   };
   /** Applies the Inventory-aware rules to an entry: the one validation that the list, the editor and Runs all share. */
   const withInventory = async (entry: WorkflowEntry, configOnly = false): Promise<WorkflowEntry> => {
@@ -358,10 +418,13 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       ? (await readMcpServers(workspaceDir, env, { only: servers, cache: mcpCache, configOnly })).mcpServers
       : [];
     const skills = (await readSkills()).map((s) => s.name);
+    const { profiles, problem } = await loadModelProfiles(workspaceDir);
     const issues = validateWorkflow(wf, {
       skills,
       mcpServers,
-      providerProblems: await providerProblems(wf),
+      modelProfiles: profiles,
+      ...(problem ? { modelProfilesProblem: problem } : {}),
+      unusableProfiles: await unusableProfiles(wf, profiles),
     });
     const { problems: _p, issues: _i, ...rest } = entry;
     return issues.length === 0
@@ -424,6 +487,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     workspaceContext: readAgentsMd,
     skills: readSkills,
     skillResources: readSkills,
+    modelProfiles: () => loadModelProfiles(workspaceDir),
     findShell: options.findShell ?? (() => findPosixShell()),
     openCheckpointer: () => openCheckpointer(workspaceDir),
   });
@@ -433,6 +497,19 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     inventory,
     workflows,
     providers: (opts) => catalog.list(opts),
+    modelProfiles,
+    addModelProfile: async (profile) => {
+      await addModelProfile(workspaceDir, profile);
+      return modelProfiles();
+    },
+    updateModelProfile: async (name, changes) => {
+      await updateModelProfile(workspaceDir, name, changes);
+      return modelProfiles();
+    },
+    deleteModelProfile: async (name) => {
+      await deleteModelProfile(workspaceDir, name);
+      return modelProfiles();
+    },
     connections: () => environment.connections(),
     saveConnection(provider, values) {
       const saved = environment.saveConnection(provider, values);
@@ -449,6 +526,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
           skills: await readSkills(),
           mcpServers: (await readMcpServers(workspaceDir, env, { cache: mcpCache })).mcpServers,
         }),
+        async () => (await loadModelProfiles(workspaceDir)).profiles,
         question,
         listening,
       ),
@@ -474,7 +552,8 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       return () => void wfListeners.delete(listener);
     },
     validateWorkflow: validate,
-    validateDraft: async (id, doc) => validationOf(await withInventory(draftEntry(id, doc))),
+    validateDraft: async (id, doc) =>
+      validationOf(await withInventory(draftEntry(id, doc, (await loadModelProfiles(workspaceDir)).profiles))),
     startRun: (id, inputs, options) => runs.start(id, inputs, options),
     getRun: (id) => runs.get(id),
     runWorkflow: async (id) => {
@@ -493,7 +572,8 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
         // Deleted, edited or committed over since: the graph still shows what the Run used, and says so.
         const now = await git.fileVersion(file);
         const changedSince = now.draft || now.version !== record.workflowVersion;
-        return { workflow: parseWorkflow(record.workflowId, source).workflow ?? null, changedSince };
+        const { profiles } = await loadModelProfiles(workspaceDir);
+        return { workflow: parseWorkflow(record.workflowId, source, profiles).workflow ?? null, changedSince };
       }
       return { workflow: null, changedSince: false };
     },

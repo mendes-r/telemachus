@@ -18,6 +18,9 @@ import type { RunWorktree, WorkspaceGit } from "./workspace-git.js";
 import type { SkillResource } from "./resources.js";
 import { ANSWERING_BY_DEFAULT, type RunInputDecl, type Workflow } from "./workflow-schema.js";
 import type { WorkflowEntry } from "./workflows.js";
+import { findModelProfile, resolveModel, sameName, type ModelProfile, type ResolvedModel } from "./model-profile.js";
+import { MODEL_PROFILES_FILE, parseModelProfiles, stepsOf, type WorkspaceProfiles } from "./model-profiles-file.js";
+import { problemText } from "./validation.js";
 
 export type RunInputValue = string | number | boolean;
 export type RunStatus = "running" | "paused" | "succeeded" | "failed" | "cancelled";
@@ -140,10 +143,17 @@ export interface RunRecord {
   workflowVersion?: string;
   /** True when the Workflow file, or a skill a Step declares, had uncommitted changes at start: a Draft Run has no Workflow Version. */
   draft?: boolean;
-  /** Which of the two made the Run a Draft, for the Draft badge's tooltip. Absent when `draft` is not true. */
-  draftReason?: "workflow" | "skill";
+  /** Which of the three made the Run a Draft, for the Draft badge's tooltip. Absent when `draft` is not true. */
+  draftReason?: "workflow" | "skill" | "model-profile";
   /** The declared skill whose SKILL.md was uncommitted or untracked, when `draftReason` is "skill". */
   draftSkill?: string;
+  /** The Model Profile with an uncommitted change, when `draftReason` is "model-profile". */
+  draftModelProfile?: string;
+  /**
+   * By Step id, the Model Profile each Step named and the Provider and model it stood for when the Run started. Absent
+   * in records saved before Model Profiles.
+   */
+  models?: Record<string, ResolvedModel>;
   /** The Workflow file the Run used, relative to the Workspace root. Absent on Runs recorded before it was kept. */
   workflowFile?: string;
   /** A Draft Run's Workflow as it was at start, since a Draft has no Workflow Version to read it back from. */
@@ -190,7 +200,12 @@ export type EngineErrorCode =
   | "unknown-workflow"
   | "invalid-workflow"
   | "invalid-inputs"
-  | "missing-key"
+  | "unknown-model-profile"
+  | "invalid-model-profile"
+  | "model-profile-exists"
+  | "model-profile-in-use"
+  | "model-profiles-unreadable"
+  | "model-profile-unusable"
   | "unknown-run"
   | "run-active"
   | "run-discarded"
@@ -233,6 +248,37 @@ function drivenElsewhere(pid: number | undefined): boolean {
   } catch (e) {
     return (e as NodeJS.ErrnoException).code === "EPERM";
   }
+}
+
+/** Why a Workflow that is not valid can't run: its unusable Model Profiles, each once, or all of its problems. */
+function notRunnable(workflowId: string, entry: WorkflowEntry | undefined): EngineError {
+  const unusable = new Map<string, string>();
+  for (const { rule, modelProfile, reason, detail } of entry?.issues ?? [])
+    if (rule === "unusable-model-profile")
+      unusable.set(modelProfile!, `Model Profile "${modelProfile}": ${problemText({ message: reason!, detail })}`);
+  if (unusable.size === 0)
+    return new EngineError("invalid-workflow", `Workflow "${workflowId}" is not valid`, entry?.problems ?? []);
+  const problems = [...unusable.values()];
+  return new EngineError("model-profile-unusable", problems.join("; "), problems);
+}
+
+/**
+ * What each Step runs on. A Step `recorded` under the same name keeps what it resolved to when the Run started, so a
+ * resumed Run does not change model under the Operator.
+ */
+function resolveModels(
+  workflow: Workflow,
+  profiles: ModelProfile[],
+  recorded: Record<string, ResolvedModel> = {},
+): Record<string, ResolvedModel> {
+  return Object.fromEntries(
+    workflow.steps.map((step) => {
+      const before = recorded[step.id];
+      // Validation has passed, so every Step names a Model Profile that exists.
+      const model = before && sameName(before.profile, step.model) ? before : resolveModel(profiles, step.model)!;
+      return [step.id, model];
+    }),
+  );
 }
 
 export function validateInputs(decls: RunInputDecl[], inputs: Record<string, unknown>): string[] {
@@ -337,6 +383,7 @@ export class Runs {
       catalog: ProviderCatalog;
       telemetry: Telemetry;
       workflow(id: string): Promise<WorkflowEntry | undefined>;
+      modelProfiles(): Promise<WorkspaceProfiles>;
       workspaceContext(): Promise<{ path: string; content: string }[]>;
       skills(): Promise<SkillDef[]>;
       /** Every skill in the Inventory, with its path, used to find a Step's declared skills on disk for Draft detection. */
@@ -357,24 +404,22 @@ export class Runs {
   ): Promise<RunHandle> {
     const entry = await this.deps.workflow(workflowId);
     if (!entry) throw new EngineError("unknown-workflow", `No Workflow "${workflowId}" in this Workspace`);
-    if (!entry.valid || !entry.workflow) {
-      // A missing key is reported as such, ahead of the general "not valid" it also causes.
-      if (entry.workflow) this.checkKeys(entry.workflow);
-      throw new EngineError("invalid-workflow", `Workflow "${workflowId}" is not valid`, entry.problems);
-    }
+    if (!entry.valid || !entry.workflow) throw notRunnable(workflowId, entry);
     const workflow = entry.workflow;
 
     const problems = validateInputs(workflow.inputs, inputs);
     if (problems.length > 0) throw new EngineError("invalid-inputs", problems.join("; "), problems);
 
-    const shellPath = await this.preflight(workflowId, workflow);
+    const shellPath = this.preflight(workflow);
+    const profiles = await this.deps.modelProfiles();
     const host = await this.startHost(workflow);
     return this.drive(
       {
         id: randomUUID(),
         workflowId,
         workflowName: workflow.name,
-        ...(await this.versionFields(entry.file, workflow)),
+        ...(await this.versionFields(entry.file, workflow, profiles)),
+        models: resolveModels(workflow, profiles.profiles),
         ...(entry.file ? { workflowFile: entry.file } : {}),
         inputs: inputs as Record<string, RunInputValue>,
         status: "running",
@@ -393,12 +438,17 @@ export class Runs {
   }
 
   /** Where the Run's Workflow can be read back from: its Workflow Version, or a snapshot when it is a Draft. */
-  private async versionFields(file: string | undefined, workflow: Workflow) {
+  private async versionFields(file: string | undefined, workflow: Workflow, profiles: WorkspaceProfiles) {
     const version = file ? await this.deps.git.fileVersion(file) : { draft: true as const };
     if (version.draft) return { draft: true as const, draftWorkflow: workflow, draftReason: "workflow" as const };
     const draftSkill = await this.firstUncommittedDeclaredSkill(workflow);
     if (draftSkill !== undefined)
       return { draft: true as const, draftWorkflow: workflow, draftReason: "skill" as const, draftSkill };
+    const draftModelProfile = await this.firstUncommittedModelProfile(file!, profiles);
+    if (draftModelProfile !== undefined) {
+      const draftReason = "model-profile" as const;
+      return { draft: true as const, draftWorkflow: workflow, draftReason, draftModelProfile };
+    }
     return { draft: false as const, workflowVersion: version.version };
   }
 
@@ -422,27 +472,24 @@ export class Runs {
   }
 
   /**
-   * Throws `missing-key` naming the Step that lacks an API key. A Subscription
-   * Provider that is signed out is reported by validation, not here.
+   * The name of the first Model Profile a Step of the Workflow file names whose Provider or model differs from what is
+   * committed, since a Run reads them from the working copy. A model written inline is committed with the file itself,
+   * and which Model Profile is the default changes nothing about a Run.
    */
-  private checkKeys(workflow: Workflow): void {
-    for (const step of workflow.steps) {
-      const { provider } = step.model;
-      // Keys only: asking a Subscription Provider's host may start it, and validation has already done that.
-      const missing = this.deps.catalog.missingKeys(provider);
-      if (missing.length)
-        throw new EngineError(
-          "missing-key",
-          `Step "${step.id}" uses ${provider}, but ${missing.join(", ")} is not set. Add it to your environment or the Workspace .env file.`,
-          missing,
-        );
+  private async firstUncommittedModelProfile(file: string, current: WorkspaceProfiles): Promise<string | undefined> {
+    const source = current.workflows.find((w) => w.file === file)?.source ?? "";
+    const names = stepsOf(source).steps.flatMap((s) => (typeof s.model === "string" ? [s.model] : []));
+    const committed = parseModelProfiles((await this.deps.git.fileAt("HEAD", MODEL_PROFILES_FILE)) ?? "").profiles;
+    for (const name of names) {
+      const now = findModelProfile(current.profiles, name);
+      const then = findModelProfile(committed, name);
+      if (now && (!then || then.provider !== now.provider || then.model !== now.model)) return now.name;
     }
+    return undefined;
   }
 
-  /** Checks everything a Run needs from the Workspace before it starts or resumes. Returns the shell path, if any Step needs one. */
-  private async preflight(workflowId: string, workflow: Workflow): Promise<string | undefined> {
-    this.checkKeys(workflow);
-
+  /** Checks what a Run needs from this machine before it starts or resumes. Returns the shell path, if any Step needs one. */
+  private preflight(workflow: Workflow): string | undefined {
     const needsShell = workflow.steps.some((s) => s.shell);
     const shellPath = needsShell ? this.deps.findShell() : undefined;
     if (needsShell && !shellPath) throw new EngineError("missing-shell", MISSING_SHELL_MESSAGE);
@@ -520,6 +567,7 @@ export class Runs {
         }
         await this.deps.store.save(record);
         const graph = buildGraph(workflow, {
+          models: record.models!,
           hostFor: (spec) => this.deps.catalog.adapterFor(spec),
           workspaceContext: await this.deps.workspaceContext(),
           skills: await this.deps.skills(),
@@ -683,13 +731,9 @@ export class Runs {
       const resume = record.status === "paused" ? plan(record) : undefined;
       if (!resume) throw refused();
       const entry = await this.deps.workflow(record.workflowId);
-      if (!entry?.valid || !entry.workflow)
-        throw new EngineError(
-          "invalid-workflow",
-          `Workflow "${record.workflowId}" is not valid`,
-          entry?.problems ?? [],
-        );
-      const shellPath = await this.preflight(record.workflowId, entry.workflow);
+      if (!entry?.valid || !entry.workflow) throw notRunnable(record.workflowId, entry);
+      const shellPath = this.preflight(entry.workflow);
+      record.models = resolveModels(entry.workflow, (await this.deps.modelProfiles()).profiles, record.models);
       const host = await this.startHost(entry.workflow);
       // The event announcing what the Operator did sets the Run going again in its record.
       return this.drive(record, entry.workflow, host, shellPath, resume);

@@ -253,11 +253,11 @@ export function setQuestions(wf: Workflow, stepId: string, on: boolean): Workflo
   return { ...wf, steps: wf.steps.map((s) => (s.id === stepId ? rest : s)) };
 }
 
-/** Appends a Step with an unused id. It uses the model of the last Step, or a default one for the first. */
+/** Appends a Step with an unused id. It names the Model Profile of the last Step; the first has none yet. */
 export function addStep(wf: Workflow): Workflow {
   let n = wf.steps.length + 1;
   while (wf.steps.some((s) => s.id === `step-${n}`)) n++;
-  const model = wf.steps[wf.steps.length - 1]?.model ?? { provider: "anthropic" as const, name: "claude-sonnet-4-5" };
+  const model = wf.steps[wf.steps.length - 1]?.model ?? "";
   const step: Step = {
     id: `step-${n}`,
     instruction: "Describe what this Step should do.",

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { resolveModel, type ModelProfile } from "../../engine/model-profile.js";
 import type { Provider } from "../../engine/workflow-schema.js";
 import type { ModelChoice } from "../guide/conversation.js";
 import { useProviders } from "./providers.js";
@@ -6,6 +7,13 @@ import { modelOnProviderSwitch, modelWarning, providerOptions } from "./pickers.
 
 /** The value of the model select that opens free text, for a model the list doesn't have. */
 const OTHER = "\u0000other";
+
+/** The Provider and model a Step's `model` shows as: its Model Profile's, or what the draft holds until it is saved. */
+export function modelChoice(profiles: readonly ModelProfile[], model: unknown): ModelChoice {
+  if (typeof model !== "string") return model as ModelChoice;
+  const resolved = resolveModel(profiles, model);
+  return resolved ? { provider: resolved.provider, name: resolved.model } : { provider: "", name: "" };
+}
 
 /**
  * A model's Provider and name. A Provider that reports its models gets a select as the main control, with "Other…"

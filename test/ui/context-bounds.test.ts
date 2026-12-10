@@ -1,19 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { parseWorkflow } from "../../src/engine/workflows.js";
 import type { Workflow } from "../../src/engine/workflow-schema.js";
-import {
-  addStepToBound,
-  deleteBound,
-  deleteSteps,
-  deleteTransitions,
-  joinableBounds,
-  joinableSteps,
-  removeStepFromBound,
-  renameBound,
-  shareContext,
-  shareContextProblem,
-  startsFreshContext,
-} from "../../src/ui/editor/context-bounds.js";
+import type { ModelProfile } from "../../src/engine/model-profile.js";
+import * as bounds from "../../src/ui/editor/context-bounds.js";
+
+const { deleteBound, deleteSteps, deleteTransitions, removeStepFromBound, renameBound, startsFreshContext } = bounds;
+
+const PROFILES: ModelProfile[] = [
+  { name: "Anthropic · m", provider: "anthropic", model: "m" },
+  { name: "local", provider: "ollama", model: "m" },
+];
+const shareContext = (wf: Workflow, ids: string[]) => bounds.shareContext(wf, ids, PROFILES);
+const shareContextProblem = (wf: Workflow, ids: string[]) => bounds.shareContextProblem(wf, ids, PROFILES);
+const joinableBounds = (wf: Workflow, step: string) => bounds.joinableBounds(wf, step, PROFILES);
+const joinableSteps = (wf: Workflow, bound: string) => bounds.joinableSteps(wf, bound, PROFILES);
+const addStepToBound = (wf: Workflow, bound: string, step: string) => bounds.addStepToBound(wf, bound, step, PROFILES);
 
 const step = (id: string) => `  - { id: ${id}, instruction: "Do ${id}.", model: { name: m } }`;
 /** a -> b -> c -> d -> e in a line, plus x -> c from outside. */
@@ -47,7 +48,7 @@ describe("sharing a context", () => {
     const wf = chain();
     const mixed = {
       ...wf,
-      steps: wf.steps.map((s) => (s.id === "b" ? { ...s, model: { ...s.model, provider: "ollama" as const } } : s)),
+      steps: wf.steps.map((s) => (s.id === "b" ? { ...s, model: "local" } : s)),
     };
     expect(shareContextProblem(mixed, ["a", "b"])).toMatch(/mixes Providers/);
     expect(shareContext(mixed, ["a", "b"])).toBe(mixed);

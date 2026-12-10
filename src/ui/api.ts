@@ -6,6 +6,9 @@ import type {
   GuideListening,
   GuideQuestion,
   Inventory,
+  ModelProfileChanges,
+  ModelProfiles,
+  NewModelProfile,
   PendingApproval,
   Performance,
   ProviderInfo,
@@ -126,6 +129,18 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Every supported Provider's label, kind, state and models. `fresh` skips the server's 30 second cache. */
       list: (options: { fresh?: boolean } = {}) =>
         request<ProviderInfo[]>("GET", options.fresh ? "/api/providers?fresh=1" : "/api/providers"),
+    },
+    modelProfiles: {
+      /** The Workspace's Model Profiles and whether each can be used here. `fresh` asks the Providers again. */
+      list: (options: { fresh?: boolean } = {}) =>
+        request<ModelProfiles>("GET", options.fresh ? "/api/model-profiles?fresh=1" : "/api/model-profiles"),
+      /** Each change resolves to the new list. */
+      add: (profile: NewModelProfile) => request<ModelProfiles>("POST", "/api/model-profiles", profile),
+      /** A new name is written into every Step that names the Model Profile. */
+      update: (name: string, changes: ModelProfileChanges) =>
+        request<ModelProfiles>("PUT", `/api/model-profiles/${enc(name)}`, changes),
+      /** Rejects with code `model-profile-in-use`, its `problems` listing the Steps, while any names it. */
+      remove: (name: string) => request<ModelProfiles>("DELETE", `/api/model-profiles/${enc(name)}`),
     },
     connections: {
       /** This machine's Connections: every value a Provider's Connection may hold, empty when not set. */

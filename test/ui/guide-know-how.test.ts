@@ -36,6 +36,8 @@ const providers = vi.hoisted(() => [
 ]) as unknown as ProviderInfo[];
 
 vi.mock("../../src/ui/use-live-data.js", () => ({
+  // A model the list lacks, so both the list and the field to type in are shown.
+  useModelProfiles: () => [{ name: "mine", provider: "anthropic", model: "unlisted" }],
   useInventory: () => inventory,
   useLoadedWorkflows: () => [],
 }));
@@ -44,8 +46,7 @@ vi.mock("../../src/ui/editor/providers.js", () => ({
   useProviders: () => ({ list: providers, refresh: () => {} }),
 }));
 
-// A model the list lacks, so both the list and the field to type in are shown.
-const model = { provider: "anthropic", name: "unlisted" };
+const model = "mine";
 // A Workflow that declares one of everything, so every control is on screen.
 const workflow = WorkflowSchema.parse({
   name: "Sample",
@@ -97,7 +98,7 @@ const editor = (open: boolean) =>
     } as unknown as EditorProps["doc"],
     guide: {
       messages: [],
-      choice: model,
+      choice: { provider: "anthropic", name: "unlisted" },
       text: "",
       pending: true,
       error: "It failed.",

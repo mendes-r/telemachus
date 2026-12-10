@@ -7,20 +7,20 @@ steps:
     instruction: >-
       GATHER the changes for this release, following the changelog-source skill.
       Read CHANGELOG.md in the Workspace root (__WORKSPACE__).
-    model: { name: demo-researcher }
+    model: researcher
     skills: { required: [changelog-source] }
     mcpTools: [{ server: filesystem, tool: read_text_file }]
   - id: draft
     instruction: >-
       DRAFT release notes from the gathered changes, following the release-style skill.
       If a reviewer left feedback, address it.
-    model: { name: demo-writer }
+    model: writer
     skills: { required: [release-style] }
   - id: review
     instruction: >-
       REVIEW the draft against the release-style skill. Copy the draft you reviewed,
       unchanged, into your Output. Give your verdict.
-    model: { name: demo-reviewer }
+    model: reviewer
     skills: { required: [release-style] }
     output:
       fields:
@@ -32,11 +32,11 @@ steps:
     instruction: >-
       PUBLISH the approved draft by writing it to RELEASE_NOTES.md, then reply
       with the notes you wrote.
-    model: { name: demo-publisher }
+    model: publisher
     files: { write: true, paths: ["RELEASE_NOTES.md"] }
   - id: remember
     instruction: RECORD this release and its changes in the knowledge graph.
-    model: { name: demo-archivist }
+    model: archivist
     mcpTools: [{ server: memory, tool: create_entities }]
 transitions:
   - { from: gather, to: draft }

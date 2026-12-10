@@ -21,6 +21,8 @@ const start = async (files: Record<string, string> = {}) => {
 };
 const file = (id: string) => join(ws.dir, `.telemachus/workflows/${id}.yaml`);
 
+const PROFILES = "profiles:\n  - { name: Opus, provider: anthropic, model: claude-opus-4 }\n";
+
 const TWO_STEPS = `name: Review
 steps:
   - id: draft
@@ -38,7 +40,7 @@ transitions:
 
 describe("creating, saving and deleting Workflows", () => {
   it("creates a valid starter Workflow from a name", async () => {
-    const e = await start();
+    const e = await start({ ".telemachus/model-profiles.yaml": PROFILES });
     const entry = await e.createWorkflow("Release notes");
     expect(entry).toMatchObject({ id: "release-notes", valid: true, workflow: { name: "Release notes" } });
     expect(entry.workflow!.steps).toHaveLength(1);
@@ -52,17 +54,20 @@ describe("creating, saving and deleting Workflows", () => {
   });
 
   it("saves an edited Workflow to its file and reads it back", async () => {
-    const e = await start({ ".telemachus/workflows/review.yaml": TWO_STEPS });
+    const e = await start({
+      ".telemachus/workflows/review.yaml": TWO_STEPS,
+      ".telemachus/model-profiles.yaml": PROFILES,
+    });
     const loaded = (await e.workflows())[0]!.workflow!;
     loaded.steps[1]!.instruction = "Polish hard.";
-    loaded.steps[1]!.model.name = "claude-opus-4";
+    loaded.steps[1]!.model = "Opus";
     loaded.steps.push({ ...loaded.steps[0]!, id: "ship", instruction: "Ship it." });
     loaded.transitions.push({ from: "polish", to: "ship" });
     const saved = await e.saveWorkflow("review", loaded);
     expect(saved.valid).toBe(true);
     const again = (await e.workflows())[0]!.workflow!;
     expect(again.steps.map((s) => s.id)).toEqual(["draft", "polish", "ship"]);
-    expect(again.steps[1]).toMatchObject({ instruction: "Polish hard.", model: { name: "claude-opus-4" } });
+    expect(again.steps[1]).toMatchObject({ instruction: "Polish hard.", model: "Opus" });
     expect(again.transitions).toHaveLength(2);
   });
 

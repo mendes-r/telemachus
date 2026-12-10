@@ -49,7 +49,7 @@ Click a Step; its settings are in **Details**.
 
 - **Step name**: renaming the Step keeps its Transitions.
 - **Instruction**: what the Step should do.
-- **Model provider** and **Model**: the model it runs on. Choose **Other…** to type a model the list lacks under **Model name**; a Provider with no list shows only **Model name**. **Refresh** reloads the Providers. One that can't be used yet is greyed out with the reason.
+- **Model provider** and **Model**: the model it runs on. Choose **Other…** to type a model the list lacks under **Model name**; a Provider with no list shows only **Model name**. **Refresh** reloads the Providers. One that can't be used yet is greyed out with the reason. On Save, the choice is kept as a Model Profile (a name for that Provider and model) in the Workspace file `.telemachus/model-profiles.yaml`; Steps with the same choice share it.
 - **Skills** lists its skills, each **Required** or **Available**. Skills are added by dragging from the Inventory and removed with the × beside them (**Remove skill {name}**).
 - **Tools** lists its tools, also added by dragging. The × removes one: **Remove tool {server}: {tool}**, **Remove tool Files** or **Remove tool Shell**.
 - **Operator Questions**: press it to let the Step ask the Operator and wait for the answer; press again to stop that. Each answer costs a Turn.

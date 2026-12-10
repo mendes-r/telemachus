@@ -27,6 +27,6 @@ export function connectedPieces(transitions: TransitionRef[], ids: string[]): st
  * can't be continued and the whole context is read again. Builder mode warns on it and the engine replays on it.
  */
 export const modelChanged = (
-  previous: { provider: string; name: string },
-  next: { provider: string; name: string },
-): boolean => previous.provider !== next.provider || previous.name !== next.name;
+  previous: { provider: string; model: string },
+  next: { provider: string; model: string },
+): boolean => previous.provider !== next.provider || previous.model !== next.model;

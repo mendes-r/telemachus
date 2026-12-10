@@ -1,4 +1,11 @@
-import type { Inventory, PendingApproval, Performance, RunRecord, WorkflowEntry } from "../engine/index.js";
+import type {
+  Inventory,
+  ModelProfiles,
+  PendingApproval,
+  Performance,
+  RunRecord,
+  WorkflowEntry,
+} from "../engine/index.js";
 import { pendingApprovals } from "../engine/run-state.js";
 import type { Api } from "./api.js";
 
@@ -111,7 +118,14 @@ export function createLiveData(api: Api) {
     connect: (_push, reload) => runs.subscribe(reload),
   });
 
-  return { workflows, inventory, runs, approvals, performance };
+  // Inline models in Workflow files make Model Profiles too, so they are fetched again whenever a Workflow changes.
+  // A change made here is set with `update`.
+  const modelProfiles = createStore<ModelProfiles>({
+    load: () => api.modelProfiles.list(),
+    connect: (_push, reload) => workflows.subscribe(reload),
+  });
+
+  return { workflows, inventory, runs, approvals, performance, modelProfiles };
 }
 
 export type LiveData = ReturnType<typeof createLiveData>;

@@ -1,4 +1,5 @@
 import type { Workflow } from "../../engine/workflow-schema.js";
+import { useModelProfiles } from "../use-live-data.js";
 import {
   addStepToBound,
   boundOf,
@@ -15,10 +16,15 @@ type Props = { workflow: Workflow; onChange: (next: Workflow) => void };
 
 /** **Share context** for the Steps selected, disabled with the reason when they can't share one. */
 export function ShareContext({ workflow, steps, onChange }: Props & { steps: string[] }) {
-  const problem = shareContextProblem(workflow, steps);
+  const profiles = useModelProfiles();
+  const problem = shareContextProblem(workflow, steps, profiles);
   return (
     <p>
-      <button type="button" disabled={problem !== null} onClick={() => onChange(shareContext(workflow, steps))}>
+      <button
+        type="button"
+        disabled={problem !== null}
+        onClick={() => onChange(shareContext(workflow, steps, profiles))}
+      >
         Share context
       </button>{" "}
       {problem && <span className="share-context-reason">{problem}</span>}
@@ -45,6 +51,7 @@ export function StepContext({
   onNotice,
 }: Props & { stepId: string; onNotice?: (notes: string[]) => void }) {
   const bound = boundOf(workflow, stepId);
+  const profiles = useModelProfiles();
   return (
     <fieldset aria-label="Context">
       <legend>Context</legend>
@@ -65,15 +72,15 @@ export function StepContext({
         </p>
       ) : (
         <>
-          {joinableBounds(workflow, stepId).length === 0 && (
+          {joinableBounds(workflow, stepId, profiles).length === 0 && (
             <p>To share a context, Shift-click this Step and one joined to it, then choose Share context.</p>
           )}
-          {joinableBounds(workflow, stepId).map((b) => (
+          {joinableBounds(workflow, stepId, profiles).map((b) => (
             <p key={b.id}>
               <button
                 type="button"
                 aria-label={`Add to Context Bound ${b.name || b.id}`}
-                onClick={() => onChange(addStepToBound(workflow, b.id, stepId))}
+                onClick={() => onChange(addStepToBound(workflow, b.id, stepId, profiles))}
               >
                 Add to Context Bound
               </button>{" "}
@@ -90,7 +97,8 @@ export function StepContext({
 export function BoundPanel({ workflow, boundId, onChange }: Props & { boundId: string }) {
   const bound = workflow.contextBounds?.find((b) => b.id === boundId);
   if (!bound) return null;
-  const joinable = joinableSteps(workflow, boundId);
+  const profiles = useModelProfiles();
+  const joinable = joinableSteps(workflow, boundId, profiles);
   return (
     <fieldset aria-label="Context Bound settings" className="panel-subject">
       <legend>Context Bound {bound.name || bound.id}</legend>
@@ -105,7 +113,7 @@ export function BoundPanel({ workflow, boundId, onChange }: Props & { boundId: s
         <p>
           <label>
             Add Step{" "}
-            <select value="" onChange={(e) => onChange(addStepToBound(workflow, boundId, e.target.value))}>
+            <select value="" onChange={(e) => onChange(addStepToBound(workflow, boundId, e.target.value, profiles))}>
               <option value="">Choose a Step</option>
               {joinable.map((id) => (
                 <option key={id} value={id}>

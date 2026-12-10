@@ -596,12 +596,12 @@ test("a subscription Provider's model is picked from its list or typed, and a si
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   const file = () => readFileSync(join(workspaceDir(), ".telemachus/workflows/subscribed.yaml"), "utf8");
-  expect(file()).toContain("name: fake-sonnet");
+  expect(file()).toContain("model: Claude Code · fake-sonnet");
 
   await page.getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: "Other…" });
   await page.getByLabel("Model name").fill("newer-model");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect.poll(file).toContain("name: newer-model");
+  await expect.poll(file).toContain("model: Claude Code · newer-model");
 
   // Each Provider is labelled with its kind. A signed-out one is listed, greyed out with its reason, and can't be chosen.
   const picker = page.getByLabel(/^Model provider/);
