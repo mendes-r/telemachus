@@ -2,21 +2,11 @@ import { ChatAnthropic } from "@langchain/anthropic";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { ChatOllama } from "@langchain/ollama";
 import { AzureChatOpenAI, ChatOpenAI } from "@langchain/openai";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { parseEnv } from "node:util";
 
 export type Env = Record<string, string | undefined>;
 export interface ModelSpec {
   provider: string;
   model: string;
-}
-
-/** process.env layered over the Workspace's `.env` file. Secrets are only ever read, never written. */
-export function loadWorkspaceEnv(workspaceDir: string, base: Env = process.env): Env {
-  const file = join(workspaceDir, ".env");
-  const fromFile = existsSync(file) ? parseEnv(readFileSync(file, "utf8")) : {};
-  return { ...fromFile, ...base };
 }
 
 /**

@@ -148,8 +148,8 @@ export interface HostStatus {
 }
 
 /**
- * A host runs on the user's own login and environment. Nothing of the Workspace's `.env` is passed to it, so a
- * repository can't change who is billed, where requests go or which model answers.
+ * A host runs on the user's own login, in the merged environment every Provider reads (see `connections.ts`). Each
+ * adapter strips the variables that would change who is billed, where requests go or which model answers.
  */
 export interface HostAdapter {
   /**
