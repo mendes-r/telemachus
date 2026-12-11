@@ -8,7 +8,6 @@ import { InventoryScreen } from "../inventory.js";
 import { ProblemsPopup } from "../problems-popup.js";
 import { unsavedProfiles } from "../model-profile-options.js";
 import { openSettings } from "../settings/open-settings.js";
-import { SettingsButton } from "../settings/settings-button.js";
 import { useInventory, useLoadedWorkflows, useModelProfiles } from "../use-live-data.js";
 import { edgeId, WorkflowCanvas } from "./canvas.js";
 import { BoundPanel, StepsPanel } from "./bound-panels.js";
@@ -242,7 +241,6 @@ export function WorkflowEditor({
       />
       <section aria-label="Workflow editor" className="dock-content">
         <h2>Workflow editor</h2>
-        <SettingsButton />
         {unsaved.length > 0 && (
           <p className="new-profiles" role="status" aria-label="New Model Profiles">
             New from this file, kept when you save: {unsaved.join(", ")}.{" "}

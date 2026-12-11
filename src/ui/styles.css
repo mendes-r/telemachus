@@ -915,9 +915,7 @@ button.remove:focus-visible {
 }
 /* :where() keeps the popup's exclusion from raising the specificity, so later rules (Run view) still win. */
 .dock-content
-  > :not(.canvas):not(.action-bar-anchor):not(h2):not(
-    :where(.problems-popup, .run-with-panel, .settings-corner, .new-profiles)
-  ) {
+  > :not(.canvas):not(.action-bar-anchor):not(h2):not(:where(.problems-popup, .run-with-panel, .new-profiles)) {
   margin-left: 1.5rem;
   margin-right: 1.5rem;
 }
@@ -1113,6 +1111,22 @@ input[type="radio"] {
   background: var(--frame-muted);
   border: 1px solid var(--line);
   border-radius: 16px;
+}
+/* The settings gear, just left of the switch with its own 8px gap, and no box. */
+button.icon-only.settings-gear {
+  position: fixed;
+  bottom: 16px;
+  left: calc(50% - 34px - 8px - 32px);
+  z-index: 10;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+}
+button.icon-only.settings-gear:hover {
+  background: transparent;
+  color: var(--text);
 }
 .mode-toggle::before {
   content: "";
@@ -1649,8 +1663,7 @@ input[type="radio"] {
   --sign-line: #ff1744;
   --sign-text: #d5002f;
   top: 8px;
-  /* Beside the settings gear. */
-  right: 55px;
+  right: 15px;
   z-index: 6;
 }
 :root[data-mode="run"] .problems-popup {
@@ -2136,24 +2149,6 @@ button.primary:disabled:hover {
   margin: 0;
 }
 
-/* The settings gear, top right of either mode. */
-.settings-corner {
-  position: absolute;
-  top: 8px;
-  right: 15px;
-  /* Under the Workflow's buttons (5), whose confirmations and messages may reach this far. */
-  z-index: 4;
-}
-/* A Run has its panel on the right, so the gear sits at the top right of the graph's column: up in its empty top row. */
-.run-view > .settings-corner {
-  position: relative;
-  top: auto;
-  right: auto;
-  align-self: flex-end;
-  height: 28px;
-  margin: calc(8px - var(--dock-head)) 15px calc(var(--dock-head) - 36px);
-}
-
 /* Model Profiles a Workflow file would create, on a line of their own under the top bar. */
 .new-profiles {
   position: absolute;
@@ -2199,6 +2194,21 @@ button.primary:disabled:hover {
   margin: 0.75rem 0 0;
   padding-top: 0.75rem;
   border-top: 1px solid var(--line);
+}
+.settings details > summary {
+  cursor: pointer;
+}
+.settings-group > summary > h3 {
+  display: inline;
+}
+.settings-item > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.settings-item > summary .settings-state {
+  margin: 0;
+  font-size: var(--text-small);
 }
 .settings-list {
   margin: 0 0 0.75rem;

@@ -1,13 +1,16 @@
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /** The e2e server writes its fixture Workspace's path here on start. */
 const workspaceFile = (path: string) =>
   readFileSync(join(readFileSync(join(tmpdir(), "telemachus-e2e-workspace.txt"), "utf8"), path), "utf8");
 
 const settings = (page: Page) => page.getByRole("dialog", { name: "Settings" });
+async function expand(provider: Locator) {
+  await provider.locator("summary").click();
+}
 const gear = (page: Page) => page.getByRole("button", { name: "Settings", exact: true });
 const close = (page: Page) => settings(page).getByRole("button", { name: "Close settings" }).click();
 const stepProfile = (page: Page) => page.getByRole("combobox", { name: "Model Profile", exact: true });
@@ -161,19 +164,28 @@ test("a Provider's models are picked from its list or typed, and a signed-out on
 test("Connections are saved on this machine, say where a value was found, and refuse a key", async ({ page }) => {
   await page.goto("/");
   await gear(page).click();
+  // Each Provider starts folded, with just its readiness showing.
+  await expect(item(page, "Anthropic")).toContainText("Ready");
+  await expect(item(page, "Anthropic").getByText("ANTHROPIC_API_KEY")).toBeHidden();
+  await expand(item(page, "Anthropic"));
+  await expand(item(page, "OpenAI"));
+  await expand(item(page, "Claude Code"));
   await expect(item(page, "Anthropic")).toContainText("ANTHROPIC_API_KEY: Found in the shell.");
   await expect(item(page, "OpenAI")).toContainText("OPENAI_API_KEY: Not found.");
   await expect(item(page, "Claude Code")).toContainText("CLAUDE_CODE_OAUTH_TOKEN: Not set. Optional");
 
   const ollama = item(page, "Ollama");
+  await expand(ollama);
   await ollama.getByLabel("OLLAMA_BASE_URL").fill("http://models.example:11434");
   await ollama.getByRole("button", { name: "Save Ollama Connection" }).click();
   await expect(ollama).toContainText("Found in this machine's Connections.");
   await page.reload();
   await gear(page).click();
+  await expand(ollama);
   await expect(ollama.getByLabel("OLLAMA_BASE_URL")).toHaveValue("http://models.example:11434");
 
   const host = item(page, "Copilot");
+  await expand(host);
   await host.getByLabel("GH_HOST").fill("ghp_notahost");
   await host.getByRole("button", { name: "Save Copilot Connection" }).click();
   await expect(host.getByRole("alert")).toContainText("never stored");
@@ -181,6 +193,37 @@ test("Connections are saved on this machine, say where a value was found, and re
   await ollama.getByLabel("OLLAMA_BASE_URL").fill("");
   await ollama.getByRole("button", { name: "Save Ollama Connection" }).click();
   await expect(ollama).toContainText("Not set.");
+});
+
+test("the Connections section folds away entirely, and a Provider folds on its own", async ({ page }) => {
+  await page.goto("/");
+  await gear(page).click();
+  const section = settings(page).getByRole("region", { name: "Connections" });
+  const ollama = item(page, "Ollama");
+  await expect(ollama).toBeVisible();
+  await expand(ollama);
+  await expect(ollama.getByLabel("OLLAMA_BASE_URL")).toBeVisible();
+  await expand(ollama);
+  await expect(ollama.getByLabel("OLLAMA_BASE_URL")).toBeHidden();
+  await section.getByRole("heading", { name: "Connections (this machine only)" }).click();
+  await expect(ollama).toBeHidden();
+  await section.getByRole("heading", { name: "Connections (this machine only)" }).click();
+  await expect(ollama).toBeVisible();
+});
+
+test("the gear sits left of the Builder/Run switch, without a box, in both modes", async ({ page }) => {
+  await page.goto("/");
+  const switchBox = await page.getByRole("group", { name: "Mode" }).boundingBox();
+  const gearBox = await gear(page).boundingBox();
+  expect(gearBox!.x + gearBox!.width).toBeLessThanOrEqual(switchBox!.x);
+  expect(Math.abs(gearBox!.y + gearBox!.height / 2 - (switchBox!.y + switchBox!.height / 2))).toBeLessThan(2);
+  expect(await gear(page).evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("0px");
+  // Run mode opens only once a Workflow is open.
+  await page.getByLabel("New Workflow name").fill("Gear check");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(gear(page)).toBeVisible();
+  expect(await gear(page).boundingBox()).toEqual(gearBox);
 });
 
 test("a Step on a Model Profile that can't be used says why", async ({ page }) => {

@@ -16,6 +16,7 @@ import { BoundPanel, StepContext, StepsPanel } from "../../src/ui/editor/bound-p
 import { NextStepSection } from "../../src/ui/editor/output-fields.js";
 import { TransitionPanel } from "../../src/ui/editor/panels.js";
 import { ModeToggle } from "../../src/ui/mode-toggle.js";
+import { SettingsButton } from "../../src/ui/settings/settings-button.js";
 import { openSettings } from "../../src/ui/settings/open-settings.js";
 import { SettingsView } from "../../src/ui/settings/settings-view.js";
 
@@ -224,6 +225,7 @@ async function builderMode() {
       ...(await screen(createElement(ModeToggle, { mode: "builder", onChange: () => {} }), async (page) =>
         page.read(),
       )),
+      ...(await screen(createElement(SettingsButton), async (page) => page.read())),
     ]),
     canvas: await screen(editor(true), async (page) => page.read(".canvas")),
     workflows: await screen(editor(false), async (page) => page.read(panel("Workflows"))),

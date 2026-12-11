@@ -8,7 +8,7 @@ Names in bold below are labels as they are on screen. A part in braces, as in `{
 
 - The canvas, in the middle, shows the open Workflow.
 - The bands on the left are **Workflows**, **Inventory**, **Details**. One is open at a time. Click a band to open or close it; Esc closes it too.
-- The gear at the top right, **Settings**, opens the settings view: the Workspace's Model Profiles and this machine's Connections (see "Model Profiles and Connections"). It is there in Run mode too.
+- The gear just left of the Builder/Run switch, **Settings**, opens the settings view: the Workspace's Model Profiles and this machine's Connections (see "Model Profiles and Connections"). It is there in Run mode too.
 - At the top left are the open Workflow's name and two icon buttons, **Save** and **Delete Workflow**. Ctrl+S (Cmd+S on a Mac) saves too. Nothing is saved until you do.
 - A Workflow file may still give a Step its own Provider and model, as older files did. Opening it makes a Model Profile for each, named after them, and a message under the Workflow's name lists the new ones. **Review Model Profiles** opens the settings view, where they can be renamed before you save; to merge two, pick one of them on every Step. Nothing is written until you save, renaming them included.
 - **Delete Workflow** asks first: **Delete** removes the Workflow's file, **Cancel** keeps it.
