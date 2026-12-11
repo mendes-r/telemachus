@@ -251,17 +251,31 @@ code {
   border-radius: 0;
   padding: 0;
   width: 220px;
+  box-sizing: border-box;
   font-size: var(--text-small);
 }
+/* A ring, not a thicker border, so selecting a Step never changes its height. */
 .step-node.selected {
   border-color: var(--accent);
-  border-width: 3px;
+  box-shadow: 0 0 0 2px var(--accent);
 }
 .step-node.has-problems {
   border-color: var(--status-failed);
 }
+/* Two grid cells high, with the name in the middle: the input and output points sit at the middle of it. */
 .step-node-title {
+  position: relative;
+  box-sizing: border-box;
+  min-height: 38px;
+  padding-right: 30px;
   padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+/* 19px inside the border is 20px from the Step's top edge, the middle of the title. */
+.step-node .react-flow__handle {
+  top: 19px;
 }
 .step-node-part {
   display: flex;
@@ -1559,18 +1573,38 @@ button.icon-only.settings-gear:hover {
   clip-path: inset(50%);
 }
 
-/* A Context Bound: a dashed box behind the Steps that share one model context. */
+/* A Context Bound: a soft outline that hugs the Steps sharing one model context, and the Transitions between them. */
+.react-flow__node-bound {
+  pointer-events: none !important;
+}
 .context-bound {
   width: 100%;
   height: 100%;
-  box-sizing: border-box;
-  border: 2px dashed var(--border);
-  border-radius: 8px;
+  position: relative;
+}
+.context-bound svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.context-bound-fill {
+  fill: var(--text);
+  fill-opacity: 0.06;
+  stroke: none;
+  pointer-events: all;
   cursor: pointer;
 }
-.context-bound.selected {
-  border-style: solid;
-  border-color: var(--accent, currentColor);
+.context-bound-line {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 2;
+  stroke-dasharray: 8 6;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.context-bound.selected .context-bound-line {
+  stroke: var(--accent, currentColor);
+  stroke-dasharray: none;
 }
 .share-context-reason {
   font-size: var(--text-body);
@@ -1578,11 +1612,10 @@ button.icon-only.settings-gear:hover {
 }
 .context-bound-name {
   position: absolute;
-  top: 6px;
-  left: 12px;
   font-size: var(--text-small);
   color: var(--text);
   opacity: 0.8;
+  pointer-events: none;
 }
 
 /* A warning sign and what it opens: yellow for a Context Bound's warnings, red for a Workflow's problems. */
@@ -1873,20 +1906,28 @@ button.primary:disabled:hover {
 .canvas[data-readonly="false"] .step-node:not(.selected):not(.has-problems):hover {
   border-color: var(--text);
 }
-/* Narrow enough to wrap into the room between two Steps. Clicks fall through to the Transition under it. */
+/* A small chip on the line, one line per fact. Clicks fall through to the Transition under it. */
 .edge-label {
   position: absolute;
-  max-width: 112px;
-  padding: 1px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+.edge-label span {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
   background: var(--work-area);
   color: var(--text);
   font-size: var(--text-meta);
-  line-height: 1.3;
-  text-align: center;
-  pointer-events: none;
+  line-height: 1.4;
+  white-space: nowrap;
 }
-.edge-label.has-problems {
+.edge-label.has-problems span {
   color: var(--status-failed);
+  border-color: var(--status-failed);
 }
 /* Where the mode switch would reach the zoom controls, they move above its line. */
 @media (max-width: 1000px) {
@@ -2260,4 +2301,31 @@ button.primary:disabled:hover {
   margin: 0.5rem 0;
   padding-left: 1.25rem;
   overflow-wrap: anywhere;
+}
+
+/* The button that folds a Step's Skills and Tools bands away, leaving its title and model. */
+.step-collapse {
+  position: absolute;
+  top: 9px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.step-collapse:hover,
+.step-collapse:focus-visible {
+  color: var(--text);
+  background: var(--border);
+}
+/* Folded, a Step is its title and one line for the model, so every folded Step is the same height. */
+.step-node.collapsed .step-node-part li {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
