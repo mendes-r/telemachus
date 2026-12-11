@@ -262,8 +262,18 @@ code {
 .step-node.has-problems {
   border-color: var(--status-failed);
 }
+/* Two grid cells high, with the name in the middle: the input and output points sit at the middle of it. */
 .step-node-title {
+  box-sizing: border-box;
+  min-height: 38px;
   padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+/* 19px inside the border is 20px from the Step's top edge, the middle of the title. */
+.step-node .react-flow__handle {
+  top: 19px;
 }
 .step-node-part {
   display: flex;

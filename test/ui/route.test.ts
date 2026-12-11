@@ -41,8 +41,8 @@ describe("routeTransition", () => {
     const a = box(0, 0);
     const b = box(340, 0);
     expect(routeTransition(a, b, [a, b])).toEqual([
-      { x: 220, y: 75 },
-      { x: 340, y: 75 },
+      { x: 220, y: 20 },
+      { x: 340, y: 20 },
     ]);
   });
 
@@ -53,8 +53,8 @@ describe("routeTransition", () => {
     const line = routeTransition(a, b, [a, middle, b]);
     expect(orthogonal(line)).toBe(true);
     expect(passesThrough(line, middle)).toBe(false);
-    expect(line[0]).toEqual({ x: 220, y: 75 });
-    expect(line.at(-1)).toEqual({ x: 680, y: 75 });
+    expect(line[0]).toEqual({ x: 220, y: 20 });
+    expect(line.at(-1)).toEqual({ x: 680, y: 20 });
   });
 
   it("goes around both Steps when the target is behind the source", () => {
@@ -105,12 +105,12 @@ describe("a Transition dragged past a Step", () => {
     const a = box(0, 0);
     const c = box(680, 0);
     const below = routeTransition(a, c, [a, box(340, -80), c]);
-    expect(Math.max(...below.map((p) => p.y))).toBeGreaterThan(75);
-    const b = box(340, 25);
+    expect(Math.max(...below.map((p) => p.y))).toBeGreaterThan(20);
+    const b = box(340, -35);
     const fresh = routeTransition(a, c, [a, b, c]);
-    expect(Math.min(...fresh.map((p) => p.y))).toBeLessThan(75);
+    expect(Math.min(...fresh.map((p) => p.y))).toBeLessThan(20);
     const kept = routeTransition(a, c, [a, b, c], below);
-    expect(Math.max(...kept.map((p) => p.y))).toBeGreaterThan(150);
+    expect(Math.max(...kept.map((p) => p.y))).toBeGreaterThan(100);
     expect(passesThrough(kept, b)).toBe(false);
   });
   it("gives the side up when the other is much shorter", () => {
@@ -177,11 +177,11 @@ describe("curves", () => {
     const b = box(400, 200);
     const line = routeTransition(a, b, [a, b]);
     expect(line).toEqual([
-      { x: 220, y: 75 },
-      { x: 400, y: 275 },
+      { x: 220, y: 20 },
+      { x: 400, y: 220 },
     ]);
     expect(isCurve(line)).toBe(true);
-    expect(routePath(line, 24)).toMatch(/^M 220 75 C /);
+    expect(routePath(line, 24)).toMatch(/^M 220 20 C /);
   });
 
   it("falls back to a routed line when a Step is in the way, and when a curve back would cross its own Steps", () => {

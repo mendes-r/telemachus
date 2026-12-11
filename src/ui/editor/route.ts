@@ -10,6 +10,8 @@ export interface Point {
   y: number;
 }
 
+/** How far below the top of a Step box its input and output points are: the middle of its title. */
+export const HANDLE_Y = 20;
 /** How far a Transition keeps from every Step box. */
 export const CLEARANCE = 16;
 /** Cost of one bend, in pixels of length: a longer line with fewer bends reads better. */
@@ -67,8 +69,8 @@ export function routeTransition(
   previous?: Point[],
   used: Point[][] = [],
 ): Point[] {
-  const start: Point = { x: from.x + from.width, y: from.y + from.height / 2 };
-  const end: Point = { x: to.x, y: to.y + to.height / 2 };
+  const start: Point = { x: from.x + from.width, y: from.y + HANDLE_Y };
+  const end: Point = { x: to.x, y: to.y + HANDLE_Y };
   // A Transition whose curve is clear of every Step is drawn as that smooth curve, as n8n draws it, forward or back.
   if (end.y !== start.y && curveIsClear(start, end, boxes, from, to)) return [start, end];
   if (end.y === start.y && end.x - start.x >= MIN_CURVE && curveIsClear(start, end, boxes, from, to))
