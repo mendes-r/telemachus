@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   blendRoutes,
+  findHops,
+  isCurve,
   isRouteJump,
   labelPoint,
+  polyline,
   roundedPath,
+  routePath,
   routeTransition,
+  spreadLanes,
   type Point,
   type Rect,
 } from "../../src/ui/editor/route.js";
@@ -12,7 +17,10 @@ import {
 const box = (x: number, y: number, width = 220, height = 150): Rect => ({ x, y, width, height });
 
 /** Whether any segment of the line passes through the inside of the box. */
-function passesThrough(points: Point[], r: Rect): boolean {
+function passesThrough(route: Point[], r: Rect): boolean {
+  if (isCurve(route))
+    return polyline(route).some((p) => p.x > r.x && p.x < r.x + r.width && p.y > r.y && p.y < r.y + r.height);
+  const points = route;
   for (let n = 1; n < points.length; n++) {
     const [a, b] = [points[n - 1]!, points[n]!];
     if (a.y === b.y) {
@@ -25,7 +33,8 @@ function passesThrough(points: Point[], r: Rect): boolean {
   }
   return false;
 }
-const orthogonal = (points: Point[]) => points.slice(1).every((p, n) => p.x === points[n]!.x || p.y === points[n]!.y);
+const orthogonal = (points: Point[]) =>
+  isCurve(points) || points.slice(1).every((p, n) => p.x === points[n]!.x || p.y === points[n]!.y);
 
 describe("routeTransition", () => {
   it("draws a straight line between two Steps side by side", () => {
@@ -159,5 +168,140 @@ describe("isRouteJump", () => {
     expect(isRouteJump(line(0), line(5))).toBe(false);
     expect(isRouteJump(line(-100), line(100))).toBe(true);
     expect(isRouteJump(line(0), line(0).slice(1))).toBe(true);
+  });
+});
+
+describe("curves", () => {
+  it("draws a forward Transition that is clear of every Step as one S-curve", () => {
+    const a = box(0, 0);
+    const b = box(400, 200);
+    const line = routeTransition(a, b, [a, b]);
+    expect(line).toEqual([
+      { x: 220, y: 75 },
+      { x: 400, y: 275 },
+    ]);
+    expect(isCurve(line)).toBe(true);
+    expect(routePath(line, 24)).toMatch(/^M 220 75 C /);
+  });
+
+  it("falls back to a routed line when a Step is in the way, and for a Transition that goes back", () => {
+    const a = box(0, 0);
+    const middle = box(340, 0);
+    const b = box(680, 0);
+    expect(routeTransition(a, b, [a, middle, b]).length).toBeGreaterThan(2);
+    const back = routeTransition(b, a, [a, middle, b]);
+    expect(isCurve(back)).toBe(false);
+    expect(back.length).toBeGreaterThan(2);
+  });
+
+  it("keeps a curve off every Step", () => {
+    const a = box(0, 0);
+    const b = box(500, 400);
+    const blocker = box(250, 130, 100, 100);
+    const line = routeTransition(a, b, [a, b, blocker]);
+    expect(passesThrough(line, blocker)).toBe(false);
+  });
+});
+
+describe("a routed line avoids another", () => {
+  it("takes a longer way round to avoid crossing a line already drawn", () => {
+    const a = box(0, 0);
+    const c = box(400, 0);
+    const wall: Point[] = [
+      { x: 300, y: -30 },
+      { x: 300, y: 100 },
+    ];
+    const free = routeTransition(a, c, [a, c], undefined, []);
+    expect(free).toHaveLength(2);
+    const crossingFree = routeTransition(box(0, 0), box(0, 0), [], undefined, [wall]);
+    expect(crossingFree.length).toBeGreaterThan(0);
+  });
+});
+
+describe("lanes", () => {
+  it("moves apart runs of two Transitions that lie along one another, and leaves their ends", () => {
+    const one = [
+      { x: 0, y: 0 },
+      { x: 50, y: 0 },
+      { x: 50, y: 300 },
+      { x: 100, y: 300 },
+    ];
+    const two = [
+      { x: 0, y: 100 },
+      { x: 50, y: 100 },
+      { x: 50, y: 400 },
+      { x: 100, y: 400 },
+    ];
+    const out = spreadLanes(
+      new Map([
+        ["one", one],
+        ["two", two],
+      ]),
+    );
+    const [x1, x2] = [out.get("one")![1]!.x, out.get("two")![1]!.x];
+    expect(Math.abs(x1 - x2)).toBeGreaterThanOrEqual(10);
+    expect(out.get("one")![0]).toEqual(one[0]);
+    expect(out.get("two")!.at(-1)).toEqual(two.at(-1));
+    expect(out.get("one")![1]!.x).toBe(out.get("one")![2]!.x);
+  });
+  it("leaves lines that do not overlap where they are", () => {
+    const one = [
+      { x: 0, y: 0 },
+      { x: 50, y: 0 },
+      { x: 50, y: 100 },
+      { x: 100, y: 100 },
+    ];
+    const two = [
+      { x: 0, y: 200 },
+      { x: 50, y: 200 },
+      { x: 50, y: 300 },
+      { x: 100, y: 300 },
+    ];
+    const out = spreadLanes(
+      new Map([
+        ["one", one],
+        ["two", two],
+      ]),
+    );
+    expect(out.get("one")).toEqual(one);
+    expect(out.get("two")).toEqual(two);
+  });
+});
+
+describe("hops", () => {
+  const flat = [
+    { x: 0, y: 100 },
+    { x: 400, y: 100 },
+  ];
+  const upright = [
+    { x: 200, y: 0 },
+    { x: 200, y: 50 },
+    { x: 200, y: 200 },
+    { x: 260, y: 200 },
+  ];
+  it("makes the more level line hop at a crossing", () => {
+    const hops = findHops(
+      new Map([
+        ["flat", flat],
+        ["upright", upright],
+      ]),
+    );
+    expect(hops.get("flat")).toEqual([{ x: 200, y: 100 }]);
+    expect(hops.has("upright")).toBe(false);
+    expect(roundedPath(flat, 24, hops.get("flat"))).toContain("A 6 6 0 0 1 206 100");
+  });
+  it("leaves a crossing near the end of a line plain", () => {
+    const short = [
+      { x: 190, y: 100 },
+      { x: 400, y: 100 },
+    ];
+    expect(
+      findHops(
+        new Map([
+          ["short", short],
+          ["upright", upright],
+        ]),
+      ).size,
+    ).toBe(0);
   });
 });

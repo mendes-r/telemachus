@@ -60,15 +60,23 @@ function corners(points: Point[]): Point[] {
  * boxes overlap so that no such line exists, the boxes in the way at either end are ignored, and failing that the line
  * is drawn without avoiding anything.
  */
-export function routeTransition(from: Rect, to: Rect, boxes: Rect[], previous?: Point[]): Point[] {
+export function routeTransition(
+  from: Rect,
+  to: Rect,
+  boxes: Rect[],
+  previous?: Point[],
+  used: Point[][] = [],
+): Point[] {
   const start: Point = { x: from.x + from.width, y: from.y + from.height / 2 };
   const end: Point = { x: to.x, y: to.y + to.height / 2 };
+  // A Transition that runs forward and clear of every Step is a smooth curve, as n8n draws it.
+  if (end.x - start.x >= MIN_CURVE && curveIsClear(start, end, boxes, from, to)) return [start, end];
   const stubStart: Point = { x: start.x + CLEARANCE, y: start.y };
   const stubEnd: Point = { x: end.x - CLEARANCE, y: end.y };
   const all = boxes.map((b) => inflate(b, CLEARANCE));
   // The stubs sit on their own Step's margin. A Step overlapping that margin can't be avoided, so it is left out.
   const avoid = all.filter((b) => !strictlyInside(stubStart, b) && !strictlyInside(stubEnd, b));
-  const path = search(stubStart, stubEnd, avoid) ?? search(stubStart, stubEnd, []);
+  const path = search(stubStart, stubEnd, avoid, used) ?? search(stubStart, stubEnd, [], used);
   const route = corners([start, ...(path ?? [stubStart, { x: stubStart.x, y: stubEnd.y }, stubEnd]), end]);
   if (!previous) return route;
   // Dragging a Step across the line would flip it from one side to the other and back. It stays on the side it was
@@ -82,10 +90,65 @@ export function routeTransition(from: Rect, to: Rect, boxes: Rect[], previous?: 
     now < 0
       ? { left: stubStart.x, right: stubEnd.x, top: -FAR, bottom: Math.min(start.y, end.y) }
       : { left: stubStart.x, right: stubEnd.x, top: Math.max(start.y, end.y), bottom: FAR };
-  const kept = search(stubStart, stubEnd, [...avoid, blocker]);
+  const kept = search(stubStart, stubEnd, [...avoid, blocker], used);
   if (!kept) return route;
   const stuck = corners([start, ...kept, end]);
   return length(stuck) <= length(route) + STICKY ? stuck : route;
+}
+
+/** Cost of crossing another Transition, in pixels of length: a longer way round that crosses nothing reads better. */
+const CROSSING = 100;
+/** The least horizontal distance a forward curve needs to look like one. */
+const MIN_CURVE = 120;
+
+/** How many lines of `used` the grid step a→b crosses. */
+function crossingsOf(a: Point, b: Point, used: Point[][]): number {
+  let n = 0;
+  for (const line of used) {
+    for (let k = 1; k < line.length; k++) if (properCross(a, b, line[k - 1]!, line[k]!)) n++;
+  }
+  return n;
+}
+
+/** The control points of the S-curve between two handles: it leaves and arrives horizontally. */
+export function curveControls(start: Point, end: Point): [Point, Point] {
+  const k = Math.max((end.x - start.x) / 2, 40);
+  return [
+    { x: start.x + k, y: start.y },
+    { x: end.x - k, y: end.y },
+  ];
+}
+const CURVE_STEPS = 32;
+/** The S-curve sampled as a polyline: it is what crossings are found on, and what a hop is cut into. */
+export function sampleCurve(start: Point, end: Point): Point[] {
+  const [c1, c2] = curveControls(start, end);
+  return Array.from({ length: CURVE_STEPS + 1 }, (_, i) => {
+    const t = i / CURVE_STEPS;
+    const u = 1 - t;
+    const f = (a: number, b: number, c: number, d: number) =>
+      u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
+    return { x: f(start.x, c1.x, c2.x, end.x), y: f(start.y, c1.y, c2.y, end.y) };
+  });
+}
+/** A route of two points that are not level is a curve; every other route is made of straight, axis-aligned runs. */
+export const isCurve = (route: Point[]) => route.length === 2 && route[0]!.y !== route[1]!.y;
+/** The route as a polyline, whatever kind it is. */
+export const polyline = (route: Point[]) => (isCurve(route) ? sampleCurve(route[0]!, route[1]!) : route);
+
+function curveIsClear(start: Point, end: Point, boxes: Rect[], from: Rect, to: Rect): boolean {
+  const others = boxes
+    .filter((b) => b !== from && b !== to && !(sameRect(b, from) || sameRect(b, to)))
+    .map((b) => inflate(b, CLEARANCE / 2));
+  const own = [inflate(from, 0), inflate(to, 0)];
+  return sampleCurve(start, end).every((p) => ![...others, ...own].some((b) => strictlyInside(p, b)));
+}
+const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
+/** Whether segments p1-p2 and q1-q2 cross each other, away from their ends. */
+function properCross(p1: Point, p2: Point, q1: Point, q2: Point): boolean {
+  const d = (a: Point, b: Point, c: Point) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  const [d1, d2, d3, d4] = [d(q1, q2, p1), d(q1, q2, p2), d(p1, p2, q1), d(p1, p2, q2)];
+  return d1 * d2 < 0 && d3 * d4 < 0;
 }
 
 /** How much longer a Transition may be to stay on the side of a Step it is already on. */
@@ -107,7 +170,7 @@ const DIRS = [
 ] as const;
 
 /** A* over the grid made by every box edge and the two end points, with a cost for each bend. */
-function search(from: Point, to: Point, boxes: Box[]): Point[] | null {
+function search(from: Point, to: Point, boxes: Box[], used: Point[][] = []): Point[] | null {
   const xs = withMidpoints([from.x, to.x, ...boxes.flatMap((b) => [b.left, b.right])]);
   const ys = withMidpoints([from.y, to.y, ...boxes.flatMap((b) => [b.top, b.bottom])]);
   const W = xs.length;
@@ -148,6 +211,7 @@ function search(from: Point, to: Point, boxes: Box[]): Point[] | null {
       if (boxes.some((b) => crosses(at(cur.i, cur.j), at(ni, nj), b))) continue;
       let g = cur.g + Math.abs(xs[ni]! - xs[cur.i]!) + Math.abs(ys[nj]! - ys[cur.j]!);
       if (d !== cur.d) g += BEND;
+      g += CROSSING * crossingsOf(at(cur.i, cur.j), at(ni, nj), used);
       // The line arrives heading right, into the left side of its target.
       if (ni === ti && nj === tj && d !== 0) g += BEND;
       const nk = key(ni, nj, d);
@@ -160,10 +224,41 @@ function search(from: Point, to: Point, boxes: Box[]): Point[] | null {
   return null;
 }
 
-/** An SVG path through the points, with its corners rounded. */
-export function roundedPath(points: Point[], radius = 8): string {
+/** Radius of the bump a Transition makes where it hops over another. */
+export const HOP = 6;
+
+/** The unit vector of a→b. */
+const unit = (a: Point, b: Point): Point => {
+  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  return { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+};
+/** An arc from `pre` to `post` that bumps upward, or to the right on a line that runs straight down or up. */
+const hopArc = (pre: Point, post: Point): string => {
+  const u = unit(pre, post);
+  const sweep = Math.abs(u.x) >= Math.abs(u.y) ? (u.x >= 0 ? 1 : 0) : u.y >= 0 ? 0 : 1;
+  return `L ${pre.x} ${pre.y} A ${HOP} ${HOP} 0 0 ${sweep} ${post.x} ${post.y}`;
+};
+
+/** A straight run from `a` to `b`, cutting a hop where one of `hops` lies on it. */
+function run(a: Point, b: Point, hops: Point[]): string {
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  const u = unit(a, b);
+  const on = hops
+    .map((h) => ({ h, s: (h.x - a.x) * u.x + (h.y - a.y) * u.y, off: Math.abs((h.x - a.x) * u.y - (h.y - a.y) * u.x) }))
+    .filter(({ s, off }) => off < 1.5 && s >= HOP + 2 && s <= len - HOP - 2)
+    .sort((p, q) => p.s - q.s);
+  let d = "";
+  for (const { h } of on) {
+    d += ` ${hopArc({ x: h.x - u.x * HOP, y: h.y - u.y * HOP }, { x: h.x + u.x * HOP, y: h.y + u.y * HOP })}`;
+  }
+  return `${d} L ${b.x} ${b.y}`;
+}
+
+/** An SVG path through the points, with its corners rounded and a hop wherever `hops` lies on a straight run. */
+export function roundedPath(points: Point[], radius = 8, hops: Point[] = []): string {
   if (points.length === 0) return "";
   let d = `M ${points[0]!.x} ${points[0]!.y}`;
+  let pen = points[0]!;
   for (let n = 1; n < points.length - 1; n++) {
     const [a, b, c] = [points[n - 1]!, points[n]!, points[n + 1]!];
     const r = Math.min(radius, Math.hypot(b.x - a.x, b.y - a.y) / 2, Math.hypot(c.x - b.x, c.y - b.y) / 2);
@@ -173,10 +268,134 @@ export function roundedPath(points: Point[], radius = 8): string {
     };
     const p1 = toward(b, a);
     const p2 = toward(b, c);
-    d += ` L ${p1.x} ${p1.y} Q ${b.x} ${b.y} ${p2.x} ${p2.y}`;
+    d += `${run(pen, p1, hops)} Q ${b.x} ${b.y} ${p2.x} ${p2.y}`;
+    pen = p2;
   }
   const last = points.at(-1)!;
-  return `${d} L ${last.x} ${last.y}`;
+  return `${d}${run(pen, last, hops)}`;
+}
+
+/** The S-curve as an SVG path. With hops it is drawn through its samples, so a bump can be cut into it. */
+export function curvePath(route: Point[], hops: Point[] = []): string {
+  const [start, end] = [route[0]!, route[1]!];
+  if (hops.length === 0) {
+    const [c1, c2] = curveControls(start, end);
+    return `M ${start.x} ${start.y} C ${c1.x} ${c1.y} ${c2.x} ${c2.y} ${end.x} ${end.y}`;
+  }
+  const poly = sampleCurve(start, end);
+  const along = [0];
+  for (let i = 1; i < poly.length; i++)
+    along.push(along[i - 1]! + Math.hypot(poly[i]!.x - poly[i - 1]!.x, poly[i]!.y - poly[i - 1]!.y));
+  const at = (s: number): Point => {
+    let i = 1;
+    while (i < poly.length - 1 && along[i]! < s) i++;
+    const t = (s - along[i - 1]!) / (along[i]! - along[i - 1]! || 1);
+    return { x: lerp(poly[i - 1]!.x, poly[i]!.x, t), y: lerp(poly[i - 1]!.y, poly[i]!.y, t) };
+  };
+  const cuts = hops
+    .map((h) => {
+      let best = { s: 0, dist: Infinity };
+      poly.forEach((p, i) => {
+        const dist = Math.hypot(p.x - h.x, p.y - h.y);
+        if (dist < best.dist) best = { s: along[i]!, dist };
+      });
+      return best.s;
+    })
+    .sort((a, b) => a - b);
+  let d = `M ${start.x} ${start.y}`;
+  let from = 0;
+  for (const s of cuts) {
+    if (s - HOP <= from || s + HOP >= along.at(-1)!) continue;
+    for (let i = 1; i < poly.length; i++)
+      if (along[i]! > from && along[i]! < s - HOP) d += ` L ${poly[i]!.x} ${poly[i]!.y}`;
+    d += ` ${hopArc(at(s - HOP), at(s + HOP))}`;
+    from = s + HOP;
+  }
+  for (let i = 1; i < poly.length; i++) if (along[i]! > from) d += ` L ${poly[i]!.x} ${poly[i]!.y}`;
+  return d;
+}
+
+/** The SVG path of a route, whatever kind it is. */
+export const routePath = (route: Point[], radius: number, hops: Point[] = []) =>
+  isCurve(route) ? curvePath(route, hops) : roundedPath(route, radius, hops);
+
+/** How far apart two Transitions that would run along the same line are drawn. */
+const LANE = 10;
+/**
+ * Moves apart the straight runs of different Transitions that lie along one another, each to its own lane. A run that
+ * touches a Step (the first and last of a route) stays, so Transitions out of one Step still leave from one point.
+ */
+export function spreadLanes(routes: Map<string, Point[]>): Map<string, Point[]> {
+  const out = new Map<string, Point[]>();
+  for (const [id, r] of routes) out.set(id, isCurve(r) ? r : r.map((p) => ({ ...p })));
+  type Run = { id: string; k: number; at: number; lo: number; hi: number };
+  for (const axis of ["x", "y"] as const) {
+    const other = axis === "x" ? "y" : "x";
+    const runs: Run[] = [];
+    for (const [id, r] of out) {
+      if (isCurve(r)) continue;
+      for (let k = 1; k + 1 < r.length - 1; k++) {
+        const [a, b] = [r[k]!, r[k + 1]!];
+        if (a[axis] !== b[axis]) continue;
+        runs.push({ id, k, at: a[axis], lo: Math.min(a[other], b[other]), hi: Math.max(a[other], b[other]) });
+      }
+    }
+    const byLine = new Map<number, Run[]>();
+    for (const run of runs) byLine.set(run.at, [...(byLine.get(run.at) ?? []), run]);
+    for (const group of byLine.values()) {
+      const crowded = group.filter((r) =>
+        group.some((o) => o !== r && o.id !== r.id && o.lo < r.hi - 1 && r.lo < o.hi - 1),
+      );
+      const ids = [...new Set(crowded.map((r) => r.id))].sort();
+      for (const r of crowded) {
+        const shift = (ids.indexOf(r.id) - (ids.length - 1) / 2) * LANE;
+        const route = out.get(r.id)!;
+        route[r.k]![axis] += shift;
+        route[r.k + 1]![axis] += shift;
+      }
+    }
+  }
+  return out;
+}
+
+/** How far from either end of a Transition a crossing is left plain: its lines share the Step they leave or reach. */
+const HOP_MARGIN = 28;
+/** The point where two segments cross, if they do. */
+function crossing(p1: Point, p2: Point, q1: Point, q2: Point): Point | null {
+  if (!properCross(p1, p2, q1, q2)) return null;
+  const [r, s] = [
+    { x: p2.x - p1.x, y: p2.y - p1.y },
+    { x: q2.x - q1.x, y: q2.y - q1.y },
+  ];
+  const t = ((q1.x - p1.x) * s.y - (q1.y - p1.y) * s.x) / (r.x * s.y - r.y * s.x);
+  return { x: p1.x + t * r.x, y: p1.y + t * r.y };
+}
+/** How level a segment runs: 1 for flat, 0 for upright. */
+const levelness = (a: Point, b: Point) => Math.abs(b.x - a.x) / (Math.abs(b.x - a.x) + Math.abs(b.y - a.y) || 1);
+
+/** Where each Transition hops over another: at every crossing, the one that runs the more level hops. */
+export function findHops(routes: Map<string, Point[]>): Map<string, Point[]> {
+  const lines = [...routes].map(([id, r]) => ({ id, line: polyline(r) }));
+  const hops = new Map<string, Point[]>();
+  for (let i = 0; i < lines.length; i++) {
+    for (let j = i + 1; j < lines.length; j++) {
+      const [A, B] = [lines[i]!, lines[j]!];
+      for (let a = 1; a < A.line.length; a++) {
+        for (let b = 1; b < B.line.length; b++) {
+          const p = crossing(A.line[a - 1]!, A.line[a]!, B.line[b - 1]!, B.line[b]!);
+          if (!p) continue;
+          const nearEnd = [A.line[0]!, A.line.at(-1)!, B.line[0]!, B.line.at(-1)!].some(
+            (e) => Math.hypot(e.x - p.x, e.y - p.y) < HOP_MARGIN,
+          );
+          if (nearEnd) continue;
+          const [la, lb] = [levelness(A.line[a - 1]!, A.line[a]!), levelness(B.line[b - 1]!, B.line[b]!)];
+          const hopper = la > lb || (la === lb && A.id > B.id) ? A.id : B.id;
+          hops.set(hopper, [...(hops.get(hopper) ?? []), p]);
+        }
+      }
+    }
+  }
+  return hops;
 }
 
 /** The middle of the longest segment: where a Transition's label goes. */

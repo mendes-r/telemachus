@@ -392,7 +392,7 @@ test("dragging from the Inventory adds a Step, which is still there after a mode
   await expect(page.getByTestId("step-step-2")).toBeVisible();
 });
 
-test("a Context Bound is drawn as a named dashed box around its Steps and follows them when they move", async ({
+test("a Context Bound is drawn as a named outline that hugs its Steps and follows them when they move", async ({
   page,
 }) => {
   await page.goto("/");
@@ -400,7 +400,7 @@ test("a Context Bound is drawn as a named dashed box around its Steps and follow
   const bound = page.getByTestId("context-bound-shared");
   await expect(bound).toBeVisible();
   await expect(bound).toContainText("Shared plan");
-  await expect(bound).toHaveCSS("border-top-style", "dashed");
+  await expect(page.getByTestId("context-bound-hull-shared")).toBeVisible();
   const before = (await bound.boundingBox())!;
   const step = page.getByTestId("step-build");
   const at = (await step.boundingBox())!;
@@ -412,7 +412,7 @@ test("a Context Bound is drawn as a named dashed box around its Steps and follow
   expect(after.height).toBeGreaterThan(before.height + 100);
 });
 
-test("Steps are selected together and share a context in a dashed box that follows them", async ({ page }) => {
+test("Steps are selected together and share a context in an outline that follows them", async ({ page }) => {
   await page.goto("/");
   await openWorkflow(page, "Sharing");
   const details = page.getByRole("region", { name: "Details panel" });
@@ -432,7 +432,7 @@ test("Steps are selected together and share a context in a dashed box that follo
   await share.click();
   const bound = page.getByTestId("context-bound-bound-1");
   await expect(bound).toBeVisible();
-  await expect(bound).toHaveCSS("border-top-style", "dashed");
+  await expect(page.getByTestId("context-bound-hull-bound-1")).toBeVisible();
   // The Step panel names the bound.
   await page.getByLabel("Workflow canvas").click({ position: { x: 5, y: 5 } });
   await page.getByTestId("step-two").click();
@@ -447,8 +447,10 @@ test("Steps are selected together and share a context in a dashed box that follo
   expect((await bound.boundingBox())!.height).toBeGreaterThan(before.height + 100);
 
   // Selecting the box, naming it and deleting it leaves the Steps alone.
-  await bound.click({ position: { x: 4, y: 4 } });
-  await expect(bound).toHaveCSS("border-top-style", "solid");
+  const hull = page.getByTestId("context-bound-hull-bound-1");
+  // Near the top left corner of the outline, in the padding above its first Step.
+  await hull.click({ position: { x: 24, y: 6 } });
+  await expect(bound).toHaveClass(/selected/);
   // A Step joined to the bound is added to it from the bound's settings, and from its own.
   await details.getByLabel("Add Step").selectOption("three");
   await expect(details).toContainText("Steps: one, two, three");
@@ -456,7 +458,7 @@ test("Steps are selected together and share a context in a dashed box that follo
   await details.getByRole("button", { name: "Remove from Context Bound" }).click();
   await details.getByRole("button", { name: /^Add to Context Bound/ }).click();
   await expect(details).toContainText("In Context Bound");
-  await bound.click({ position: { x: 4, y: 4 } });
+  await hull.click({ position: { x: 24, y: 6 } });
   await details.getByLabel("Bound name").fill("Plan");
   await expect(bound).toContainText("Plan");
   await details.getByRole("button", { name: "Delete Context Bound" }).click();
@@ -477,7 +479,7 @@ test("a Run draws the Context Bound's box on its graph, and the Run panel says w
   const bound = runView.getByTestId("context-bound-shared");
   await expect(bound).toBeVisible();
   await expect(bound).toContainText("Shared plan");
-  await expect(bound).toHaveCSS("border-top-style", "dashed");
+  await expect(runView.getByTestId("context-bound-hull-shared")).toBeVisible();
 
   const feed = page.getByRole("complementary", { name: "Run panel" });
   await feed.getByRole("button", { name: "build" }).click();
@@ -856,7 +858,7 @@ test("a Transition glides to its new route instead of jumping, and a Step's hand
         requestAnimationFrame(frame);
       }),
   );
-  await page.mouse.move(at.x + 40, at.y + 400, { steps: 1 });
+  await page.mouse.move(at.x + 40, at.y + 400, { steps: 2 });
   await page.mouse.up();
   const paths = await sampled;
   // One jump would show at most the path before and the path after.

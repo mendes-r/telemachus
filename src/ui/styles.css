@@ -1559,18 +1559,34 @@ button.icon-only.settings-gear:hover {
   clip-path: inset(50%);
 }
 
-/* A Context Bound: a dashed box behind the Steps that share one model context. */
+/* A Context Bound: a soft outline that hugs the Steps sharing one model context, and the Transitions between them. */
+.react-flow__node-bound {
+  pointer-events: none !important;
+}
 .context-bound {
   width: 100%;
   height: 100%;
-  box-sizing: border-box;
-  border: 2px dashed var(--border);
-  border-radius: 8px;
+  position: relative;
+}
+.context-bound svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.context-bound-fill {
+  fill: var(--text);
+  stroke: var(--text);
+  /* On the group, so overlapping parts of the shape are not tinted twice. */
+  opacity: 0.06;
+  pointer-events: all;
   cursor: pointer;
 }
-.context-bound.selected {
-  border-style: solid;
-  border-color: var(--accent, currentColor);
+.context-bound-line {
+  fill: var(--border);
+  pointer-events: none;
+}
+.context-bound.selected .context-bound-line {
+  fill: var(--accent, currentColor);
 }
 .share-context-reason {
   font-size: var(--text-body);
@@ -1578,11 +1594,10 @@ button.icon-only.settings-gear:hover {
 }
 .context-bound-name {
   position: absolute;
-  top: 6px;
-  left: 12px;
   font-size: var(--text-small);
   color: var(--text);
   opacity: 0.8;
+  pointer-events: none;
 }
 
 /* A warning sign and what it opens: yellow for a Context Bound's warnings, red for a Workflow's problems. */
