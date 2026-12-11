@@ -18,7 +18,7 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/style.css";
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { decidingField, transitionsFrom } from "../../engine/output-fields.js";
 import { resolveModel } from "../../engine/model-profile.js";
 import { workflowWarnings, type WorkflowProblem } from "../../engine/validation.js";
@@ -29,7 +29,7 @@ import { DRAG_TYPE, endDrag, readDropped } from "./drag.js";
 import { deleteBound, deleteSteps, deleteTransitions, startsFreshContext } from "./context-bounds.js";
 import { addResource, type SkillKind } from "./form-state.js";
 import { addStepWithDefault } from "./new-step.js";
-import { BOUND_PAD, boundShape, hullPath, settle } from "./layout.js";
+import { BOUND_PAD, GRID, boundShape, fitHeight, hullPath, settle, snap } from "./layout.js";
 import {
   blendRoutes,
   findHops,
@@ -135,8 +135,24 @@ function SkillDropHalf({ kind }: { kind: SkillKind }) {
 
 /** A Step box: its name, then three bands for the brain (skills), the body (model) and the tools (MCP). */
 function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
+  // A Step is a whole number of grid cells high, so Steps can be lined up on the grid: its height is its content's,
+  // rounded up.
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.minHeight = "";
+      el.style.minHeight = `${fitHeight(el.offsetHeight)}px`;
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   return (
     <div
+      ref={box}
       data-testid={`step-${data.label}`}
       title={data.instruction}
       className={`step-node${data.problems.length ? " has-problems" : ""}${selected ? " selected" : ""}${data.status ? ` step-status-${data.status}` : ""}`}
@@ -319,7 +335,7 @@ function RoutedEdge({ data, markerEnd, style, interactionWidth }: EdgeProps<Edge
 const edgeTypes = { routed: RoutedEdge };
 
 /** The size a Step is taken to have before it has been measured. */
-const UNMEASURED = { width: 220, height: 150 };
+const UNMEASURED = { width: 220, height: 160 };
 
 /** Tool names as a Step box shows them: MCP tools, then the built-in ones. */
 export function toolLabels(s: Workflow["steps"][number]): string[] {
@@ -636,7 +652,8 @@ export function WorkflowCanvas(props: CanvasProps) {
     const added = addStepWithDefault(workflow);
     if (!added) return;
     const id = added.steps.at(-1)!.id;
-    const at = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+    const placedAt = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+    const at = { x: snap(placedAt.x), y: snap(placedAt.y) };
     onChange(addResource({ ...added, layout: { ...positions, ...added.layout, [id]: at } }, id, dropped));
   };
 
@@ -662,6 +679,8 @@ export function WorkflowCanvas(props: CanvasProps) {
         onConnect={onConnect}
         onPaneClick={() => onSelect?.(null)}
         onNodeClick={readOnly ? (_, node) => onSelect?.({ step: node.id }) : undefined}
+        snapToGrid
+        snapGrid={[GRID, GRID]}
         nodesDraggable={!readOnly}
         nodesConnectable={!readOnly}
         elementsSelectable={!readOnly}
@@ -670,7 +689,7 @@ export function WorkflowCanvas(props: CanvasProps) {
         fitView
         fitViewOptions={{ maxZoom: 1 }}
       >
-        <Background />
+        <Background gap={GRID} />
         {/* Drawn over the Steps, in the top right corner of each bound's box: the box itself is behind them. */}
         <ViewportPortal>
           {(workflow.contextBounds ?? []).map((b) => {

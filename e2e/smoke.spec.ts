@@ -847,6 +847,30 @@ test("a Transition is a curve that follows its Step, and a Step's handles are to
   expect(await edges.last().getAttribute("d")).not.toBe(before);
 });
 
+test("Steps are whole grid cells high and snap to the grid when moved", async ({ page }) => {
+  await page.goto("/");
+  await openWorkflow(page, "Sharing");
+  const nodes = page.locator(".react-flow__node-step");
+  await expect(nodes.first()).toBeVisible();
+  const heights = await page
+    .locator(".step-node")
+    .evaluateAll((els) => els.map((e) => (e as HTMLElement).offsetHeight));
+  for (const h of heights) expect(h % 20).toBe(0);
+
+  const step = page.getByTestId("step-three");
+  const at = (await step.boundingBox())!;
+  await page.mouse.move(at.x + 40, at.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 47, at.y + 137, { steps: 10 });
+  await page.mouse.up();
+  // The node's position is in canvas units, whatever the zoom.
+  const moved = await page
+    .locator(".react-flow__node-step", { has: step })
+    .evaluate((e) => new DOMMatrix(getComputedStyle(e).transform));
+  expect(moved.e % 20).toBe(0);
+  expect(moved.f % 20).toBe(0);
+});
+
 test("a Run refused for an unusable Model Profile lists each one and links to the settings", async ({ page }) => {
   await page.goto("/");
   await openWorkflow(page, "Approved");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundShape, nearestFree, settle, shapeBoxes } from "../../src/ui/editor/layout.js";
+import { boundShape, fitHeight, nearestFree, settle, shapeBoxes, snap } from "../../src/ui/editor/layout.js";
 import type { Workflow } from "../../src/engine/workflow-schema.js";
 
 const wf = (ids: string[], transitions: [string, string][] = [], bounds: string[][] = []): Workflow =>
@@ -59,5 +59,21 @@ describe("settle", () => {
       (r) => r.x < x.x + x.width && x.x < r.x + r.width && r.y < x.y + x.height && x.y < r.y + r.height,
     );
     expect(hit).toBe(false);
+  });
+});
+
+describe("the grid", () => {
+  it("rounds a Step's height up to a whole number of cells, and positions to the nearest line", () => {
+    expect(fitHeight(151)).toBe(160);
+    expect(fitHeight(160)).toBe(160);
+    expect(fitHeight(161)).toBe(180);
+    expect(snap(29)).toBe(20);
+    expect(snap(31)).toBe(40);
+  });
+
+  it("moves a Step to a spot on the grid", () => {
+    const spot = nearestFree({ x: 0, y: 0, width: 220, height: 160 }, [{ x: 37, y: 3, width: 100, height: 100 }]);
+    expect(spot.x % 20).toBe(0);
+    expect(spot.y % 20).toBe(0);
   });
 });

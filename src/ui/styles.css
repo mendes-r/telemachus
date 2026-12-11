@@ -251,11 +251,13 @@ code {
   border-radius: 0;
   padding: 0;
   width: 220px;
+  box-sizing: border-box;
   font-size: var(--text-small);
 }
+/* A ring, not a thicker border, so selecting a Step never changes its height. */
 .step-node.selected {
   border-color: var(--accent);
-  border-width: 3px;
+  box-shadow: 0 0 0 2px var(--accent);
 }
 .step-node.has-problems {
   border-color: var(--status-failed);

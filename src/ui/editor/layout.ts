@@ -6,8 +6,14 @@ import type { Point, Rect } from "./route.js";
  * Steps never overlap, and a Step outside a Context Bound is never inside the shape drawn around it.
  */
 
+/** The canvas grid, in pixels. Steps snap to it, and a Step is a whole number of cells high. */
+export const GRID = 20;
 /** The room kept between two Steps, and between a Step and a Context Bound it is not in. */
-export const GAP = 32;
+export const GAP = 2 * GRID;
+/** `v` moved to the nearest line of the grid. */
+export const snap = (v: number) => Math.round(v / GRID) * GRID;
+/** The height of a Step whose content is `natural` tall: up to the next line of the grid. */
+export const fitHeight = (natural: number) => Math.max(GRID, Math.ceil(natural / GRID) * GRID);
 /** How far a Context Bound's outline stands off the Steps it holds. */
 export const BOUND_PAD = 24;
 
@@ -121,8 +127,11 @@ export function shapeBoxes(shape: BoundShape): Rect[] {
 export function nearestFree(rect: Rect, blocked: Rect[]): Point {
   const free = (p: Point) => !blocked.some((b) => overlaps({ ...rect, ...p }, b));
   if (free(rect)) return { x: rect.x, y: rect.y };
-  const xs = [rect.x, ...blocked.flatMap((b) => [b.x - rect.width, b.x + b.width])];
-  const ys = [rect.y, ...blocked.flatMap((b) => [b.y - rect.height, b.y + b.height])];
+  // Beside a blocked box, on the grid: rounded away from it, so the box is still cleared.
+  const before = (v: number) => Math.floor(v / GRID) * GRID;
+  const after = (v: number) => Math.ceil(v / GRID) * GRID;
+  const xs = [rect.x, ...blocked.flatMap((b) => [before(b.x - rect.width), after(b.x + b.width)])];
+  const ys = [rect.y, ...blocked.flatMap((b) => [before(b.y - rect.height), after(b.y + b.height)])];
   let best: Point | undefined;
   let bestDistance = Infinity;
   for (const x of xs) {
