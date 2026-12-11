@@ -871,6 +871,30 @@ test("Steps are whole grid cells high and snap to the grid when moved", async ({
   expect(moved.f % 20).toBe(0);
 });
 
+test("Steps fold to their title and model, all the same height, and stay folded", async ({ page }) => {
+  await page.goto("/");
+  await openWorkflow(page, "Sharing");
+  const one = page.getByTestId("step-one");
+  await expect(one.getByRole("group", { name: "Skills" })).toBeVisible();
+  await one.getByRole("button", { name: "Hide skills and tools of Step one" }).click();
+  await expect(one.getByRole("group", { name: "Skills" })).toHaveCount(0);
+  await expect(one.getByRole("group", { name: "Tools" })).toHaveCount(0);
+  await expect(one.getByRole("group", { name: "Model" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Hide skills and tools of every Step" }).click();
+  const heights = await page
+    .locator(".step-node")
+    .evaluateAll((els) => els.map((e) => (e as HTMLElement).offsetHeight));
+  expect(new Set(heights)).toEqual(new Set([80]));
+
+  // Folded Steps stay folded when the page is opened again.
+  await page.reload();
+  await openWorkflow(page, "Sharing");
+  await expect(page.getByTestId("step-one").getByRole("group", { name: "Skills" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Show skills and tools of every Step" }).click();
+  await expect(page.getByTestId("step-one").getByRole("group", { name: "Skills" })).toBeVisible();
+});
+
 test("a Run refused for an unusable Model Profile lists each one and links to the settings", async ({ page }) => {
   await page.goto("/");
   await openWorkflow(page, "Approved");

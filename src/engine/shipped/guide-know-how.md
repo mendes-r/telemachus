@@ -29,6 +29,7 @@ Names in bold below are labels as they are on screen. A part in braces, as in `{
 - To join two Steps with a Transition, drag from the dot on one Step's right side to the dot on another Step's left side. Both dots sit at the middle of the Step's title, so Steps whose tops line up get level Transitions.
 - Transitions are drawn as smooth curves that keep clear of Steps, forward or back; one that has to get round a Step runs in wide rounded bends. Lines never lie along one another, and where two cross, one hops over the other with a small bump. Steps never overlap: a Step you drop on another is moved to the nearest free spot.
 - Steps snap to the canvas grid when moved or dropped, and every Step is a whole number of grid cells high, so Steps can be lined up by their edges or centres.
+- The small arrow at the right of a Step's title hides its skills and tools, leaving the title and the model; a folded Step is always the same height. The button among the zoom controls folds or unfolds every Step. Folding is only how the canvas is drawn: it is not saved in the Workflow, and a skill or tool dropped on a folded Step is still added to it.
 - Click a Step or a Transition to open its settings in **Details**. Click empty canvas to select nothing.
 - To select more than one Step, hold Shift or Command (Ctrl on Windows) while clicking, or drag a box with Shift held. **Details** then lists them, and lets them share a context (see "Context Bounds").
 - To remove the selected Step or Transition, press Delete or Backspace. Removing a Step removes its Transitions too.

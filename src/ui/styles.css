@@ -264,8 +264,10 @@ code {
 }
 /* Two grid cells high, with the name in the middle: the input and output points sit at the middle of it. */
 .step-node-title {
+  position: relative;
   box-sizing: border-box;
   min-height: 38px;
+  padding-right: 30px;
   padding: 6px 8px;
   display: flex;
   flex-direction: column;
@@ -2299,4 +2301,31 @@ button.primary:disabled:hover {
   margin: 0.5rem 0;
   padding-left: 1.25rem;
   overflow-wrap: anywhere;
+}
+
+/* The button that folds a Step's Skills and Tools bands away, leaving its title and model. */
+.step-collapse {
+  position: absolute;
+  top: 9px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.step-collapse:hover,
+.step-collapse:focus-visible {
+  color: var(--text);
+  background: var(--border);
+}
+/* Folded, a Step is its title and one line for the model, so every folded Step is the same height. */
+.step-node.collapsed .step-node-part li {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }

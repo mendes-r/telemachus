@@ -1,6 +1,7 @@
 import {
   Background,
   BaseEdge,
+  ControlButton,
   Controls,
   EdgeLabelRenderer,
   Handle,
@@ -42,6 +43,33 @@ import {
   type Rect,
 } from "./route.js";
 
+/** The Steps of a Workflow folded to their title and model. Kept on this machine, not in the Workflow file. */
+function useCollapsedSteps(workflow: string) {
+  const key = `telemachus.collapsed-steps.${workflow}`;
+  const read = (): Set<string> => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+      return new Set(Array.isArray(saved) ? saved.filter((x): x is string => typeof x === "string") : []);
+    } catch {
+      return new Set();
+    }
+  };
+  const [state, setState] = useState({ key, steps: read() });
+  // Another Workflow has its own set.
+  const steps = state.key === key ? state.steps : read();
+  if (state.key !== key) setState({ key, steps });
+  const set = (next: Set<string> | ((was: Set<string>) => Set<string>)) => {
+    const value = typeof next === "function" ? next(steps) : next;
+    setState({ key, steps: value });
+    try {
+      localStorage.setItem(key, JSON.stringify([...value]));
+    } catch {
+      // Without storage, the Steps are folded for as long as the page is open.
+    }
+  };
+  return [steps, set] as const;
+}
+
 export type StepStatus = "not-started" | "running" | "waiting" | "succeeded" | "failed";
 
 const STATUS: Record<StepStatus, { label: string; icon: string }> = {
@@ -71,6 +99,9 @@ type StepNodeData = {
   questions: boolean;
   /** The Step is waiting for the Operator's answer to a question right now. */
   asking: boolean;
+  /** Only the title and the model are shown: the Skills and Tools bands are folded away. */
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
 };
 
 const partIcon = (d: string) => (
@@ -138,24 +169,28 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
   // A Step is a whole number of grid cells high, so Steps can be lined up on the grid: its height is its content's,
   // rounded up.
   const box = useRef<HTMLDivElement>(null);
+  const fit = () => {
+    const el = box.current;
+    if (!el) return;
+    el.style.minHeight = "";
+    el.style.minHeight = `${fitHeight(el.offsetHeight)}px`;
+  };
+  // Refitted after every render, and when the content wraps differently. The content is watched, not the box: the box
+  // is held at its last height by its own minimum.
+  useLayoutEffect(fit);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const fit = () => {
-      el.style.minHeight = "";
-      el.style.minHeight = `${fitHeight(el.offsetHeight)}px`;
-    };
-    fit();
     const observer = new ResizeObserver(fit);
-    observer.observe(el);
+    for (const child of el.children) observer.observe(child);
     return () => observer.disconnect();
-  }, []);
+  }, [data.collapsed]);
   return (
     <div
       ref={box}
       data-testid={`step-${data.label}`}
       title={data.instruction}
-      className={`step-node${data.problems.length ? " has-problems" : ""}${selected ? " selected" : ""}${data.status ? ` step-status-${data.status}` : ""}`}
+      className={`step-node${data.problems.length ? " has-problems" : ""}${selected ? " selected" : ""}${data.status ? ` step-status-${data.status}` : ""}${data.collapsed ? " collapsed" : ""}`}
     >
       <Handle type="target" position={Position.Left} aria-label="Input" />
       {(data.questions || data.asking) && (
@@ -198,6 +233,31 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
           )}{" "}
           {data.label}
         </strong>
+        <button
+          type="button"
+          className="step-collapse nodrag"
+          aria-expanded={!data.collapsed}
+          aria-label={`${data.collapsed ? "Show" : "Hide"} skills and tools of Step ${data.label}`}
+          title={data.collapsed ? "Show skills and tools" : "Hide skills and tools"}
+          onClick={(e) => {
+            e.stopPropagation();
+            data.onToggleCollapsed();
+          }}
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            width="14"
+            height="14"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d={data.collapsed ? "M6 9l6 6 6-6" : "M6 15l6-6 6 6"} />
+          </svg>
+        </button>
         {data.status && (
           <div className={`step-node-status status-${data.status}`}>
             <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
@@ -211,14 +271,16 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
           </div>
         )}
       </div>
-      <Part label="Skills" icon={BrainIcon} items={data.skills}>
-        <div className="skill-drop-zones" aria-hidden="true">
-          <SkillDropHalf kind="required" />
-          <SkillDropHalf kind="available" />
-        </div>
-      </Part>
+      {!data.collapsed && (
+        <Part label="Skills" icon={BrainIcon} items={data.skills}>
+          <div className="skill-drop-zones" aria-hidden="true">
+            <SkillDropHalf kind="required" />
+            <SkillDropHalf kind="available" />
+          </div>
+        </Part>
+      )}
       <Part label="Model" icon={BodyIcon} items={[data.model]} />
-      <Part label="Tools" icon={ToolsIcon} items={data.tools} />
+      {!data.collapsed && <Part label="Tools" icon={ToolsIcon} items={data.tools} />}
       <Handle type="source" position={Position.Right} aria-label="Output" />
     </div>
   );
@@ -418,6 +480,7 @@ export function WorkflowCanvas(props: CanvasProps) {
     () => (readOnly ? settle(workflow, placed, sizes).positions : placed),
     [readOnly, workflow, placed, sizes],
   );
+  const [collapsed, setCollapsed] = useCollapsedSteps(workflow.name);
   const [flow, setFlow] = useState<ReactFlowInstance<Node<StepNodeData | BoundNodeData>> | null>(null);
   // A Workflow is often opened from a Dock band that is still sliding shut, so the canvas is still widening when the
   // graph is first fitted. It is fitted again as the width settles.
@@ -490,6 +553,13 @@ export function WorkflowCanvas(props: CanvasProps) {
       waitingLabel: props.waitingLabel,
       questions: !!s.questions,
       asking: props.askingStep === s.id,
+      collapsed: collapsed.has(s.id),
+      onToggleCollapsed: () =>
+        setCollapsed((was) => {
+          const next = new Set(was);
+          if (!next.delete(s.id)) next.add(s.id);
+          return next;
+        }),
     },
   }));
   const nodes: Node<StepNodeData | BoundNodeData>[] = [...boundNodes, ...stepNodes];
@@ -708,7 +778,39 @@ export function WorkflowCanvas(props: CanvasProps) {
             );
           })}
         </ViewportPortal>
-        <Controls showInteractive={false} />
+        <Controls showInteractive={false}>
+          <ControlButton
+            onClick={() =>
+              setCollapsed(
+                collapsed.size < workflow.steps.length ? new Set(workflow.steps.map((s) => s.id)) : new Set(),
+              )
+            }
+            aria-label={
+              collapsed.size < workflow.steps.length
+                ? "Hide skills and tools of every Step"
+                : "Show skills and tools of every Step"
+            }
+            title={
+              collapsed.size < workflow.steps.length
+                ? "Hide skills and tools of every Step"
+                : "Show skills and tools of every Step"
+            }
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d={collapsed.size < workflow.steps.length ? "M4 8h16M4 16h16" : "M4 5h16M4 12h16M4 19h16"} />
+            </svg>
+          </ControlButton>
+        </Controls>
       </ReactFlow>
     </div>
   );
