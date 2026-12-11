@@ -29,7 +29,7 @@ import { DRAG_TYPE, endDrag, readDropped } from "./drag.js";
 import { deleteBound, deleteSteps, deleteTransitions, startsFreshContext } from "./context-bounds.js";
 import { addResource, type SkillKind } from "./form-state.js";
 import { addStepWithDefault } from "./new-step.js";
-import { BOUND_PAD, BRIDGE_PAD, boundShape, settle, type BoundShape } from "./layout.js";
+import { BOUND_PAD, boundShape, settle } from "./layout.js";
 import {
   blendRoutes,
   findHops,
@@ -209,8 +209,8 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
 }
 type BoundNodeData = {
   label?: string;
-  /** The shape to draw, relative to the node's own corner. */
-  shape: BoundShape;
+  /** The corners of the hull to draw, relative to the node's own corner. */
+  points: Point[];
   width: number;
   height: number;
   /** Where the name tag sits, relative to the node's corner. */
@@ -223,41 +223,19 @@ type BoundNodeData = {
  * round joins, which pads and rounds them; masking one stroke with a narrower one leaves only the outline.
  */
 function BoundNode({ id, data, selected }: NodeProps<Node<BoundNodeData>>) {
-  const { shape, width, height } = data;
+  const { width, height } = data;
+  const points = data.points.map((p) => `${p.x},${p.y}`).join(" ");
   const maskId = `bound-mask-${id.replace(/[^\w-]/g, "_")}`;
-  const shapes = (padding: number) => (
-    <>
-      {shape.boxes.map((r, i) => (
-        <rect
-          key={i}
-          x={r.x + BOUND_PAD}
-          y={r.y + BOUND_PAD}
-          width={r.width - 2 * BOUND_PAD}
-          height={r.height - 2 * BOUND_PAD}
-          strokeWidth={2 * padding}
-        />
-      ))}
-      {shape.necks.map(([a, b], i) => (
-        <line
-          key={i}
-          x1={a.x}
-          y1={a.y}
-          x2={b.x}
-          y2={b.y}
-          strokeWidth={2 * Math.min(padding, BRIDGE_PAD) + (padding > BOUND_PAD ? 4 : 0)}
-        />
-      ))}
-    </>
-  );
+  const outline = (padding: number) => <polygon points={points} strokeWidth={2 * padding} />;
   return (
     <div className={`context-bound${selected ? " selected" : ""}`} data-testid={`context-bound-${boundIdOf(id)}`}>
       <svg width={width} height={height} overflow="visible" aria-hidden="true">
         <mask id={maskId} maskUnits="userSpaceOnUse" x={-20} y={-20} width={width + 40} height={height + 40}>
           <g fill="white" stroke="white" strokeLinejoin="round" strokeLinecap="round">
-            {shapes(BOUND_PAD + 2)}
+            {outline(BOUND_PAD + 2)}
           </g>
           <g fill="black" stroke="black" strokeLinejoin="round" strokeLinecap="round">
-            {shapes(BOUND_PAD)}
+            {outline(BOUND_PAD)}
           </g>
         </mask>
         <g
@@ -266,7 +244,7 @@ function BoundNode({ id, data, selected }: NodeProps<Node<BoundNodeData>>) {
           strokeLinejoin="round"
           strokeLinecap="round"
         >
-          {shapes(BOUND_PAD)}
+          {outline(BOUND_PAD)}
         </g>
         <rect
           className="context-bound-line"
@@ -471,13 +449,13 @@ export function WorkflowCanvas(props: CanvasProps) {
     const members = b.steps.filter((id) => positions[id]);
     if (members.length === 0) return [];
     const shape = boundShape(workflow, members, Object.fromEntries(members.map((id) => [id, rectOf(id)])));
-    const left = Math.min(...shape.boxes.map((r) => r.x));
-    const top = Math.min(...shape.boxes.map((r) => r.y)) - BOUND_LABEL_ROOM;
-    const right = Math.max(...shape.boxes.map((r) => r.x + r.width));
-    const bottom = Math.max(...shape.boxes.map((r) => r.y + r.height));
+    const left = Math.min(...shape.points.map((p) => p.x)) - BOUND_PAD;
+    const top = Math.min(...shape.points.map((p) => p.y)) - BOUND_PAD - BOUND_LABEL_ROOM;
+    const right = Math.max(...shape.points.map((p) => p.x)) + BOUND_PAD;
+    const bottom = Math.max(...shape.points.map((p) => p.y)) + BOUND_PAD;
     const local = (p: Point): Point => ({ x: p.x - left, y: p.y - top });
-    // The name tag sits above the highest Step, at its left edge.
-    const highest = shape.boxes.reduce((a, r) => (r.y < a.y ? r : a));
+    // The name tag sits above the outline, at the left end of its top.
+    const highest = shape.points.reduce((a, p) => (p.y < a.y || (p.y === a.y && p.x < a.x) ? p : a));
     return [
       {
         id: boundNodeId(b.id),
@@ -497,11 +475,8 @@ export function WorkflowCanvas(props: CanvasProps) {
           label: b.name,
           width: right - left,
           height: bottom - top,
-          labelAt: local({ x: highest.x + 6, y: highest.y - BOUND_LABEL_ROOM + 4 }),
-          shape: {
-            boxes: shape.boxes.map((r) => ({ ...r, ...local(r) })),
-            necks: shape.necks.map(([p, q]) => [local(p), local(q)] as [Point, Point]),
-          },
+          labelAt: local({ x: highest.x, y: highest.y - BOUND_PAD - BOUND_LABEL_ROOM + 4 }),
+          points: shape.points.map(local),
         },
       },
     ];

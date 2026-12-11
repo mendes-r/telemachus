@@ -101,7 +101,7 @@ To change which Steps a Transition joins, remove it and drag a new one.
 
 ## Context Bounds
 
-A Context Bound is a set of connected Steps that share one model context. Builder mode draws a soft outline that hugs its Steps and the Transitions between them, and moves it with them. A Step that is not in the bound is never inside the outline: if you drop or drag one there, it is moved to the nearest free spot.
+A Context Bound is a set of connected Steps that share one model context. Builder mode draws a soft outline that wraps all its Steps as one rounded shape, and moves it with them. A Step that is not in the bound is never inside the outline: if you drop or drag one there, it is moved to the nearest free spot.
 
 - To make one, select two or more Steps joined by Transitions (see "The canvas") and choose **Share context** in **Details**. It is shown once more than one Step is selected, and is disabled, with the reason beside it, when the selected Steps are not joined by Transitions between them, use different Providers, or when one is already in a bound. A Step can be in only one bound.
 - To add a Step to a bound, first join it by a Transition to one of the bound's Steps. Then either click the Step and choose **Add to Context Bound** under Context, or select the bound and pick it under **Add Step**.

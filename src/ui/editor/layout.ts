@@ -10,8 +10,6 @@ import type { Point, Rect } from "./route.js";
 export const GAP = 32;
 /** How far a Context Bound's outline stands off the Steps it holds. */
 export const BOUND_PAD = 24;
-/** Half the width of the neck that joins two Steps of a Context Bound along a Transition. */
-export const BRIDGE_PAD = 16;
 
 export type Layout = Record<string, Point>;
 export type Sizes = Record<string, { width: number; height: number }>;
@@ -24,34 +22,71 @@ const inflate = (r: Rect, by: number): Rect => ({
 });
 const overlaps = (a: Rect, b: Rect) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-const centre = (r: Rect): Point => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
 
-/** What a Context Bound draws: a padded box around each Step, and a neck along each Transition between its Steps. */
+/** What a Context Bound draws: one convex shape, the hull of its Steps' corners, stood off by BOUND_PAD and rounded. */
 export interface BoundShape {
-  boxes: Rect[];
-  necks: [Point, Point][];
+  points: Point[];
+}
+
+/** The convex hull of `points`, counter-clockwise (Andrew's monotone chain). */
+function convexHull(points: Point[]): Point[] {
+  const p = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
+  const cross = (o: Point, a: Point, b: Point) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const half = (list: Point[]) => {
+    const out: Point[] = [];
+    for (const q of list) {
+      while (out.length >= 2 && cross(out.at(-2)!, out.at(-1)!, q) <= 0) out.pop();
+      out.push(q);
+    }
+    return out.slice(0, -1);
+  };
+  return [...half(p), ...half([...p].reverse())];
 }
 
 /** The shape of the bound of `steps`, from where each Step is drawn. */
-export function boundShape(wf: Workflow, steps: string[], rects: Record<string, Rect>): BoundShape {
-  const inside = steps.filter((id) => rects[id]);
-  return {
-    boxes: inside.map((id) => inflate(rects[id]!, BOUND_PAD)),
-    necks: wf.transitions
-      .filter((t) => inside.includes(t.from) && inside.includes(t.to) && t.from !== t.to)
-      .map((t) => [centre(rects[t.from]!), centre(rects[t.to]!)] as [Point, Point]),
-  };
+export function boundShape(_wf: Workflow, steps: string[], rects: Record<string, Rect>): BoundShape {
+  const corners = steps
+    .filter((id) => rects[id])
+    .flatMap((id) => {
+      const r = rects[id]!;
+      return [
+        { x: r.x, y: r.y },
+        { x: r.x + r.width, y: r.y },
+        { x: r.x + r.width, y: r.y + r.height },
+        { x: r.x, y: r.y + r.height },
+      ];
+    });
+  return { points: convexHull(corners) };
 }
 
-/** The shape as boxes, for keeping other Steps out: each neck becomes a row of small squares. */
-export function shapeBoxes(shape: BoundShape): Rect[] {
-  const out = [...shape.boxes];
-  for (const [a, b] of shape.necks) {
-    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / BRIDGE_PAD));
-    for (let i = 0; i <= n; i++) {
-      const [x, y] = [a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n];
-      out.push({ x: x - BRIDGE_PAD, y: y - BRIDGE_PAD, width: 2 * BRIDGE_PAD, height: 2 * BRIDGE_PAD });
+/** The horizontal extent of a convex polygon between two heights. */
+function extent(poly: Point[], top: number, bottom: number): [number, number] | null {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const [a, b] = [poly[i]!, poly[(i + 1) % poly.length]!];
+    for (const y of [top, bottom]) {
+      if ((a.y - y) * (b.y - y) <= 0 && a.y !== b.y) {
+        const x = a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x);
+        lo = Math.min(lo, x);
+        hi = Math.max(hi, x);
+      }
     }
+    if (a.y >= top && a.y <= bottom) [lo, hi] = [Math.min(lo, a.x), Math.max(hi, a.x)];
+  }
+  return lo <= hi ? [lo, hi] : null;
+}
+
+/** The shape as boxes, for keeping other Steps out: a stack of bands, each as wide as the shape is there, plus padding. */
+export function shapeBoxes(shape: BoundShape): Rect[] {
+  if (shape.points.length === 0) return [];
+  const [top, bottom] = [Math.min(...shape.points.map((p) => p.y)), Math.max(...shape.points.map((p) => p.y))];
+  const out: Rect[] = [];
+  const BAND = 16;
+  for (let y = top - BOUND_PAD; y < bottom + BOUND_PAD; y += BAND) {
+    // The shape stood off by the padding is at least as wide as the hull anywhere within the padding of this band.
+    const span = extent(shape.points, Math.max(top, y - BOUND_PAD), Math.min(bottom, y + BAND + BOUND_PAD));
+    if (span) out.push({ x: span[0] - BOUND_PAD, y, width: span[1] - span[0] + 2 * BOUND_PAD, height: BAND });
   }
   return out;
 }

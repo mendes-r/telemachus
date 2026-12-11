@@ -45,7 +45,7 @@ describe("settle", () => {
     }
   });
 
-  it("keeps a Step that is not in a Context Bound out of its shape, necks included", () => {
+  it("keeps a Step that is not in a Context Bound out of its shape, gap between its Steps included", () => {
     const ids = ["a", "b", "x"];
     const w = wf(ids, [["a", "b"]], [["a", "b"]]);
     // x sits in the gap between the two Steps of the bound.
