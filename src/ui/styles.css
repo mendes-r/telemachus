@@ -1575,18 +1575,22 @@ button.icon-only.settings-gear:hover {
 }
 .context-bound-fill {
   fill: var(--text);
-  stroke: var(--text);
-  /* On the group, so overlapping parts of the shape are not tinted twice. */
-  opacity: 0.06;
+  fill-opacity: 0.06;
+  stroke: none;
   pointer-events: all;
   cursor: pointer;
 }
 .context-bound-line {
-  fill: var(--border);
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 2;
+  stroke-dasharray: 8 6;
+  stroke-linecap: round;
   pointer-events: none;
 }
 .context-bound.selected .context-bound-line {
-  fill: var(--accent, currentColor);
+  stroke: var(--accent, currentColor);
+  stroke-dasharray: none;
 }
 .share-context-reason {
   font-size: var(--text-body);

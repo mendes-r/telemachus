@@ -69,8 +69,10 @@ export function routeTransition(
 ): Point[] {
   const start: Point = { x: from.x + from.width, y: from.y + from.height / 2 };
   const end: Point = { x: to.x, y: to.y + to.height / 2 };
-  // A Transition that runs forward and clear of every Step is a smooth curve, as n8n draws it.
-  if (end.x - start.x >= MIN_CURVE && curveIsClear(start, end, boxes, from, to)) return [start, end];
+  // A Transition whose curve is clear of every Step is drawn as that smooth curve, as n8n draws it, forward or back.
+  if (end.y !== start.y && curveIsClear(start, end, boxes, from, to)) return [start, end];
+  if (end.y === start.y && end.x - start.x >= MIN_CURVE && curveIsClear(start, end, boxes, from, to))
+    return [start, end];
   const stubStart: Point = { x: start.x + CLEARANCE, y: start.y };
   const stubEnd: Point = { x: end.x - CLEARANCE, y: end.y };
   const all = boxes.map((b) => inflate(b, CLEARANCE));
@@ -112,7 +114,10 @@ function crossingsOf(a: Point, b: Point, used: Point[][]): number {
 
 /** The control points of the S-curve between two handles: it leaves and arrives horizontally. */
 export function curveControls(start: Point, end: Point): [Point, Point] {
-  const k = Math.max((end.x - start.x) / 2, 40);
+  const dx = end.x - start.x;
+  // Going back, the curve swings out wide enough to turn round.
+  const k =
+    dx >= 0 ? Math.max(dx / 2, 40) : Math.min(Math.max((Math.abs(dx) + Math.abs(end.y - start.y)) / 2, 60), 200);
   return [
     { x: start.x + k, y: start.y },
     { x: end.x - k, y: end.y },

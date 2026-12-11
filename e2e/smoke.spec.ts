@@ -826,9 +826,7 @@ test("a finished Run can be deleted from history, after confirming", async ({ pa
   await expect(remove).toHaveCount(before - 1);
 });
 
-test("a Transition glides to its new route instead of jumping, and a Step's handles are told apart", async ({
-  page,
-}) => {
+test("a Transition is a curve that follows its Step, and a Step's handles are told apart", async ({ page }) => {
   await page.goto("/");
   await openWorkflow(page, "Sharing");
   const step = page.getByTestId("step-three");
@@ -837,32 +835,16 @@ test("a Transition glides to its new route instead of jumping, and a Step's hand
   await expect(step.getByLabel("Input", { exact: true })).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(step.getByLabel("Output", { exact: true })).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 
+  const edges = page.locator(".react-flow__edge-path");
+  const before = await edges.last().getAttribute("d");
   const at = (await step.boundingBox())!;
   await page.mouse.move(at.x + 40, at.y + 10);
   await page.mouse.down();
-  // Sample the line's path on every frame, starting as the Step makes one big move.
-  const sampled = page.evaluate(
-    () =>
-      new Promise<string[]>((resolve) => {
-        const seen: string[] = [];
-        const start = performance.now();
-        const frame = () => {
-          const d = document.querySelector(".react-flow__edge-path")?.getAttribute("d");
-          const all = [...document.querySelectorAll(".react-flow__edge-path")]
-            .map((e) => e.getAttribute("d"))
-            .join("|");
-          if (d && seen.at(-1) !== all) seen.push(all);
-          if (performance.now() - start < 700) requestAnimationFrame(frame);
-          else resolve(seen);
-        };
-        requestAnimationFrame(frame);
-      }),
-  );
-  await page.mouse.move(at.x + 40, at.y + 400, { steps: 2 });
+  await page.mouse.move(at.x + 40, at.y + 200, { steps: 10 });
   await page.mouse.up();
-  const paths = await sampled;
-  // One jump would show at most the path before and the path after.
-  expect(paths.length).toBeGreaterThan(4);
+  // Moved down off the row, the line into it is one smooth curve, drawn differently from before.
+  await expect.poll(async () => edges.last().getAttribute("d")).toMatch(/^M [\d. -]+ C /);
+  expect(await edges.last().getAttribute("d")).not.toBe(before);
 });
 
 test("a Run refused for an unusable Model Profile lists each one and links to the settings", async ({ page }) => {

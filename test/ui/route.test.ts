@@ -184,7 +184,7 @@ describe("curves", () => {
     expect(routePath(line, 24)).toMatch(/^M 220 75 C /);
   });
 
-  it("falls back to a routed line when a Step is in the way, and for a Transition that goes back", () => {
+  it("falls back to a routed line when a Step is in the way, and when a curve back would cross its own Steps", () => {
     const a = box(0, 0);
     const middle = box(340, 0);
     const b = box(680, 0);

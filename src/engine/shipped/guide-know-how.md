@@ -27,7 +27,7 @@ Names in bold below are labels as they are on screen. A part in braces, as in `{
 
 - Each Step is a box showing its skills, its model and its tools. Drag a box to move it. Where it sits is saved with the Workflow and has no effect on Runs.
 - To join two Steps with a Transition, drag from the dot on one Step's right side to the dot on another Step's left side.
-- Transitions are drawn as smooth curves that keep clear of Steps; one that goes back, or has to get round a Step, runs in rounded bends. Lines never lie along one another, and where two cross, one hops over the other with a small bump. Steps never overlap: a Step you drop on another is moved to the nearest free spot.
+- Transitions are drawn as smooth curves that keep clear of Steps, forward or back; one that has to get round a Step runs in wide rounded bends. Lines never lie along one another, and where two cross, one hops over the other with a small bump. Steps never overlap: a Step you drop on another is moved to the nearest free spot.
 - Click a Step or a Transition to open its settings in **Details**. Click empty canvas to select nothing.
 - To select more than one Step, hold Shift or Command (Ctrl on Windows) while clicking, or drag a box with Shift held. **Details** then lists them, and lets them share a context (see "Context Bounds").
 - To remove the selected Step or Transition, press Delete or Backspace. Removing a Step removes its Transitions too.

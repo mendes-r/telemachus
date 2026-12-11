@@ -59,6 +59,32 @@ export function boundShape(_wf: Workflow, steps: string[], rects: Record<string,
   return { points: convexHull(corners) };
 }
 
+/** An SVG path around a convex polygon, stood off from it by `pad` with round corners. */
+export function hullPath(poly: Point[], pad: number): string {
+  const n = poly.length;
+  if (n === 0) return "";
+  let area = 0;
+  for (let i = 0; i < n; i++) area += poly[i]!.x * poly[(i + 1) % n]!.y - poly[(i + 1) % n]!.x * poly[i]!.y;
+  const sign = area > 0 ? 1 : -1;
+  const edges = poly.map((a, i) => {
+    const b = poly[(i + 1) % n]!;
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const normal = { x: (sign * (b.y - a.y)) / len, y: (-sign * (b.x - a.x)) / len };
+    return [
+      { x: a.x + normal.x * pad, y: a.y + normal.y * pad },
+      { x: b.x + normal.x * pad, y: b.y + normal.y * pad },
+    ] as const;
+  });
+  const sweep = sign > 0 ? 1 : 0;
+  let d = `M ${edges[0]![0].x} ${edges[0]![0].y}`;
+  for (let i = 0; i < n; i++) {
+    const [, end] = edges[i]!;
+    const [start] = edges[(i + 1) % n]!;
+    d += ` L ${end.x} ${end.y} A ${pad} ${pad} 0 0 ${sweep} ${start.x} ${start.y}`;
+  }
+  return `${d} Z`;
+}
+
 /** The horizontal extent of a convex polygon between two heights. */
 function extent(poly: Point[], top: number, bottom: number): [number, number] | null {
   let lo = Infinity;

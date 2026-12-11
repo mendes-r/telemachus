@@ -29,7 +29,7 @@ import { DRAG_TYPE, endDrag, readDropped } from "./drag.js";
 import { deleteBound, deleteSteps, deleteTransitions, startsFreshContext } from "./context-bounds.js";
 import { addResource, type SkillKind } from "./form-state.js";
 import { addStepWithDefault } from "./new-step.js";
-import { BOUND_PAD, boundShape, settle } from "./layout.js";
+import { BOUND_PAD, boundShape, hullPath, settle } from "./layout.js";
 import {
   blendRoutes,
   findHops,
@@ -218,42 +218,17 @@ type BoundNodeData = {
 };
 
 /**
- * The outline of a Context Bound: it hugs each of its Steps and the Transitions between them, so a Step beside it does
- * not look like a member. It sits behind the Steps; clicking it selects the bound. The shapes are stroked wide with
- * round joins, which pads and rounds them; masking one stroke with a narrower one leaves only the outline.
+ * The outline of a Context Bound: one dashed, rounded shape around all its Steps, so a Step beside it does not look like
+ * a member. It sits behind the Steps; clicking it selects the bound.
  */
 function BoundNode({ id, data, selected }: NodeProps<Node<BoundNodeData>>) {
   const { width, height } = data;
-  const points = data.points.map((p) => `${p.x},${p.y}`).join(" ");
-  const maskId = `bound-mask-${id.replace(/[^\w-]/g, "_")}`;
-  const outline = (padding: number) => <polygon points={points} strokeWidth={2 * padding} />;
+  const path = hullPath(data.points, BOUND_PAD);
   return (
     <div className={`context-bound${selected ? " selected" : ""}`} data-testid={`context-bound-${boundIdOf(id)}`}>
       <svg width={width} height={height} overflow="visible" aria-hidden="true">
-        <mask id={maskId} maskUnits="userSpaceOnUse" x={-20} y={-20} width={width + 40} height={height + 40}>
-          <g fill="white" stroke="white" strokeLinejoin="round" strokeLinecap="round">
-            {outline(BOUND_PAD + 2)}
-          </g>
-          <g fill="black" stroke="black" strokeLinejoin="round" strokeLinecap="round">
-            {outline(BOUND_PAD)}
-          </g>
-        </mask>
-        <g
-          className="context-bound-fill"
-          data-testid={`context-bound-hull-${boundIdOf(id)}`}
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        >
-          {outline(BOUND_PAD)}
-        </g>
-        <rect
-          className="context-bound-line"
-          x={-20}
-          y={-20}
-          width={width + 40}
-          height={height + 40}
-          mask={`url(#${maskId})`}
-        />
+        <path className="context-bound-fill" data-testid={`context-bound-hull-${boundIdOf(id)}`} d={path} />
+        <path className="context-bound-line" d={path} />
       </svg>
       {data.label && (
         <span className="context-bound-name" style={{ left: data.labelAt.x, top: data.labelAt.y }}>
@@ -273,7 +248,7 @@ const BOUND_LABEL_ROOM = 28;
 type RoutedEdgeData = { points: Point[]; hops: Point[]; lines: string[]; invalid: boolean };
 
 /** Corners are drawn soft, as n8n draws its connections. */
-const EDGE_RADIUS = 24;
+const EDGE_RADIUS = 64;
 
 const GLIDE_MS = 200;
 const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
