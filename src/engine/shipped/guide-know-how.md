@@ -93,7 +93,7 @@ Click a skill in the Inventory; it opens in **Details** for editing, separate fr
 
 Click a Transition; its settings are in **Details**.
 
-- **Taken when**: if it is the only Transition out of its Step, it is always taken. Otherwise tick the values of the deciding field that take it; ticking a value moves it from any other Transition. On the canvas each branch is labelled with its values.
+- **Taken when**: if it is the only Transition out of its Step, it is always taken. Otherwise tick the values of the deciding field that take it; ticking a value moves it from any other Transition. On the canvas each branch carries a small chip with its values (hover it to see the deciding field).
 - **Before it is taken**: tick **Operator approval** to have the Run wait for the Operator to approve the Step's Output. It is the only Guard, and it is asked only when this Transition is the one taken. The canvas labels it "Needs approval".
 - **Handed on**: the Output fields the Step it leads to receives.
 

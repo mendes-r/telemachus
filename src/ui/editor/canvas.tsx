@@ -245,7 +245,7 @@ const BOUND_PREFIX = "bound:";
 const boundNodeId = (boundId: string) => `${BOUND_PREFIX}${boundId}`;
 const boundIdOf = (nodeId: string) => (nodeId.startsWith(BOUND_PREFIX) ? nodeId.slice(BOUND_PREFIX.length) : undefined);
 const BOUND_LABEL_ROOM = 28;
-type RoutedEdgeData = { points: Point[]; hops: Point[]; lines: string[]; invalid: boolean };
+type RoutedEdgeData = { points: Point[]; hops: Point[]; lines: string[]; hint?: string; invalid: boolean };
 
 /** Corners are drawn soft, as n8n draws its connections. */
 const EDGE_RADIUS = 64;
@@ -305,9 +305,10 @@ function RoutedEdge({ data, markerEnd, style, interactionWidth }: EdgeProps<Edge
           <div
             className={`edge-label${data.invalid ? " has-problems" : ""}`}
             style={{ transform: `translate(-50%, -50%) translate(${at.x}px, ${at.y}px)` }}
+            title={data.hint}
           >
             {data.lines.map((line) => (
-              <div key={line}>{line}</div>
+              <span key={line}>{line}</span>
             ))}
           </div>
         </EdgeLabelRenderer>
@@ -359,11 +360,11 @@ export const withLayout = (wf: Workflow, layout: Workflow["layout"]): Workflow =
 
 export const edgeId = (from: string, to: string) => `${from}->${to}`;
 
-/** On a Transition out of a branching Step: the value that takes it. */
-function routeLabel(wf: Workflow, t: Workflow["transitions"][number]): string {
+/** On a Transition out of a branching Step: the value that takes it, and the field it is a value of. */
+function routeLabel(wf: Workflow, t: Workflow["transitions"][number]): { text: string; field?: string } {
   const source = wf.steps.find((s) => s.id === t.from);
   const field = source && transitionsFrom(wf, t.from).length > 1 ? decidingField(source) : undefined;
-  return field ? `${field.name}: ${t.when?.join(", ") || "no value yet"}` : "";
+  return field ? { text: t.when?.join(", ") || "no value yet", field: field.name } : { text: "" };
 }
 
 export interface CanvasProps {
@@ -502,9 +503,10 @@ export function WorkflowCanvas(props: CanvasProps) {
   const edges: Edge<RoutedEdgeData>[] = workflow.transitions.map((t) => {
     const id = edgeId(t.from, t.to);
     const issues = problems.filter((p) => p.transition?.from === t.from && p.transition.to === t.to);
+    const branch = routeLabel(workflow, t);
     const lines = [
       startsFreshContext(workflow, t) ? "Starts a fresh context" : "",
-      routeLabel(workflow, t),
+      branch.text,
       t.guard ? "Needs approval" : "",
     ].filter(Boolean);
     return {
@@ -512,7 +514,13 @@ export function WorkflowCanvas(props: CanvasProps) {
       type: "routed",
       source: t.from,
       target: t.to,
-      data: { points: routes.get(id) ?? [], hops: hops.get(id) ?? [], lines, invalid: issues.length > 0 },
+      data: {
+        points: routes.get(id) ?? [],
+        hops: hops.get(id) ?? [],
+        lines,
+        hint: branch.field && `Decided by ${branch.field}`,
+        invalid: issues.length > 0,
+      },
       selected: props.selectedTransition === id,
       markerEnd: { type: MarkerType.Arrow, width: 14, height: 14, strokeWidth: 1.5, color: "var(--edge)" },
       className: issues.length ? "has-problems" : undefined,
