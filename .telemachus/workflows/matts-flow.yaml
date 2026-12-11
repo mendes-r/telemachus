@@ -2,20 +2,20 @@ name: Matt Flow
 maxTurns: unlimited
 layout:
   Grill:
-    x: -629.7220952978776
-    y: -365.996446345191
+    x: -620
+    y: -360
   Implementer:
-    x: 169.8366552755108
-    y: -446.70898890607305
+    x: 140
+    y: -360
   PR:
-    x: 461.3156423212772
-    y: -454.35355566025066
+    x: 420
+    y: -360
   to Spec:
-    x: -332.99967290893596
-    y: -554.5397541623013
+    x: -380
+    y: -520
   to Tickets:
-    x: -148.81846956404908
-    y: -245.02673948419312
+    x: -140
+    y: -360
 steps:
   - id: Grill
     instruction: >-
@@ -29,9 +29,7 @@ steps:
 
 
       Finish by giving the decision value
-    model:
-      provider: claude-code
-      name: sonnet
+    model: Sonnet
     files:
       write: false
       paths:
@@ -61,9 +59,7 @@ steps:
     instruction: |-
       Implement the tickets receiven.
       Give to the next step a small summary of the changes
-    model:
-      provider: claude-code
-      name: sonnet
+    model: 😀 Haiku
     files:
       write: true
       paths:
@@ -82,9 +78,7 @@ steps:
 
       Push the current branch and open a PR with gh pr create, using the pr
       skill for the body. Reply with the PR URL, or the exact error if it fails.
-    model:
-      provider: claude-code
-      name: haiku
+    model: 😀 Haiku
     files:
       write: false
       paths:
@@ -98,9 +92,7 @@ steps:
         - code-review
   - id: to Spec
     instruction: Describe what this Step should do.
-    model:
-      provider: claude-code
-      name: sonnet
+    model: Sonnet
     files:
       write: true
       paths:
@@ -112,9 +104,7 @@ steps:
         - domain-modeling
   - id: to Tickets
     instruction: Describe what this Step should do.
-    model:
-      provider: claude-code
-      name: sonnet
+    model: Sonnet
     files:
       write: true
       paths:

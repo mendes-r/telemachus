@@ -1,0 +1,8 @@
+default: Sonnet
+profiles:
+  - name: Sonnet
+    provider: claude-code
+    model: sonnet
+  - name: 😀 Haiku
+    provider: claude-code
+    model: haiku
