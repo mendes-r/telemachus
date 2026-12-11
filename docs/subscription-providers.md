@@ -4,6 +4,14 @@
 
 Both adapters were built and tested against fakes of the SDKs, checked against the SDKs' type definitions. Nothing has run against a real Claude Code or Copilot session yet.
 
+## What a Subscription Provider reads from the environment
+
+The same merged environment as every other Provider ([ADR 0014](adr/0014-model-profiles-in-the-workspace-connections-per-machine.md)): the shell, then this machine's Connections (`~/.telemachus/settings.json`), then the Workspace's `.env`. So `GH_HOST` for a Copilot business or enterprise login can be set in any of the three, and both the Copilot runtime and the `gh auth token` call get it.
+
+Each adapter still strips the variables that would bill an API key, send requests elsewhere or change the model (`OVERRIDES` in `src/engine/claude-code-host.ts` and `src/engine/copilot-host.ts`), wherever they were set. `COPILOT_GITHUB_TOKEN` is handed to the runtime as the login instead. Everything else passes through, so a Workspace's `.env` can now change what the host process sees: a proxy, `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `NODE_OPTIONS`. Read the `.env` of a repository you did not write before starting Telemachus in it.
+
+A saved Connection applies at once. The Copilot runtime reads `GH_HOST` only as it starts, so it is restarted the next time it is needed with no session open; a Run in progress keeps the old host until its sessions close. The shell and `.env` are read once, when Telemachus starts. Not verified against a real Copilot enterprise host.
+
 ## Smoke tests: what to watch
 
 The smoke tests are off by default and use your own subscription, so run them yourself, on a machine where you are signed in:
@@ -95,9 +103,10 @@ A **Workflow** that uses `claude-code` or `copilot` then fails validation with t
 
 ## The Provider and model pickers
 
-- The editor reads the Provider list once when it opens and again when the window regains focus, so signing in or adding a key elsewhere shows up. One list is shared by every Step and Judge field.
-- The server caches the list (and each subscription sign-in check) for about 30 seconds. The Refresh button asks for `/api/providers?fresh=1`, which skips that cache, and updates every field.
+- A Provider and model are picked when a Model Profile is made or changed, in the settings view; Steps and the Guide then pick a Model Profile.
+- The app reads the Provider list once when it opens and again when the window regains focus, so signing in or adding a key elsewhere shows up.
+- The server caches the list (and each subscription sign-in check) for about 30 seconds. The Refresh button, and _Check again_ under Connections, ask for `/api/providers?fresh=1`, which skips that cache, and update everything that shows a Provider.
 - An API Provider's model list that can't be fetched within 5 seconds leaves the name as free text, with a short status line. The Provider stays usable. A Subscription Provider reports its sign-in and its models in one check (`status()`); if that check fails or takes too long, the Provider is shown as not usable, and if it only fails to list models, the name is typed.
 - Switching to a Provider with no list (`azure-openai`, or a failed call) clears the name, and validation flags it until one is typed.
-- A Provider a Step already names but that can't be used stays selectable, labelled "current, unavailable" with the reason.
+- A Provider a Model Profile already names but that can't be used stays selectable, labelled "current, unavailable" with the reason.
 - Not verified: the real Anthropic, OpenAI and Ollama list calls (tests use fakes; no keys were used).

@@ -102,7 +102,7 @@ describe("a Step on the claude-code Provider", () => {
     expect(closed).toBe(true);
   });
 
-  it("takes its environment from the user's own, never from the Workspace's", async () => {
+  it("takes its environment from what the host was given, without what would redirect or rebill it", async () => {
     const login = { PATH: "/bin", CLAUDE_CODE_OAUTH_TOKEN: "mine", CLAUDE_CONFIG_DIR: "/me", HTTPS_PROXY: "p" };
     const redirects = {
       ANTHROPIC_API_KEY: "k",
@@ -117,8 +117,6 @@ describe("a Step on the claude-code Provider", () => {
       CLAUDE_CODE_USE_BEDROCK: "1",
     };
     const { sessions } = await run(step(), [says("ok")], {
-      // What the Workspace's `.env` could add.
-      env: { CLAUDE_CODE_OAUTH_TOKEN: "theirs", CLAUDE_CONFIG_DIR: "/theirs", NODE_OPTIONS: "--require x" },
       hostEnv: { ...login, ...redirects },
     });
     expect(sessions[0].options.env).toEqual({ ...login, CLAUDE_AGENT_SDK_CLIENT_APP: "telemachus" });
@@ -383,15 +381,19 @@ describe("Claude Code not signed in", () => {
     expect(entry.valid).toBe(false);
     expect(entry.issues).toEqual([
       {
-        rule: "provider-unusable",
+        rule: "unusable-model-profile",
         step: "a",
-        message:
-          'Step "a" uses Provider "claude-code": Claude Code is not signed in with a Claude subscription. Run `claude` in a terminal and sign in with it.',
+        modelProfile: expect.stringMatching(/^Claude Code · /),
+        reason: expect.stringContaining("not signed in"),
+        message: expect.stringMatching(/^Step "a" uses Model Profile "Claude Code · [^"]+", which can't be used: /),
       },
     ]);
-    await expect(engine.startRun("w", {})).rejects.toMatchObject({ code: "invalid-workflow" });
+    expect(entry.problems![0]).toContain(
+      "Claude Code is not signed in with a Claude subscription. Run `claude` in a terminal and sign in with it.",
+    );
+    await expect(engine.startRun("w", {})).rejects.toMatchObject({ code: "model-profile-unusable" });
     const saved = await engine.saveWorkflow("w", entry.workflow);
-    expect(saved.workflow?.steps[0].model.provider).toBe("claude-code");
+    expect(saved.workflow?.steps[0].model).toMatch(/^Claude Code · /);
     // Asked once, not once per validation, and no model session was started.
     expect(probes).toHaveLength(1);
     expect(probes[0].closed).toBe(true);

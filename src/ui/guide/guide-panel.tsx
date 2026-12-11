@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { ModelFields } from "../editor/model-fields.js";
+import { ModelProfileSelect } from "../model-profile-select.js";
 import { SidePanel, useFollow } from "../side-panel.js";
-import { hasModel } from "./conversation.js";
 import type { useGuide } from "./use-guide.js";
 
 const OPEN_KEY = "telemachus.guidePanelOpen";
@@ -33,7 +32,7 @@ export function GuidePanel({ guide }: { guide: ReturnType<typeof useGuide> }) {
       onHidden={onHidden}
     >
       <div className="guide-model">
-        <ModelFields label="Guide model" value={choice} onChange={guide.choose} />
+        <ModelProfileSelect label="Guide Model Profile" value={choice} onChange={guide.choose} usableOnly />
       </div>
       <div role="log" aria-label="Conversation" className="side-panel-feed feed-body" ref={ref} onScroll={onScroll}>
         {guide.messages.length === 0 && (
@@ -62,7 +61,7 @@ export function GuidePanel({ guide }: { guide: ReturnType<typeof useGuide> }) {
         {guide.error && (
           <p role="alert" className="guide-error">
             {guide.error}{" "}
-            <button type="button" disabled={!hasModel(choice)} onClick={guide.retry}>
+            <button type="button" disabled={!choice} onClick={guide.retry}>
               Try again
             </button>
           </p>

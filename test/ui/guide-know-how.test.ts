@@ -9,13 +9,16 @@ import { join } from "node:path";
 import { act, createElement, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import type { Inventory, ProviderInfo } from "../../src/engine/index.js";
+import type { Inventory, ModelProfileInfo, ProviderInfo } from "../../src/engine/index.js";
 import { WorkflowSchema } from "../../src/engine/workflow-schema.js";
 import { WorkflowEditor } from "../../src/ui/editor/WorkflowEditor.js";
 import { BoundPanel, StepContext, StepsPanel } from "../../src/ui/editor/bound-panels.js";
 import { NextStepSection } from "../../src/ui/editor/output-fields.js";
 import { TransitionPanel } from "../../src/ui/editor/panels.js";
 import { ModeToggle } from "../../src/ui/mode-toggle.js";
+import { SettingsButton } from "../../src/ui/settings/settings-button.js";
+import { openSettings } from "../../src/ui/settings/open-settings.js";
+import { SettingsView } from "../../src/ui/settings/settings-view.js";
 
 // What the server would send. Names in braces stand for the Designer's own, as the know-how writes them.
 const inventory = vi.hoisted(() => ({
@@ -32,10 +35,33 @@ const inventory = vi.hoisted(() => ({
   problems: [],
 })) as unknown as Inventory;
 const providers = vi.hoisted(() => [
-  { id: "anthropic", label: "anthropic · API", usable: true, models: [{ id: "listed", name: "Listed" }] },
+  {
+    id: "anthropic",
+    label: "anthropic · API",
+    kind: "api",
+    usable: true,
+    models: [{ id: "listed", name: "Listed" }],
+    values: [],
+  },
+  {
+    id: "copilot",
+    label: "copilot · subscription (SDK)",
+    kind: "subscription",
+    usable: true,
+    models: [],
+    values: [{ name: "GH_HOST", secret: false }],
+  },
 ]) as unknown as ProviderInfo[];
+// A model the list lacks, so both the list and the field to type in are shown. One that is not saved yet, so the
+// message about it is too, and one that is not the default, so it can be made it.
+const profiles = vi.hoisted(() => [
+  { name: "mine", provider: "anthropic", model: "unlisted", default: true, saved: true, usable: true, usedBy: [] },
+  { name: "new", provider: "anthropic", model: "listed", default: false, saved: false, usable: true, usedBy: [] },
+]) as unknown as ModelProfileInfo[];
 
 vi.mock("../../src/ui/use-live-data.js", () => ({
+  useModelProfiles: () => profiles,
+  useLoadedModelProfiles: () => ({ profiles }),
   useInventory: () => inventory,
   useLoadedWorkflows: () => [],
 }));
@@ -44,8 +70,7 @@ vi.mock("../../src/ui/editor/providers.js", () => ({
   useProviders: () => ({ list: providers, refresh: () => {} }),
 }));
 
-// A model the list lacks, so both the list and the field to type in are shown.
-const model = { provider: "anthropic", name: "unlisted" };
+const model = "mine";
 // A Workflow that declares one of everything, so every control is on screen.
 const workflow = WorkflowSchema.parse({
   name: "Sample",
@@ -70,7 +95,7 @@ const workflow = WorkflowSchema.parse({
       decidedBy: "{field}",
     },
     { id: "third", instruction: "Third.", model },
-    { id: "fourth", instruction: "Fourth.", model },
+    { id: "fourth", instruction: "Fourth.", model: "new" },
   ],
   transitions: [
     { from: "{step}", to: "second" },
@@ -170,6 +195,18 @@ interface Page {
 /** The problems' warning sign, for the one problem the sample is given. */
 const PROBLEMS = "1 problem: this Workflow can't run until they are fixed";
 
+/** The settings view, with the form for a new Model Profile and one for changing one. */
+async function settingsView() {
+  openSettings();
+  return screen(createElement(SettingsView, { onRename: () => {} }), async (page) => {
+    page.read();
+    await page.click("New Model Profile");
+    page.read();
+    await page.click("Edit mine");
+    page.read();
+  });
+}
+
 /** Each part of Builder mode, by the labels on it. */
 async function builderMode() {
   const panel = (band: string) => `[aria-label="${band} panel"]`;
@@ -188,6 +225,7 @@ async function builderMode() {
       ...(await screen(createElement(ModeToggle, { mode: "builder", onChange: () => {} }), async (page) =>
         page.read(),
       )),
+      ...(await screen(createElement(SettingsButton), async (page) => page.read())),
     ]),
     canvas: await screen(editor(true), async (page) => page.read(".canvas")),
     workflows: await screen(editor(false), async (page) => page.read(panel("Workflows"))),
@@ -245,6 +283,7 @@ async function builderMode() {
       await page.click("Guide");
       page.read(panel("Guide"));
     }),
+    settings: await settingsView(),
   };
 }
 
@@ -257,6 +296,7 @@ const SECTIONS: Record<string, Part[]> = {
   "The canvas": ["canvas"],
   "The Inventory band": ["inventory", "canvas"],
   "Step settings": ["step", "undecided"],
+  "Model Profiles and Connections": ["settings"],
   "Skill settings": ["skill"],
   "Transition settings": ["transition", "step"],
   "Context Bounds": ["bound", "joinable", "steps", "step", "canvas"],

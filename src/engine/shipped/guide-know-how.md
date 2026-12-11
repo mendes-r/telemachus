@@ -8,7 +8,9 @@ Names in bold below are labels as they are on screen. A part in braces, as in `{
 
 - The canvas, in the middle, shows the open Workflow.
 - The bands on the left are **Workflows**, **Inventory**, **Details**. One is open at a time. Click a band to open or close it; Esc closes it too.
+- The gear just left of the Builder/Run switch, **Settings**, opens the settings view: the Workspace's Model Profiles and this machine's Connections (see "Model Profiles and Connections"). It is there in Run mode too.
 - At the top left are the open Workflow's name and two icon buttons, **Save** and **Delete Workflow**. Ctrl+S (Cmd+S on a Mac) saves too. Nothing is saved until you do.
+- A Workflow file may still give a Step its own Provider and model, as older files did. Opening it makes a Model Profile for each, named after them, and a message under the Workflow's name lists the new ones. **Review Model Profiles** opens the settings view, where they can be renamed before you save; to merge two, pick one of them on every Step. Nothing is written until you save, renaming them included.
 - **Delete Workflow** asks first: **Delete** removes the Workflow's file, **Cancel** keeps it.
 - If the file changes on disk while you have unsaved edits, **Reload from file** appears. It takes the file's content and drops your edits; saving instead overwrites the file. With no unsaved edits the change is loaded by itself.
 - A Workflow with problems is saved but can't run. A red warning sign at the top right of the canvas counts them; click it to list them, and again to close the list. Click a Step's name there to open that Step. The list is of the Workflow as it is on screen, unsaved edits included: it is checked again a moment after each edit, so a fix shows there before you save.
@@ -34,7 +36,7 @@ Names in bold below are labels as they are on screen. A part in braces, as in `{
 
 It holds what can be put on the canvas. Hover over a skill or tool to see what it is.
 
-- **New Step**: click it, or drag it onto the canvas. It is there only while a Workflow is open. The new Step copies the model of the last Step.
+- **New Step**: click it, or drag it onto the canvas. It is there only while a Workflow is open. The new Step gets the Workspace's default Model Profile. With no Model Profiles yet, no Step is added: the settings view opens so you can make one first.
 - **Skills**: the Workspace's skills. Drag one onto a Step. Its skills area splits in two while you drag: drop on **Required** for a Required Skill (loaded before the Step begins) or **Available** for an Available Skill (loaded only if the Step asks for it). Dropped elsewhere on the Step it is Required. To switch, drag it again onto the other half. Click a skill, rather than dragging it, to edit it in Details (see "Skill settings" below).
 - **New skill**: makes a skill. Give its **Name** (lowercase letters, digits and hyphens), **Description** and **Location** (one of the Workspace's three known skills folders), then press **Create**. It opens in **Details** at once, ready to use on a Step.
 - **Built-in tools**: **Files: read**, **Files: read & write** and **Shell**. Drag one onto a Step.
@@ -49,13 +51,28 @@ Click a Step; its settings are in **Details**.
 
 - **Step name**: renaming the Step keeps its Transitions.
 - **Instruction**: what the Step should do.
-- **Model provider** and **Model**: the model it runs on. Choose **Other…** to type a model the list lacks under **Model name**; a Provider with no list shows only **Model name**. **Refresh** reloads the Providers. One that can't be used yet is greyed out with the reason.
+- **Model Profile**: the model it runs on, picked by name. Each choice reads like "fast — Copilot · gpt-5-mini": the Model Profile's name, its Provider and its model. One that can't be used on this machine is marked with a warning, and the reason is shown under the field once it is picked; the Workflow can't run until that is fixed. **＋ New Model Profile…**, the last choice, opens the settings view to make one.
 - **Skills** lists its skills, each **Required** or **Available**. Skills are added by dragging from the Inventory and removed with the × beside them (**Remove skill {name}**).
 - **Tools** lists its tools, also added by dragging. The × removes one: **Remove tool {server}: {tool}**, **Remove tool Files** or **Remove tool Shell**.
 - **Operator Questions**: press it to let the Step ask the Operator and wait for the answer; press again to stop that. Each answer costs a Turn.
 - **File path patterns (one per line)**: shown when the Step has a files tool. It limits which files those tools reach, as globs from the top of the Run's worktree; `**` is everything. It does not limit the shell tool.
 - **Output**: what the Step hands on. With no fields it is free text. **Add field** declares a value the Step must give; a declared field is always checked. Click a field's line to open it: **Name** (letters, digits, `_` and `-`, not starting with a digit or `-`), **Type** (**Text**, **Number**, **Yes/no**, **Choice** or **List**), **What goes here** (told to the model) and **Required**. A **Choice** has options, added with **Add option**. For a **List**, **Items are** **Text** or **Fields**; with **Fields**, **Add item field** declares what each item holds, one level only. **Move up**, **Move down** and **Remove field** change the list.
 - **Next Step**: shown when two or more Transitions leave the Step. **Decided by** picks a required **Choice** or **Yes/no** field, and the list under it says which Step each value leads to. Every value leads to exactly one Step; several values may lead to the same one. With no field that can decide, **Create decision field** adds one with an option per Step.
+
+## Model Profiles and Connections
+
+A Model Profile is a name the Workspace gives to one model of one Provider. Steps and the Guide pick one by name. A Connection is what this machine needs to reach a Provider. Both are in the settings view: press the gear, **Settings**. **Close settings**, or Esc, closes it.
+
+**Model Profiles (this Workspace, committed)** lists the Model Profiles, kept in `.telemachus/model-profiles.yaml` to commit with the Workflows. Each shows how many Steps use it, whether it can be used on this machine and if not why. Changes are written at once, without a Workflow's **Save**, except to one not saved yet.
+
+- **New Model Profile** adds one: give its **Model Profile name** (any text, unique without regard to case), **Model provider** and **Model**, then press **Add Model Profile**. Choose **Other…** to type a model the list lacks under **Model name**; a Provider with no list shows only **Model name**. One Provider that can't be used yet is greyed out with the reason. **Refresh** reloads the Providers.
+- **Edit** changes one: **Save Model Profile** keeps the change, **Cancel** drops it. Renaming it renames it on every Step of every Workflow that uses it. Pointing it at another model changes every Step that uses it.
+- **Make default** makes it the one new Steps get. The current one is marked **Default**.
+- **Delete** removes one no Step uses. While Steps use it, it is refused and lists them.
+- Deleting, renaming or pointing one elsewhere is refused while a Workflow file isn't valid YAML (a merge conflict, say), naming the file to fix first.
+- One marked **Not saved yet** was made from a Workflow file's own Provider and model. It is written, with any change made to it here, when a Workflow that uses it is saved; closing Telemachus before that drops the change. **Make default** writes it at once.
+
+**Connections (this machine only)** shows each Provider: whether it is ready and if not why, and for each key or token where it was found (the shell, or the Workspace's `.env` file). Keys and tokens can't be typed here. The values that are not secret can: Copilot's `GH_HOST` (a business or enterprise sign-in), Ollama's `OLLAMA_BASE_URL`, and Azure OpenAI's `AZURE_OPENAI_API_INSTANCE_NAME` and `AZURE_OPENAI_API_VERSION`. Type one and press that Provider's save button, such as **Save Copilot Connection**; empty it and save to remove it. They are kept in `~/.telemachus/settings.json` for every Workspace on this machine, and take effect at once. A value set in the shell wins over a saved one, which wins over `.env`. A subscription Provider's token is optional: its own sign-in is used without it. **Check again** asks the Providers once more, for instance after signing in.
 
 ## Skill settings
 
@@ -127,4 +144,4 @@ Everything else a Workflow declares has a control above. When the editor saves a
 
 ## The Guide panel
 
-This is you, in a panel down the right side of the screen. The **Guide** tab on the right edge shows it, the › button at its top hides it, and dragging its left edge resizes it. **Guide model provider** and **Guide model** (or **Guide model name**) pick your model, and **Refresh** reloads the Providers. The Designer types in the box at the bottom and presses **Send**, or Enter (Shift+Enter makes a new line). Your answer appears as you write it; while it does, **Stop** ends it and what had been written stays. When an answer fails, **Try again** is offered. The conversation ends when the Designer opens a different Workflow or reloads the page.
+This is you, in a panel down the right side of the screen. The **Guide** tab on the right edge shows it, the › button at its top hides it, and dragging its left edge resizes it. **Guide Model Profile** picks the Model Profile you answer through; the browser remembers it. One that can't be used on this machine can't be picked, and until one is picked it is the first that can be used. **＋ New Model Profile…** there makes a new one. The Designer types in the box at the bottom and presses **Send**, or Enter (Shift+Enter makes a new line). Your answer appears as you write it; while it does, **Stop** ends it and what had been written stays. When an answer fails, **Try again** is offered. The conversation ends when the Designer opens a different Workflow or reloads the page.

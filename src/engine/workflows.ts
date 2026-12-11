@@ -1,8 +1,11 @@
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { parse, stringify } from "yaml";
-import { upgradeWorkflow } from "./legacy-workflow.js";
+import { upgradeModels, upgradeWorkflow } from "./legacy-workflow.js";
+import { inlineModel, type ModelProfile } from "./model-profile.js";
+import { keepModelProfiles } from "./model-profiles-edit.js";
+import { loadModelProfiles, stepsOf, WORKFLOWS_DIR } from "./model-profiles-file.js";
 import { EngineError } from "./runs.js";
 import { validateWorkflow, type WorkflowProblem } from "./validation.js";
 import {
@@ -25,9 +28,10 @@ export interface WorkflowEntry {
   file?: string;
 }
 
-export const WORKFLOWS_DIR = ".telemachus/workflows";
+export { WORKFLOWS_DIR };
 
-export function parseWorkflow(id: string, source: string): WorkflowEntry {
+/** Reads a Workflow file's text. `profiles` are the Workspace's Model Profiles, which inline models are matched to. */
+export function parseWorkflow(id: string, source: string, profiles: readonly ModelProfile[] = []): WorkflowEntry {
   let raw: unknown;
   try {
     raw = parse(source);
@@ -36,9 +40,10 @@ export function parseWorkflow(id: string, source: string): WorkflowEntry {
   }
   const upgraded = upgradeWorkflow(raw);
   if (upgraded.problems.length > 0) return { id, valid: false, problems: upgraded.problems };
-  const result = WorkflowSchema.safeParse(upgraded.doc);
+  const known = [...profiles];
+  const result = WorkflowSchema.safeParse(upgradeModels(upgraded.doc, known));
   if (result.success) {
-    const issues = validateWorkflow(result.data);
+    const issues = validateWorkflow(result.data, undefined, known);
     if (issues.length === 0) return { id, valid: true, workflow: result.data };
     return { id, valid: false, workflow: result.data, problems: issues.map((i) => i.message), issues };
   }
@@ -50,20 +55,8 @@ export function parseWorkflow(id: string, source: string): WorkflowEntry {
 }
 
 export async function listWorkflows(workspaceDir: string): Promise<WorkflowEntry[]> {
-  const dir = join(workspaceDir, WORKFLOWS_DIR);
-  let names: string[];
-  try {
-    names = await readdir(dir);
-  } catch {
-    return [];
-  }
-  const files = names.filter((n) => /\.ya?ml$/.test(n)).sort();
-  return Promise.all(
-    files.map(async (f) => ({
-      ...parseWorkflow(f.replace(/\.ya?ml$/, ""), await readFile(join(dir, f), "utf8")),
-      file: `${WORKFLOWS_DIR}/${f}`,
-    })),
-  );
+  const { profiles, workflows } = await loadModelProfiles(workspaceDir);
+  return workflows.map(({ id, file, source }) => ({ ...parseWorkflow(id, source, profiles), file }));
 }
 
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
@@ -93,7 +86,7 @@ function fieldForm({ required, ...field }: OutputField): Record<string, unknown>
 export function toFileForm(wf: Workflow): Record<string, unknown> {
   const step = (s: Workflow["steps"][number]) => {
     const out: Record<string, unknown> = { id: s.id, instruction: s.instruction };
-    out.model = s.model.provider === "anthropic" ? { name: s.model.name } : s.model;
+    out.model = s.model;
     if (s.files) out.files = s.files;
     if (s.shell) out.shell = true;
     if (s.questions) out.questions = true;
@@ -114,32 +107,45 @@ export function toFileForm(wf: Workflow): Record<string, unknown> {
   return out;
 }
 
-/**
- * Writes a Workflow to its file, creating it if new. Invalid Workflows are saved too: the Designer
- * may be half-way through an edit. A Workflow that means the same as what is on disk is not rewritten.
- */
 /** What a Workflow `doc` would be as the entry of a saved file, without saving it: read back from what Save writes. */
-export function draftEntry(id: string, doc: unknown): WorkflowEntry {
+export function draftEntry(id: string, doc: unknown, profiles: readonly ModelProfile[]): WorkflowEntry {
   const parsed = WorkflowSchema.safeParse(doc);
-  return parseWorkflow(id, stringify(parsed.success ? toFileForm(parsed.data) : doc));
+  return parseWorkflow(id, stringify(parsed.success ? toFileForm(parsed.data) : doc), profiles);
 }
 
+/**
+ * Writes a Workflow to its file, creating it if new. Invalid Workflows are saved too: the Designer
+ * may be half-way through an edit. A Workflow that means the same as what is on disk is not rewritten,
+ * unless the file still has a Provider and model on a Step: saving is what writes their Model Profiles.
+ */
 export async function saveWorkflow(workspaceDir: string, id: string, doc: unknown): Promise<WorkflowEntry> {
   if (!ID_PATTERN.test(id)) throw new EngineError("unknown-workflow", `"${id}" is not a valid Workflow id`);
   const existing = await findFile(workspaceDir, id);
   const path = existing ?? join(workspaceDir, WORKFLOWS_DIR, `${id}.yaml`);
-  const parsed = WorkflowSchema.safeParse(doc);
+  const loaded = await loadModelProfiles(workspaceDir);
+  const profiles: ModelProfile[] = [...loaded.profiles];
+  const named = upgradeModels(doc, profiles);
+  const parsed = WorkflowSchema.safeParse(named);
   const next = parsed.success ? parsed.data : undefined;
   let unchanged = false;
   if (existing && next) {
-    const current = parseWorkflow(id, await readFile(existing, "utf8")).workflow;
-    unchanged = current !== undefined && isDeepStrictEqual(current, next);
+    const source = await readFile(existing, "utf8");
+    const current = parseWorkflow(id, source, profiles).workflow;
+    const inline = stepsOf(source).steps.some((s) => inlineModel(s.model));
+    unchanged = !inline && current !== undefined && isDeepStrictEqual(current, next);
   }
   if (!unchanged) {
+    if (next) {
+      // A name the Workflow now uses may so far exist only because some Step has that model inline.
+      const all = profiles.map((p) => ({ ...p, saved: loaded.profiles.some((l) => l.saved && l.name === p.name) }));
+      const names = next.steps.map((s) => s.model);
+      await keepModelProfiles(workspaceDir, { ...loaded, profiles: all }, names);
+    }
     await mkdir(join(workspaceDir, WORKFLOWS_DIR), { recursive: true });
-    await writeFile(path, stringify(next ? toFileForm(next) : doc));
+    await writeFile(path, stringify(next ? toFileForm(next) : named));
   }
-  return { ...parseWorkflow(id, await readFile(path, "utf8")), file: `${WORKFLOWS_DIR}/${path.split(/[\\/]/).pop()}` };
+  const saved = parseWorkflow(id, await readFile(path, "utf8"), (await loadModelProfiles(workspaceDir)).profiles);
+  return { ...saved, file: `${WORKFLOWS_DIR}/${path.split(/[\\/]/).pop()}` };
 }
 
 /** Creates a starter Workflow named `name`, in a file named after it. */
@@ -151,9 +157,10 @@ export async function createWorkflow(workspaceDir: string, name: string): Promis
       .replace(/^-|-$/g, "") || "workflow";
   let id = base;
   for (let n = 2; await findFile(workspaceDir, id); n++) id = `${base}-${n}`;
+  const model = (await loadModelProfiles(workspaceDir)).default ?? "";
   return saveWorkflow(workspaceDir, id, {
     name: name.trim() || "Untitled",
-    steps: [{ id: "step-1", instruction: "Describe what this Step should do.", model: { name: "claude-sonnet-4-5" } }],
+    steps: [{ id: "step-1", instruction: "Describe what this Step should do.", model }],
   });
 }
 

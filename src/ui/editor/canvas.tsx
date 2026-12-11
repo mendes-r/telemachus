@@ -20,12 +20,15 @@ import {
 import "@xyflow/react/style.css";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { decidingField, transitionsFrom } from "../../engine/output-fields.js";
+import { resolveModel } from "../../engine/model-profile.js";
 import { workflowWarnings, type WorkflowProblem } from "../../engine/validation.js";
+import { useModelProfiles } from "../use-live-data.js";
 import type { TransitionRef, Workflow } from "../../engine/workflow-schema.js";
 import { BoundWarnings } from "./bound-warnings.js";
 import { DRAG_TYPE, endDrag, readDropped } from "./drag.js";
 import { deleteBound, deleteSteps, deleteTransitions, startsFreshContext } from "./context-bounds.js";
-import { addResource, addStep, type SkillKind } from "./form-state.js";
+import { addResource, type SkillKind } from "./form-state.js";
+import { addStepWithDefault } from "./new-step.js";
 import { blendRoutes, isRouteJump, labelPoint, roundedPath, routeTransition, type Point, type Rect } from "./route.js";
 
 export type StepStatus = "not-started" | "running" | "waiting" | "succeeded" | "failed";
@@ -376,7 +379,8 @@ export function WorkflowCanvas(props: CanvasProps) {
     };
   }, [flow]);
   // Each Context Bound is a box derived from where its Steps are drawn now; nothing of it is stored.
-  const warnings = readOnly ? [] : workflowWarnings(workflow);
+  const profiles = useModelProfiles();
+  const warnings = readOnly ? [] : workflowWarnings(workflow, profiles);
   const warningsOf = (steps: string[]) => warnings.filter((w) => steps.includes(w.step));
   const boundNodes: Node<BoundNodeData>[] = (workflow.contextBounds ?? []).flatMap((b) => {
     const rects = b.steps
@@ -415,7 +419,7 @@ export function WorkflowCanvas(props: CanvasProps) {
     data: {
       label: s.id,
       instruction: s.instruction,
-      model: s.model.name,
+      model: resolveModel(profiles, s.model)?.model ?? (typeof s.model === "string" ? s.model : ""),
       skills: [...s.skills.required, ...s.skills.available.map((name) => `${name} (available)`)],
       tools: toolLabels(s),
       problems: problems.filter((p) => p.step === s.id).map((p) => p.message),
@@ -549,7 +553,8 @@ export function WorkflowCanvas(props: CanvasProps) {
       onChange(addResource(workflow, target, dropped, kind ?? "required"));
       return;
     }
-    const added = addStep(workflow);
+    const added = addStepWithDefault(workflow);
+    if (!added) return;
     const id = added.steps.at(-1)!.id;
     const at = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
     onChange(addResource({ ...added, layout: { ...positions, ...added.layout, [id]: at } }, id, dropped));

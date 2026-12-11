@@ -244,8 +244,6 @@ describe("signing in to Copilot", () => {
     const seen: unknown[] = [];
     const { copilot } = await run(step(), [reply("ok")], {
       hostEnv,
-      // What the Workspace's `.env` could add.
-      env: { COPILOT_GITHUB_TOKEN: "github_pat_theirs", GH_HOST: "theirs" },
       ghToken: async (e) => (seen.push(e), "gho_fromgh"),
     });
     expect(copilot.options[0].gitHubToken).toBe("gho_fromgh");
@@ -268,16 +266,15 @@ describe("signing in to Copilot", () => {
     const { engine, copilot } = await open(step(), [], { authenticated: false, ghToken: async () => undefined });
     const [entry] = await engine.workflows();
     expect(entry.valid).toBe(false);
-    expect(entry.issues).toEqual([
+    expect(entry.issues).toMatchObject([
       {
-        rule: "provider-unusable",
+        rule: "unusable-model-profile",
         step: "a",
-        message:
-          'Step "a" uses Provider "copilot": Copilot is not signed in. Run `gh auth login`, or sign in to Copilot with `copilot login`.',
+        reason: "Copilot is not signed in. Run `gh auth login`, or sign in to Copilot with `copilot login`.",
       },
     ]);
-    await expect(engine.startRun("w", {})).rejects.toMatchObject({ code: "invalid-workflow" });
-    expect((await engine.saveWorkflow("w", entry.workflow)).workflow?.steps[0].model.provider).toBe("copilot");
+    await expect(engine.startRun("w", {})).rejects.toMatchObject({ code: "model-profile-unusable" });
+    expect((await engine.saveWorkflow("w", entry.workflow)).workflow?.steps[0].model).toMatch(/^Copilot · /);
     // The check is cached, not repeated for every list, save and start.
     expect(copilot.authChecks).toBe(1);
   });

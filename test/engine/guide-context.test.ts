@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createCopilotHost, openEngine, type Engine, type GuideQuestion } from "../../src/engine/index.js";
 import { openWorkflow } from "../../src/ui/guide/open-workflow.js";
 import { createFixtureWorkspace, fixtureServer, type FixtureWorkspace } from "../support/fixture-workspace.js";
+import { GUIDE_PROFILES } from "../support/guide-profiles.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
 let ws: FixtureWorkspace;
@@ -17,7 +18,7 @@ async function sent(
   workflow: GuideQuestion["workflow"],
   { files = {}, env = {} }: { files?: Record<string, string>; env?: Record<string, string> } = {},
 ) {
-  ws = createFixtureWorkspace(files);
+  ws = createFixtureWorkspace({ ...GUIDE_PROFILES, ...files });
   const model = new ScriptedChatModel([new AIMessage("So.")]);
   engine = await openEngine({
     workspaceDir: ws.dir,
@@ -25,7 +26,7 @@ async function sent(
     chatModelFactory: () => model,
   });
   await engine.askGuide({
-    model: { provider: "anthropic", name: "m" },
+    model: "anthropic",
     messages: [{ role: "designer", text: "Why can't this run?" }],
     workflow,
   });
@@ -200,7 +201,8 @@ describe("what a listed problem quotes from outside the Workflow", () => {
       entry,
     });
     await engine.askGuide({
-      model,
+      // Written by the save above, for the Steps' own Provider and model.
+      model: "Anthropic · m",
       messages: [{ role: "designer", text: "Why can't this run?" }],
       // As it crosses from the browser.
       workflow: JSON.parse(JSON.stringify(workflow)),
@@ -212,7 +214,7 @@ describe("what a listed problem quotes from outside the Workflow", () => {
     expect(sentToModel).toContain('- Step "b" uses MCP server "unset", which needs setup (the editor says why)');
     expect(sentToModel).toContain('- Step "c" uses MCP server "down", which is failed (the editor says why)');
     expect(sentToModel).toMatch(
-      /- Step "d" uses Provider "copilot": Copilot is not signed in.*\(the editor says why\)/,
+      /- Step "d" uses Model Profile "Copilot · [^"]+", which can't be used: Copilot is not signed in.*\(the editor says why\)/,
     );
   });
 });

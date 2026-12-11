@@ -6,7 +6,7 @@ import { runTurns, type TurnEvent, type TurnTool } from "../../src/engine/turn-l
 import { Telemetry } from "../../src/engine/telemetry.js";
 import { FakeHost, type FakeTurn } from "../support/fake-host.js";
 
-const model = { provider: "claude-code", name: "m" };
+const model = { provider: "claude-code", model: "m" };
 
 /** A tool that records its calls and answers "ok". */
 function work() {

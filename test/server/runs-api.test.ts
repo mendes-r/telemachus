@@ -148,7 +148,7 @@ it("answers 400 with the message and problems when a Run cannot start, 404 for u
   const missingKey = await post(app, { workflowId: "hello", inputs: { who: "Ada" } });
   expect(missingKey.status).toBe(400);
   expect(await missingKey.json()).toMatchObject({
-    code: "missing-key",
+    code: "model-profile-unusable",
     error: expect.stringContaining("ANTHROPIC_API_KEY"),
   });
 

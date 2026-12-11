@@ -45,7 +45,7 @@ make demo
 
 Open <http://localhost:4300> (`PORT=... make demo` to change it). Pick _Release notes_ in Builder mode, then start a Run in Run mode. [`demo/README.md`](demo/README.md) walks through it.
 
-Requires Node 22.12 or newer, and Node 24 or newer for the sample MCP servers, which are fetched with `npx` on first use. The Provider picker also offers `claude-code`: a Step or the Guide that uses it runs on your own Claude Code login, not the stand-in. On any other Provider the Guide gets only the stand-in, which says it can't really answer.
+Requires Node 22.12 or newer, and Node 24 or newer for the sample MCP servers, which are fetched with `npx` on first use. A Model Profile can also use `claude-code`: a Step or the Guide that picks it runs on your own Claude Code login, not the stand-in. On any other Provider the Guide gets only the stand-in, which says it can't really answer.
 
 ## Use it on a real Workspace
 
@@ -59,7 +59,7 @@ Once published, `npx telemachus` will run the latest release with nothing to ins
 
 **2. Prepare the Workspace.** It must be a git repository with at least one commit. Your `AGENTS.md`, skills and MCP configs are picked up where they are.
 
-**3. Choose a Provider for each Step.** A Step names a Provider and a model.
+**3. Set up your Providers.** A Step names a Model Profile: a name for one model of one Provider, such as `fast`. Add them in the settings view (the gear left of the Builder/Run switch, once Telemachus is running), where you also rename them and choose the default that new Steps get. They are kept in `.telemachus/model-profiles.yaml`, to commit with your Workflows.
 
 | Provider       | Kind         | Needs                                                                                |
 | -------------- | ------------ | ------------------------------------------------------------------------------------ |
@@ -70,7 +70,15 @@ Once published, `npx telemachus` will run the latest release with nothing to ins
 | `claude-code`  | Subscription | sign in once by running `claude`                                                     |
 | `copilot`      | Subscription | `gh auth login`, or `copilot login`                                                  |
 
-Keys go in the environment or the Workspace's `.env`. Model lists are fetched on the server, so keys never reach the browser; `azure-openai` takes deployment names as free text, and OpenAI's list is unfiltered, so pick a chat model. Subscription Providers run only the model, with Telemachus's own tools, and never see the Workspace `.env`. They are optional dependencies: a Workflow that needs a missing one says how to install it. Details, including the pickers' caching and the Refresh button, are in [Subscription Providers](docs/subscription-providers.md).
+Every Provider, Subscription ones included, reads its values from three places, and the first that has one wins:
+
+1. the shell you start Telemachus in;
+2. this machine's Connections, in `~/.telemachus/settings.json`;
+3. the Workspace's `.env`.
+
+Keys and tokens go in the shell or `.env`. Connections hold only what is not secret, for every Workspace on this machine: `GH_HOST` (a Copilot business or enterprise sign-in), `OLLAMA_BASE_URL`, `AZURE_OPENAI_API_INSTANCE_NAME` and `AZURE_OPENAI_API_VERSION`. Set them under _Connections_ in the settings view, which also shows whether each Provider is ready and where its key was found.
+
+Model lists are fetched on the server, so keys never reach the browser; `azure-openai` takes deployment names as free text, and OpenAI's list is unfiltered, so pick a chat model. Subscription Providers run only the model, with Telemachus's own tools, and ignore variables that would bill an API key, send requests elsewhere or change the model. Variables that choose the login still apply, `.env` included (`CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CONFIG_DIR`, `COPILOT_GITHUB_TOKEN`, `GH_HOST`), so check the `.env` of a repository you did not write. They are optional dependencies: a Workflow that needs a missing one says how to install it. Details, including the pickers' caching and the Refresh button, are in [Subscription Providers](docs/subscription-providers.md).
 
 **4. Start it from inside the Workspace.**
 
@@ -81,7 +89,7 @@ node /path/to/telemachus/dist/cli.js     # npx telemachus, once published
 
 It serves the UI on a free local port and opens your browser. You can pass the Workspace path instead of changing into it, and `--help` lists the options. Set `PORT` to fix the port, or `TELEMACHUS_NO_OPEN=1` to keep the browser closed. It refuses a folder that is not a git repository with a commit, and says why. From a checkout, `make run /path/to/your/workspace` builds and starts in one go (`make run REPO=...` if the path has spaces).
 
-**5. Design a Workflow** in Builder mode. It is saved as `.telemachus/workflows/<name>.yaml` and versioned with git like the rest; the [sample Workflow](demo/workspace/.telemachus/workflows/release-notes.yaml) shows the format.
+**5. Design a Workflow** in Builder mode. It is saved as `.telemachus/workflows/<name>.yaml` and versioned with git like the rest; the [sample Workflow](demo/workspace/.telemachus/workflows/release-notes.yaml) and its [Model Profiles](demo/workspace/.telemachus/model-profiles.yaml) show the format. A Run with an uncommitted change to its Workflow, a skill or a Model Profile it uses is a Draft Run, left out of performance comparisons. Files that name a Provider and model on each Step still load, and are rewritten when you save them.
 
 A Step starts from your `AGENTS.md`, its own instruction and skills, and the Outputs of the Steps that lead to it. To let connected Steps share one model context, select them and choose **Share context**. This draws a Context Bound, saved as `contextBounds`. All Steps of a bound must use the same Provider. Its transcript is kept with the Run, in the git-ignored Run store. See [ADR 0010](docs/adr/0010-telemachus-owns-the-context-of-a-context-bound.md) and [Context Bounds on a subscription Provider](docs/subscription-providers.md#context-bounds-resuming-a-kept-session).
 
@@ -94,7 +102,7 @@ To send traces to Langfuse over OpenTelemetry, set `LANGFUSE_BASE_URL`, `LANGFUS
 Builder mode has a **Guide** panel on its right edge. Ask it how to do something in the editor or how to design a Workflow. It only gives instructions; it has no tools and never changes a Workflow.
 
 > [!IMPORTANT]
-> The Guide is billed by the Provider you pick for it. With each question that Provider is sent the open Workflow's draft (unsaved edits included), the problems the editor lists for it, and the names and descriptions of your Workspace's skills and MCP tools. Keep secrets out of them.
+> The Guide is billed by the Provider of the Model Profile you pick for it. With each question that Provider is sent the open Workflow's draft (unsaved edits included), the problems the editor lists for it, and the names and descriptions of your Workspace's skills and MCP tools. Keep secrets out of them.
 
 More, including what is left out and what is kept: [The Guide](docs/guide.md).
 

@@ -109,28 +109,27 @@ describe("the Guide's model", () => {
     };
   };
 
-  it("has no default, and is remembered once picked", () => {
+  it("is the Model Profile name this browser picked, once it has picked one", () => {
     const browser = storage();
-    expect(readChoice(browser)).toEqual({ provider: "", name: "" });
-    writeChoice(browser, { provider: "copilot", name: "gpt" });
-    expect(readChoice(browser)).toEqual({ provider: "copilot", name: "gpt" });
+    expect(readChoice(browser)).toBe("");
+    writeChoice(browser, "fast");
+    expect(readChoice(browser)).toBe("fast");
   });
 
-  it("is no choice when what the browser holds can't be read", () => {
-    for (const held of ["not json", "null", '{"provider":1}', '{"provider":"gone","name":"m"}'])
-      expect(readChoice({ getItem: () => held })).toEqual({ provider: "", name: "" });
+  it("is no choice when what the browser holds can't be read, such as a Provider and model kept before", () => {
+    for (const held of ["not json", "null", "1", '{"provider":"ollama","name":"m"}'])
+      expect(readChoice({ getItem: () => held })).toBe("");
     const blocked = () => {
       throw new Error("storage is blocked");
     };
-    expect(readChoice({ getItem: blocked })).toEqual({ provider: "", name: "" });
-    expect(() => writeChoice({ setItem: blocked }, { provider: "ollama", name: "m" })).not.toThrow();
+    expect(readChoice({ getItem: blocked })).toBe("");
+    expect(() => writeChoice({ setItem: blocked }, "fast")).not.toThrow();
   });
 
-  it("must be a Provider and a model before anything is sent", () => {
-    expect(canSend({ provider: "", name: "" }, "How?", false)).toBe(false);
-    expect(canSend({ provider: "ollama", name: " " }, "How?", false)).toBe(false);
-    expect(canSend({ provider: "ollama", name: "m" }, "  ", false)).toBe(false);
-    expect(canSend({ provider: "ollama", name: "m" }, "How?", true)).toBe(false);
-    expect(canSend({ provider: "ollama", name: "m" }, "How?", false)).toBe(true);
+  it("must be a Model Profile before anything is sent", () => {
+    expect(canSend("", "How?", false)).toBe(false);
+    expect(canSend("fast", "  ", false)).toBe(false);
+    expect(canSend("fast", "How?", true)).toBe(false);
+    expect(canSend("fast", "How?", false)).toBe(true);
   });
 });

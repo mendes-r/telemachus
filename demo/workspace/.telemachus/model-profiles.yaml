@@ -1,0 +1,7 @@
+default: writer
+profiles:
+  - { name: researcher, provider: anthropic, model: demo-researcher }
+  - { name: writer, provider: anthropic, model: demo-writer }
+  - { name: reviewer, provider: anthropic, model: demo-reviewer }
+  - { name: publisher, provider: anthropic, model: demo-publisher }
+  - { name: archivist, provider: anthropic, model: demo-archivist }

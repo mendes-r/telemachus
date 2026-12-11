@@ -10,6 +10,7 @@ import { openEngine, type Engine, type GuideQuestion } from "../../src/engine/in
 import { createApp } from "../../src/server/app.js";
 import { ApiError, createApi } from "../../src/ui/api.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
+import { GUIDE_PROFILES } from "../support/guide-profiles.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 import { StreamingChatModel, untilAborted } from "../support/streaming-chat-model.js";
 
@@ -30,7 +31,7 @@ afterEach(async () => {
 const spans = new InMemorySpanExporter();
 
 async function clientWith(script: AIMessage[], files: Record<string, string> = {}) {
-  ws = createFixtureWorkspace(files);
+  ws = createFixtureWorkspace({ ...GUIDE_PROFILES, ...files });
   engine = await openEngine({
     workspaceDir: ws.dir,
     env: { ANTHROPIC_API_KEY: "k" },
@@ -42,7 +43,7 @@ async function clientWith(script: AIMessage[], files: Record<string, string> = {
 }
 
 const question: GuideQuestion = {
-  model: { provider: "anthropic", name: "m" },
+  model: "anthropic",
   messages: [{ role: "designer", text: "How do I save?" }],
 };
 
@@ -84,7 +85,7 @@ it("leaves no Run, trace or file behind, and changes no Workflow", async () => {
 
 /** The browser's client against a server that is really listening, so that hanging up is a real disconnect. */
 async function listeningWith(model: BaseChatModel) {
-  ws = createFixtureWorkspace();
+  ws = createFixtureWorkspace(GUIDE_PROFILES);
   engine = await openEngine({ workspaceDir: ws.dir, env: { ANTHROPIC_API_KEY: "k" }, chatModelFactory: () => model });
   const app = createApp(engine);
   const port = await new Promise<number>((resolve) => {

@@ -29,7 +29,7 @@ The committed state of a **Workflow** that a **Run** used. Performance is compar
 _Avoid_: Revision, release
 
 **Step**:
-One node of a **Workflow**: an instruction, a model, and the skills and MCP tools that are the only **Resources** available while it is active. Telemachus starts it when a **Transition** leads to it: no model starts, briefs or judges a **Step**, and none chooses the next one. So a **Step** is not a sub-agent.
+One node of a **Workflow**: an instruction, a **Model Profile**, and the skills and MCP tools that are the only **Resources** available while it is active. Telemachus starts it when a **Transition** leads to it: no model starts, briefs or judges a **Step**, and none chooses the next one. So a **Step** is not a sub-agent.
 _Avoid_: Node, stage, task, agent, sub-agent
 
 **Turn**:
@@ -43,6 +43,14 @@ _Avoid_: Iteration, pass, execution
 **Provider**:
 The service a **Step** reaches its model through and is billed by. It is one of two kinds: an **API Provider**, reached with its own key (or locally, for Ollama), or a **Subscription Provider**, reached through a subscription the user already has in Claude Code or Copilot. A **Provider** only runs the model; the **Step** still decides which tools, skills and files it can reach. The editor lists only what Telemachus supports, says which kind each is, and shows why one can't be used yet (no key, not signed in).
 _Avoid_: Backend. A **Provider** is not a host.
+
+**Model Profile**:
+A name the **Workspace** gives to one model of one **Provider**, such as "fast" for a small model reached through Copilot. A **Step** and the **Guide** name a **Model Profile**, never a **Provider** or a model directly. A **Run** records both the name and the **Provider** and model it stood for when the **Run** started.
+_Avoid_: Model alias, preset, model config
+
+**Connection**:
+How one machine reaches a **Provider**: where it signs in and which address it calls. It is kept on that machine, not in the **Workspace**, so the same **Model Profile** can be reached through a different **Connection** on a teammate's machine. It holds no keys or tokens: those come from the shell or the **Workspace**'s `.env`.
+_Avoid_: Provider settings, credentials, account
 
 **API Provider**:
 A **Provider** reached through its own API with a key from the **Workspace**, or locally. Its models are listed from its own model list when it has one.
@@ -116,7 +124,7 @@ The view for designing **Workflows**. It is a view, not a role: switching modes 
 _Avoid_: Editor mode, design mode
 
 **Guide**:
-The help in **Builder mode** that a **Designer** converses with to find their way around the editor and to design a **Workflow**. It only gives instructions for the **Designer** to carry out: it never changes a **Workflow** and has no tools. It is not a **Step**, and a conversation with it is not a **Run**.
+The help in **Builder mode** that a **Designer** converses with to find their way around the editor and to design a **Workflow**. It only gives instructions for the **Designer** to carry out: it never changes a **Workflow** and has no tools. It answers through a **Model Profile** each **Designer** picks for themselves. It is not a **Step**, and a conversation with it is not a **Run**.
 _Avoid_: Bot, assistant, agent, copilot
 
 **Run mode**:

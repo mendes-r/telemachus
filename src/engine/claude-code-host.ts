@@ -39,7 +39,7 @@ const SERVER = "tm";
 const PREFIX = `mcp__${SERVER}__`;
 
 /**
- * Variables of the user's environment that would make Claude Code bill an API key or another provider, send requests
+ * Variables of the environment that would make Claude Code bill an API key or another provider, send requests
  * somewhere else or answer with another model than the Step names. Everything else is the user's own to set, login
  * settings such as `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR` included.
  */
@@ -372,8 +372,8 @@ async function probe(
 }
 
 /**
- * The adapter for the claude-code Provider. `query` is the Agent SDK's and `env` the user's own environment, both
- * replaced in tests.
+ * The adapter for the claude-code Provider. `query` is the Agent SDK's, replaced in tests. `env` is the merged
+ * environment, read again for every session.
  */
 export function claudeCodeHost({
   query,

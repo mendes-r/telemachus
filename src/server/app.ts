@@ -5,6 +5,7 @@ import { streamIsOver } from "../engine/run-state.js";
 
 /** HTTP status of every typed engine error. Adding an error code without a status is a compile error. */
 const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
+  "invalid-connection": 400,
   "invalid-question": 400,
   "provider-unusable": 400,
   "limit-reached": 429,
@@ -13,7 +14,13 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "unknown-run": 404,
   "invalid-workflow": 400,
   "invalid-inputs": 400,
-  "missing-key": 400,
+  "unknown-model-profile": 404,
+  "invalid-model-profile": 400,
+  "model-profile-exists": 409,
+  "model-profile-in-use": 409,
+  "model-profiles-unreadable": 409,
+  "workflow-unreadable": 409,
+  "model-profile-unusable": 400,
   "missing-shell": 400,
   "comment-required": 400,
   "answer-required": 400,
@@ -99,6 +106,40 @@ export function createApp(engine: Engine): Hono {
   // Every supported Provider's label, kind, state and models, for the Provider and model pickers.
   // `?fresh=1` skips the cache, for the Refresh button.
   app.get("/api/providers", async (c) => c.json(await engine.providers({ fresh: c.req.query("fresh") === "1" })));
+  // The Workspace's Model Profiles and whether each can be used here. Every change answers with the new list.
+  app.get("/api/model-profiles", async (c) =>
+    c.json(await engine.modelProfiles({ fresh: c.req.query("fresh") === "1" })),
+  );
+  /** The fields of a Model Profile a request body gives, each as the type it should be. */
+  const profileFields = async (c: Context) => {
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    return {
+      ...(typeof body.name === "string" ? { name: body.name } : {}),
+      ...(typeof body.provider === "string" ? { provider: body.provider } : {}),
+      ...(typeof body.model === "string" ? { model: body.model } : {}),
+      ...(typeof body.default === "boolean" ? { default: body.default } : {}),
+    };
+  };
+  app.post("/api/model-profiles", (c) =>
+    guarded(c, async () => {
+      const profile = { name: "", provider: "", model: "", ...(await profileFields(c)) };
+      return c.json(await engine.addModelProfile(profile), 201);
+    }),
+  );
+  app.put("/api/model-profiles/:name", (c) =>
+    guarded(c, async () => c.json(await engine.updateModelProfile(c.req.param("name")!, await profileFields(c)))),
+  );
+  app.delete("/api/model-profiles/:name", (c) =>
+    guarded(c, async () => c.json(await engine.deleteModelProfile(c.req.param("name")!))),
+  );
+  // This machine's Connections: every value a Provider's Connection may hold, none of them secret.
+  app.get("/api/connections", (c) => c.json(engine.connections()));
+  // Saves some of one Provider's values; an empty one is removed. A key or token is refused.
+  app.put("/api/connections/:provider", (c) =>
+    guarded(c, async () =>
+      c.json(engine.saveConnection(c.req.param("provider"), await c.req.json().catch(() => undefined))),
+    ),
+  );
   // One question to the Guide, with the conversation so far. The server keeps none of it. The answer is streamed as it
   // is written, and hanging up ends the model call: that is how the browser stops one.
   app.post("/api/guide", async (c) => {
@@ -125,10 +166,12 @@ export function createApp(engine: Engine): Hono {
   app.get("/api/workflows", async (c) => c.json(await engine.workflows()));
   // One `workflows` event per change of Workflow files on disk, hand edits included.
   app.get("/api/workflows/events", (c) => sse(c, "workflows", (listener) => engine.onWorkflowsChange(listener)));
-  app.post("/api/workflows", async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { name?: string };
-    return c.json(await engine.createWorkflow(String(body.name ?? "")), 201);
-  });
+  app.post("/api/workflows", (c) =>
+    guarded(c, async () => {
+      const body = (await c.req.json().catch(() => ({}))) as { name?: string };
+      return c.json(await engine.createWorkflow(String(body.name ?? "")), 201);
+    }),
+  );
   app.put("/api/workflows/:id", (c) =>
     guarded(c, async () => c.json(await engine.saveWorkflow(c.req.param("id"), await c.req.json().catch(() => ({}))))),
   );

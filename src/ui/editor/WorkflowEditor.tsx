@@ -6,10 +6,11 @@ import { GuidePanel } from "../guide/guide-panel.js";
 import type { useGuide } from "../guide/use-guide.js";
 import { InventoryScreen } from "../inventory.js";
 import { ProblemsPopup } from "../problems-popup.js";
-import { useInventory, useLoadedWorkflows } from "../use-live-data.js";
+import { unsavedProfiles } from "../model-profile-options.js";
+import { openSettings } from "../settings/open-settings.js";
+import { useInventory, useLoadedWorkflows, useModelProfiles } from "../use-live-data.js";
 import { edgeId, WorkflowCanvas } from "./canvas.js";
 import { BoundPanel, StepsPanel } from "./bound-panels.js";
-import { ProvidersProvider } from "./providers.js";
 import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
 import { SkillPanel } from "./skill-panel.js";
 import { useSkillDocument } from "./use-skill-document.js";
@@ -113,6 +114,8 @@ export function WorkflowEditor({
   const boundId = draft?.contextBounds?.find((b) => b.id === selection?.bound)?.id;
   const transition = draft?.transitions.find((t) => edgeId(t.from, t.to) === selection?.transition);
 
+  // Model Profiles made from a file's own Providers and models, which the Designer should see before they are written.
+  const unsaved = unsavedProfiles(draft?.steps ?? [], useModelProfiles());
   const openId = doc.id;
   const openName = draft?.name ?? doc.entry?.workflow?.name ?? openId ?? "";
   const fileProblems = doc.entry?.problems ?? [];
@@ -160,166 +163,170 @@ export function WorkflowEditor({
   );
 
   return (
-    <ProvidersProvider>
-      <div className="dock-layout">
-        {confirmDiscard && (
-          <div className="discard-confirm" role="alertdialog" aria-label="Discard skill changes">
-            <p>Discard unsaved changes to this skill?</p>
-            <button
-              type="button"
-              className="danger"
-              onClick={() => {
-                const run = confirmDiscard;
-                setConfirmDiscard(null);
-                skillDoc.close();
-                run();
-              }}
-            >
-              Discard
-            </button>
-            <button type="button" autoFocus onClick={() => setConfirmDiscard(null)}>
-              Cancel
-            </button>
-          </div>
-        )}
-        <Dock
-          bands={[
-            {
-              id: "workflows",
-              label: "Workflows",
-              icon: WorkflowsIcon,
-              panel: (
-                <WorkflowList
-                  entries={doc.entries.map((w) => ({ id: w.id, name: w.workflow?.name ?? w.id, valid: w.valid }))}
-                  openId={openId}
-                  loading={loaded === undefined}
-                  onOpen={(id) =>
+    <div className="dock-layout">
+      {confirmDiscard && (
+        <div className="discard-confirm" role="alertdialog" aria-label="Discard skill changes">
+          <p>Discard unsaved changes to this skill?</p>
+          <button
+            type="button"
+            className="danger"
+            onClick={() => {
+              const run = confirmDiscard;
+              setConfirmDiscard(null);
+              skillDoc.close();
+              run();
+            }}
+          >
+            Discard
+          </button>
+          <button type="button" autoFocus onClick={() => setConfirmDiscard(null)}>
+            Cancel
+          </button>
+        </div>
+      )}
+      <Dock
+        bands={[
+          {
+            id: "workflows",
+            label: "Workflows",
+            icon: WorkflowsIcon,
+            panel: (
+              <WorkflowList
+                entries={doc.entries.map((w) => ({ id: w.id, name: w.workflow?.name ?? w.id, valid: w.valid }))}
+                openId={openId}
+                loading={loaded === undefined}
+                onOpen={(id) =>
+                  guarded(() => {
+                    if (skillDoc.path) skillDoc.close();
+                    doc.open(id);
+                    setBand(null);
+                  })
+                }
+                onCreate={(name) =>
+                  new Promise<void>((resolve) =>
                     guarded(() => {
                       if (skillDoc.path) skillDoc.close();
-                      doc.open(id);
-                      setBand(null);
-                    })
-                  }
-                  onCreate={(name) =>
-                    new Promise<void>((resolve) =>
-                      guarded(() => {
-                        if (skillDoc.path) skillDoc.close();
-                        void doc.create(name).then(() => {
-                          setBand(null);
-                          resolve();
-                        });
-                      }),
-                    )
-                  }
-                  focusNewName={focusNewName}
-                />
-              ),
-            },
-            {
-              id: "inventory",
-              label: "Inventory",
-              icon: InventoryIcon,
-              panel: (
-                <InventoryScreen
-                  onAddStep={draft ? doc.addStep : undefined}
-                  onSkillClick={selectSkill}
-                  onSkillCreated={selectSkill}
-                />
-              ),
-            },
-            {
-              id: "details",
-              label: "Details",
-              icon: DetailsIcon,
-              panel: <div className="details-form">{details}</div>,
-            },
-          ]}
-          openId={band}
-          onChange={setBand}
-        />
-        <section aria-label="Workflow editor" className="dock-content">
-          <h2>Workflow editor</h2>
-          {openId && (
-            <ProblemsPopup
-              // Its own for each Workflow, so one opened for one is not open for the next.
-              key={`${openId}:${!!draft}`}
-              defaultOpen={!draft}
-              problems={draft ? doc.problems : fileProblems.map((message) => ({ message }))}
-              heading={
-                draft ? "this Workflow can't run until they are fixed" : "this file can't be shown on the canvas"
-              }
-              onSelectStep={draft ? (id) => select({ step: id }) : undefined}
-            />
-          )}
-          {!openId && (
-            <p className="canvas-empty">
-              No Workflow open. Choose one in the Workflows panel on the left, or create one there.
-            </p>
-          )}
-          {openId && draft && (
-            <WorkflowCanvas
-              key={openId}
-              workflow={draft}
-              problems={doc.problems}
-              selectedStep={selection?.step}
-              selectedSteps={selection?.steps}
-              selectedBound={selection?.bound}
-              onNotice={setNotes}
-              selectedTransition={selection?.transition}
-              onChange={doc.edit}
-              onSelect={select}
-            />
-          )}
-          <ActionBar label="Workflow actions" title={openName}>
-            {draft && <ActionCircle label="Save" icon={SaveIcon} onClick={() => void doc.save()} />}
-            {openId &&
-              (confirmingDelete ? (
-                <div
-                  className="delete-confirm"
-                  role="group"
-                  aria-label="Confirm delete"
-                  onKeyDown={(e) => {
-                    if (e.key !== "Escape") return;
-                    e.preventDefault();
-                    setConfirmingDelete(false);
-                  }}
-                >
-                  <span>Delete {openName} and its file?</span>
-                  <button type="button" className="danger" onClick={() => void doc.remove()}>
-                    Delete
-                  </button>
-                  <button type="button" autoFocus onClick={() => setConfirmingDelete(false)}>
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <ActionCircle label="Delete Workflow" icon={DeleteIcon} onClick={() => setConfirmingDelete(true)} />
-              ))}
-            {doc.status && (
-              <span className="status-pill" role="status">
-                {doc.status}
-              </span>
-            )}
-            {notes.length > 0 && (
-              <span className="status-pill" role="status" aria-label="Context Bound changes">
-                {notes.join(" ")}{" "}
-                <button type="button" onClick={() => setNotes([])}>
-                  Dismiss
+                      void doc.create(name).then(() => {
+                        setBand(null);
+                        resolve();
+                      });
+                    }),
+                  )
+                }
+                focusNewName={focusNewName}
+              />
+            ),
+          },
+          {
+            id: "inventory",
+            label: "Inventory",
+            icon: InventoryIcon,
+            panel: (
+              <InventoryScreen
+                onAddStep={draft ? doc.addStep : undefined}
+                onSkillClick={selectSkill}
+                onSkillCreated={selectSkill}
+              />
+            ),
+          },
+          {
+            id: "details",
+            label: "Details",
+            icon: DetailsIcon,
+            panel: <div className="details-form">{details}</div>,
+          },
+        ]}
+        openId={band}
+        onChange={setBand}
+      />
+      <section aria-label="Workflow editor" className="dock-content">
+        <h2>Workflow editor</h2>
+        {unsaved.length > 0 && (
+          <p className="new-profiles" role="status" aria-label="New Model Profiles">
+            New from this file, kept when you save: {unsaved.join(", ")}.{" "}
+            <button type="button" onClick={() => openSettings()}>
+              Review Model Profiles
+            </button>
+          </p>
+        )}
+        {openId && (
+          <ProblemsPopup
+            // Its own for each Workflow, so one opened for one is not open for the next.
+            key={`${openId}:${!!draft}`}
+            defaultOpen={!draft}
+            problems={draft ? doc.problems : fileProblems.map((message) => ({ message }))}
+            heading={draft ? "this Workflow can't run until they are fixed" : "this file can't be shown on the canvas"}
+            onSelectStep={draft ? (id) => select({ step: id }) : undefined}
+          />
+        )}
+        {!openId && (
+          <p className="canvas-empty">
+            No Workflow open. Choose one in the Workflows panel on the left, or create one there.
+          </p>
+        )}
+        {openId && draft && (
+          <WorkflowCanvas
+            key={openId}
+            workflow={draft}
+            problems={doc.problems}
+            selectedStep={selection?.step}
+            selectedSteps={selection?.steps}
+            selectedBound={selection?.bound}
+            onNotice={setNotes}
+            selectedTransition={selection?.transition}
+            onChange={doc.edit}
+            onSelect={select}
+          />
+        )}
+        <ActionBar label="Workflow actions" title={openName}>
+          {draft && <ActionCircle label="Save" icon={SaveIcon} onClick={() => void doc.save()} />}
+          {openId &&
+            (confirmingDelete ? (
+              <div
+                className="delete-confirm"
+                role="group"
+                aria-label="Confirm delete"
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape") return;
+                  e.preventDefault();
+                  setConfirmingDelete(false);
+                }}
+              >
+                <span>Delete {openName} and its file?</span>
+                <button type="button" className="danger" onClick={() => void doc.remove()}>
+                  Delete
                 </button>
-              </span>
-            )}
-            {doc.fileChanged && (
-              <span className="status-pill" role="alert">
-                The file changed on disk. Save overwrites it; reloading drops your edits.{" "}
-                <button type="button" onClick={doc.reload}>
-                  Reload from file
+                <button type="button" autoFocus onClick={() => setConfirmingDelete(false)}>
+                  Cancel
                 </button>
-              </span>
-            )}
-          </ActionBar>
-        </section>
-        <GuidePanel guide={guide} />
-      </div>
-    </ProvidersProvider>
+              </div>
+            ) : (
+              <ActionCircle label="Delete Workflow" icon={DeleteIcon} onClick={() => setConfirmingDelete(true)} />
+            ))}
+          {doc.status && (
+            <span className="status-pill" role="status">
+              {doc.status}
+            </span>
+          )}
+          {notes.length > 0 && (
+            <span className="status-pill" role="status" aria-label="Context Bound changes">
+              {notes.join(" ")}{" "}
+              <button type="button" onClick={() => setNotes([])}>
+                Dismiss
+              </button>
+            </span>
+          )}
+          {doc.fileChanged && (
+            <span className="status-pill" role="alert">
+              The file changed on disk. Save overwrites it; reloading drops your edits.{" "}
+              <button type="button" onClick={doc.reload}>
+                Reload from file
+              </button>
+            </span>
+          )}
+        </ActionBar>
+      </section>
+      <GuidePanel guide={guide} />
+    </div>
   );
 }

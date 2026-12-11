@@ -3,6 +3,8 @@ import { parse as parseYaml } from "yaml";
 import { claudeCodeHost } from "../../src/engine/claude-code-host.js";
 import { createCopilotHost } from "../../src/engine/copilot-host.js";
 import { openEngine, type Engine } from "../../src/engine/index.js";
+import { upgradeModels } from "../../src/engine/legacy-workflow.js";
+import type { ModelProfile } from "../../src/engine/model-profile.js";
 import { validateWorkflow, workflowWarnings } from "../../src/engine/validation.js";
 import { WorkflowSchema } from "../../src/engine/workflow-schema.js";
 import { fakeClaudeQuery, reply as claudeReply, result, type FakeScript } from "../support/fake-claude-query.js";
@@ -34,7 +36,12 @@ contextBounds:
 `;
 const on = (provider: string, name = "m") => `{ provider: ${provider}, name: ${name} }`;
 const same = (provider: string) => flow(on(provider), on(provider));
-const parse = (yaml: string) => WorkflowSchema.parse(parseYaml(yaml));
+const parse = (yaml: string) => {
+  const profiles: ModelProfile[] = [];
+  return { wf: WorkflowSchema.parse(upgradeModels(parseYaml(yaml), profiles)), profiles };
+};
+const problemsOf = (yaml: string) => validateWorkflow(parse(yaml).wf, undefined, parse(yaml).profiles);
+const warningsOf = (yaml: string) => workflowWarnings(parse(yaml).wf, parse(yaml).profiles);
 
 const noChatModel = () => {
   throw new Error("no chat model");
@@ -119,7 +126,7 @@ it("on Copilot, a Step starts from the transcript of the earlier Step of its bou
 });
 
 it("refuses a bound whose Steps use different Providers, naming the bound and the Providers", () => {
-  const problems = validateWorkflow(parse(flow(on("anthropic"), on("copilot"), "name: Plan, ")));
+  const problems = problemsOf(flow(on("anthropic"), on("copilot"), "name: Plan, "));
   const mixed = problems.filter((p) => p.rule === "invalid-context-bound");
   expect(mixed).toHaveLength(1);
   expect(mixed[0]!.message).toBe(
@@ -128,11 +135,11 @@ it("refuses a bound whose Steps use different Providers, naming the bound and th
 });
 
 it("accepts a bound whose Steps share a Provider", () => {
-  expect(validateWorkflow(parse(flow(on("anthropic"), on("anthropic", "other"))))).toEqual([]);
+  expect(problemsOf(flow(on("anthropic"), on("anthropic", "other")))).toEqual([]);
 });
 
 it("warns on a model change inside a bound, on the Step that changes it", () => {
-  expect(workflowWarnings(parse(flow(on("anthropic"), on("anthropic", "other"))))).toEqual([
+  expect(warningsOf(flow(on("anthropic"), on("anthropic", "other")))).toEqual([
     {
       step: "b",
       message: "Different model from the previous Step in this Context Bound: it re-reads the whole context.",
@@ -141,7 +148,7 @@ it("warns on a model change inside a bound, on the Step that changes it", () => 
 });
 
 it("stays quiet when the Provider and model match, or the Steps are in no bound", () => {
-  expect(workflowWarnings(parse(same("anthropic")))).toEqual([]);
+  expect(warningsOf(same("anthropic"))).toEqual([]);
   const unbound = flow(on("anthropic"), on("anthropic", "other")).replace(/contextBounds:[\s\S]*/, "");
-  expect(workflowWarnings(parse(unbound))).toEqual([]);
+  expect(warningsOf(unbound)).toEqual([]);
 });

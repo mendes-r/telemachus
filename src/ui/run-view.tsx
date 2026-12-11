@@ -4,6 +4,7 @@ import { api, ApiError, errorMessage } from "./api.js";
 import { withLayout, WorkflowCanvas } from "./editor/canvas.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { when } from "./format.js";
+import { UnusableModelProfiles } from "./model-profile-refusal.js";
 import { RunPanel } from "./run-panel.js";
 import { useRun } from "./use-run.js";
 import { VersionBadge } from "./version-badge.js";
@@ -180,14 +181,19 @@ export function RunView({
                 Discard branch
               </button>
             ))}
-          {actionError && (
+          {actionError && !actionError.unusable && (
             <span className="status-pill" role="alert">
-              {actionError}
+              {actionError.message}
             </span>
           )}
         </ActionBar>
+        {actionError?.unusable && (
+          <div className="start-popup">
+            <UnusableModelProfiles problems={actionError.unusable} />
+          </div>
+        )}
       </section>
-      <RunPanel model={model} picked={picked} actions={actions} workflow={workflow}>
+      <RunPanel model={model} picked={picked} actions={actions} workflow={workflow} models={run?.models}>
         {notices}
         {changes}
       </RunPanel>

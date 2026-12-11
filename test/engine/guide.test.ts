@@ -7,6 +7,7 @@ import { openEngine, type Engine, type EngineOptions, type GuideQuestion } from 
 import { fakeClaudeQuery, reply, result } from "../support/fake-claude-query.js";
 import { fakeCopilot, reply as says } from "../support/fake-copilot.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
+import { GUIDE_PROFILES } from "../support/guide-profiles.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
 let ws: FixtureWorkspace;
@@ -19,7 +20,7 @@ afterEach(async () => {
 const KNOW_HOW = readFileSync(new URL("../../src/engine/shipped/guide-know-how.md", import.meta.url), "utf8");
 
 async function open(options: Partial<EngineOptions> = {}, files: Record<string, string> = {}) {
-  ws = createFixtureWorkspace(files);
+  ws = createFixtureWorkspace({ ...GUIDE_PROFILES, ...files });
   engine = await openEngine({
     workspaceDir: ws.dir,
     env: { ANTHROPIC_API_KEY: "k" },
@@ -32,7 +33,7 @@ async function open(options: Partial<EngineOptions> = {}, files: Record<string, 
 }
 
 const ask = (...texts: string[]): GuideQuestion => ({
-  model: { provider: "anthropic", name: "m" },
+  model: "anthropic",
   // Alternates Designer and Guide, ending on the Designer's question.
   messages: texts.map((text, i) => ({ role: i % 2 === 0 ? "designer" : "guide", text })),
 });
@@ -76,7 +77,7 @@ describe("the Guide on an API Provider", () => {
 describe("the Guide on a subscription Provider", () => {
   const on = (provider: string, ...texts: string[]): GuideQuestion => ({
     ...ask(...texts),
-    model: { provider, name: "sub-model" },
+    model: `${provider}-sub`,
   });
 
   it("runs only the model on claude-code: no tools, nothing of the Workspace or its .env", async () => {

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /** The e2e server writes its fixture Workspace's path here on start. */
 const workspaceDir = () => readFileSync(join(tmpdir(), "telemachus-e2e-workspace.txt"), "utf8");
@@ -17,6 +17,32 @@ async function startRun(page: Page, name: string) {
   await page.getByRole("button", { name: "Workflows", exact: true }).click();
   await page.getByRole("region", { name: "Workflows panel" }).getByRole("button", { name }).click();
   await page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Start Run" }).click();
+}
+
+/** The server's refusal of a start or resume whose Model Profiles can't be used on this machine. */
+const unusableModelProfiles = {
+  status: 400,
+  json: {
+    code: "model-profile-unusable",
+    error: 'Model Profile "fast": Set ANTHROPIC_API_KEY; Model Profile "deep": Set OPENAI_API_KEY',
+    problems: ['Model Profile "fast": Set ANTHROPIC_API_KEY', 'Model Profile "deep": Set OPENAI_API_KEY'],
+  },
+};
+
+/** Presses "Open settings" inside `within`, sees the settings view open, and closes it again. */
+async function openSettings(page: Page, within: Locator) {
+  await within.getByRole("button", { name: "Open settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await expect(settings.getByRole("region", { name: "Model Profiles" })).toBeVisible();
+  await settings.getByRole("button", { name: "Close settings" }).click();
+  await expect(settings).toHaveCount(0);
+}
+
+/** The refusal lists each Model Profile on its own, and leads to the settings view. */
+async function expectRefusal(page: Page) {
+  const refusal = page.getByRole("alert").filter({ hasText: "can't be used" });
+  await expect(refusal.getByRole("listitem")).toHaveText(unusableModelProfiles.json.problems);
+  await openSettings(page, refusal);
 }
 
 test("the app starts with the Workflows band open, a blank canvas, and Run mode off until a Workflow is open", async ({
@@ -293,6 +319,10 @@ test("a Run paused because a Step ran out of attempts has nothing to approve, an
   const actions = page.getByRole("toolbar", { name: "Run actions" });
   await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
   await expect(actions.getByRole("button", { name: "Resume" })).toBeVisible();
+
+  await page.route("**/api/runs/*/resume", (route) => route.fulfill(unusableModelProfiles));
+  await actions.getByRole("button", { name: "Resume" }).click();
+  await expectRefusal(page);
 
   await actions.getByRole("button", { name: "Cancel Run" }).click();
   await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("cancelled");
@@ -581,83 +611,6 @@ test("a Run paused by a subscription limit can be resumed", async ({ page }) => 
   await expect(page.getByText(/Paused at only/)).toHaveCount(0);
 });
 
-test("a subscription Provider's model is picked from its list or typed, and a signed-out one says how to sign in", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await page.getByLabel("New Workflow name").fill("Subscribed");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  await page.getByTestId("step-step-1").click();
-
-  await page.getByLabel("Model provider").selectOption("claude-code");
-  await page.getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: "Fake Sonnet" });
-  await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("fake-sonnet");
-  await expect(page.getByLabel("Model name")).toHaveCount(0);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
-  const file = () => readFileSync(join(workspaceDir(), ".telemachus/workflows/subscribed.yaml"), "utf8");
-  expect(file()).toContain("name: fake-sonnet");
-
-  await page.getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: "Other…" });
-  await page.getByLabel("Model name").fill("newer-model");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect.poll(file).toContain("name: newer-model");
-
-  // Each Provider is labelled with its kind. A signed-out one is listed, greyed out with its reason, and can't be chosen.
-  const picker = page.getByLabel(/^Model provider/);
-  await expect(picker.locator("option", { hasText: "claude-code · subscription (SDK)" })).toBeEnabled();
-  await expect(picker.locator("option", { hasText: "openai · API (unavailable: Set OPENAI_API_KEY" })).toBeDisabled();
-  const copilot = picker.locator("option", { hasText: "copilot · subscription (SDK)" });
-  await expect(copilot).toBeDisabled();
-  await expect(copilot).toContainText("gh auth login");
-  await page.getByRole("button", { name: "Refresh Model list" }).click();
-  await expect(picker.locator("option")).toHaveCount(6);
-});
-
-test("an API Provider's models are picked from its list, switching Provider keeps the name valid, and a failed list falls back to typing", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await page.getByLabel("New Workflow name").fill("Listed");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  await page.getByTestId("step-step-1").click();
-
-  // Anthropic lists its models; the saved name is not among them, so free text shows until one is picked.
-  await expect(page.getByLabel("Model provider")).toHaveValue("anthropic");
-  const warning = page.getByRole("status").filter({ hasText: "is not offered by anthropic" });
-  await expect(warning).toBeVisible();
-  await page.getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: "Fake Haiku" });
-  await expect(warning).toHaveCount(0);
-  await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("fake-haiku");
-  await expect(page.getByLabel("Model name")).toHaveCount(0);
-
-  // Switching to claude-code replaces the name with that Provider's first model.
-  await page.getByLabel("Model provider").selectOption("claude-code");
-  await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("fake-opus");
-
-  // Azure has no list, so the name is free text; switching there clears another Provider's name.
-  await page.getByLabel("Model provider").selectOption("azure-openai");
-  await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveCount(0);
-  await expect(page.getByLabel("Model name")).toHaveValue("");
-
-  // Ollama's list can't be fetched: free text and a status line, and the editor still works.
-  await page.getByLabel("Model provider").selectOption("ollama");
-  await expect(
-    page.getByRole("status").filter({ hasText: "The ollama model list could not be fetched" }),
-  ).toBeVisible();
-  await page.getByLabel("Model name").fill("llama3");
-  await expect(page.getByText("is not offered by ollama")).toHaveCount(0);
-
-  // A name the live list lacks warns, and never blocks saving.
-  await page.getByLabel("Model provider").selectOption("claude-code");
-  await page.getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: "Other…" });
-  await page.getByLabel("Model name").fill("retired-model");
-  await expect(page.getByText("retired-model is not offered by claude-code.")).toBeVisible();
-
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
-});
-
 test("the Operator answers a Step's question from the Run view and the Run finishes", async ({ page }) => {
   await page.goto("/");
   await openWorkflow(page, "Approved");
@@ -744,6 +697,8 @@ test("the Run panel follows a Run, collapses finished Steps, hides until needed,
   await first.click();
   await expect(panel.getByText("The outline.")).toBeVisible();
   await expect(panel.getByRole("img", { name: "Skill" })).toBeVisible();
+  // The open Step says which Model Profile it used.
+  await expect(panel.getByRole("listitem").filter({ hasText: "The outline." })).toContainText("Claude Code · m");
   await expect(panel.getByText("house-style")).toBeVisible();
 
   await panel.getByRole("button", { name: "Hide Run panel" }).click();
@@ -802,6 +757,7 @@ test("the start button stays visible on hover, and the Performance band shows on
   await expect(steps).toContainText("outline");
   await expect(steps).toContainText("write");
   await expect(band).not.toContainText("Approved");
+  await expect(steps.getByRole("listitem").filter({ hasText: "outline" })).toContainText("Claude Code · m");
 
   // Nothing went wrong, so there is no Problems section. What each Step ran is under the Step's own figures.
   await expect(band.getByRole("region", { name: "Problems" })).toHaveCount(0);
@@ -905,4 +861,35 @@ test("a Transition glides to its new route instead of jumping, and a Step's hand
   const paths = await sampled;
   // One jump would show at most the path before and the path after.
   expect(paths.length).toBeGreaterThan(4);
+});
+
+test("a Run refused for an unusable Model Profile lists each one and links to the settings", async ({ page }) => {
+  await page.goto("/");
+  await openWorkflow(page, "Approved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.route("**/api/runs", (route) =>
+    route.request().method() === "POST" ? route.fulfill(unusableModelProfiles) : route.fallback(),
+  );
+  await startRun(page, "Approved");
+  await expectRefusal(page);
+});
+
+test("a Workflow whose Model Profile can't be used here says why and links to the settings", async ({ page }) => {
+  writeFileSync(
+    join(workspaceDir(), ".telemachus/workflows/signed-out.yaml"),
+    "name: Signed out\nsteps:\n  - { id: only, instruction: Work., model: { provider: copilot, name: m } }\n",
+  );
+  await page.goto("/");
+  await openWorkflow(page, "Approved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Workflows", exact: true }).click();
+  await page
+    .getByRole("region", { name: "Workflows panel" })
+    .getByRole("button", { name: /^Signed out/ })
+    .click();
+
+  const popup = page.getByRole("complementary", { name: "Workflow problems" });
+  await popup.getByRole("button", { name: /^1 problem:/ }).click();
+  await expect(popup).toContainText(/Model Profile "Copilot · m", which can't be used: Copilot is not signed in/);
+  await openSettings(page, popup);
 });

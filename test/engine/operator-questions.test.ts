@@ -50,7 +50,7 @@ const waitForQuestions = (e: Engine, id: string, n = 1) => waitUntil(async () =>
 
 describe("the questions field", () => {
   it("is accepted by the schema and the validator", async () => {
-    expect(StepSchema.parse({ id: "a", instruction: "x", model: { name: "m" }, questions: true }).questions).toBe(true);
+    expect(StepSchema.parse({ id: "a", instruction: "x", model: "m", questions: true }).questions).toBe(true);
     ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": ASKING });
     engine = await openEngine({
       workspaceDir: ws.dir,
