@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { ActionBar, ActionCircle } from "./action-bar.js";
 import { Dock } from "./dock.js";
-import { withLayout, WorkflowCanvas } from "./editor/canvas.js";
+import { WorkflowCanvas } from "./editor/canvas.js";
+import { withLayout } from "./editor/geometry.js";
 import { approvalsLabel } from "./mode-toggle.js";
 import { failureOf, OpenSettingsButton, UnusableModelProfiles, type Failure } from "./model-profile-refusal.js";
 import { PerformanceScreen } from "./performance.js";

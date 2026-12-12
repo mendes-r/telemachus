@@ -31,18 +31,9 @@ import { DRAG_TYPE, endDrag, readDropped } from "./drag.js";
 import { deleteBound, deleteSteps, deleteTransitions, startsFreshContext } from "./context-bounds.js";
 import { addResource, type SkillKind } from "./form-state.js";
 import { addStepWithDefault } from "./new-step.js";
-import { BOUND_PAD, GRID, boundShape, fitHeight, hullPath, settle, snap } from "./layout.js";
-import {
-  blendRoutes,
-  findHops,
-  isRouteJump,
-  labelPoint,
-  routePath,
-  routeTransition,
-  spreadLanes,
-  type Point,
-  type Rect,
-} from "./route.js";
+import { BOUND_PAD, GRID, fitHeight, hullPath, settle, snap } from "./layout.js";
+import { autoLayout, boundGeometries, edgeId, stepPositions, transitionRoutes, withLayout } from "./geometry.js";
+import { blendRoutes, isRouteJump, labelPoint, routePath, type Point } from "./route.js";
 
 /** The Steps of a Workflow folded to their title and model. Kept on this machine, not in the Workflow file. */
 function useCollapsedSteps(workflow: string) {
@@ -321,7 +312,6 @@ const BOUND_PREFIX = "bound:";
 /** The node id a Context Bound is drawn under, and the bound id a node id stands for (`undefined` for a Step). */
 const boundNodeId = (boundId: string) => `${BOUND_PREFIX}${boundId}`;
 const boundIdOf = (nodeId: string) => (nodeId.startsWith(BOUND_PREFIX) ? nodeId.slice(BOUND_PREFIX.length) : undefined);
-const BOUND_LABEL_ROOM = 28;
 type RoutedEdgeData = { points: Point[]; hops: Point[]; lines: string[]; hint?: string; invalid: boolean };
 
 /** Corners are drawn soft, as n8n draws its connections. */
@@ -395,9 +385,6 @@ function RoutedEdge({ data, markerEnd, style, interactionWidth }: EdgeProps<Edge
 }
 const edgeTypes = { routed: RoutedEdge };
 
-/** The size a Step is taken to have before it has been measured. */
-const UNMEASURED = { width: 220, height: 160 };
-
 /** Tool names as a Step box shows them: MCP tools, then the built-in ones. */
 export function toolLabels(s: Workflow["steps"][number]): string[] {
   return [
@@ -406,36 +393,6 @@ export function toolLabels(s: Workflow["steps"][number]): string[] {
     ...(s.shell ? ["Shell"] : []),
   ];
 }
-
-/** Where a Step is drawn when the file records no position: columns by distance from the first Step. */
-export function autoLayout(wf: Workflow): Record<string, { x: number; y: number }> {
-  const depth = new Map<string, number>();
-  const queue = [wf.steps[0]?.id].filter((x): x is string => !!x);
-  if (queue[0]) depth.set(queue[0], 0);
-  for (let i = 0; i < queue.length; i++) {
-    for (const t of wf.transitions) {
-      if (t.from === queue[i] && !depth.has(t.to)) {
-        depth.set(t.to, depth.get(queue[i]!)! + 1);
-        queue.push(t.to);
-      }
-    }
-  }
-  const rows = new Map<number, number>();
-  const out: Record<string, { x: number; y: number }> = {};
-  for (const s of wf.steps) {
-    const d = depth.get(s.id) ?? Math.max(0, ...depth.values()) + 1;
-    const row = rows.get(d) ?? 0;
-    rows.set(d, row + 1);
-    out[s.id] = { x: d * 340, y: row * 220 };
-  }
-  return out;
-}
-
-/** The Workflow with some Steps drawn elsewhere. */
-export const withLayout = (wf: Workflow, layout: Workflow["layout"]): Workflow =>
-  layout ? { ...wf, layout: { ...wf.layout, ...layout } } : wf;
-
-export const edgeId = (from: string, to: string) => `${from}->${to}`;
 
 /** On a Transition out of a branching Step: the value that takes it, and the field it is a value of. */
 function routeLabel(wf: Workflow, t: Workflow["transitions"][number]): { text: string; field?: string } {
@@ -469,16 +426,10 @@ export interface CanvasProps {
 /** The Workflow drawn as a graph. The Workflow it is given is the only state; every edit goes out through onChange. */
 export function WorkflowCanvas(props: CanvasProps) {
   const { workflow, problems = [], readOnly = false, onChange, onSelect, onNotice } = props;
-  const placed = useMemo(() => ({ ...autoLayout(workflow), ...workflow.layout }), [workflow]);
   // React Flow hides a node until it knows its size. The nodes are rebuilt from the Workflow on every edit, so the
   // sizes it measured are kept here and handed back, or the whole graph blinks while a Step is dragged.
   const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
-  // A Run's graph is never edited, so its Steps are settled as they are drawn. An editor settles them in the Workflow,
-  // when it is opened and when a Step is dropped, so nothing moves while a Step is dragged.
-  const positions = useMemo(
-    () => (readOnly ? settle(workflow, placed, sizes).positions : placed),
-    [readOnly, workflow, placed, sizes],
-  );
+  const positions = useMemo(() => stepPositions(workflow, sizes, readOnly), [readOnly, workflow, sizes]);
   const [collapsed, setCollapsed] = useCollapsedSteps(workflow.name);
   const [flow, setFlow] = useState<ReactFlowInstance<Node<StepNodeData | BoundNodeData>> | null>(null);
   // A Workflow is often opened from a Dock band that is still sliding shut, so the canvas is still widening when the
@@ -498,43 +449,22 @@ export function WorkflowCanvas(props: CanvasProps) {
   const profiles = useModelProfiles();
   const warnings = readOnly ? [] : workflowWarnings(workflow, profiles);
   const warningsOf = (steps: string[]) => warnings.filter((w) => steps.includes(w.step));
-  const rectOf = (id: string): Rect => ({ ...positions[id]!, ...(sizes[id] ?? UNMEASURED) });
-  const boundNodes: Node<BoundNodeData>[] = (workflow.contextBounds ?? []).flatMap((b) => {
-    const members = b.steps.filter((id) => positions[id]);
-    if (members.length === 0) return [];
-    const shape = boundShape(workflow, members, Object.fromEntries(members.map((id) => [id, rectOf(id)])));
-    const left = Math.min(...shape.points.map((p) => p.x)) - BOUND_PAD;
-    const top = Math.min(...shape.points.map((p) => p.y)) - BOUND_PAD - BOUND_LABEL_ROOM;
-    const right = Math.max(...shape.points.map((p) => p.x)) + BOUND_PAD;
-    const bottom = Math.max(...shape.points.map((p) => p.y)) + BOUND_PAD;
-    const local = (p: Point): Point => ({ x: p.x - left, y: p.y - top });
-    // The name tag sits above the outline, at the left end of its top.
-    const highest = shape.points.reduce((a, p) => (p.y < a.y || (p.y === a.y && p.x < a.x) ? p : a));
-    return [
-      {
-        id: boundNodeId(b.id),
-        type: "bound",
-        position: { x: left, y: top },
-        width: right - left,
-        height: bottom - top,
-        style: { width: right - left, height: bottom - top },
-        zIndex: -1,
-        selected: props.selectedBound === b.id,
-        draggable: false,
-        selectable: !readOnly,
-        focusable: false,
-        deletable: !readOnly,
-        connectable: false,
-        data: {
-          label: b.name,
-          width: right - left,
-          height: bottom - top,
-          labelAt: local({ x: highest.x, y: highest.y - BOUND_PAD - BOUND_LABEL_ROOM + 4 }),
-          points: shape.points.map(local),
-        },
-      },
-    ];
-  });
+  const boundNodes: Node<BoundNodeData>[] = boundGeometries(workflow, positions, sizes).map((b) => ({
+    id: boundNodeId(b.id),
+    type: "bound",
+    position: b.position,
+    width: b.width,
+    height: b.height,
+    style: { width: b.width, height: b.height },
+    zIndex: -1,
+    selected: props.selectedBound === b.id,
+    draggable: false,
+    selectable: !readOnly,
+    focusable: false,
+    deletable: !readOnly,
+    connectable: false,
+    data: { label: b.name, width: b.width, height: b.height, labelAt: b.labelAt, points: b.points },
+  }));
   const stepNodes: Node<StepNodeData>[] = workflow.steps.map((s) => ({
     id: s.id,
     type: "step",
@@ -565,25 +495,11 @@ export function WorkflowCanvas(props: CanvasProps) {
   // Every Transition is routed around every Step, from where the Steps are now and the sizes they were drawn at.
   // The routes last drawn, so a Transition keeps its side of a Step while that Step is dragged across it.
   const [lastRoutes, setLastRoutes] = useState(new Map<string, Point[]>());
-  const { routes, hops } = useMemo(() => {
-    const rects = new Map<string, Rect>(
-      workflow.steps.map((s) => [s.id, { ...positions[s.id]!, ...(sizes[s.id] ?? UNMEASURED) }]),
-    );
-    const all = [...rects.values()];
-    // Each Transition is routed knowing the ones before it, so it keeps clear of them where it can.
-    const drawn = new Map<string, Point[]>();
-    for (const t of workflow.transitions) {
-      if (!rects.has(t.from) || !rects.has(t.to)) continue;
-      const id = edgeId(t.from, t.to);
-      drawn.set(
-        id,
-        routeTransition(rects.get(t.from)!, rects.get(t.to)!, all, lastRoutes.get(id), [...drawn.values()]),
-      );
-    }
-    const next = spreadLanes(drawn);
-    return { routes: next, hops: findHops(next) };
+  const { routes, hops } = useMemo(
+    () => transitionRoutes(workflow, positions, sizes, lastRoutes),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- lastRoutes is only the previous result of this memo
-  }, [workflow.steps, workflow.transitions, positions, sizes]);
+    [workflow.steps, workflow.transitions, positions, sizes],
+  );
   if (routes !== lastRoutes) setLastRoutes(routes);
   const edges: Edge<RoutedEdgeData>[] = workflow.transitions.map((t) => {
     const id = edgeId(t.from, t.to);
