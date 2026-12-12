@@ -2,7 +2,7 @@ import { watch, type FSWatcher } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fixedEnvironment, type Connections, type Environment } from "./connections.js";
-import { createProviderCatalog, type ProviderInfo } from "./provider-catalog.js";
+import { createProviderCatalog, usabilityText, type ProviderInfo } from "./provider-catalog.js";
 import { readMcpServers, type McpServerResource, type ToolListCache } from "./mcp.js";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { ModelSpec } from "./providers.js";
@@ -27,7 +27,7 @@ import {
   WORKFLOWS_DIR,
   type WorkflowEntry,
 } from "./workflows.js";
-import { resolveModel, type ModelProfile } from "./model-profile.js";
+import { replacedProfiles, resolveModel, type ModelProfile } from "./model-profile.js";
 import { forgetChanges, loadModelProfiles, MODEL_PROFILES_FILE } from "./model-profiles-file.js";
 import {
   addModelProfile,
@@ -132,6 +132,11 @@ export interface ModelProfiles {
   profiles: ModelProfileInfo[];
   /** Why `.telemachus/model-profiles.yaml` can't be read; nothing can be changed until it is fixed. */
   problem?: string;
+  /**
+   * Only in the answer to a change: each Model Profile made from inline models that the change replaced, as [old name,
+   * new name]. Drafts that still name the old one name the new one.
+   */
+  replaced?: [string, string][];
 }
 
 export interface RunWorkflow {
@@ -400,16 +405,25 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     const profiles = loaded.profiles.map(async ({ name, provider, model, saved }) => {
       // Without `from`, which is the engine's own business.
       const p = { name, provider, model, saved };
-      const { usable, problem, detail } = await catalog.modelUsability(p, options);
+      const usability = await catalog.modelUsability(p, options);
+      const problem = usabilityText(usability);
       return {
         ...p,
         default: p.name === loaded.default,
-        usable,
-        ...(problem ? { problem: problemText({ message: problem, detail }) } : {}),
+        usable: usability.usable,
+        ...(problem ? { problem } : {}),
         usedBy: usesOf(loaded, p),
       };
     });
     return { profiles: await Promise.all(profiles), ...(loaded.problem ? { problem: loaded.problem } : {}) };
+  };
+  /** Makes a change to the Model Profiles, and answers with them and the names the change replaced. */
+  const changingProfiles = async (change: () => Promise<void>): Promise<ModelProfiles> => {
+    const before = (await loadModelProfiles(workspaceDir)).profiles;
+    await change();
+    const after = await modelProfiles();
+    const replaced = replacedProfiles(before, after.profiles);
+    return replaced.length > 0 ? { ...after, replaced } : after;
   };
   /** Applies the Inventory-aware rules to an entry: the one validation that the list, the editor and Runs all share. */
   const withInventory = async (entry: WorkflowEntry, configOnly = false): Promise<WorkflowEntry> => {
@@ -500,20 +514,14 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     workflows,
     providers: (opts) => catalog.list(opts),
     modelProfiles,
-    addModelProfile: async (profile) => {
-      await addModelProfile(workspaceDir, profile);
-      return modelProfiles();
-    },
-    updateModelProfile: async (name, changes) => {
-      await updateModelProfile(workspaceDir, name, changes);
-      // A change to one that is not saved yet touches no file, so the watcher says nothing.
-      if (wfWatcher) wfSchedule(null);
-      return modelProfiles();
-    },
-    deleteModelProfile: async (name) => {
-      await deleteModelProfile(workspaceDir, name);
-      return modelProfiles();
-    },
+    addModelProfile: (profile) => changingProfiles(() => addModelProfile(workspaceDir, profile)),
+    updateModelProfile: (name, changes) =>
+      changingProfiles(async () => {
+        await updateModelProfile(workspaceDir, name, changes);
+        // A change to one that is not saved yet touches no file, so the watcher says nothing.
+        if (wfWatcher) wfSchedule(null);
+      }),
+    deleteModelProfile: (name) => changingProfiles(() => deleteModelProfile(workspaceDir, name)),
     connections: () => environment.connections(),
     saveConnection(provider, values) {
       const saved = environment.saveConnection(provider, values);

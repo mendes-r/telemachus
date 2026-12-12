@@ -338,6 +338,13 @@ transitions:
     ]);
   });
 
+  it("says which generated name a Model Profile added for the same Provider and model replaced", async () => {
+    const e = await start({ [FLOW]: INLINE });
+    const added = await e.addModelProfile({ name: "quick", provider: "anthropic", model: "small" });
+    expect(added.replaced).toEqual([["Anthropic · small", "quick"]]);
+    expect((await e.modelProfiles()).replaced).toBeUndefined();
+  });
+
   it("keeps the new name through a second rename before saving", async () => {
     const e = await start({ [FLOW]: INLINE });
     await e.updateModelProfile("Anthropic · small", { name: "fast" });

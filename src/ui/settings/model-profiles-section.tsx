@@ -3,7 +3,7 @@ import type { ModelProfileInfo, ModelProfiles, NewModelProfile } from "../../eng
 import { findModelProfile, sameName } from "../../engine/model-profile.js";
 import { api, ApiError, errorMessage } from "../api.js";
 import { ModelFields } from "../editor/model-fields.js";
-import { profileLabel, replacedProfiles } from "../model-profile-options.js";
+import { profileLabel } from "../model-profile-options.js";
 import { live, useLoadedModelProfiles } from "../use-live-data.js";
 import { reloadWorkflows } from "./reload.js";
 
@@ -38,9 +38,8 @@ function RefusalNote({ refusal }: { refusal: Refusal }) {
  * change replaced is handed to `onRename`, as a rename is.
  */
 async function applied(change: Promise<ModelProfiles>, onRename: (from: string, to: string) => void) {
-  const before = live.modelProfiles.get()?.profiles ?? [];
   const next = await change;
-  for (const [from, to] of replacedProfiles(before, next.profiles)) onRename(from, to);
+  for (const [from, to] of next.replaced ?? []) onRename(from, to);
   live.modelProfiles.update(() => next);
   reloadWorkflows();
 }

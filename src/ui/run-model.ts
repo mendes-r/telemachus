@@ -1,19 +1,10 @@
 import type { Measure, RunEvent } from "../engine/index.js";
 import { sumMeasures, visitMeasurements } from "../engine/measurements.js";
-import { runState, type RunPause } from "../engine/run-state.js";
-import type { StepStatus } from "./editor/canvas.js";
+import { runState, type RunPause, type StepStatus, type Visit } from "../engine/run-state.js";
 
 type Of<T extends RunEvent["type"]> = Extract<RunEvent, { type: T }>;
 
-/** One visit to a Step: a Step reached again by a loop is a new visit. */
-export interface Visit {
-  id: string;
-  visit: number;
-  state: "active" | "stopped" | "done";
-  output?: string;
-  /** The Turn the Step's latest attempt is on, or ended on. */
-  turn?: number;
-}
+export type { Visit };
 
 /** A visit as it is named to the Operator. */
 export const visitLabel = (v: { id: string; visit: number }) => (v.visit > 1 ? `${v.id} (visit ${v.visit})` : v.id);
@@ -37,28 +28,6 @@ export interface RunModel {
   answering: boolean;
   visits: Visit[];
   stepStatus: Record<string, StepStatus>;
-}
-
-/**
- * The status each visited Step shows on the graph. A Step that never produced Output is running, waiting at its approval,
- * or, once the Run has finished, failed only if the Run itself failed. A cancelled Run stopped it, so it counts as not started.
- */
-function deriveStepStatus(
-  visits: Visit[],
-  finishedStatus: string | undefined,
-  pausedStep: string | undefined,
-  askingStep: string | undefined,
-): Record<string, StepStatus> {
-  const status: Record<string, StepStatus> = {};
-  for (const v of visits) {
-    if (v.state === "done") status[v.id] = "succeeded";
-    else if (finishedStatus === "failed") status[v.id] = "failed";
-    else if (finishedStatus) status[v.id] = "not-started";
-    else status[v.id] = "running";
-  }
-  if (pausedStep) status[pausedStep] = "waiting";
-  if (askingStep) status[askingStep] = "waiting";
-  return status;
 }
 
 /** What has arrived of a Run's events. `replay` is what a reopened stream has sent while it is still catching up. */
@@ -88,30 +57,9 @@ export function followStream(stream: RunStream | undefined, key: string, event: 
 
 export function reduceRun(events: RunEvent[]): RunModel {
   // Where the Run stands is the engine's own fold of the same events, so Run mode and the Run record always agree.
-  const { status, pause, question, answering } = runState(events);
+  const { status, pause, question, answering, visits, stepStatus } = runState(events);
   const finished = events.find((e) => e.type === "run-finished");
   const paused = !!pause;
-
-  // The path taken: one entry per visit, so a Step reached again by a loop appears again.
-  const visits: Visit[] = [];
-  const seen: Record<string, number> = {};
-  for (const e of events) {
-    if (e.type === "step-started") {
-      seen[e.step] = (seen[e.step] ?? 0) + 1;
-      visits.push({ id: e.step, visit: seen[e.step], state: finished || paused ? "stopped" : "active" });
-    } else if (e.type === "step-output") {
-      const v = visits[visits.length - 1];
-      if (v && v.id === e.step) Object.assign(v, { state: "done", output: e.output });
-    } else if (e.type === "approval-decided" && e.decision === "rejected") {
-      // The rejected Output is not the Step's last word: it works again, or the Run ends there.
-      const v = visits.findLast((x) => x.id === e.step);
-      if (v) v.state = finished || paused ? "stopped" : "active";
-    } else if (e.type === "turn") {
-      // A Turn after the Step's Output means the Operator rejected it and the Step is at work again.
-      const v = visits[visits.length - 1];
-      if (v && v.id === e.step) Object.assign(v, { state: finished || paused ? "stopped" : "active", turn: e.turn });
-    }
-  }
 
   return {
     events,
@@ -122,7 +70,7 @@ export function reduceRun(events: RunEvent[]): RunModel {
     ...(question ? { question } : {}),
     answering,
     visits,
-    stepStatus: deriveStepStatus(visits, finished?.status, pause?.step, question?.step),
+    stepStatus,
   };
 }
 

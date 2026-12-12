@@ -29,7 +29,7 @@ import {
   type ResolvedModel,
 } from "./model-profile.js";
 import { MODEL_PROFILES_FILE, parseModelProfiles, stepsOf, type WorkspaceProfiles } from "./model-profiles-file.js";
-import { problemText } from "./validation.js";
+import { unusableProfileText } from "./validation.js";
 
 export type RunInputValue = string | number | boolean;
 export type RunStatus = "running" | "paused" | "succeeded" | "failed" | "cancelled";
@@ -263,9 +263,8 @@ function drivenElsewhere(pid: number | undefined): boolean {
 /** Why a Workflow that is not valid can't run: its unusable Model Profiles, each once, or all of its problems. */
 function notRunnable(workflowId: string, entry: WorkflowEntry | undefined): EngineError {
   const unusable = new Map<string, string>();
-  for (const { rule, modelProfile, reason, detail } of entry?.issues ?? [])
-    if (rule === "unusable-model-profile")
-      unusable.set(modelProfile!, `Model Profile "${modelProfile}": ${problemText({ message: reason!, detail })}`);
+  for (const issue of entry?.issues ?? [])
+    if (issue.rule === "unusable-model-profile") unusable.set(issue.modelProfile!, unusableProfileText(issue));
   if (unusable.size === 0)
     return new EngineError("invalid-workflow", `Workflow "${workflowId}" is not valid`, entry?.problems ?? []);
   const problems = [...unusable.values()];
@@ -284,8 +283,13 @@ function resolveModels(
   return Object.fromEntries(
     workflow.steps.map((step) => {
       const before = recorded[step.id];
-      // Validation has passed, so every Step names a Model Profile that exists.
-      const model = before && sameName(before.profile, step.model) ? before : resolveModel(profiles, step.model)!;
+      const model = before && sameName(before.profile, step.model) ? before : resolveModel(profiles, step.model);
+      // Validation has passed, but the file may have changed since: say so, rather than start on nothing.
+      if (!model)
+        throw new EngineError(
+          "unknown-model-profile",
+          `Step "${step.id}" names Model Profile "${step.model}", which this Workspace does not define`,
+        );
       return [step.id, model];
     }),
   );

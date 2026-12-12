@@ -22,6 +22,7 @@ import "@xyflow/react/style.css";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { decidingField, transitionsFrom } from "../../engine/output-fields.js";
 import { resolveModel } from "../../engine/model-profile.js";
+import type { StepStatus } from "../../engine/run-state.js";
 import { workflowWarnings, type WorkflowProblem } from "../../engine/validation.js";
 import { useModelProfiles } from "../use-live-data.js";
 import type { TransitionRef, Workflow } from "../../engine/workflow-schema.js";
@@ -69,8 +70,6 @@ function useCollapsedSteps(workflow: string) {
   };
   return [steps, set] as const;
 }
-
-export type StepStatus = "not-started" | "running" | "waiting" | "succeeded" | "failed";
 
 const STATUS: Record<StepStatus, { label: string; icon: string }> = {
   "not-started": {

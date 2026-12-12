@@ -49,6 +49,10 @@ export interface WorkflowProblem {
 export const problemText = ({ message, detail }: { message: string; detail?: string }) =>
   detail ? `${message}: ${detail}` : message;
 
+/** An `unusable-model-profile` problem as a Run refuses to start on it: the Model Profile and why it can't be used. */
+export const unusableProfileText = (p: Pick<WorkflowProblem, "modelProfile" | "reason" | "detail">) =>
+  `Model Profile "${p.modelProfile}": ${problemText({ message: p.reason!, detail: p.detail })}`;
+
 export interface ValidationResult {
   valid: boolean;
   problems: WorkflowProblem[];

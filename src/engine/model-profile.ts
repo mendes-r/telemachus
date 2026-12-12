@@ -79,6 +79,21 @@ export function profileFor<T extends ModelProfile>(
   return made;
 }
 
+/**
+ * A Model Profile made from inline models goes away when another comes to have its Provider and model, which its Steps
+ * then use. Each such change from `before` to `after` as [old name, new name], for drafts that still hold the old one.
+ */
+export function replacedProfiles(
+  before: readonly (ModelProfile & { saved: boolean })[],
+  after: readonly ModelProfile[],
+): [string, string][] {
+  return before.flatMap((gone): [string, string][] => {
+    if (gone.saved || findModelProfile(after, gone.name)) return [];
+    const successor = after.find((p) => samePair(p, gone));
+    return successor ? [[gone.name, successor.name]] : [];
+  });
+}
+
 /** The Model Profile a Step's `model` stands for, whether it is a name or an inline model. */
 export function profileNamedBy<T extends ModelProfile>(profiles: readonly T[], model: unknown): T | undefined {
   if (typeof model === "string") return findModelProfile(profiles, model);

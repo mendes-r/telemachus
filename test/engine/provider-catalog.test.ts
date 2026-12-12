@@ -86,6 +86,16 @@ describe("usability", () => {
     expect(await catalog.usability("claude-code")).toEqual({ usable: true });
   });
 
+  it("asks again, afresh, about a cached 'no' only when asked to recheck", async () => {
+    let signedIn = false;
+    const host = hostWith(async () => (signedIn ? { models } : { problem: "Sign in first.", models: [] }));
+    const catalog = catalogWith({ hosts: { copilot: host } });
+    expect((await catalog.usability("copilot")).usable).toBe(false);
+    signedIn = true;
+    expect((await catalog.usability("copilot")).usable).toBe(false);
+    expect((await catalog.usability("copilot", { recheck: true })).usable).toBe(true);
+  });
+
   it("treats a host without a status as usable with no models", async () => {
     const catalog = catalogWith({ hosts: { copilot: new FakeHost([]) } });
     expect(await catalog.usability("copilot")).toEqual({ usable: true });

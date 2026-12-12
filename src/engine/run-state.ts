@@ -21,6 +21,19 @@ export interface ApprovalRecord {
   at: string;
 }
 
+/** One visit to a Step: a Step reached again by a loop is a new visit. */
+export interface Visit {
+  id: string;
+  visit: number;
+  state: "active" | "stopped" | "done";
+  output?: string;
+  /** The Turn the Step's latest attempt is on, or ended on. */
+  turn?: number;
+}
+
+/** What a Step shows on the graph of a Run. */
+export type StepStatus = "not-started" | "running" | "waiting" | "succeeded" | "failed";
+
 /**
  * Where a Run stands, worked out from its events alone: the engine keeps its Run record by it, and Run mode shows it.
  * The same events always give the same state, however and whenever they arrive.
@@ -42,6 +55,14 @@ export interface RunState {
   answering: boolean;
   /** The OpenTelemetry span of each Step's last attempt, by Step id. */
   stepSpans: Record<string, string>;
+  /** The path taken: one entry per visit, so a Step reached again by a loop appears again. */
+  visits: Visit[];
+  /**
+   * The status each visited Step shows on the graph. A Step that never produced Output is running, waiting at its
+   * approval or question, or, once the Run has finished, failed only if the Run itself failed. A cancelled Run stopped
+   * it, so it counts as not started.
+   */
+  stepStatus: Record<string, StepStatus>;
 }
 
 /**
@@ -70,21 +91,44 @@ export function runState(events: readonly RunEvent[]): RunState {
   const questions: OperatorQuestion[] = [];
   const stepSpans: Record<string, string> = {};
   const asked: Of<"question-asked">[] = [];
+  const visits: Visit[] = [];
+  const seen: Record<string, number> = {};
+  let finishedStatus: RunStatus | undefined;
   events.forEach((e, i) => {
     switch (e.type) {
+      case "step-started":
+        seen[e.step] = (seen[e.step] ?? 0) + 1;
+        visits.push({ id: e.step, visit: seen[e.step], state: "active" });
+        break;
+      case "turn": {
+        // A Turn after the Step's Output means the Operator rejected it and the Step is at work again.
+        const v = visits.at(-1);
+        if (v && v.id === e.step) Object.assign(v, { state: "active", turn: e.turn });
+        break;
+      }
       case "run-paused":
         status = "paused";
         pause = pauseOf(e, events[i - 1]);
         error = pause.kind === "approval" ? undefined : pause.reason;
         break;
-      case "approval-decided":
+      case "approval-decided": {
+        if (e.decision === "rejected") {
+          // The rejected Output is not the Step's last word: it works again, or the Run ends there.
+          const v = visits.findLast((x) => x.id === e.step);
+          if (v) v.state = "active";
+        }
         approvals.push({
           step: e.step,
           decision: e.decision,
           ...(e.comment !== undefined ? { comment: e.comment } : {}),
           at: e.at ?? "",
         });
-      // falls through: a decision sets the Run going again, like a resume
+        // A decision sets the Run going again, like a resume.
+        status = "running";
+        pause = undefined;
+        error = undefined;
+        break;
+      }
       case "run-resumed":
         status = "running";
         pause = undefined;
@@ -92,12 +136,16 @@ export function runState(events: readonly RunEvent[]): RunState {
         break;
       case "run-finished":
         status = e.status;
+        finishedStatus = e.status;
         pause = undefined;
         error = e.error;
         break;
-      case "step-output":
+      case "step-output": {
         outputs[e.step] = e.output;
+        const v = visits.at(-1);
+        if (v && v.id === e.step) Object.assign(v, { state: "done", output: e.output });
         break;
+      }
       case "step-measured":
         if (e.spanId) stepSpans[e.step] = e.spanId;
         break;
@@ -123,6 +171,17 @@ export function runState(events: readonly RunEvent[]): RunState {
     ...asked.filter((e) => e.questionId && !closedIds.has(e.questionId)),
   ];
   const over = status !== "running" && status !== "paused";
+  // Whether a Step is at work is only known once the Run's end is: with the Run paused or over, it is stopped.
+  if (streamIsOver({ status })) for (const v of visits) if (v.state === "active") v.state = "stopped";
+  const stepStatus: Record<string, StepStatus> = {};
+  for (const v of visits) {
+    if (v.state === "done") stepStatus[v.id] = "succeeded";
+    else if (finishedStatus === "failed") stepStatus[v.id] = "failed";
+    else if (finishedStatus) stepStatus[v.id] = "not-started";
+    else stepStatus[v.id] = "running";
+  }
+  if (pause) stepStatus[pause.step] = "waiting";
+  if (!over && open[0]) stepStatus[open[0].step] = "waiting";
   return {
     status,
     ...(error !== undefined ? { error } : {}),
@@ -134,6 +193,8 @@ export function runState(events: readonly RunEvent[]): RunState {
     ...(!over && open[0] ? { question: open[0] } : {}),
     answering,
     stepSpans,
+    visits,
+    stepStatus,
   };
 }
 
