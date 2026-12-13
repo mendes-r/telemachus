@@ -64,6 +64,13 @@ vi.mock("../../src/ui/use-live-data.js", () => ({
   useLoadedModelProfiles: () => ({ profiles }),
   useInventory: () => inventory,
   useLoadedWorkflows: () => [],
+  useWorkflowTemplates: () =>
+    ["Sequential pipeline", "Review loop", "Router"].map((name) => ({
+      id: name.toLowerCase().replace(/ /g, "-"),
+      name,
+      description: "Use when.",
+      workflow: { name, inputs: [], steps: [{ id: "one", instruction: "x", model: "" }], transitions: [] },
+    })),
 }));
 vi.mock("../../src/ui/editor/providers.js", () => ({
   ProvidersProvider: ({ children }: { children: unknown }) => children,
@@ -157,7 +164,9 @@ function labelsIn(root: ParentNode): string[] {
           .join(""),
       ),
     ),
-    ...all("option, legend, h3, h4, [draggable=true], .tag, .skill-drop").map((el) => tidy(el.textContent)),
+    ...all("option, legend, h3, h4, [draggable=true], .tag, .skill-drop, .start-from-name").map((el) =>
+      tidy(el.textContent),
+    ),
   ].filter(Boolean);
 }
 
