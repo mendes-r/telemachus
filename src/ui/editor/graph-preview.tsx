@@ -2,7 +2,7 @@ import type { WorkflowTemplate } from "../../engine/index.js";
 
 const STEP_BOX = { width: 80, height: 28 };
 
-/** A small drawing of a Workflow Template's graph: its Steps where its layout puts them, and its Transitions. */
+/** A drawing of a Workflow Template's graph: its Steps where its layout puts them, and its Transitions. */
 export function GraphPreview({ workflow }: { workflow: WorkflowTemplate["workflow"] }) {
   const at = (id: string, i: number) => workflow.layout?.[id] ?? { x: i * 140, y: 0 };
   const spots = new Map(workflow.steps.map((s, i) => [s.id, at(s.id, i)]));
@@ -11,7 +11,7 @@ export function GraphPreview({ workflow }: { workflow: WorkflowTemplate["workflo
   const [minX, minY] = [Math.min(...xs) - 6, Math.min(...ys) - 6];
   const [w, h] = [Math.max(...xs) + STEP_BOX.width + 6 - minX, Math.max(...ys) + STEP_BOX.height + 6 - minY];
   return (
-    <svg aria-hidden="true" className="template-preview" viewBox={`${minX} ${minY} ${w} ${h}`} width="100%">
+    <svg aria-hidden="true" className="template-ghost-graph" viewBox={`${minX} ${minY} ${w} ${h}`}>
       {workflow.transitions.map((t, i) => {
         const [a, b] = [spots.get(t.from), spots.get(t.to)];
         if (!a || !b) return null;

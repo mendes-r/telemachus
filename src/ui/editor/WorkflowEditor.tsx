@@ -8,9 +8,10 @@ import { InventoryScreen } from "../inventory.js";
 import { ProblemsPopup } from "../problems-popup.js";
 import { unsavedProfiles } from "../model-profile-options.js";
 import { openSettings } from "../settings/open-settings.js";
-import { useInventory, useLoadedWorkflows, useModelProfiles } from "../use-live-data.js";
+import { useInventory, useLoadedWorkflows, useModelProfiles, useWorkflowTemplates } from "../use-live-data.js";
 import { WorkflowCanvas } from "./canvas.js";
 import { edgeId } from "./geometry.js";
+import { GraphPreview } from "./graph-preview.js";
 import { BoundPanel, StepsPanel } from "./bound-panels.js";
 import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
 import { SkillPanel } from "./skill-panel.js";
@@ -58,6 +59,9 @@ export function WorkflowEditor({
   };
   // With no Workflow open, the Workflows band starts open so one can be chosen or created.
   const [band, setBand] = useState<string | null>(doc.id ? null : "workflows");
+  const [startFrom, setStartFrom] = useState<string | undefined>();
+  const workflowTemplates = useWorkflowTemplates();
+  const ghost = band === "workflows" ? workflowTemplates.find((t) => t.id === startFrom) : undefined;
   // With no Workflows at all, the name field for a new one has focus.
   const loaded = useLoadedWorkflows();
   const focusNewName = loaded !== undefined && loaded.length === 0 && !doc.id ? 1 : 0;
@@ -214,6 +218,7 @@ export function WorkflowEditor({
                     }),
                   )
                 }
+                onPreview={setStartFrom}
                 focusNewName={focusNewName}
               />
             ),
@@ -259,6 +264,11 @@ export function WorkflowEditor({
             heading={draft ? "this Workflow can't run until they are fixed" : "this file can't be shown on the canvas"}
             onSelectStep={draft ? (id) => select({ step: id }) : undefined}
           />
+        )}
+        {ghost && (
+          <div className="template-ghost" aria-hidden="true">
+            <GraphPreview workflow={ghost.workflow} />
+          </div>
         )}
         {!openId && (
           <p className="canvas-empty">
