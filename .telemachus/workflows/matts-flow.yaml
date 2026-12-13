@@ -5,17 +5,20 @@ layout:
     x: -620
     y: -360
   Implementer:
-    x: 140
+    x: 260
     y: -360
   PR:
-    x: 420
+    x: 560
     y: -360
   to Spec:
-    x: -380
-    y: -520
+    x: -420
+    y: -500
   to Tickets:
-    x: -140
+    x: -240
     y: -360
+  Retro:
+    x: -40
+    y: -500
 steps:
   - id: Grill
     instruction: >-
@@ -58,6 +61,7 @@ steps:
   - id: Implementer
     instruction: |-
       Implement the tickets receiven.
+      The tickets are located through the summary from the input.
       Give to the next step a small summary of the changes
     model: 😀 Haiku
     files:
@@ -103,15 +107,39 @@ steps:
       available:
         - domain-modeling
   - id: to Tickets
-    instruction: Describe what this Step should do.
+    instruction: Ask the operator if it wants to jump to the Retro step or not.
     model: Sonnet
     files:
       write: true
       paths:
         - "**"
+    questions: true
     skills:
       required:
         - to-tickets
+      available:
+        - domain-modeling
+    output:
+      fields:
+        - name: summary
+          description: Where the tickets were published (file paths or issue links) and
+            what they cover.
+          type: text
+        - name: decision
+          description: Ask the Operator with ask_operator whether to do a retro before
+            implementing. Give the Retro value if yes, the Implementer value if
+            no.
+          options:
+            - Implementer
+            - Retro
+          type: choice
+    decidedBy: decision
+  - id: Retro
+    instruction: Analyse the current session.
+    model: Sonnet
+    skills:
+      required:
+        - retro
       available:
         - domain-modeling
 transitions:
@@ -129,6 +157,14 @@ transitions:
     to: to Tickets
   - from: to Tickets
     to: Implementer
+    when:
+      - Implementer
+  - from: to Tickets
+    to: Retro
+    when:
+      - Retro
+  - from: Retro
+    to: Implementer
 contextBounds:
   - id: bound-1
     name: Grilling
@@ -136,3 +172,4 @@ contextBounds:
       - Grill
       - to Spec
       - to Tickets
+      - Retro
