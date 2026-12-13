@@ -11,6 +11,7 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "limit-reached": 429,
   "model-failed": 502,
   "unknown-workflow": 404,
+  "unknown-workflow-template": 404,
   "unknown-run": 404,
   "invalid-workflow": 400,
   "invalid-inputs": 400,
@@ -163,13 +164,16 @@ export function createApp(engine: Engine): Hono {
       }
     });
   });
+  app.get("/api/workflow-templates", async (c) => c.json(await engine.listWorkflowTemplates()));
   app.get("/api/workflows", async (c) => c.json(await engine.workflows()));
   // One `workflows` event per change of Workflow files on disk, hand edits included.
   app.get("/api/workflows/events", (c) => sse(c, "workflows", (listener) => engine.onWorkflowsChange(listener)));
   app.post("/api/workflows", (c) =>
     guarded(c, async () => {
-      const body = (await c.req.json().catch(() => ({}))) as { name?: string };
-      return c.json(await engine.createWorkflow(String(body.name ?? "")), 201);
+      const body = (await c.req.json().catch(() => ({}))) as { name?: string; template?: string };
+      const template = typeof body.template === "string" ? body.template : undefined;
+      const options = template === undefined ? undefined : { template };
+      return c.json(await engine.createWorkflow(String(body.name ?? ""), options), 201);
     }),
   );
   app.put("/api/workflows/:id", (c) =>
