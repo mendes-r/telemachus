@@ -13,6 +13,7 @@ import { Telemetry } from "./telemetry.js";
 import { RunStore } from "./run-store.js";
 import { openCheckpointer } from "./checkpoints.js";
 import { aggregatePerformance, type Performance } from "./performance.js";
+import { listWorkflowTemplates, type WorkflowTemplate } from "./workflow-templates.js";
 import { WorkspaceGit } from "./workspace-git.js";
 import { EngineError, Runs, type RunEvent, type RunHandle, type RunRecord } from "./runs.js";
 import { pendingApprovals, type PendingApproval } from "./run-state.js";
@@ -45,6 +46,7 @@ import { createSkill, saveSkill, skillSiblingFiles } from "./skills-write.js";
 
 export type { GuideAnswer, GuideListening, GuideMessage, GuideQuestion } from "./guide.js";
 export type { OpenWorkflow } from "./guide-context.js";
+export type { WorkflowTemplate } from "./workflow-templates.js";
 
 export type { ProviderInfo } from "./provider-catalog.js";
 export type { ModelProfile, ResolvedModel } from "./model-profile.js";
@@ -173,8 +175,14 @@ export interface Engine {
   deleteModelProfile(name: string): Promise<ModelProfiles>;
   /** Puts a Designer's question to the Guide. Nothing about it is recorded, traced or written to disk. */
   askGuide(question: GuideQuestion, listening?: GuideListening): Promise<GuideAnswer>;
-  /** Creates a starter Workflow named `name` and returns it. */
-  createWorkflow(name: string): Promise<WorkflowEntry>;
+  /**
+   * Creates a Workflow named `name` and returns it: a copy of the Workflow Template `options.template`, or one with
+   * a single Step, as the editor's Blank. A blank name takes the Workflow Template's name. Throws EngineError (`unknown-workflow-template`),
+   * writing nothing, for an unknown Workflow Template.
+   */
+  createWorkflow(name: string, options?: { template?: string }): Promise<WorkflowEntry>;
+  /** The Workflow Templates shipped with Telemachus, for a Designer to start a Workflow from. */
+  listWorkflowTemplates(): Promise<WorkflowTemplate[]>;
   /** Writes a Workflow file. Invalid Workflows are saved too; the returned entry carries their problems. */
   saveWorkflow(workflowId: string, workflow: unknown): Promise<WorkflowEntry>;
   /**
@@ -542,7 +550,8 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
         question,
         listening,
       ),
-    createWorkflow: async (name) => withInventory(await createWorkflow(workspaceDir, name)),
+    createWorkflow: async (name, options) => withInventory(await createWorkflow(workspaceDir, name, options)),
+    listWorkflowTemplates,
     saveWorkflow: async (id, doc) => withInventory(await saveWorkflow(workspaceDir, id, doc)),
     deleteWorkflow: (id) => deleteWorkflow(workspaceDir, id),
     saveSkill: async (path, fields) => {

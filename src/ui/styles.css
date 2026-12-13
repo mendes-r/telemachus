@@ -529,6 +529,7 @@ button.remove:focus-visible {
   min-height: 100vh;
 }
 .dock-content {
+  position: relative;
   flex: 1;
   min-width: 0;
   margin: 0;
@@ -929,7 +930,9 @@ button.remove:focus-visible {
 }
 /* :where() keeps the popup's exclusion from raising the specificity, so later rules (Run view) still win. */
 .dock-content
-  > :not(.canvas):not(.action-bar-anchor):not(h2):not(:where(.problems-popup, .run-with-panel, .new-profiles)) {
+  > :not(.canvas):not(.action-bar-anchor):not(h2):not(
+    :where(.problems-popup, .run-with-panel, .new-profiles, .template-ghost)
+  ) {
   margin-left: 1.5rem;
   margin-right: 1.5rem;
 }
@@ -2328,4 +2331,59 @@ button.primary:disabled:hover {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.workflow-list .start-from {
+  border: 0;
+  margin: 0 0 0.6rem;
+  padding: 0;
+  min-width: 0;
+}
+.workflow-list .start-from legend {
+  padding: 0;
+  margin-bottom: 0.3rem;
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.workflow-list .start-from-choice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 0.5rem;
+  align-items: start;
+  padding: 0.35rem 0.4rem;
+  border-radius: var(--radius-panel);
+  font-weight: 400;
+}
+.workflow-list .start-from-choice > :not(input) {
+  grid-column: 2;
+}
+.workflow-list .start-from-choice > input {
+  grid-row: 1;
+  width: auto;
+  margin-top: 0.2rem;
+}
+.workflow-list .start-from-name {
+  font-weight: 600;
+  color: var(--text);
+}
+.workflow-list .start-from-choice small {
+  color: var(--text-secondary);
+}
+/* The chosen Workflow Template, drawn faintly over the editor so its shape can be seen at full size. */
+.template-ghost {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3rem;
+  opacity: 0.35;
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+.template-ghost-graph {
+  width: 100%;
+  height: 100%;
+  max-width: 60rem;
 }

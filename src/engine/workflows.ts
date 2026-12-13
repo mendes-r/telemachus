@@ -7,6 +7,7 @@ import { inlineModel, type ModelProfile } from "./model-profile.js";
 import { keepModelProfiles } from "./model-profiles-edit.js";
 import { loadModelProfiles, stepsOf, WORKFLOWS_DIR } from "./model-profiles-file.js";
 import { EngineError } from "./runs.js";
+import { copyOfWorkflowTemplate } from "./workflow-templates.js";
 import { validateWorkflow, type WorkflowProblem } from "./validation.js";
 import {
   DEFAULT_MAX_ATTEMPTS,
@@ -148,20 +149,33 @@ export async function saveWorkflow(workspaceDir: string, id: string, doc: unknow
   return { ...saved, file: `${WORKFLOWS_DIR}/${path.split(/[\\/]/).pop()}` };
 }
 
-/** Creates a starter Workflow named `name`, in a file named after it. */
-export async function createWorkflow(workspaceDir: string, name: string): Promise<WorkflowEntry> {
+/**
+ * Creates a Workflow named `name`, in a file named after it: a copy of a Workflow Template when `options.template`
+ * names one, else one with a single Step, as the editor's Blank. A blank `name` takes the Workflow Template's name.
+ */
+export async function createWorkflow(
+  workspaceDir: string,
+  name: string,
+  options: { template?: string } = {},
+): Promise<WorkflowEntry> {
+  const model = (await loadModelProfiles(workspaceDir)).default ?? "";
+  const copy = options.template === undefined ? undefined : await copyOfWorkflowTemplate(options.template, model);
+  const chosen = name.trim() || copy?.name;
+  const title = chosen || "Untitled";
   const base =
-    name
+    (chosen || name)
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "") || "workflow";
   let id = base;
   for (let n = 2; await findFile(workspaceDir, id); n++) id = `${base}-${n}`;
-  const model = (await loadModelProfiles(workspaceDir)).default ?? "";
-  return saveWorkflow(workspaceDir, id, {
-    name: name.trim() || "Untitled",
-    steps: [{ id: "step-1", instruction: "Describe what this Step should do.", model }],
-  });
+  return saveWorkflow(
+    workspaceDir,
+    id,
+    copy
+      ? { ...copy, name: title }
+      : { name: title, steps: [{ id: "step-1", instruction: "Describe what this Step should do.", model }] },
+  );
 }
 
 export async function deleteWorkflow(workspaceDir: string, id: string): Promise<void> {

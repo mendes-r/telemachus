@@ -1,0 +1,49 @@
+description: Use when each request needs one of several specialists, and the kind of request can be read from the request itself.
+source: Victor Dibia, Designing Multi-Agent Systems (2025), ch. 2 (supervisor workflow).
+workflow:
+  name: Router
+  inputs:
+    - name: request
+      type: string
+      description: The customer request to answer.
+  layout:
+    classify: { x: 0, y: 140 }
+    billing: { x: 280, y: 0 }
+    technical: { x: 280, y: 140 }
+    general: { x: 280, y: 280 }
+    respond: { x: 560, y: 140 }
+  steps:
+    - id: classify
+      instruction: >-
+        Read the request and choose its category. Choose billing for payments, invoices and refunds, technical for
+        faults and how-to questions about the product, and other for anything else.
+      model: ""
+      output:
+        fields:
+          - { name: category, type: choice, options: [billing, technical, other], description: The kind of request. }
+      decidedBy: category
+    - id: billing
+      instruction: >-
+        You are the billing specialist. Work out what the customer needs about payments, invoices or refunds, and
+        write the facts and next action for the reply.
+      model: ""
+    - id: technical
+      instruction: >-
+        You are the technical specialist. Work out the cause of the customer's problem or the steps to do what they
+        ask, and write them down for the reply.
+      model: ""
+    - id: general
+      instruction: >-
+        You are the general specialist. Work out what the customer wants and the best answer, and write it down for
+        the reply.
+      model: ""
+    - id: respond
+      instruction: Write the reply to the customer from the specialist's notes. Be polite, short and complete.
+      model: ""
+  transitions:
+    - { from: classify, to: billing, when: [billing] }
+    - { from: classify, to: technical, when: [technical] }
+    - { from: classify, to: general, when: [other] }
+    - { from: billing, to: respond }
+    - { from: technical, to: respond }
+    - { from: general, to: respond }

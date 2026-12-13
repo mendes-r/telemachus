@@ -70,9 +70,9 @@ export function useWorkflowDocument() {
 
   const entry = entries.find((w) => w.id === state.id);
 
-  async function create(name: string) {
+  async function create(name: string, template?: string) {
     try {
-      const created = await api.workflows.create(name);
+      const created = await api.workflows.create(name, template);
       live.workflows.update((list) => [...(list ?? []).filter((w) => w.id !== created.id), created].sort(byId));
       dispatch({ type: "opened", entry: created });
     } catch (e) {

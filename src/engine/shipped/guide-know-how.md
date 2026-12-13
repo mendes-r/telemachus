@@ -19,7 +19,12 @@ Names in bold below are labels as they are on screen. A part in braces, as in `{
 ## The Workflows band
 
 - It lists the Workspace's Workflows; click one to open it. One marked "has problems" can't run yet.
-- To make one, type its name under **New Workflow name** and press **Create**. It starts with one Step, `step-1`, and is saved at once.
+- To make one, type its name under **New Workflow name**, choose what it starts from under **Start from**, and press **Create**. It is saved at once. With **Blank**, the default, it starts with one Step, `step-1`. Any other choice is a copy of a Workflow Template: an ordinary Workflow with its Steps laid out on the canvas, valid and ready for a Draft Run, with no tie back to the Workflow Template, so changing it later never changes yours. Its Steps use the Workspace's default Model Profile and declare no skills or tools. Leave the name empty to take the Workflow Template's own name. Each choice shows when to use it, and choosing a Workflow Template draws its graph faintly in the main editor, so you can see its shape before you press **Create**.
+- The Workflow Templates, and when to recommend each:
+  - **Sequential pipeline**: gather, then analyse, then report. For fixed, known work that always runs in the same order. It has no branching.
+  - **Review loop**: draft, then review, then finish. For work whose quality is judged by reading it and redone until it passes. The reviewer declares a `verdict` of `pass` or `revise`, which decides the route, and hands `feedback` back to the draft. A person approves before `finish`. Nothing caps the loop: the reviewer's instruction should state plainly when to pass, and the Operator can stop a Run that never does.
+  - **Router**: classify, then billing, technical or general, then respond. For work where each request goes to one specialist and its kind can be read from the request. The categories are examples to rename.
+    Each asks for a Run Input (`request`, or `brief` for the Review loop) that the first Step receives. If a Designer says what they are building, recommend the one whose shape fits, and say they may adapt it freely.
 - Save before you open or create another Workflow: unsaved edits are dropped without a warning.
 - A file that isn't a valid Workflow can't be edited in Telemachus. Its problems are shown; fix the file in a text editor and it reloads.
 

@@ -18,6 +18,7 @@ import type {
   SkillResource,
   ValidationResult,
   WorkflowEntry,
+  WorkflowTemplate,
 } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import type { GuideLine } from "../server/app.js";
@@ -153,6 +154,9 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** One question to the Guide, with the conversation so far. */
       ask: askGuide,
     },
+    workflowTemplates: {
+      list: () => request<WorkflowTemplate[]>("GET", "/api/workflow-templates"),
+    },
     inventory: {
       get: () => request<Inventory>("GET", "/api/inventory"),
       /** Calls `listener` with a fresh Inventory whenever Resource files change. */
@@ -164,7 +168,9 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Calls `listener` with the Workflow list whenever Workflow files change, hand edits included. */
       subscribe: (listener: (workflows: WorkflowEntry[]) => void, onOpen?: () => void) =>
         stream("/api/workflows/events", "workflows", listener, { onOpen }),
-      create: (name: string) => request<WorkflowEntry>("POST", "/api/workflows", { name }),
+      /** `template` is the id of a Workflow Template to copy; without it the Workflow starts with one Step. */
+      create: (name: string, template?: string) =>
+        request<WorkflowEntry>("POST", "/api/workflows", template === undefined ? { name } : { name, template }),
       /** Invalid Workflows are saved too: the returned entry carries their problems. */
       save: (id: string, workflow: Workflow) => request<WorkflowEntry>("PUT", `/api/workflows/${enc(id)}`, workflow),
       remove: async (id: string) => void (await request("DELETE", `/api/workflows/${enc(id)}`)),
