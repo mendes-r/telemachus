@@ -199,6 +199,7 @@ export interface RunHandle {
 export type EngineErrorCode =
   | "invalid-connection"
   | "unknown-workflow"
+  | "unknown-workflow-template"
   | "invalid-workflow"
   | "invalid-inputs"
   | "unknown-model-profile"

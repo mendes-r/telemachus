@@ -1,0 +1,31 @@
+description: Use for fixed, known work that always runs in the same order, such as gather, analyse, report.
+source: Victor Dibia, Designing Multi-Agent Systems (2025), ch. 2, 6 and 14.
+workflow:
+  name: Sequential pipeline
+  inputs:
+    - name: request
+      type: string
+      description: What to look into and report on.
+  layout:
+    gather: { x: 0, y: 0 }
+    analyse: { x: 280, y: 0 }
+    report: { x: 560, y: 0 }
+  steps:
+    - id: gather
+      instruction: >-
+        Collect the facts the request needs. Read the files and sources it points to and list what you found, with
+        where each fact came from. Do not draw conclusions yet.
+      model: ""
+    - id: analyse
+      instruction: >-
+        Work out what the gathered facts mean for the request. Name the main findings, the evidence for each, and
+        anything that is still unknown.
+      model: ""
+    - id: report
+      instruction: >-
+        Write the report that answers the request, from the findings. Lead with the answer, then the evidence, then
+        what is still unknown.
+      model: ""
+  transitions:
+    - { from: gather, to: analyse }
+    - { from: analyse, to: report }
