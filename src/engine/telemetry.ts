@@ -1,4 +1,5 @@
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
+import type { ModelSpec } from "./providers.js";
 import { BasicTracerProvider, BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
 import {
   context,
@@ -57,14 +58,14 @@ export class Telemetry {
     );
   }
 
-  chatSpan(parent: Span, model: { provider: string; name: string }): Span {
+  chatSpan(parent: Span, { provider, model }: ModelSpec): Span {
     return this.start(
-      `chat ${model.name}`,
+      `chat ${model}`,
       SpanKind.CLIENT,
       {
         "gen_ai.operation.name": "chat",
-        "gen_ai.provider.name": PROVIDER_NAMES[model.provider] ?? model.provider,
-        "gen_ai.request.model": model.name,
+        "gen_ai.provider.name": PROVIDER_NAMES[provider] ?? provider,
+        "gen_ai.request.model": model,
       },
       parent,
     );

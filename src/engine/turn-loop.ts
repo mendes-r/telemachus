@@ -10,6 +10,7 @@ import {
   NOT_RUN,
   type ToolResult,
 } from "./host.js";
+import type { ModelSpec } from "./providers.js";
 import { fail, setUsage, type Telemetry } from "./telemetry.js";
 
 /** Where a unit's spans go: children of `span`. */
@@ -33,7 +34,7 @@ export type TurnEvent =
 export interface TurnsRequest {
   host: HostAdapter;
   /** The model, for the chat spans. */
-  model: { provider: string; name: string };
+  model: ModelSpec;
   systemPrompt: string;
   /** What the first `send` carries; empty when the unit has nothing to hand over beyond the system prompt. */
   opening: string[];
@@ -134,7 +135,7 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
   let reasoning = false;
 
   const request: SessionRequest = {
-    model: req.model.name,
+    model: req.model.model,
     systemPrompt: req.systemPrompt,
     ...(req.keep ? { keep: true } : {}),
     tools: req.tools.map(({ name, description, inputSchema, endsStep }) => ({

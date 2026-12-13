@@ -27,18 +27,21 @@ it("shows a Workflow whose API Provider has no key as invalid, with the catalog'
   expect(entry.valid).toBe(false);
   expect(entry.issues).toEqual([
     {
-      rule: "provider-unusable",
+      rule: "unusable-model-profile",
       step: "a",
-      message: `Step "a" uses Provider "anthropic": Set ANTHROPIC_API_KEY in the environment or the Workspace's .env file, or use claude-code to run on a Claude subscription`,
+      modelProfile: "Anthropic · m",
+      reason:
+        "Set ANTHROPIC_API_KEY in the environment or the Workspace's .env file, or use claude-code to run on a Claude subscription",
+      message: `Step "a" uses Model Profile "Anthropic · m", which can't be used: Set ANTHROPIC_API_KEY in the environment or the Workspace's .env file, or use claude-code to run on a Claude subscription`,
     },
   ]);
 });
 
-it("names the Step and its Provider at startRun when the key is missing", async () => {
+it("names the Model Profile and the key at startRun when the key is missing", async () => {
   await open(ON_OPENAI, {});
   const error = await engine.startRun("w", {}).catch((e) => e);
-  expect(error).toMatchObject({ code: "missing-key", problems: ["OPENAI_API_KEY"] });
-  expect(error.message).toContain('Step "a" uses openai');
+  expect(error).toMatchObject({ code: "model-profile-unusable" });
+  expect(error.message).toContain('Model Profile "OpenAI · m": Set OPENAI_API_KEY');
 });
 
 it("is valid once the key is set", async () => {

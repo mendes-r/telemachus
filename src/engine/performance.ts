@@ -1,4 +1,5 @@
 import { emptyMeasure, type Measure } from "./measurements.js";
+import type { ResolvedModel } from "./model-profile.js";
 import type { RunRecord, RunStatus } from "./runs.js";
 
 export interface StepPerformance extends Measure {
@@ -13,15 +14,22 @@ export interface RunPerformance {
   status: RunStatus;
   draft: boolean;
   workflowVersion?: string;
+  /** By Step id, what each Step ran on. Absent for Runs recorded before Model Profiles. */
+  models?: Record<string, ResolvedModel>;
   total: Measure;
   steps: Record<string, StepPerformance>;
   /** Langfuse trace of the Run; only when Langfuse is configured and the Run was traced. */
   traceUrl?: string;
 }
 
-/** Mean figures over the succeeded, non-Draft Runs of one Workflow Version. */
+/**
+ * Mean figures over the succeeded, non-Draft Runs of one Workflow Version that ran on the same models. A Model Profile
+ * can be repointed without a new Workflow Version, so one Version may have several of these.
+ */
 export interface VersionPerformance {
   version: string;
+  /** What the Steps ran on, as the latest of these Runs recorded it. Absent for Runs recorded before Model Profiles. */
+  models?: Record<string, ResolvedModel>;
   runCount: number;
   firstRunAt: string;
   lastRunAt: string;
@@ -71,8 +79,10 @@ function versionPerformance(version: string, runs: RunPerformance[]): VersionPer
     steps[id] = meanMeasure(seen);
   }
   const times = runs.map((r) => r.startedAt).sort();
+  const latest = runs.find((r) => r.startedAt === times[times.length - 1])!;
   return {
     version,
+    ...(latest.models ? { models: latest.models } : {}),
     runCount: runs.length,
     firstRunAt: times[0],
     lastRunAt: times[times.length - 1],
@@ -87,14 +97,22 @@ function groupBy<T, K>(items: T[], key: (item: T) => K): Map<K, T[]> {
   return groups;
 }
 
+/** The same for two Runs whose Steps ran on the same Providers and models, whatever their Model Profiles are called. */
+const modelsKey = (models: RunPerformance["models"] = {}) =>
+  JSON.stringify(
+    Object.entries(models)
+      .map(([step, { provider, model }]) => [step, provider, model])
+      .sort(),
+  );
+
 function compareVersions(runs: RunPerformance[]): WorkflowPerformance[] {
   const comparable = runs.filter((r) => !r.draft && r.status === "succeeded" && r.workflowVersion);
   const byWorkflow = groupBy(comparable, (r) => r.workflowId);
   return [...byWorkflow].map(([workflowId, wfRuns]) => ({
     workflowId,
     workflowName: wfRuns[0].workflowName,
-    versions: [...groupBy(wfRuns, (r) => r.workflowVersion!)]
-      .map(([version, vRuns]) => versionPerformance(version, vRuns))
+    versions: [...groupBy(wfRuns, (r) => `${r.workflowVersion} ${modelsKey(r.models)}`).values()]
+      .map((group) => versionPerformance(group[0].workflowVersion!, group))
       .sort((a, b) => b.lastRunAt.localeCompare(a.lastRunAt)),
   }));
 }
@@ -121,6 +139,7 @@ function runPerformance(r: RunRecord, langfuseBaseUrl?: string): RunPerformance 
     status: r.status,
     draft: r.draft === true,
     ...(r.workflowVersion ? { workflowVersion: r.workflowVersion } : {}),
+    ...(r.models ? { models: r.models } : {}),
     total: { ...emptyMeasure(), ...r.measurements.total },
     steps,
     ...(traceUrl ? { traceUrl } : {}),

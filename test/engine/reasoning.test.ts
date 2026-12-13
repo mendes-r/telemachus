@@ -64,7 +64,7 @@ async function heardFrom(host: HostAdapter) {
   const events: TurnEvent[] = [];
   await runTurns({
     host,
-    model: { provider: "p", name: "m" },
+    model: { provider: "p", model: "m" },
     systemPrompt: "sys",
     opening: ["go"],
     tools: [],

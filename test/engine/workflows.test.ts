@@ -38,7 +38,7 @@ it("lists valid Workflows and reports problems for invalid ones", async () => {
         { name: "topic", type: "string", description: "What to summarise" },
         { name: "words", type: "number" },
       ],
-      steps: [{ id: "write", model: { provider: "anthropic", name: "claude-sonnet-4-5" } }],
+      steps: [{ id: "write", model: "Anthropic · claude-sonnet-4-5" }],
     },
   });
   expect(broken.valid).toBe(false);

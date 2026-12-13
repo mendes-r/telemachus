@@ -23,6 +23,7 @@ import {
   type ToolResult,
   type TranscriptMessage,
 } from "./host.js";
+import type { ModelSpec } from "./providers.js";
 import { runTurns, type TurnTool } from "./turn-loop.js";
 import {
   ASKING_PARAGRAPH,
@@ -42,6 +43,8 @@ export interface SkillDef {
 }
 
 export interface StepContext {
+  /** The Provider and model the Step's Model Profile stands for in this Run. */
+  model: ModelSpec;
   /** Every skill in the Inventory; a Step can only reach the ones it declares. */
   skills?: SkillDef[];
   /** AGENTS.md content given to every Step. */
@@ -85,17 +88,19 @@ export interface StepContext {
 }
 
 /** The adapter that runs the model loop for a Step. */
-export type HostFor = (spec: { provider: string; model: string }) => HostAdapter;
+export type HostFor = (spec: ModelSpec) => HostAdapter;
 
 export interface InterpreterDeps {
   hostFor: HostFor;
+  /** By Step id, what each Step's Model Profile stood for when the Run started. */
+  models: Record<string, ModelSpec>;
   workspaceContext: StepContext["workspaceContext"];
   skills: SkillDef[];
   /** Reads the Inventory's skills as they are now; a Step in a Context Bound uses it to see a skill changed since an earlier Step. Required, so leaving it out can't silently skip a changed skill. */
   skillsNow(): Promise<SkillDef[]>;
   runInputs: Record<string, string | number | boolean>;
   toolsFor?(step: Step): StructuredToolInterface[];
-  costOf(spec: { provider: string; model: string }, usage: Usage): Cost;
+  costOf(spec: ModelSpec, usage: Usage): Cost;
   telemetry: Telemetry;
   runSpan: Span;
   runId: string;
@@ -328,7 +333,7 @@ export async function runStep(
   // A Turn is one model call and the tool calls it asked for. The Step has `maxTurns` of them to produce its Output.
   const run = await runTurns({
     host,
-    model: step.model,
+    model: ctx.model,
     systemPrompt: system,
     opening,
     priorMessages: bound?.prior,
@@ -493,7 +498,9 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       const attempt = (state.attempts[step.id] ?? 0) + 1;
       // An attempt the subscription limit interrupted is run again, not counted, and its Step already started.
       const resumed = state.limit?.step === step.id;
-      const host = deps.hostFor({ provider: step.model.provider, model: step.model.name });
+      const { provider, model } = deps.models[step.id]!;
+      const spec = { provider, model };
+      const host = deps.hostFor(spec);
       const upstreamIds = sources(step.id).filter((id) => state.outputs[id] !== undefined);
       // A Step reached from a Step of its own bound continues that bound's transcript; any other way in starts afresh.
       const bound = workflow.contextBounds?.find((b) => b.steps.includes(step.id));
@@ -523,7 +530,6 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       // The Provider and model decide whether the session the bound kept can be continued (ADR 0010). A Step that
       // starts the bound afresh ends whatever it still kept. The bound's last Step keeps nothing for a later one.
       const kept = bound ? deps.kept : undefined;
-      const spec = { provider: step.model.provider, model: step.model.name };
       const taken =
         !bound || !kept
           ? undefined
@@ -536,6 +542,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         result = await runStep(
           step,
           {
+            model: spec,
             workspaceContext: deps.workspaceContext,
             skills: bound ? await deps.skillsNow() : deps.skills,
             tools: deps.toolsFor?.(step),
@@ -575,7 +582,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         const error =
           e instanceof ContextOverflowError
             ? new Error(
-                `${bound ? `Context Bound "${bound.id}"` : "The context"} outgrew the context window of ${step.model.name} at Step "${step.id}", and ${step.model.provider} can't compact it: ${e.message}`,
+                `${bound ? `Context Bound "${bound.id}"` : "The context"} outgrew the context window of ${model} at Step "${step.id}", and ${provider} can't compact it: ${e.message}`,
               )
             : e;
         fail(span, error);
@@ -597,7 +604,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             ...spent,
             inheritedInputTokens: spent.inheritedInputTokens ?? 0,
             ownInputTokens: spent.inputTokens - (spent.inheritedInputTokens ?? 0),
-            ...deps.costOf({ provider: step.model.provider, model: step.model.name }, spent),
+            ...deps.costOf(spec, spent),
             attempts: attempt,
             visits: 1,
           },
@@ -641,7 +648,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             ...spent,
             ownInputTokens: spent.inputTokens - spent.inheritedInputTokens,
             // The Provider says which unit its spend counts in; the others are zero.
-            ...deps.costOf({ provider: step.model.provider, model: step.model.name }, spent),
+            ...deps.costOf(spec, spent),
             attempts,
             visits: 1,
           },

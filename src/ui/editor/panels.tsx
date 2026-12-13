@@ -5,7 +5,8 @@ import { stepIdProblem, workflowWarnings, type WorkflowProblem } from "../../eng
 import type { Workflow } from "../../engine/workflow-schema.js";
 import { StepContext } from "./bound-panels.js";
 import * as form from "./form-state.js";
-import { ModelFields } from "./model-fields.js";
+import { useModelProfiles } from "../use-live-data.js";
+import { ModelProfileSelect } from "../model-profile-select.js";
 import { NextStepSection, OutputSection } from "./output-fields.js";
 import { mcpToolOptions, skillOptions } from "./pickers.js";
 
@@ -84,6 +85,7 @@ export function StepPanel({
   // What is typed in a field belongs to the Step it was typed for. Not keyed by Step: a rename moves the selection to
   // the new id, and remounting then would drop focus from the field being typed in.
   const [idEdit, setIdEdit] = useState<{ for: string; text: string } | null>(null);
+  const profiles = useModelProfiles();
   if (!step) return null;
   const idText = idEdit?.for === step.id ? idEdit.text : step.id;
   const idProblem = stepIdProblem(workflow, step.id, idText);
@@ -131,9 +133,9 @@ export function StepPanel({
         </label>
       </p>
       <div className="field-group">
-        <ModelFields label="Model" value={step.model} onChange={(model) => patch({ model })} />
+        <ModelProfileSelect label="Model Profile" value={step.model} onChange={(model) => patch({ model })} />
       </div>
-      {workflowWarnings(workflow)
+      {workflowWarnings(workflow, profiles)
         .filter((w) => w.step === step.id)
         .map((w) => (
           <p key={w.message} role="status" className="step-warning">

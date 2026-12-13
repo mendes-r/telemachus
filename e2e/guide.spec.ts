@@ -14,34 +14,34 @@ async function openWorkflow(page: Page, name: string) {
   await list.getByRole("button", { name, exact: true }).click();
 }
 
-async function pickHaiku(page: Page) {
-  await panel(page).getByLabel("Guide model provider").selectOption("anthropic");
-  await panel(page).getByRole("combobox", { name: "Guide model", exact: true }).selectOption({ label: "Fake Haiku" });
-}
+const model = (page: Page) => panel(page).getByRole("combobox", { name: "Guide Model Profile", exact: true });
+
+const pickHaiku = (page: Page) => model(page).selectOption("haiku");
 
 async function ask(page: Page, text: string) {
   await question(page).fill(text);
   await send(page).click();
 }
 
-test("nothing is sent until a Provider and model are picked, and the browser remembers them", async ({ page }) => {
+test("the Guide starts on the first usable Model Profile, and the browser remembers another", async ({ page }) => {
   await page.goto("/");
   await tab(page).click();
-  const provider = panel(page).getByLabel("Guide model provider");
-  await expect(provider).toHaveValue("");
-  await expect(panel(page).getByLabel("Guide model name")).toHaveCount(0);
-  await question(page).fill("How do I add a Step?");
-  await expect(send(page)).toBeDisabled();
-  await question(page).press("Enter");
-  await expect(conversation(page)).not.toContainText("How do I add a Step?");
-  // Every Provider is offered, as for a Step: a signed-out one says why.
-  await expect(provider.locator("option", { hasText: "copilot · subscription (SDK)" })).toBeDisabled();
+  await expect(model(page)).toHaveValue("haiku");
+  // One that can't be used here is listed with a warning and can't be picked.
+  const locked = model(page).locator("option", { hasText: "locked — Copilot · gpt-5-mini" });
+  await expect(locked).toContainText("can't be used");
+  await expect(locked).toBeDisabled();
 
-  await pickHaiku(page);
-  await expect(send(page)).toBeEnabled();
+  await model(page).selectOption({ label: "sonnet — Claude Code · fake-sonnet" });
   await page.reload();
-  await expect(provider).toHaveValue("anthropic");
-  await expect(panel(page).getByRole("combobox", { name: "Guide model", exact: true })).toHaveValue("fake-haiku");
+  await expect(model(page)).toHaveValue("sonnet");
+
+  // The last choice makes a new one.
+  await model(page).selectOption({ label: "＋ New Model Profile…" });
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await expect(settings.getByLabel("Model Profile name")).toBeVisible();
+  await settings.getByRole("button", { name: "Close settings" }).click();
+  await expect(model(page)).toHaveValue("sonnet");
 });
 
 test("a conversation works with no Workflow open and lasts until a different Workflow or a reload", async ({
@@ -98,8 +98,7 @@ test("the next question is about the draft as it is on screen, saved or not", as
 test("a failed question says why in the panel and can be tried again", async ({ page }) => {
   await page.goto("/");
   await tab(page).click();
-  await panel(page).getByLabel("Guide model provider").selectOption("claude-code");
-  await panel(page).getByRole("combobox", { name: "Guide model", exact: true }).selectOption("fake-sonnet");
+  await model(page).selectOption("sonnet");
   await ask(page, "Where are Guards set?");
   await expect(panel(page).getByRole("alert")).toContainText("Weekly limit reached");
   await panel(page).getByRole("button", { name: "Try again" }).click();
@@ -117,10 +116,7 @@ async function cutOffSoFar(page: Page) {
   return Number((await latest.textContent())!.match(/cut off: (\d+)/)![1]);
 }
 
-async function pickSlowModel(page: Page) {
-  await panel(page).getByLabel("Guide model provider").selectOption("anthropic");
-  await panel(page).getByRole("combobox", { name: "Guide model", exact: true }).selectOption("fake-claude");
-}
+const pickSlowModel = (page: Page) => model(page).selectOption("slow");
 
 test("an answer appears as it is written and Stop ends it, keeping what had arrived", async ({ page }) => {
   await page.goto("/");

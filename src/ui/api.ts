@@ -1,9 +1,14 @@
 import type {
+  ConnectionProvider,
+  Connections,
   EngineErrorCode,
   GuideAnswer,
   GuideListening,
   GuideQuestion,
   Inventory,
+  ModelProfileChanges,
+  ModelProfiles,
+  NewModelProfile,
   PendingApproval,
   Performance,
   ProviderInfo,
@@ -13,6 +18,7 @@ import type {
   SkillResource,
   ValidationResult,
   WorkflowEntry,
+  WorkflowTemplate,
 } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import type { GuideLine } from "../server/app.js";
@@ -125,9 +131,31 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       list: (options: { fresh?: boolean } = {}) =>
         request<ProviderInfo[]>("GET", options.fresh ? "/api/providers?fresh=1" : "/api/providers"),
     },
+    modelProfiles: {
+      /** The Workspace's Model Profiles and whether each can be used here. `fresh` asks the Providers again. */
+      list: (options: { fresh?: boolean } = {}) =>
+        request<ModelProfiles>("GET", options.fresh ? "/api/model-profiles?fresh=1" : "/api/model-profiles"),
+      /** Each change resolves to the new list. */
+      add: (profile: NewModelProfile) => request<ModelProfiles>("POST", "/api/model-profiles", profile),
+      /** A new name is written into every Step that names the Model Profile. */
+      update: (name: string, changes: ModelProfileChanges) =>
+        request<ModelProfiles>("PUT", `/api/model-profiles/${enc(name)}`, changes),
+      /** Rejects with code `model-profile-in-use`, its `problems` listing the Steps, while any names it. */
+      remove: (name: string) => request<ModelProfiles>("DELETE", `/api/model-profiles/${enc(name)}`),
+    },
+    connections: {
+      /** This machine's Connections: every value a Provider's Connection may hold, empty when not set. */
+      get: () => request<Connections>("GET", "/api/connections"),
+      /** Saves some of one Provider's values; an empty one is removed. A key or token is refused. */
+      save: (provider: ConnectionProvider, values: Record<string, string>) =>
+        request<Connections>("PUT", `/api/connections/${enc(provider)}`, values),
+    },
     guide: {
       /** One question to the Guide, with the conversation so far. */
       ask: askGuide,
+    },
+    workflowTemplates: {
+      list: () => request<WorkflowTemplate[]>("GET", "/api/workflow-templates"),
     },
     inventory: {
       get: () => request<Inventory>("GET", "/api/inventory"),
@@ -140,7 +168,9 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Calls `listener` with the Workflow list whenever Workflow files change, hand edits included. */
       subscribe: (listener: (workflows: WorkflowEntry[]) => void, onOpen?: () => void) =>
         stream("/api/workflows/events", "workflows", listener, { onOpen }),
-      create: (name: string) => request<WorkflowEntry>("POST", "/api/workflows", { name }),
+      /** `template` is the id of a Workflow Template to copy; without it the Workflow starts with one Step. */
+      create: (name: string, template?: string) =>
+        request<WorkflowEntry>("POST", "/api/workflows", template === undefined ? { name } : { name, template }),
       /** Invalid Workflows are saved too: the returned entry carries their problems. */
       save: (id: string, workflow: Workflow) => request<WorkflowEntry>("PUT", `/api/workflows/${enc(id)}`, workflow),
       remove: async (id: string) => void (await request("DELETE", `/api/workflows/${enc(id)}`)),

@@ -8,7 +8,9 @@ Names in bold below are labels as they are on screen. A part in braces, as in `{
 
 - The canvas, in the middle, shows the open Workflow.
 - The bands on the left are **Workflows**, **Inventory**, **Details**. One is open at a time. Click a band to open or close it; Esc closes it too.
+- The gear just left of the Builder/Run switch, **Settings**, opens the settings view: the Workspace's Model Profiles and this machine's Connections (see "Model Profiles and Connections"). It is there in Run mode too.
 - At the top left are the open Workflow's name and two icon buttons, **Save** and **Delete Workflow**. Ctrl+S (Cmd+S on a Mac) saves too. Nothing is saved until you do.
+- A Workflow file may still give a Step its own Provider and model, as older files did. Opening it makes a Model Profile for each, named after them, and a message under the Workflow's name lists the new ones. **Review Model Profiles** opens the settings view, where they can be renamed before you save; to merge two, pick one of them on every Step. Nothing is written until you save, renaming them included.
 - **Delete Workflow** asks first: **Delete** removes the Workflow's file, **Cancel** keeps it.
 - If the file changes on disk while you have unsaved edits, **Reload from file** appears. It takes the file's content and drops your edits; saving instead overwrites the file. With no unsaved edits the change is loaded by itself.
 - A Workflow with problems is saved but can't run. A red warning sign at the top right of the canvas counts them; click it to list them, and again to close the list. Click a Step's name there to open that Step. The list is of the Workflow as it is on screen, unsaved edits included: it is checked again a moment after each edit, so a fix shows there before you save.
@@ -17,14 +19,22 @@ Names in bold below are labels as they are on screen. A part in braces, as in `{
 ## The Workflows band
 
 - It lists the Workspace's Workflows; click one to open it. One marked "has problems" can't run yet.
-- To make one, type its name under **New Workflow name** and press **Create**. It starts with one Step, `step-1`, and is saved at once.
+- To make one, type its name under **New Workflow name**, choose what it starts from under **Start from**, and press **Create**. It is saved at once. With **Blank**, the default, it starts with one Step, `step-1`. Any other choice is a copy of a Workflow Template: an ordinary Workflow with its Steps laid out on the canvas, valid and ready for a Draft Run, with no tie back to the Workflow Template, so changing it later never changes yours. Its Steps use the Workspace's default Model Profile and declare no skills or tools. Leave the name empty to take the Workflow Template's own name. Each choice shows when to use it, and choosing a Workflow Template draws its graph faintly in the main editor, so you can see its shape before you press **Create**.
+- The Workflow Templates, and when to recommend each:
+  - **Sequential pipeline**: gather, then analyse, then report. For fixed, known work that always runs in the same order. It has no branching.
+  - **Review loop**: draft, then review, then finish. For work whose quality is judged by reading it and redone until it passes. The reviewer declares a `verdict` of `pass` or `revise`, which decides the route, and hands `feedback` back to the draft. A person approves before `finish`. Nothing caps the loop: the reviewer's instruction should state plainly when to pass, and the Operator can stop a Run that never does.
+  - **Router**: classify, then billing, technical or general, then respond. For work where each request goes to one specialist and its kind can be read from the request. The categories are examples to rename.
+    Each asks for a Run Input (`request`, or `brief` for the Review loop) that the first Step receives. If a Designer says what they are building, recommend the one whose shape fits, and say they may adapt it freely.
 - Save before you open or create another Workflow: unsaved edits are dropped without a warning.
 - A file that isn't a valid Workflow can't be edited in Telemachus. Its problems are shown; fix the file in a text editor and it reloads.
 
 ## The canvas
 
 - Each Step is a box showing its skills, its model and its tools. Drag a box to move it. Where it sits is saved with the Workflow and has no effect on Runs.
-- To join two Steps with a Transition, drag from the dot on one Step's right side to the dot on another Step's left side.
+- To join two Steps with a Transition, drag from the dot on one Step's right side to the dot on another Step's left side. Both dots sit at the middle of the Step's title, so Steps whose tops line up get level Transitions.
+- Transitions are drawn as smooth curves that keep clear of Steps, forward or back; one that has to get round a Step runs in wide rounded bends. Lines never lie along one another, and where two cross, one hops over the other with a small bump. Steps never overlap: a Step you drop on another is moved to the nearest free spot.
+- Steps snap to the canvas grid when moved or dropped, and every Step is a whole number of grid cells high, so Steps can be lined up by their edges or centres.
+- The small arrow at the right of a Step's title hides its skills and tools, leaving the title and the model; a folded Step is always the same height. The button among the zoom controls folds or unfolds every Step. Folding is only how the canvas is drawn: it is not saved in the Workflow, and a skill or tool dropped on a folded Step is still added to it.
 - Click a Step or a Transition to open its settings in **Details**. Click empty canvas to select nothing.
 - To select more than one Step, hold Shift or Command (Ctrl on Windows) while clicking, or drag a box with Shift held. **Details** then lists them, and lets them share a context (see "Context Bounds").
 - To remove the selected Step or Transition, press Delete or Backspace. Removing a Step removes its Transitions too.
@@ -34,7 +44,7 @@ Names in bold below are labels as they are on screen. A part in braces, as in `{
 
 It holds what can be put on the canvas. Hover over a skill or tool to see what it is.
 
-- **New Step**: click it, or drag it onto the canvas. It is there only while a Workflow is open. The new Step copies the model of the last Step.
+- **New Step**: click it, or drag it onto the canvas. It is there only while a Workflow is open. The new Step gets the Workspace's default Model Profile. With no Model Profiles yet, no Step is added: the settings view opens so you can make one first.
 - **Skills**: the Workspace's skills. Drag one onto a Step. Its skills area splits in two while you drag: drop on **Required** for a Required Skill (loaded before the Step begins) or **Available** for an Available Skill (loaded only if the Step asks for it). Dropped elsewhere on the Step it is Required. To switch, drag it again onto the other half. Click a skill, rather than dragging it, to edit it in Details (see "Skill settings" below).
 - **New skill**: makes a skill. Give its **Name** (lowercase letters, digits and hyphens), **Description** and **Location** (one of the Workspace's three known skills folders), then press **Create**. It opens in **Details** at once, ready to use on a Step.
 - **Built-in tools**: **Files: read**, **Files: read & write** and **Shell**. Drag one onto a Step.
@@ -49,13 +59,28 @@ Click a Step; its settings are in **Details**.
 
 - **Step name**: renaming the Step keeps its Transitions.
 - **Instruction**: what the Step should do.
-- **Model provider** and **Model**: the model it runs on. Choose **Other…** to type a model the list lacks under **Model name**; a Provider with no list shows only **Model name**. **Refresh** reloads the Providers. One that can't be used yet is greyed out with the reason.
+- **Model Profile**: the model it runs on, picked by name. Each choice reads like "fast — Copilot · gpt-5-mini": the Model Profile's name, its Provider and its model. One that can't be used on this machine is marked with a warning, and the reason is shown under the field once it is picked; the Workflow can't run until that is fixed. **＋ New Model Profile…**, the last choice, opens the settings view to make one.
 - **Skills** lists its skills, each **Required** or **Available**. Skills are added by dragging from the Inventory and removed with the × beside them (**Remove skill {name}**).
 - **Tools** lists its tools, also added by dragging. The × removes one: **Remove tool {server}: {tool}**, **Remove tool Files** or **Remove tool Shell**.
 - **Operator Questions**: press it to let the Step ask the Operator and wait for the answer; press again to stop that. Each answer costs a Turn.
 - **File path patterns (one per line)**: shown when the Step has a files tool. It limits which files those tools reach, as globs from the top of the Run's worktree; `**` is everything. It does not limit the shell tool.
 - **Output**: what the Step hands on. With no fields it is free text. **Add field** declares a value the Step must give; a declared field is always checked. Click a field's line to open it: **Name** (letters, digits, `_` and `-`, not starting with a digit or `-`), **Type** (**Text**, **Number**, **Yes/no**, **Choice** or **List**), **What goes here** (told to the model) and **Required**. A **Choice** has options, added with **Add option**. For a **List**, **Items are** **Text** or **Fields**; with **Fields**, **Add item field** declares what each item holds, one level only. **Move up**, **Move down** and **Remove field** change the list.
 - **Next Step**: shown when two or more Transitions leave the Step. **Decided by** picks a required **Choice** or **Yes/no** field, and the list under it says which Step each value leads to. Every value leads to exactly one Step; several values may lead to the same one. With no field that can decide, **Create decision field** adds one with an option per Step.
+
+## Model Profiles and Connections
+
+A Model Profile is a name the Workspace gives to one model of one Provider. Steps and the Guide pick one by name. A Connection is what this machine needs to reach a Provider. Both are in the settings view: press the gear, **Settings**. **Close settings**, or Esc, closes it.
+
+**Model Profiles (this Workspace, committed)** lists the Model Profiles, kept in `.telemachus/model-profiles.yaml` to commit with the Workflows. Each shows how many Steps use it, whether it can be used on this machine and if not why. Changes are written at once, without a Workflow's **Save**, except to one not saved yet.
+
+- **New Model Profile** adds one: give its **Model Profile name** (any text, unique without regard to case), **Model provider** and **Model**, then press **Add Model Profile**. Choose **Other…** to type a model the list lacks under **Model name**; a Provider with no list shows only **Model name**. One Provider that can't be used yet is greyed out with the reason. **Refresh** reloads the Providers.
+- **Edit** changes one: **Save Model Profile** keeps the change, **Cancel** drops it. Renaming it renames it on every Step of every Workflow that uses it. Pointing it at another model changes every Step that uses it.
+- **Make default** makes it the one new Steps get. The current one is marked **Default**.
+- **Delete** removes one no Step uses. While Steps use it, it is refused and lists them.
+- Deleting, renaming or pointing one elsewhere is refused while a Workflow file isn't valid YAML (a merge conflict, say), naming the file to fix first.
+- One marked **Not saved yet** was made from a Workflow file's own Provider and model. It is written, with any change made to it here, when a Workflow that uses it is saved; closing Telemachus before that drops the change. **Make default** writes it at once.
+
+**Connections (this machine only)** shows each Provider: whether it is ready and if not why, and for each key or token where it was found (the shell, or the Workspace's `.env` file). Keys and tokens can't be typed here. The values that are not secret can: Copilot's `GH_HOST` (a business or enterprise sign-in), Ollama's `OLLAMA_BASE_URL`, and Azure OpenAI's `AZURE_OPENAI_API_INSTANCE_NAME` and `AZURE_OPENAI_API_VERSION`. Type one and press that Provider's save button, such as **Save Copilot Connection**; empty it and save to remove it. They are kept in `~/.telemachus/settings.json` for every Workspace on this machine, and take effect at once. A value set in the shell wins over a saved one, which wins over `.env`. A subscription Provider's token is optional: its own sign-in is used without it. **Check again** asks the Providers once more, for instance after signing in.
 
 ## Skill settings
 
@@ -75,7 +100,7 @@ Click a skill in the Inventory; it opens in **Details** for editing, separate fr
 
 Click a Transition; its settings are in **Details**.
 
-- **Taken when**: if it is the only Transition out of its Step, it is always taken. Otherwise tick the values of the deciding field that take it; ticking a value moves it from any other Transition. On the canvas each branch is labelled with its values.
+- **Taken when**: if it is the only Transition out of its Step, it is always taken. Otherwise tick the values of the deciding field that take it; ticking a value moves it from any other Transition. On the canvas each branch carries a small chip with its values (hover it to see the deciding field).
 - **Before it is taken**: tick **Operator approval** to have the Run wait for the Operator to approve the Step's Output. It is the only Guard, and it is asked only when this Transition is the one taken. The canvas labels it "Needs approval".
 - **Handed on**: the Output fields the Step it leads to receives.
 
@@ -83,14 +108,14 @@ To change which Steps a Transition joins, remove it and drag a new one.
 
 ## Context Bounds
 
-A Context Bound is a set of connected Steps that share one model context. Builder mode draws a dashed box around its Steps and moves it with them.
+A Context Bound is a set of connected Steps that share one model context. Builder mode draws a soft outline that wraps all its Steps as one rounded shape, and moves it with them. A Step that is not in the bound is never inside the outline: if you drop or drag one there, it is moved to the nearest free spot.
 
 - To make one, select two or more Steps joined by Transitions (see "The canvas") and choose **Share context** in **Details**. It is shown once more than one Step is selected, and is disabled, with the reason beside it, when the selected Steps are not joined by Transitions between them, use different Providers, or when one is already in a bound. A Step can be in only one bound.
 - To add a Step to a bound, first join it by a Transition to one of the bound's Steps. Then either click the Step and choose **Add to Context Bound** under Context, or select the bound and pick it under **Add Step**.
-- Click the dashed box to select the bound: its line turns solid. **Details** then shows its **Bound name**, which is optional and shown on the box, and **Delete Context Bound**. Deleting a bound leaves its Steps and Transitions as they are.
+- Click the outline to select the bound: its line turns darker. **Details** then shows its **Bound name**, which is optional and shown as a tag above the outline, and **Delete Context Bound**. Deleting a bound leaves its Steps and Transitions as they are.
 - A single Step's settings show its bound under Context, or, when it is in none, how to share one. **Remove from Context Bound** takes just that Step out. A bound left with one Step is removed.
 - Removing a Step or a Transition can leave a bound's Steps no longer joined. The bound is then split into its joined pieces, a piece left with one Step is removed, and a message at the bottom says what changed.
-- All Steps of a bound must use the same Provider: Steps that use different ones can't share a context or join a bound, and changing the Provider of a Step already in one gives the Workflow a problem. A Step whose model differs from that of the Step before it in the bound is marked with a warning sign in the top right corner of the bound's box (click it to read the warning) and warned about in its settings, because it re-reads the whole context.
+- All Steps of a bound must use the same Provider: Steps that use different ones can't share a context or join a bound, and changing the Provider of a Step already in one gives the Workflow a problem. A Step whose model differs from that of the Step before it in the bound is marked with a warning sign in the top right corner of the bound's outline (click it to read the warning) and warned about in its settings, because it re-reads the whole context.
 - A Transition into a bound from a Step outside it is labelled "Starts a fresh context": the Step it enters inherits nothing.
 - A long bound can outgrow the model's context window. Claude Code and Copilot compact their own context, and the Run panel notes each compaction because the model may have lost detail. An API Provider can't compact, so the Run fails and says which bound and Step outgrew the model; split the bound or use a model with a larger window.
 
@@ -127,4 +152,4 @@ Everything else a Workflow declares has a control above. When the editor saves a
 
 ## The Guide panel
 
-This is you, in a panel down the right side of the screen. The **Guide** tab on the right edge shows it, the › button at its top hides it, and dragging its left edge resizes it. **Guide model provider** and **Guide model** (or **Guide model name**) pick your model, and **Refresh** reloads the Providers. The Designer types in the box at the bottom and presses **Send**, or Enter (Shift+Enter makes a new line). Your answer appears as you write it; while it does, **Stop** ends it and what had been written stays. When an answer fails, **Try again** is offered. The conversation ends when the Designer opens a different Workflow or reloads the page.
+This is you, in a panel down the right side of the screen. The **Guide** tab on the right edge shows it, the › button at its top hides it, and dragging its left edge resizes it. **Guide Model Profile** picks the Model Profile you answer through; the browser remembers it. One that can't be used on this machine can't be picked, and until one is picked it is the first that can be used. **＋ New Model Profile…** there makes a new one. The Designer types in the box at the bottom and presses **Send**, or Enter (Shift+Enter makes a new line). Your answer appears as you write it; while it does, **Stop** ends it and what had been written stays. When an answer fails, **Try again** is offered. The conversation ends when the Designer opens a different Workflow or reloads the page.

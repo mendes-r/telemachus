@@ -3,6 +3,7 @@ import { afterEach, expect, it } from "vitest";
 import { openEngine, type Engine, type EngineOptions, type GuideQuestion } from "../../src/engine/index.js";
 import { FakeHost } from "../support/fake-host.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
+import { GUIDE_PROFILES } from "../support/guide-profiles.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
 let ws: FixtureWorkspace;
@@ -13,7 +14,7 @@ afterEach(async () => {
 });
 
 async function open(options: Partial<EngineOptions> = {}) {
-  ws = createFixtureWorkspace();
+  ws = createFixtureWorkspace(GUIDE_PROFILES);
   engine = await openEngine({
     workspaceDir: ws.dir,
     env: {},
@@ -24,8 +25,8 @@ async function open(options: Partial<EngineOptions> = {}) {
   });
 }
 
-const ask = (provider: string, name = "m"): GuideQuestion => ({
-  model: { provider, name },
+const ask = (model: string): GuideQuestion => ({
+  model,
   messages: [{ role: "designer", text: "How?" }],
 });
 
@@ -88,11 +89,13 @@ it("treats an empty reply as a failure rather than an answer", async () => {
   });
 });
 
-it("refuses a question without a Provider, a model or something asked", async () => {
+it("refuses a question without a Model Profile or something asked", async () => {
   await open({ env: { ANTHROPIC_API_KEY: "k" } });
   for (const bad of [
-    ask("anthropic", " "),
+    ask(" "),
     ask(""),
+    // A Provider and model of its own, which only Workflow files may still give.
+    { ...ask("anthropic"), model: { provider: "anthropic", name: "m" } as unknown as string },
     { ...ask("anthropic"), messages: [] },
     { ...ask("anthropic"), messages: [{ role: "guide" as const, text: "Hello." }] },
     { ...ask("anthropic"), messages: [{ role: "designer" as const, text: "  " }] },

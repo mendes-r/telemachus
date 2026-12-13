@@ -1,12 +1,12 @@
 // Test-only entry: serves the built UI over a fixture Workspace, with the scripted fake model (no API keys).
 import { AIMessage, AIMessageChunk, type BaseMessage } from "@langchain/core/messages";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { GUIDE_OPENING } from "../src/engine/guide.js";
-import { openEngine, type SessionRequest } from "../src/engine/index.js";
+import { openEngine, openEnvironment, type SessionRequest } from "../src/engine/index.js";
 import { createApp } from "../src/server/app.js";
 import { FakeHost } from "../test/support/fake-host.js";
 import { createFixtureWorkspace } from "../test/support/fixture-workspace.js";
@@ -14,6 +14,15 @@ import { ScriptedChatModel } from "../test/support/scripted-chat-model.js";
 import { StreamingChatModel, untilAborted } from "../test/support/streaming-chat-model.js";
 
 const ws = createFixtureWorkspace({
+  // The Guide's tests rely on the first being usable, and on Copilot being signed out.
+  ".telemachus/model-profiles.yaml": `
+default: haiku
+profiles:
+  - { name: haiku, provider: anthropic, model: fake-haiku }
+  - { name: slow, provider: anthropic, model: fake-claude }
+  - { name: sonnet, provider: claude-code, model: fake-sonnet }
+  - { name: locked, provider: copilot, model: gpt-5-mini }
+`,
   ".claude/skills/house-style/SKILL.md": `---
 name: house-style
 description: How we write
@@ -179,11 +188,17 @@ const lists = async (url: string | URL | Request) => {
     return Response.json({ data: [{ id: "fake-haiku", display_name: "Fake Haiku" }, { id: "fake-claude" }] });
   throw new Error("connection refused");
 };
+// This machine's Connections, kept apart from the real ones.
+const home = mkdtempSync(join(tmpdir(), "telemachus-e2e-home-"));
 const engine = await openEngine({
   fetch: lists as typeof fetch,
   hosts: { "claude-code": claudeCode, copilot },
   workspaceDir: ws.dir,
-  env: { ANTHROPIC_API_KEY: "k", AZURE_OPENAI_API_KEY: "k" },
+  environment: openEnvironment({
+    workspaceDir: ws.dir,
+    settingsFile: join(home, "settings.json"),
+    shell: { ANTHROPIC_API_KEY: "k", AZURE_OPENAI_API_KEY: "k" },
+  }),
   chatModelFactory: (spec) =>
     ({ "m-stuck": stuck, "m-bounded": bounded, "fake-haiku": guideModel, "fake-claude": slowGuide })[spec.model] ??
     model,
@@ -197,6 +212,11 @@ const port = Number(process.env.PORT ?? 4173);
 const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port }, () =>
   console.log(`e2e server on ${port}, Workspace ${ws.dir}`),
 );
-const stop = () => server.close(() => (ws.cleanup(), process.exit(0)));
+const stop = () =>
+  server.close(() => {
+    ws.cleanup();
+    rmSync(home, { recursive: true, force: true });
+    process.exit(0);
+  });
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);

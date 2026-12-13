@@ -1,3 +1,5 @@
+import { inlineModel, profileFor, type ModelProfile } from "./model-profile.js";
+
 /**
  * Reads Workflow files written before Output fields (ADR 0011): `output: { type: json, schema }`, a `next` property
  * naming the Step to go to, and the `output-schema` Guard. What the fields can express is converted; the rest is
@@ -97,4 +99,18 @@ export function upgradeWorkflow(raw: unknown): { doc: unknown; problems: string[
     return rest;
   });
   return { doc: { ...raw, steps, ...(transitions ? { transitions } : {}) }, problems };
+}
+
+/**
+ * Reads Steps that hold a Provider and model of their own, the form before Model Profiles (ADR 0014): each comes to
+ * name the Model Profile of `profiles` for that pair, one being made and added to `profiles` when there is none.
+ */
+export function upgradeModels(raw: unknown, profiles: ModelProfile[]): unknown {
+  if (!isObj(raw) || !Array.isArray(raw.steps)) return raw;
+  const steps = raw.steps.map((step: unknown) => {
+    const inline = isObj(step) ? inlineModel(step.model) : undefined;
+    if (!inline) return step;
+    return { ...(step as Obj), model: inline.model ? profileFor(profiles, inline, (p) => p).name : "" };
+  });
+  return { ...raw, steps };
 }

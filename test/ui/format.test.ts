@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cost } from "../../src/ui/format.js";
+import { cost, modelLabel } from "../../src/ui/format.js";
 
 describe("cost per unit", () => {
   it("shows a single unit alone", () => {
@@ -24,5 +24,17 @@ describe("cost per unit", () => {
 
   it("reads a record from before the other units existed as USD only", () => {
     expect(cost({ costUsd: 0.42 })).toBe("$0.42");
+  });
+});
+
+describe("what a Step ran on", () => {
+  it("names the Model Profile, then the Provider and model it stood for", () => {
+    expect(modelLabel({ profile: "fast", provider: "copilot", model: "gpt-5-mini" })).toBe(
+      "fast — Copilot · gpt-5-mini",
+    );
+  });
+
+  it("says it once for a Model Profile named after its Provider and model", () => {
+    expect(modelLabel({ profile: "Ollama · llama3", provider: "ollama", model: "llama3" })).toBe("Ollama · llama3");
   });
 });

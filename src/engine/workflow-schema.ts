@@ -55,11 +55,6 @@ export const OutputFieldSchema = z.object({
 /** An Output with no fields is free text. */
 export const OutputSchema = z.object({ fields: z.array(OutputFieldSchema).default([]) });
 
-export const ModelRefSchema = z.object({
-  provider: z.enum(PROVIDERS).default("anthropic"),
-  name: z.string().min(1),
-});
-
 /** A Guard sits on a Transition. Operator approval: the Run pauses until the Operator approves the Step's Output. */
 export const GuardSchema = z.discriminatedUnion("type", [z.object({ type: z.literal("operator-approval") })]);
 
@@ -89,10 +84,8 @@ export const StepSchema = z.object({
   output: OutputSchema.default({ fields: [] }),
   /** The Output field whose value picks the Transition, when several leave the Step. */
   decidedBy: z.string().optional(),
-  model: z.object({
-    provider: z.enum(PROVIDERS).default("anthropic"),
-    name: z.string().min(1),
-  }),
+  /** The name of a Model Profile. Empty until one is picked; validation reports it and a Run won't start. */
+  model: z.string(),
   skills: z
     .object({
       /** Loaded into the Step's context before it begins. */

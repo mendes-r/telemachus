@@ -1,3 +1,4 @@
+import { sameName } from "../../engine/model-profile.js";
 import { canDecide, decidingValues, transitionsFrom } from "../../engine/output-fields.js";
 import {
   DEFAULT_MAX_TURNS,
@@ -253,11 +254,16 @@ export function setQuestions(wf: Workflow, stepId: string, on: boolean): Workflo
   return { ...wf, steps: wf.steps.map((s) => (s.id === stepId ? rest : s)) };
 }
 
-/** Appends a Step with an unused id. It uses the model of the last Step, or a default one for the first. */
-export function addStep(wf: Workflow): Workflow {
+/** The Workflow with every Step that names the Model Profile `from` naming `to` instead. */
+export function renameModelProfile(wf: Workflow, from: string, to: string): Workflow {
+  if (!wf.steps.some((s) => sameName(s.model, from))) return wf;
+  return { ...wf, steps: wf.steps.map((s) => (sameName(s.model, from) ? { ...s, model: to } : s)) };
+}
+
+/** Appends a Step with an unused id, naming the Model Profile `model`: the Workspace default, where there is one. */
+export function addStep(wf: Workflow, model = ""): Workflow {
   let n = wf.steps.length + 1;
   while (wf.steps.some((s) => s.id === `step-${n}`)) n++;
-  const model = wf.steps[wf.steps.length - 1]?.model ?? { provider: "anthropic" as const, name: "claude-sonnet-4-5" };
   const step: Step = {
     id: `step-${n}`,
     instruction: "Describe what this Step should do.",

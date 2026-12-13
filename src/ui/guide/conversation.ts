@@ -1,5 +1,4 @@
 import type { GuideMessage } from "../../engine/index.js";
-import { PROVIDERS } from "../../engine/workflow-schema.js";
 
 /** The one conversation with the Guide, held in the browser only: a reload ends it. */
 export interface Conversation {
@@ -87,36 +86,29 @@ export function reduceConversation(state: Conversation, event: ConversationEvent
   }
 }
 
-/** The Provider and model picked for the Guide; both empty until the Designer picks. */
-export interface ModelChoice {
-  provider: string;
-  name: string;
-}
-
-const NO_CHOICE: ModelChoice = { provider: "", name: "" };
 const CHOICE_KEY = "telemachus.guide.model";
 
-/** The choice this browser remembers. It is never written to a Workflow or the Workspace. */
-export function readChoice(storage: Pick<Storage, "getItem">): ModelChoice {
+/**
+ * The name of the Model Profile this browser picked for the Guide; empty until the Designer picks. It is never
+ * written to a Workflow or the Workspace.
+ */
+export function readChoice(storage: Pick<Storage, "getItem">): string {
   try {
-    const { provider, name } = JSON.parse(storage.getItem(CHOICE_KEY) ?? "null") ?? NO_CHOICE;
-    const supported = (PROVIDERS as readonly string[]).includes(provider);
-    return supported && typeof name === "string" ? { provider, name } : NO_CHOICE;
+    const held: unknown = JSON.parse(storage.getItem(CHOICE_KEY) ?? "null");
+    return typeof held === "string" ? held : "";
   } catch {
-    return NO_CHOICE;
+    return "";
   }
 }
 
-export function writeChoice(storage: Pick<Storage, "setItem">, choice: ModelChoice): void {
+export function writeChoice(storage: Pick<Storage, "setItem">, profile: string): void {
   try {
-    storage.setItem(CHOICE_KEY, JSON.stringify(choice));
+    storage.setItem(CHOICE_KEY, JSON.stringify(profile));
   } catch {
     // Storage is blocked or full: the choice lasts until the page is reloaded.
   }
 }
 
-/** Whether both a Provider and a model have been picked. */
-export const hasModel = (choice: ModelChoice) => choice.provider !== "" && choice.name.trim() !== "";
-
-export const canSend = (choice: ModelChoice, text: string, pending: boolean) =>
-  !pending && hasModel(choice) && text.trim() !== "";
+/** Whether `text` can be sent to the Guide, answering through the Model Profile `profile` (empty when none can). */
+export const canSend = (profile: string, text: string, pending: boolean) =>
+  !pending && profile !== "" && text.trim() !== "";

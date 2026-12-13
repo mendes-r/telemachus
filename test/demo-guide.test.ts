@@ -11,14 +11,16 @@ afterEach(async () => {
 });
 
 it("the demo's stand-in model tells the Designer it can't really answer, whatever is asked", async () => {
-  ws = createFixtureWorkspace();
+  ws = createFixtureWorkspace({
+    ".telemachus/model-profiles.yaml": "profiles:\n  - { name: any, provider: anthropic, model: anything }\n",
+  });
   engine = await openEngine({
     workspaceDir: ws.dir,
     env: { ANTHROPIC_API_KEY: "demo" },
     chatModelFactory: () => new DemoModel({}),
   });
   const { reply } = await engine.askGuide({
-    model: { provider: "anthropic", name: "anything" },
+    model: "any",
     // Words the stand-in's Step rules look for must not set them off.
     messages: [{ role: "designer", text: "How do I REVIEW the draft?" }],
   });

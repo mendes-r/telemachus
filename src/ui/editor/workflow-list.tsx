@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useWorkflowTemplates } from "../use-live-data.js";
 
 export interface WorkflowListEntry {
   id: string;
@@ -12,14 +13,20 @@ interface Props {
   /** The Workspace's Workflows haven't arrived yet. */
   loading?: boolean;
   onOpen: (id: string) => void;
-  onCreate: (name: string) => Promise<void>;
+  /** `template` is the id of the Workflow Template chosen under Start from, if any. */
+  onCreate: (name: string, template?: string) => Promise<void>;
+  /** Told which Workflow Template is chosen under Start from (undefined for Blank), so the editor can draw it. */
+  onPreview?: (template: string | undefined) => void;
   /** Bump to focus the name field, for example from the empty screen's New Workflow button. */
   focusNewName?: number;
 }
 
-/** The Workflows dock panel: every Workflow, then a name field to create a new one. */
-export function WorkflowList({ entries, openId, loading, onOpen, onCreate, focusNewName = 0 }: Props) {
+/** The Workflows dock panel: every Workflow, then a name field and a starting point to create a new one. */
+export function WorkflowList({ entries, openId, loading, onOpen, onCreate, onPreview, focusNewName = 0 }: Props) {
   const [name, setName] = useState("");
+  const [template, setTemplate] = useState<string | undefined>();
+  const templates = useWorkflowTemplates();
+  useEffect(() => onPreview?.(template), [template, onPreview]);
   const nameInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (focusNewName) nameInput.current?.focus();
@@ -45,13 +52,37 @@ export function WorkflowList({ entries, openId, loading, onOpen, onCreate, focus
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!name.trim()) return;
-          void onCreate(name).then(() => setName(""));
+          // Without a name, a Workflow Template's own name is used.
+          if (!name.trim() && !template) return;
+          void onCreate(name, template).then(() => {
+            setName("");
+            setTemplate(undefined);
+          });
         }}
       >
         <label>
           New Workflow name <input ref={nameInput} value={name} onChange={(e) => setName(e.target.value)} />
         </label>
+        <fieldset className="start-from">
+          <legend>Start from</legend>
+          <label className="start-from-choice">
+            <input
+              type="radio"
+              name="start-from"
+              checked={template === undefined}
+              onChange={() => setTemplate(undefined)}
+            />
+            <span className="start-from-name">Blank</span>
+            <small>One empty Step, to build the graph yourself.</small>
+          </label>
+          {templates.map((t) => (
+            <label key={t.id} className="start-from-choice">
+              <input type="radio" name="start-from" checked={template === t.id} onChange={() => setTemplate(t.id)} />
+              <span className="start-from-name">{t.name}</span>
+              <small>{t.description}</small>
+            </label>
+          ))}
+        </fieldset>
         <button type="submit" className="primary">
           Create
         </button>

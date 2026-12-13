@@ -10,8 +10,9 @@ import {
   createChatModel,
   createCopilotHost,
   createTracerProvider,
-  loadWorkspaceEnv,
+  defaultSettingsFile,
   openEngine,
+  openEnvironment,
 } from "./engine/index.js";
 import { parseCliArgs, USAGE, workspaceProblem } from "./cli-args.js";
 import { createApp } from "./server/app.js";
@@ -40,14 +41,16 @@ if (problem) {
   process.exit(1);
 }
 
-const env = loadWorkspaceEnv(workspaceDir);
+// One environment for every Provider: the shell, then this machine's Connections, then the Workspace's `.env`.
+const environment = openEnvironment({ workspaceDir, settingsFile: defaultSettingsFile() });
+const env = environment.values;
 const tracerProvider = createTracerProvider(env);
 const engine = await openEngine({
   tracerProvider,
   workspaceDir,
-  env,
+  environment,
   chatModelFactory: (spec) => createChatModel(spec, env),
-  hosts: { "claude-code": claudeCodeHost(), copilot: createCopilotHost() },
+  hosts: { "claude-code": claudeCodeHost({ env }), copilot: createCopilotHost({ env }) },
 });
 
 const app = createApp(engine);

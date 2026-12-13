@@ -8,6 +8,7 @@ import { RunTree } from "langsmith";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { openEngine, type Engine } from "../../src/engine/index.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
+import { GUIDE_PROFILES } from "../support/guide-profiles.js";
 import { StreamingChatModel } from "../support/streaming-chat-model.js";
 
 let ws: FixtureWorkspace;
@@ -37,7 +38,7 @@ beforeAll(async () => {
   vi.stubEnv("LANGCHAIN_TRACING_V2", "true");
   // So that the bodies can be read.
   vi.stubEnv("LANGSMITH_DISABLE_RUN_COMPRESSION", "true");
-  ws = createFixtureWorkspace();
+  ws = createFixtureWorkspace(GUIDE_PROFILES);
   engine = await openEngine({
     workspaceDir: ws.dir,
     env: { ANTHROPIC_API_KEY: "k" },
@@ -54,7 +55,7 @@ afterAll(async () => {
 
 it("sends nothing of a conversation with the Guide to LangSmith, though other model calls are traced", async () => {
   await engine.askGuide({
-    model: { provider: "anthropic", name: "m" },
+    model: "anthropic",
     messages: [{ role: "designer", text: "GUIDE-QUESTION" }],
   });
   await flush();

@@ -1,6 +1,7 @@
 import type { WorkflowProblem } from "../../engine/validation.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
 import type { WorkflowEntry } from "../../engine/workflows.js";
+import { renameModelProfile } from "./form-state.js";
 
 /**
  * The editing session of one Workflow in Builder mode: the draft the Designer is changing, and what the file held when
@@ -51,6 +52,8 @@ export type DocumentEvent =
   /** A save went through: `entry` is the file as saved, `draft` is what was sent. */
   | { type: "saved"; entry: WorkflowEntry; draft: Workflow }
   | { type: "refused"; message: string }
+  /** A Model Profile is being renamed, which also rewrites the files of the Workflows that name it. */
+  | { type: "profileRenamed"; from: string; to: string }
   /** The Workflow list changed on disk, hand edits included. */
   | { type: "listed"; entries: WorkflowEntry[] }
   | { type: "deleted" };
@@ -89,9 +92,20 @@ export function reduceDocument(state: DocumentState, event: DocumentEvent): Docu
       };
     case "refused":
       return { ...state, failure: event.message };
+    case "profileRenamed": {
+      const renamed = (wf: Workflow) => renameModelProfile(wf, event.from, event.to);
+      // The file is rewritten the same way, so that is not a change made elsewhere. A baseline that holds the
+      // problems of a file that is no Workflow is left as it is.
+      const file: unknown = state.baseline ? JSON.parse(state.baseline) : null;
+      const baseline = file && !Array.isArray(file) ? JSON.stringify(renamed(file as Workflow)) : state.baseline;
+      const draft = state.draft && renamed(state.draft);
+      return { ...state, baseline, draft, edits: draft === state.draft ? state.edits : state.edits + 1 };
+    }
     case "listed": {
       const entry = event.entries.find((w) => w.id === state.id);
-      if (!entry || fingerprint(entry) === state.baseline) return state;
+      if (!entry) return state;
+      // The file holds what the draft was loaded from: a change seen before this one has been undone.
+      if (fingerprint(entry) === state.baseline) return state.fileChanged ? { ...state, fileChanged: false } : state;
       return state.dirty ? { ...state, fileChanged: true } : load(state, entry);
     }
     case "deleted":

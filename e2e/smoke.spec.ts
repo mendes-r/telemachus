@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /** The e2e server writes its fixture Workspace's path here on start. */
 const workspaceDir = () => readFileSync(join(tmpdir(), "telemachus-e2e-workspace.txt"), "utf8");
@@ -17,6 +17,32 @@ async function startRun(page: Page, name: string) {
   await page.getByRole("button", { name: "Workflows", exact: true }).click();
   await page.getByRole("region", { name: "Workflows panel" }).getByRole("button", { name }).click();
   await page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Start Run" }).click();
+}
+
+/** The server's refusal of a start or resume whose Model Profiles can't be used on this machine. */
+const unusableModelProfiles = {
+  status: 400,
+  json: {
+    code: "model-profile-unusable",
+    error: 'Model Profile "fast": Set ANTHROPIC_API_KEY; Model Profile "deep": Set OPENAI_API_KEY',
+    problems: ['Model Profile "fast": Set ANTHROPIC_API_KEY', 'Model Profile "deep": Set OPENAI_API_KEY'],
+  },
+};
+
+/** Presses "Open settings" inside `within`, sees the settings view open, and closes it again. */
+async function openSettings(page: Page, within: Locator) {
+  await within.getByRole("button", { name: "Open settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await expect(settings.getByRole("region", { name: "Model Profiles" })).toBeVisible();
+  await settings.getByRole("button", { name: "Close settings" }).click();
+  await expect(settings).toHaveCount(0);
+}
+
+/** The refusal lists each Model Profile on its own, and leads to the settings view. */
+async function expectRefusal(page: Page) {
+  const refusal = page.getByRole("alert").filter({ hasText: "can't be used" });
+  await expect(refusal.getByRole("listitem")).toHaveText(unusableModelProfiles.json.problems);
+  await openSettings(page, refusal);
 }
 
 test("the app starts with the Workflows band open, a blank canvas, and Run mode off until a Workflow is open", async ({
@@ -294,6 +320,10 @@ test("a Run paused because a Step ran out of attempts has nothing to approve, an
   await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
   await expect(actions.getByRole("button", { name: "Resume" })).toBeVisible();
 
+  await page.route("**/api/runs/*/resume", (route) => route.fulfill(unusableModelProfiles));
+  await actions.getByRole("button", { name: "Resume" }).click();
+  await expectRefusal(page);
+
   await actions.getByRole("button", { name: "Cancel Run" }).click();
   await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("cancelled");
   await expect(page.getByText(/Paused at a:/)).toHaveCount(0);
@@ -362,7 +392,7 @@ test("dragging from the Inventory adds a Step, which is still there after a mode
   await expect(page.getByTestId("step-step-2")).toBeVisible();
 });
 
-test("a Context Bound is drawn as a named dashed box around its Steps and follows them when they move", async ({
+test("a Context Bound is drawn as a named outline that hugs its Steps and follows them when they move", async ({
   page,
 }) => {
   await page.goto("/");
@@ -370,7 +400,7 @@ test("a Context Bound is drawn as a named dashed box around its Steps and follow
   const bound = page.getByTestId("context-bound-shared");
   await expect(bound).toBeVisible();
   await expect(bound).toContainText("Shared plan");
-  await expect(bound).toHaveCSS("border-top-style", "dashed");
+  await expect(page.getByTestId("context-bound-hull-shared")).toBeVisible();
   const before = (await bound.boundingBox())!;
   const step = page.getByTestId("step-build");
   const at = (await step.boundingBox())!;
@@ -382,7 +412,7 @@ test("a Context Bound is drawn as a named dashed box around its Steps and follow
   expect(after.height).toBeGreaterThan(before.height + 100);
 });
 
-test("Steps are selected together and share a context in a dashed box that follows them", async ({ page }) => {
+test("Steps are selected together and share a context in an outline that follows them", async ({ page }) => {
   await page.goto("/");
   await openWorkflow(page, "Sharing");
   const details = page.getByRole("region", { name: "Details panel" });
@@ -402,7 +432,7 @@ test("Steps are selected together and share a context in a dashed box that follo
   await share.click();
   const bound = page.getByTestId("context-bound-bound-1");
   await expect(bound).toBeVisible();
-  await expect(bound).toHaveCSS("border-top-style", "dashed");
+  await expect(page.getByTestId("context-bound-hull-bound-1")).toBeVisible();
   // The Step panel names the bound.
   await page.getByLabel("Workflow canvas").click({ position: { x: 5, y: 5 } });
   await page.getByTestId("step-two").click();
@@ -417,8 +447,10 @@ test("Steps are selected together and share a context in a dashed box that follo
   expect((await bound.boundingBox())!.height).toBeGreaterThan(before.height + 100);
 
   // Selecting the box, naming it and deleting it leaves the Steps alone.
-  await bound.click({ position: { x: 4, y: 4 } });
-  await expect(bound).toHaveCSS("border-top-style", "solid");
+  const hull = page.getByTestId("context-bound-hull-bound-1");
+  // Near the top left corner of the outline, in the padding above its first Step.
+  await hull.click({ position: { x: 24, y: 6 } });
+  await expect(bound).toHaveClass(/selected/);
   // A Step joined to the bound is added to it from the bound's settings, and from its own.
   await details.getByLabel("Add Step").selectOption("three");
   await expect(details).toContainText("Steps: one, two, three");
@@ -426,7 +458,7 @@ test("Steps are selected together and share a context in a dashed box that follo
   await details.getByRole("button", { name: "Remove from Context Bound" }).click();
   await details.getByRole("button", { name: /^Add to Context Bound/ }).click();
   await expect(details).toContainText("In Context Bound");
-  await bound.click({ position: { x: 4, y: 4 } });
+  await hull.click({ position: { x: 24, y: 6 } });
   await details.getByLabel("Bound name").fill("Plan");
   await expect(bound).toContainText("Plan");
   await details.getByRole("button", { name: "Delete Context Bound" }).click();
@@ -447,7 +479,7 @@ test("a Run draws the Context Bound's box on its graph, and the Run panel says w
   const bound = runView.getByTestId("context-bound-shared");
   await expect(bound).toBeVisible();
   await expect(bound).toContainText("Shared plan");
-  await expect(bound).toHaveCSS("border-top-style", "dashed");
+  await expect(runView.getByTestId("context-bound-hull-shared")).toBeVisible();
 
   const feed = page.getByRole("complementary", { name: "Run panel" });
   await feed.getByRole("button", { name: "build" }).click();
@@ -581,83 +613,6 @@ test("a Run paused by a subscription limit can be resumed", async ({ page }) => 
   await expect(page.getByText(/Paused at only/)).toHaveCount(0);
 });
 
-test("a subscription Provider's model is picked from its list or typed, and a signed-out one says how to sign in", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await page.getByLabel("New Workflow name").fill("Subscribed");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  await page.getByTestId("step-step-1").click();
-
-  await page.getByLabel("Model provider").selectOption("claude-code");
-  await page.getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: "Fake Sonnet" });
-  await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("fake-sonnet");
-  await expect(page.getByLabel("Model name")).toHaveCount(0);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
-  const file = () => readFileSync(join(workspaceDir(), ".telemachus/workflows/subscribed.yaml"), "utf8");
-  expect(file()).toContain("name: fake-sonnet");
-
-  await page.getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: "Other…" });
-  await page.getByLabel("Model name").fill("newer-model");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect.poll(file).toContain("name: newer-model");
-
-  // Each Provider is labelled with its kind. A signed-out one is listed, greyed out with its reason, and can't be chosen.
-  const picker = page.getByLabel(/^Model provider/);
-  await expect(picker.locator("option", { hasText: "claude-code · subscription (SDK)" })).toBeEnabled();
-  await expect(picker.locator("option", { hasText: "openai · API (unavailable: Set OPENAI_API_KEY" })).toBeDisabled();
-  const copilot = picker.locator("option", { hasText: "copilot · subscription (SDK)" });
-  await expect(copilot).toBeDisabled();
-  await expect(copilot).toContainText("gh auth login");
-  await page.getByRole("button", { name: "Refresh Model list" }).click();
-  await expect(picker.locator("option")).toHaveCount(6);
-});
-
-test("an API Provider's models are picked from its list, switching Provider keeps the name valid, and a failed list falls back to typing", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await page.getByLabel("New Workflow name").fill("Listed");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  await page.getByTestId("step-step-1").click();
-
-  // Anthropic lists its models; the saved name is not among them, so free text shows until one is picked.
-  await expect(page.getByLabel("Model provider")).toHaveValue("anthropic");
-  const warning = page.getByRole("status").filter({ hasText: "is not offered by anthropic" });
-  await expect(warning).toBeVisible();
-  await page.getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: "Fake Haiku" });
-  await expect(warning).toHaveCount(0);
-  await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("fake-haiku");
-  await expect(page.getByLabel("Model name")).toHaveCount(0);
-
-  // Switching to claude-code replaces the name with that Provider's first model.
-  await page.getByLabel("Model provider").selectOption("claude-code");
-  await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("fake-opus");
-
-  // Azure has no list, so the name is free text; switching there clears another Provider's name.
-  await page.getByLabel("Model provider").selectOption("azure-openai");
-  await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveCount(0);
-  await expect(page.getByLabel("Model name")).toHaveValue("");
-
-  // Ollama's list can't be fetched: free text and a status line, and the editor still works.
-  await page.getByLabel("Model provider").selectOption("ollama");
-  await expect(
-    page.getByRole("status").filter({ hasText: "The ollama model list could not be fetched" }),
-  ).toBeVisible();
-  await page.getByLabel("Model name").fill("llama3");
-  await expect(page.getByText("is not offered by ollama")).toHaveCount(0);
-
-  // A name the live list lacks warns, and never blocks saving.
-  await page.getByLabel("Model provider").selectOption("claude-code");
-  await page.getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: "Other…" });
-  await page.getByLabel("Model name").fill("retired-model");
-  await expect(page.getByText("retired-model is not offered by claude-code.")).toBeVisible();
-
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
-});
-
 test("the Operator answers a Step's question from the Run view and the Run finishes", async ({ page }) => {
   await page.goto("/");
   await openWorkflow(page, "Approved");
@@ -744,6 +699,8 @@ test("the Run panel follows a Run, collapses finished Steps, hides until needed,
   await first.click();
   await expect(panel.getByText("The outline.")).toBeVisible();
   await expect(panel.getByRole("img", { name: "Skill" })).toBeVisible();
+  // The open Step says which Model Profile it used.
+  await expect(panel.getByRole("listitem").filter({ hasText: "The outline." })).toContainText("Claude Code · m");
   await expect(panel.getByText("house-style")).toBeVisible();
 
   await panel.getByRole("button", { name: "Hide Run panel" }).click();
@@ -802,6 +759,7 @@ test("the start button stays visible on hover, and the Performance band shows on
   await expect(steps).toContainText("outline");
   await expect(steps).toContainText("write");
   await expect(band).not.toContainText("Approved");
+  await expect(steps.getByRole("listitem").filter({ hasText: "outline" })).toContainText("Claude Code · m");
 
   // Nothing went wrong, so there is no Problems section. What each Step ran is under the Step's own figures.
   await expect(band.getByRole("region", { name: "Problems" })).toHaveCount(0);
@@ -868,9 +826,7 @@ test("a finished Run can be deleted from history, after confirming", async ({ pa
   await expect(remove).toHaveCount(before - 1);
 });
 
-test("a Transition glides to its new route instead of jumping, and a Step's handles are told apart", async ({
-  page,
-}) => {
+test("a Transition is a curve that follows its Step, and a Step's handles are told apart", async ({ page }) => {
   await page.goto("/");
   await openWorkflow(page, "Sharing");
   const step = page.getByTestId("step-three");
@@ -879,30 +835,113 @@ test("a Transition glides to its new route instead of jumping, and a Step's hand
   await expect(step.getByLabel("Input", { exact: true })).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(step.getByLabel("Output", { exact: true })).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 
+  const edges = page.locator(".react-flow__edge-path");
+  const before = await edges.last().getAttribute("d");
   const at = (await step.boundingBox())!;
   await page.mouse.move(at.x + 40, at.y + 10);
   await page.mouse.down();
-  // Sample the line's path on every frame, starting as the Step makes one big move.
-  const sampled = page.evaluate(
-    () =>
-      new Promise<string[]>((resolve) => {
-        const seen: string[] = [];
-        const start = performance.now();
-        const frame = () => {
-          const d = document.querySelector(".react-flow__edge-path")?.getAttribute("d");
-          const all = [...document.querySelectorAll(".react-flow__edge-path")]
-            .map((e) => e.getAttribute("d"))
-            .join("|");
-          if (d && seen.at(-1) !== all) seen.push(all);
-          if (performance.now() - start < 700) requestAnimationFrame(frame);
-          else resolve(seen);
-        };
-        requestAnimationFrame(frame);
-      }),
-  );
-  await page.mouse.move(at.x + 40, at.y + 400, { steps: 1 });
+  await page.mouse.move(at.x + 40, at.y + 200, { steps: 10 });
   await page.mouse.up();
-  const paths = await sampled;
-  // One jump would show at most the path before and the path after.
-  expect(paths.length).toBeGreaterThan(4);
+  // Moved down off the row, the line into it is one smooth curve, drawn differently from before.
+  await expect.poll(async () => edges.last().getAttribute("d")).toMatch(/^M [\d. -]+ C /);
+  expect(await edges.last().getAttribute("d")).not.toBe(before);
+});
+
+test("Steps are whole grid cells high and snap to the grid when moved", async ({ page }) => {
+  await page.goto("/");
+  await openWorkflow(page, "Sharing");
+  const nodes = page.locator(".react-flow__node-step");
+  await expect(nodes.first()).toBeVisible();
+  const heights = await page
+    .locator(".step-node")
+    .evaluateAll((els) => els.map((e) => (e as HTMLElement).offsetHeight));
+  for (const h of heights) expect(h % 20).toBe(0);
+
+  const step = page.getByTestId("step-three");
+  const at = (await step.boundingBox())!;
+  await page.mouse.move(at.x + 40, at.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 47, at.y + 137, { steps: 10 });
+  await page.mouse.up();
+  // The node's position is in canvas units, whatever the zoom.
+  const moved = await page
+    .locator(".react-flow__node-step", { has: step })
+    .evaluate((e) => new DOMMatrix(getComputedStyle(e).transform));
+  expect(moved.e % 20).toBe(0);
+  expect(moved.f % 20).toBe(0);
+});
+
+test("Steps fold to their title and model, all the same height, and stay folded", async ({ page }) => {
+  await page.goto("/");
+  await openWorkflow(page, "Sharing");
+  const one = page.getByTestId("step-one");
+  await expect(one.getByRole("group", { name: "Skills" })).toBeVisible();
+  await one.getByRole("button", { name: "Hide skills and tools of Step one" }).click();
+  await expect(one.getByRole("group", { name: "Skills" })).toHaveCount(0);
+  await expect(one.getByRole("group", { name: "Tools" })).toHaveCount(0);
+  await expect(one.getByRole("group", { name: "Model" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Hide skills and tools of every Step" }).click();
+  const heights = await page
+    .locator(".step-node")
+    .evaluateAll((els) => els.map((e) => (e as HTMLElement).offsetHeight));
+  expect(new Set(heights)).toEqual(new Set([80]));
+
+  // Folded Steps stay folded when the page is opened again.
+  await page.reload();
+  await openWorkflow(page, "Sharing");
+  await expect(page.getByTestId("step-one").getByRole("group", { name: "Skills" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Show skills and tools of every Step" }).click();
+  await expect(page.getByTestId("step-one").getByRole("group", { name: "Skills" })).toBeVisible();
+});
+
+test("a Run refused for an unusable Model Profile lists each one and links to the settings", async ({ page }) => {
+  await page.goto("/");
+  await openWorkflow(page, "Approved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.route("**/api/runs", (route) =>
+    route.request().method() === "POST" ? route.fulfill(unusableModelProfiles) : route.fallback(),
+  );
+  await startRun(page, "Approved");
+  await expectRefusal(page);
+});
+
+test("a Workflow whose Model Profile can't be used here says why and links to the settings", async ({ page }) => {
+  writeFileSync(
+    join(workspaceDir(), ".telemachus/workflows/signed-out.yaml"),
+    "name: Signed out\nsteps:\n  - { id: only, instruction: Work., model: { provider: copilot, name: m } }\n",
+  );
+  await page.goto("/");
+  await openWorkflow(page, "Approved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Workflows", exact: true }).click();
+  await page
+    .getByRole("region", { name: "Workflows panel" })
+    .getByRole("button", { name: /^Signed out/ })
+    .click();
+
+  const popup = page.getByRole("complementary", { name: "Workflow problems" });
+  await popup.getByRole("button", { name: /^1 problem:/ }).click();
+  await expect(popup).toContainText(/Model Profile "Copilot · m", which can't be used: Copilot is not signed in/);
+  await openSettings(page, popup);
+});
+
+test("Start from lists Blank first, and a Workflow made from the Review loop opens with its Steps on the canvas", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const startFrom = page.getByRole("group", { name: "Start from" });
+  await expect(startFrom.getByRole("radio")).toHaveCount(4);
+  await expect(startFrom.getByRole("radio").first()).toBeChecked();
+  await expect(startFrom.getByRole("radio", { name: /^Blank/ })).toBeChecked();
+
+  await expect(page.locator(".template-ghost")).toHaveCount(0);
+  await startFrom.getByRole("radio", { name: /^Review loop/ }).check();
+  await expect(page.locator(".template-ghost")).toContainText("review");
+  await page.getByLabel("New Workflow name").fill("Copy edits");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+
+  for (const step of ["draft", "review", "finish"]) await expect(page.getByTestId(`step-${step}`)).toBeVisible();
+  const file = readFileSync(join(workspaceDir(), ".telemachus/workflows/copy-edits.yaml"), "utf8");
+  expect(file).toContain("verdict");
 });

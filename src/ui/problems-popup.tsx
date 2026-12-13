@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { problemText } from "../engine/validation.js";
 import { WarningSign } from "./warning-sign.js";
 
@@ -18,6 +19,7 @@ export function ProblemsPopup({
   heading,
   onSelectStep,
   defaultOpen,
+  action,
 }: {
   problems: PopupProblem[];
   /** What the problems mean here, for example that the Workflow can't run yet. */
@@ -25,6 +27,8 @@ export function ProblemsPopup({
   onSelectStep?: (step: string) => void;
   /** Open from the start, where there is nothing else to look at. */
   defaultOpen?: boolean;
+  /** Shown under the list: somewhere to go to fix them. */
+  action?: ReactNode;
 }) {
   if (problems.length === 0) return null;
   const label = `${problems.length} ${problems.length === 1 ? "problem" : "problems"}: ${heading}`;
@@ -51,6 +55,7 @@ export function ProblemsPopup({
           </li>
         ))}
       </ul>
+      {action}
     </WarningSign>
   );
 }

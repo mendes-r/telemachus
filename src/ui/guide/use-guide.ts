@@ -1,6 +1,9 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import type { GuideMessage } from "../../engine/index.js";
+import { sameName } from "../../engine/model-profile.js";
 import { api, errorMessage } from "../api.js";
+import { guideProfile } from "../model-profile-options.js";
+import { useModelProfiles } from "../use-live-data.js";
 import {
   canSend,
   newConversation,
@@ -8,7 +11,6 @@ import {
   reduceConversation,
   withoutAnswer,
   writeChoice,
-  type ModelChoice,
 } from "./conversation.js";
 import { openWorkflow, type EditorDocument } from "./open-workflow.js";
 
@@ -19,7 +21,7 @@ const browser = {
 };
 
 /**
- * The conversation with the Guide and the model it runs on. Held by the app, not the panel, so hiding the panel or
+ * The conversation with the Guide and the Model Profile it answers through. Held by the app, not the panel, so hiding the panel or
  * visiting Run mode keeps it; `doc` is what is open in the editor, sent as it is then with each question.
  */
 export function useGuide(doc: EditorDocument) {
@@ -28,7 +30,12 @@ export function useGuide(doc: EditorDocument) {
   // something, or rendering would never end.
   const open = { type: "workflow", workflowId: doc.id } as const;
   if (reduceConversation(conversation, open) !== conversation) dispatch(open);
-  const [choice, setChoice] = useState(() => readChoice(browser));
+  const [picked, setPicked] = useState(() => readChoice(browser));
+  const choice = guideProfile(useModelProfiles(), picked);
+  const choose = (next: string) => {
+    setPicked(next);
+    writeChoice(browser, next);
+  };
   /** What is being typed, kept while the panel is hidden. */
   const [text, setText] = useState("");
 
@@ -56,9 +63,9 @@ export function useGuide(doc: EditorDocument) {
   return {
     ...conversation,
     choice,
-    choose(next: ModelChoice) {
-      setChoice(next);
-      writeChoice(browser, next);
+    choose,
+    renameModelProfile(from: string, to: string) {
+      if (sameName(picked, from)) choose(to);
     },
     text,
     setText,

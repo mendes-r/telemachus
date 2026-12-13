@@ -9,7 +9,12 @@ First release.
 - Enforced Workflows: Steps joined by Transitions, run by Telemachus as a fixed state machine, with Output-schema and Operator-approval Guards, branches and loops.
 - Builder mode to design Workflows, with the Guide; Run mode to start, follow, approve and review Runs on their own branch and worktree.
 - API Providers (`anthropic`, `openai`, `azure-openai`, `ollama`) and Subscription Providers (`claude-code`, `copilot`).
-- Context Bounds, so connected Steps can share one model context.
+- Model Profiles: names the Workspace gives to a Provider's model, which Steps and the Guide pick. They, and this machine's Connections, are edited in the settings view.
+- Connections: per-machine, non-secret Provider values (such as `GH_HOST`) in `~/.telemachus/settings.json`. Every Provider reads the shell, then Connections, then the Workspace `.env`.
+- Context Bounds, so connected Steps can share one model context. A bound is drawn as one rounded outline around its Steps, and Steps outside it are kept out of it.
+- Transitions are drawn as smooth curves, in rounded bends when a Step is in the way; they keep to their own lanes and hop where they cross.
+- A Step can be folded to its title and model, one by one or all at once; folded Steps are all the same height.
+- Steps never overlap, snap to the canvas grid, and are a whole number of grid cells high, so they can be lined up.
 - Measurements per Workflow Version: cost, Turns, Visits and retries.
 - `telemachus [workspace]`, with `--help` and `--version`. It refuses to start on a folder that is not a git repository with a commit.
 - The local server only answers its own page: it refuses other hostnames and changes sent by other sites.

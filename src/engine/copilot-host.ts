@@ -41,7 +41,7 @@ export interface CopilotHostOptions {
   ghToken?: (env: Env) => Promise<string | undefined>;
   /** Where the runtime keeps its state, apart from the user's own `~/.copilot` and its settings. */
   baseDirectory?: string;
-  /** The user's own environment. */
+  /** The merged environment, read again each time the runtime starts. */
   env?: Env;
   /** How long the sign-in check may take. */
   signInTimeoutMs?: number;
@@ -50,7 +50,7 @@ export interface CopilotHostOptions {
 const SIGNED_OUT = "Copilot is not signed in. Run `gh auth login`, or sign in to Copilot with `copilot login`.";
 
 /**
- * Keys of the user's environment that would sign in as someone else, point the runtime elsewhere or change the model.
+ * Keys of the environment that would sign in as someone else, point the runtime elsewhere or change the model.
  * `COPILOT_GITHUB_TOKEN` is handed over as the login instead, and `GH_HOST` still says where the user signs in.
  */
 const OVERRIDES =
@@ -88,6 +88,10 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
   const env = options.env ?? process.env;
   const signInTimeoutMs = options.signInTimeoutMs ?? SIGN_IN_TIMEOUT_MS;
   let starting: Promise<CopilotClientLike> | undefined;
+  /** The `GH_HOST` the runtime was started with. */
+  let startedHost: string | undefined;
+  /** Sessions that are open, which a restart would cut off. */
+  let sessions = 0;
 
   const start = async () => {
     const clean = runtimeEnv(env);
@@ -105,16 +109,25 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
     await client.start();
     return client;
   };
-  /** One runtime for the life of the engine, started on first use. */
-  const client = () =>
-    (starting ??= start().catch((e) => {
-      starting = undefined;
-      throw e;
-    }));
   const stop = async () => {
     const running = starting;
     starting = undefined;
     await (await running?.catch(() => undefined))?.stop();
+  };
+  /**
+   * One runtime, started on first use. A saved Connection can change where the user signs in, and the runtime only
+   * reads that as it starts: so it is started again, once no session is open on it.
+   */
+  const client = () => {
+    if (starting && env.GH_HOST !== startedHost && sessions === 0) void stop().catch(() => {});
+    if (!starting) {
+      startedHost = env.GH_HOST;
+      starting = start().catch((e) => {
+        starting = undefined;
+        throw e;
+      });
+    }
+    return starting;
   };
 
   /** Why the login can't be used, if it can't. */
@@ -157,7 +170,20 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
     async startSession(request) {
       if (request.model === "auto")
         throw new Error('Copilot model "auto" would let Copilot choose the model: name one instead');
-      const runtime = await client();
+      const pending = client();
+      sessions++;
+      let counted = true;
+      /** Counts the session out, once. */
+      const ended = () => {
+        if (counted) sessions--;
+        counted = false;
+      };
+      const orEnded = <T>(work: Promise<T>) =>
+        work.catch((e: unknown) => {
+          ended();
+          throw e;
+        });
+      const runtime = await orEnded(pending);
       /** The reply each tool call was asked for in. */
       const replyOf = new Map<string, string>();
       const transcript = transcriptRecorder();
@@ -166,14 +192,15 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
       let session: CopilotSessionLike | undefined;
       const stopLoop = () => void session?.abort().catch(() => {});
       const config = sessionConfig(request, replyOf, stopLoop, transcript);
-      session = request.resume
-        ? await runtime.resumeSession(request.resume, config)
-        : await runtime.createSession(config);
+      session = await orEnded(
+        request.resume ? runtime.resumeSession(request.resume, config) : runtime.createSession(config),
+      );
       const open = session;
       const close = async () => {
         try {
           await open.disconnect();
         } finally {
+          ended();
           // Deleted whatever happens, unless a Context Bound keeps it for its next Step: the runtime keeps a
           // session's messages until then.
           if (!request.keep) await runtime.deleteSession(open.sessionId).catch(() => {});

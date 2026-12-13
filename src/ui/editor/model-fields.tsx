@@ -1,11 +1,16 @@
 import { useState } from "react";
 import type { Provider } from "../../engine/workflow-schema.js";
-import type { ModelChoice } from "../guide/conversation.js";
 import { useProviders } from "./providers.js";
 import { modelOnProviderSwitch, modelWarning, providerOptions } from "./pickers.js";
 
 /** The value of the model select that opens free text, for a model the list doesn't have. */
 const OTHER = "\u0000other";
+
+/** A Provider and a model of it, as a Model Profile's form holds them; both empty until picked. */
+export interface ModelChoice {
+  provider: string;
+  name: string;
+}
 
 /**
  * A model's Provider and name. A Provider that reports its models gets a select as the main control, with "Other…"

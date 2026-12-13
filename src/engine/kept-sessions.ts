@@ -25,7 +25,7 @@ export class KeptSessions {
     const kept = this.kept.get(bound);
     if (!kept) return undefined;
     this.kept.delete(bound);
-    if (!modelChanged({ provider: kept.provider, name: kept.model }, { provider, name: model })) return kept.handle;
+    if (!modelChanged(kept, { provider, model })) return kept.handle;
     await kept.host.discard?.(kept.handle).catch(() => {});
     return undefined;
   }
