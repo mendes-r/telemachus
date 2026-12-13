@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { GraphPreview } from "./graph-preview.js";
 import { useWorkflowTemplates } from "../use-live-data.js";
 
 export interface WorkflowListEntry {
@@ -16,15 +15,18 @@ interface Props {
   onOpen: (id: string) => void;
   /** `template` is the id of the Workflow Template chosen under Start from, if any. */
   onCreate: (name: string, template?: string) => Promise<void>;
+  /** Told which Workflow Template is chosen under Start from (undefined for Blank), so the editor can draw it. */
+  onPreview?: (template: string | undefined) => void;
   /** Bump to focus the name field, for example from the empty screen's New Workflow button. */
   focusNewName?: number;
 }
 
 /** The Workflows dock panel: every Workflow, then a name field and a starting point to create a new one. */
-export function WorkflowList({ entries, openId, loading, onOpen, onCreate, focusNewName = 0 }: Props) {
+export function WorkflowList({ entries, openId, loading, onOpen, onCreate, onPreview, focusNewName = 0 }: Props) {
   const [name, setName] = useState("");
   const [template, setTemplate] = useState<string | undefined>();
   const templates = useWorkflowTemplates();
+  useEffect(() => onPreview?.(template), [template, onPreview]);
   const nameInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (focusNewName) nameInput.current?.focus();
@@ -78,7 +80,6 @@ export function WorkflowList({ entries, openId, loading, onOpen, onCreate, focus
               <input type="radio" name="start-from" checked={template === t.id} onChange={() => setTemplate(t.id)} />
               <span className="start-from-name">{t.name}</span>
               <small>{t.description}</small>
-              <GraphPreview workflow={t.workflow} />
             </label>
           ))}
         </fieldset>

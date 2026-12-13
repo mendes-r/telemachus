@@ -1,0 +1,56 @@
+name: Review Loop
+inputs:
+  - name: brief
+    type: string
+    description: What the draft should be.
+layout:
+  draft:
+    x: 0
+    y: 0
+  review:
+    x: 280
+    y: 0
+  finish:
+    x: 560
+    y: 0
+steps:
+  - id: draft
+    instruction: Write the draft the brief asks for. If you were given feedback from
+      a review, change the draft to address every point in it.
+    model: Sonnet
+  - id: review
+    instruction: Review the draft against the brief. Set verdict to pass only when
+      the draft answers the whole brief, has no factual or logical errors, and
+      needs no further change. Otherwise set verdict to revise and write
+      feedback that lists each change needed.
+    model: Sonnet
+    output:
+      fields:
+        - name: verdict
+          description: pass if the draft needs no further change.
+          options:
+            - pass
+            - revise
+          type: choice
+        - name: feedback
+          description: The changes the draft still needs.
+          type: text
+          required: false
+    decidedBy: verdict
+  - id: finish
+    instruction: Present the approved draft as the final result, unchanged except
+      for tidying its formatting.
+    model: Sonnet
+transitions:
+  - from: draft
+    to: review
+  - from: review
+    to: draft
+    when:
+      - revise
+  - from: review
+    to: finish
+    when:
+      - pass
+    guard:
+      type: operator-approval

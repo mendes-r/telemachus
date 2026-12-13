@@ -935,7 +935,9 @@ test("Start from lists Blank first, and a Workflow made from the Review loop ope
   await expect(startFrom.getByRole("radio").first()).toBeChecked();
   await expect(startFrom.getByRole("radio", { name: /^Blank/ })).toBeChecked();
 
+  await expect(page.locator(".template-ghost")).toHaveCount(0);
   await startFrom.getByRole("radio", { name: /^Review loop/ }).check();
+  await expect(page.locator(".template-ghost")).toContainText("review");
   await page.getByLabel("New Workflow name").fill("Copy edits");
   await page.getByRole("button", { name: "Create", exact: true }).click();
 
