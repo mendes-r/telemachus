@@ -203,12 +203,12 @@ export function WorkflowEditor({
                     setBand(null);
                   })
                 }
-                onCreate={(name) =>
+                onCreate={(name, template) =>
                   new Promise<void>((resolve) =>
                     guarded(() => {
                       if (skillDoc.path) skillDoc.close();
-                      void doc.create(name).then(() => {
-                        setBand(null);
+                      void doc.create(name, template).then(() => {
+                        setBand((open) => (open === "workflows" ? null : open));
                         resolve();
                       });
                     }),

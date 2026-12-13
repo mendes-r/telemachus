@@ -2329,3 +2329,45 @@ button.primary:disabled:hover {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+.workflow-list .start-from {
+  border: 0;
+  margin: 0 0 0.6rem;
+  padding: 0;
+  min-width: 0;
+}
+.workflow-list .start-from legend {
+  padding: 0;
+  margin-bottom: 0.3rem;
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.workflow-list .start-from-choice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 0.5rem;
+  align-items: start;
+  padding: 0.35rem 0.4rem;
+  border-radius: var(--radius-panel);
+  font-weight: 400;
+}
+.workflow-list .start-from-choice > :not(input) {
+  grid-column: 2;
+}
+.workflow-list .start-from-choice > input {
+  grid-row: 1;
+  width: auto;
+  margin-top: 0.2rem;
+}
+.workflow-list .start-from-name {
+  font-weight: 600;
+  color: var(--text);
+}
+.workflow-list .start-from-choice small {
+  color: var(--text-secondary);
+}
+.workflow-list .template-preview {
+  margin-top: 0.3rem;
+  color: var(--text-secondary);
+}

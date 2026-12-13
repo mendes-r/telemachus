@@ -5,6 +5,7 @@ import type {
   Performance,
   RunRecord,
   WorkflowEntry,
+  WorkflowTemplate,
 } from "../engine/index.js";
 import { pendingApprovals } from "../engine/run-state.js";
 import type { Api } from "./api.js";
@@ -125,7 +126,13 @@ export function createLiveData(api: Api) {
     connect: (_push, reload) => workflows.subscribe(reload),
   });
 
-  return { workflows, inventory, runs, approvals, performance, modelProfiles };
+  // Shipped with Telemachus, so they never change while it runs: fetched once.
+  const workflowTemplates = createStore<WorkflowTemplate[]>({
+    load: () => api.workflowTemplates.list(),
+    connect: () => () => {},
+  });
+
+  return { workflows, inventory, runs, approvals, performance, modelProfiles, workflowTemplates };
 }
 
 export type LiveData = ReturnType<typeof createLiveData>;

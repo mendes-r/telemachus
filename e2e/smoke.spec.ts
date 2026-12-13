@@ -925,3 +925,21 @@ test("a Workflow whose Model Profile can't be used here says why and links to th
   await expect(popup).toContainText(/Model Profile "Copilot · m", which can't be used: Copilot is not signed in/);
   await openSettings(page, popup);
 });
+
+test("Start from lists Blank first, and a Workflow made from the Review loop opens with its Steps on the canvas", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const startFrom = page.getByRole("group", { name: "Start from" });
+  await expect(startFrom.getByRole("radio")).toHaveCount(4);
+  await expect(startFrom.getByRole("radio").first()).toBeChecked();
+  await expect(startFrom.getByRole("radio", { name: /^Blank/ })).toBeChecked();
+
+  await startFrom.getByRole("radio", { name: /^Review loop/ }).check();
+  await page.getByLabel("New Workflow name").fill("Copy edits");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+
+  for (const step of ["draft", "review", "finish"]) await expect(page.getByTestId(`step-${step}`)).toBeVisible();
+  const file = readFileSync(join(workspaceDir(), ".telemachus/workflows/copy-edits.yaml"), "utf8");
+  expect(file).toContain("verdict");
+});
