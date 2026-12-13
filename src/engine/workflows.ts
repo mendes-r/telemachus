@@ -151,7 +151,7 @@ export async function saveWorkflow(workspaceDir: string, id: string, doc: unknow
 
 /**
  * Creates a Workflow named `name`, in a file named after it: a copy of a Workflow Template when `options.template`
- * names one, else a starter with one Step. A blank `name` takes the Workflow Template's name.
+ * names one, else one with a single Step, as the editor's Blank. A blank `name` takes the Workflow Template's name.
  */
 export async function createWorkflow(
   workspaceDir: string,
@@ -160,9 +160,10 @@ export async function createWorkflow(
 ): Promise<WorkflowEntry> {
   const model = (await loadModelProfiles(workspaceDir)).default ?? "";
   const copy = options.template === undefined ? undefined : await copyOfWorkflowTemplate(options.template, model);
-  const title = name.trim() || copy?.name || "Untitled";
+  const chosen = name.trim() || copy?.name;
+  const title = chosen || "Untitled";
   const base =
-    (name.trim() || copy?.name || name)
+    (chosen || name)
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "") || "workflow";

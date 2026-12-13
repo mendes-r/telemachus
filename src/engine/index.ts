@@ -176,8 +176,8 @@ export interface Engine {
   /** Puts a Designer's question to the Guide. Nothing about it is recorded, traced or written to disk. */
   askGuide(question: GuideQuestion, listening?: GuideListening): Promise<GuideAnswer>;
   /**
-   * Creates a Workflow named `name` and returns it: a copy of the Workflow Template `options.template`, or a starter
-   * with one Step. A blank name takes the Workflow Template's name. Throws EngineError (`unknown-workflow-template`),
+   * Creates a Workflow named `name` and returns it: a copy of the Workflow Template `options.template`, or one with
+   * a single Step, as the editor's Blank. A blank name takes the Workflow Template's name. Throws EngineError (`unknown-workflow-template`),
    * writing nothing, for an unknown Workflow Template.
    */
   createWorkflow(name: string, options?: { template?: string }): Promise<WorkflowEntry>;
