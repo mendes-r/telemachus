@@ -1,6 +1,6 @@
 /** What the one Model Profile dropdown offers, on a Step and in the Guide. Pure. */
 import type { ModelProfileInfo } from "../engine/index.js";
-import { findModelProfile, PROVIDER_LABELS, samePair, type ModelProfile } from "../engine/model-profile.js";
+import { findModelProfile, PROVIDER_LABELS, type ModelProfile } from "../engine/model-profile.js";
 
 export interface ProfileOption {
   value: string;
@@ -47,21 +47,6 @@ export function guideProfile(profiles: readonly ModelProfileInfo[], picked: stri
 export function unsavedProfiles(steps: readonly { model: string }[], profiles: readonly ModelProfileInfo[]): string[] {
   const named = steps.map((s) => findModelProfile(profiles, s.model));
   return [...new Set(named.flatMap((p) => (p && !p.saved ? [p.name] : [])))];
-}
-
-/**
- * A Model Profile made from inline models goes away when another comes to have its Provider and model, which its Steps
- * then use. Each such change from `before` to `after` as [old name, new name], for drafts that still hold the old one.
- */
-export function replacedProfiles(
-  before: readonly ModelProfileInfo[],
-  after: readonly ModelProfileInfo[],
-): [string, string][] {
-  return before.flatMap((gone): [string, string][] => {
-    if (gone.saved || findModelProfile(after, gone.name)) return [];
-    const successor = after.find((p) => samePair(p, gone));
-    return successor ? [[gone.name, successor.name]] : [];
-  });
 }
 
 /**

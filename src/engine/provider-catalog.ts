@@ -41,6 +41,10 @@ export interface ProviderInfo {
   values: ProviderValue[];
 }
 
+/** Why something can't be used, for a person to read: the problem with what a host said of it. Undefined when it can. */
+export const usabilityText = ({ problem, detail }: Usability): string | undefined =>
+  problem && problemText({ message: problem, detail });
+
 export interface Usability {
   usable: boolean;
   /** Why it can't be used, naming the fix. */
@@ -71,11 +75,15 @@ export interface Cost {
 export interface ProviderCatalog {
   /** Every supported Provider, cached for about 30 seconds unless `fresh`. Never calls a model. */
   list(options?: { fresh?: boolean }): Promise<ProviderInfo[]>;
-  /** Whether a Step may use the Provider now, and why not. The one answer for both kinds. */
-  usability(provider: string, options?: { fresh?: boolean }): Promise<Usability>;
+  /**
+   * Whether a Step may use the Provider now, and why not. The one answer for both kinds. A cached "no" is asked again,
+   * afresh, when `recheck`: for the moment someone acts on it, so signing in needs no restart and no wait.
+   */
+  usability(provider: string, options?: { fresh?: boolean; recheck?: boolean }): Promise<Usability>;
   /**
    * Whether a Model Profile may be used now: its Provider is usable and, for a Provider whose model list is the whole
-   * of what it offers (Ollama, Copilot), the model is on it. Other lists leave out aliases that work.
+   * of what it offers (Ollama, Copilot), the model is on it. Other lists leave out aliases that work. The answer
+   * for validation, Runs and the Model Profile list, which are served from the cache.
    */
   modelUsability(spec: ModelSpec, options?: { fresh?: boolean }): Promise<Usability>;
   /** The environment variables an API Provider lacks. Reads the environment only: never asks a host. */
@@ -248,8 +256,7 @@ export function createProviderCatalog(options: ProviderCatalogOptions): Provider
     };
     const usability = await usabilityOf(id, fresh);
     if (!usability.usable) {
-      const problem = usability.problem && problemText({ message: usability.problem, detail: usability.detail });
-      return { ...base, usable: false, problem, models: [] };
+      return { ...base, usable: false, problem: usabilityText(usability), models: [] };
     }
     if (entry.kind === "subscription") {
       const sub = id as SubscriptionProvider; // the entry says it is a subscription Provider
@@ -287,7 +294,10 @@ export function createProviderCatalog(options: ProviderCatalogOptions): Provider
       const fresh = opts.fresh ?? false;
       return listCache("all", fresh, () => Promise.all(PROVIDERS.map((id) => infoOf(id, fresh))));
     },
-    usability: (provider, opts = {}) => usabilityOf(provider, opts.fresh ?? false),
+    async usability(provider, opts = {}) {
+      const answer = await usabilityOf(provider, opts.fresh ?? false);
+      return answer.usable || !opts.recheck || opts.fresh ? answer : usabilityOf(provider, true);
+    },
     modelUsability: (spec, opts = {}) => modelUsabilityOf(spec, opts.fresh ?? false),
     missingKeys(provider) {
       const entry = entryOf(provider);

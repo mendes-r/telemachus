@@ -18,18 +18,10 @@ import type { RunWorktree, WorkspaceGit } from "./workspace-git.js";
 import type { SkillResource } from "./resources.js";
 import { ANSWERING_BY_DEFAULT, type RunInputDecl, type Workflow } from "./workflow-schema.js";
 import type { WorkflowEntry } from "./workflows.js";
-import {
-  findModelProfile,
-  inlineModel,
-  profileNamedBy,
-  resolveModel,
-  sameName,
-  samePair,
-  type ModelProfile,
-  type ResolvedModel,
-} from "./model-profile.js";
-import { MODEL_PROFILES_FILE, parseModelProfiles, stepsOf, type WorkspaceProfiles } from "./model-profiles-file.js";
-import { problemText } from "./validation.js";
+import { resolveModel, sameName, type ModelProfile, type ResolvedModel } from "./model-profile.js";
+import type { WorkspaceProfiles } from "./model-profiles-file.js";
+import { versionOf } from "./draft-detection.js";
+import { unusableProfileText } from "./validation.js";
 
 export type RunInputValue = string | number | boolean;
 export type RunStatus = "running" | "paused" | "succeeded" | "failed" | "cancelled";
@@ -263,9 +255,8 @@ function drivenElsewhere(pid: number | undefined): boolean {
 /** Why a Workflow that is not valid can't run: its unusable Model Profiles, each once, or all of its problems. */
 function notRunnable(workflowId: string, entry: WorkflowEntry | undefined): EngineError {
   const unusable = new Map<string, string>();
-  for (const { rule, modelProfile, reason, detail } of entry?.issues ?? [])
-    if (rule === "unusable-model-profile")
-      unusable.set(modelProfile!, `Model Profile "${modelProfile}": ${problemText({ message: reason!, detail })}`);
+  for (const issue of entry?.issues ?? [])
+    if (issue.rule === "unusable-model-profile") unusable.set(issue.modelProfile!, unusableProfileText(issue));
   if (unusable.size === 0)
     return new EngineError("invalid-workflow", `Workflow "${workflowId}" is not valid`, entry?.problems ?? []);
   const problems = [...unusable.values()];
@@ -284,8 +275,13 @@ function resolveModels(
   return Object.fromEntries(
     workflow.steps.map((step) => {
       const before = recorded[step.id];
-      // Validation has passed, so every Step names a Model Profile that exists.
-      const model = before && sameName(before.profile, step.model) ? before : resolveModel(profiles, step.model)!;
+      const model = before && sameName(before.profile, step.model) ? before : resolveModel(profiles, step.model);
+      // Validation has passed, but the file may have changed since: say so, rather than start on nothing.
+      if (!model)
+        throw new EngineError(
+          "unknown-model-profile",
+          `Step "${step.id}" names Model Profile "${step.model}", which this Workspace does not define`,
+        );
       return [step.id, model];
     }),
   );
@@ -428,7 +424,7 @@ export class Runs {
         id: randomUUID(),
         workflowId,
         workflowName: workflow.name,
-        ...(await this.versionFields(entry.file, workflow, profiles)),
+        ...(await versionOf(this.deps, { file: entry.file, workflow, profiles })),
         models: resolveModels(workflow, profiles.profiles),
         ...(entry.file ? { workflowFile: entry.file } : {}),
         inputs: inputs as Record<string, RunInputValue>,
@@ -445,58 +441,6 @@ export class Runs {
       host,
       shellPath,
     );
-  }
-
-  /** Where the Run's Workflow can be read back from: its Workflow Version, or a snapshot when it is a Draft. */
-  private async versionFields(file: string | undefined, workflow: Workflow, profiles: WorkspaceProfiles) {
-    const version = file ? await this.deps.git.fileVersion(file) : { draft: true as const };
-    if (version.draft) return { draft: true as const, draftWorkflow: workflow, draftReason: "workflow" as const };
-    const draftSkill = await this.firstUncommittedDeclaredSkill(workflow);
-    if (draftSkill !== undefined)
-      return { draft: true as const, draftWorkflow: workflow, draftReason: "skill" as const, draftSkill };
-    const draftModelProfile = await this.firstUncommittedModelProfile(file!, profiles);
-    if (draftModelProfile !== undefined) {
-      const draftReason = "model-profile" as const;
-      return { draft: true as const, draftWorkflow: workflow, draftReason, draftModelProfile };
-    }
-    return { draft: false as const, workflowVersion: version.version };
-  }
-
-  /**
-   * The name of the first declared skill (Required or Available, of any Step) whose SKILL.md is uncommitted or
-   * untracked, since a Run reads skills from the working copy, not from a commit. Skills a Step doesn't declare,
-   * and other files in a skill's folder, don't count. Undefined when every declared skill is committed.
-   */
-  private async firstUncommittedDeclaredSkill(workflow: Workflow): Promise<string | undefined> {
-    const names = [...new Set(workflow.steps.flatMap((s) => [...s.skills.required, ...s.skills.available]))];
-    if (names.length === 0) return undefined;
-    const resources = await this.deps.skillResources();
-    for (const name of names) {
-      const resource = resources.find((r) => r.name === name);
-      // Not in the Inventory: validation reports this, Draft detection has nothing to check.
-      if (!resource) continue;
-      const status = await this.deps.git.fileVersion(resource.path);
-      if (status.draft) return name;
-    }
-    return undefined;
-  }
-
-  /**
-   * The name of the first Model Profile a Step of the Workflow file uses whose Provider or model differs from what is
-   * committed, since a Run reads them from the working copy. A model written inline is committed with the file itself,
-   * so it differs only once a change not saved yet points it elsewhere. Which Model Profile is the default changes
-   * nothing about a Run.
-   */
-  private async firstUncommittedModelProfile(file: string, current: WorkspaceProfiles): Promise<string | undefined> {
-    const source = current.workflows.find((w) => w.file === file)?.source ?? "";
-    const committed = parseModelProfiles((await this.deps.git.fileAt("HEAD", MODEL_PROFILES_FILE)) ?? "").profiles;
-    for (const { model } of stepsOf(source).steps) {
-      const now = profileNamedBy(current.profiles, model);
-      if (!now) continue;
-      const then = inlineModel(model) ?? findModelProfile(committed, now.name);
-      if (!then || !samePair(then, now)) return now.name;
-    }
-    return undefined;
   }
 
   /** Checks what a Run needs from this machine before it starts or resumes. Returns the shell path, if any Step needs one. */

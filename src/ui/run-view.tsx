@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { ActionBar, ActionCircle } from "./action-bar.js";
 import { api, ApiError, errorMessage } from "./api.js";
-import { withLayout, WorkflowCanvas } from "./editor/canvas.js";
+import { WorkflowCanvas } from "./editor/canvas.js";
+import { withLayout } from "./editor/geometry.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { when } from "./format.js";
 import { UnusableModelProfiles } from "./model-profile-refusal.js";

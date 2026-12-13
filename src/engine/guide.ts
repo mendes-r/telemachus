@@ -8,10 +8,9 @@ import { tmpdir } from "node:os";
 import { z } from "zod";
 import { guideContext, OpenWorkflowSchema, type GuideResources } from "./guide-context.js";
 import { resolveModel, type ModelProfile } from "./model-profile.js";
-import type { ProviderCatalog } from "./provider-catalog.js";
+import { usabilityText, type ProviderCatalog } from "./provider-catalog.js";
 import { EngineError } from "./runs.js";
 import { runTurns } from "./turn-loop.js";
-import { problemText } from "./validation.js";
 
 const filled = z.string().refine((s) => s.trim() !== "");
 const MessageSchema = z.object({ role: z.enum(["designer", "guide"]), text: filled });
@@ -79,13 +78,6 @@ function transcript(messages: GuideMessage[]): string {
   return ["Our conversation so far:", ...said, "Answer my last message."].join("\n\n");
 }
 
-/** Why the Provider can't be used, if it can't. Checked afresh then, so signing in needs no restart and no wait. */
-async function problemWith(catalog: ProviderCatalog, provider: string): Promise<string | undefined> {
-  if ((await catalog.usability(provider)).usable) return undefined;
-  const { problem, detail } = await catalog.usability(provider, { fresh: true });
-  return problem && problemText({ message: problem, detail });
-}
-
 export async function askGuide(
   catalog: ProviderCatalog,
   resources: () => Promise<GuideResources>,
@@ -101,7 +93,7 @@ export async function askGuide(
   if (!found) throw new EngineError("unknown-model-profile", `No Model Profile "${question.model}"`);
   const { provider, model } = found;
   const spec = { provider, model };
-  const problem = await problemWith(catalog, provider);
+  const problem = usabilityText(await catalog.usability(provider, { recheck: true }));
   if (problem) throw new EngineError("provider-unusable", problem);
 
   const knowHow = await readKnowHow();

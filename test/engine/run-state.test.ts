@@ -29,7 +29,24 @@ describe("runState", () => {
       questions: [],
       answering: true,
       stepSpans: {},
+      visits: [],
+      stepStatus: {},
     });
+  });
+
+  it("follows the path taken: a looped Step is visited again, and a rejected Output is worked on again", () => {
+    const out = (output: string): RunEvent => ({ type: "step-output", step: "a", output });
+    const rejected: RunEvent = { type: "approval-decided", step: "a", decision: "rejected" };
+    const turn = (n: number): RunEvent => ({ type: "turn", step: "a", turn: n }) as RunEvent;
+    const s = runState([started("a"), out("v1"), approval, rejected, turn(2)]);
+    expect(s.visits).toEqual([{ id: "a", visit: 1, state: "active", output: "v1", turn: 2 }]);
+    expect(s.stepStatus).toEqual({ a: "running" });
+    const looped = runState([started("a"), out("v1"), started("b"), started("a")]);
+    expect(looped.visits.map((v) => [v.id, v.visit, v.state])).toEqual([
+      ["a", 1, "done"],
+      ["b", 1, "active"],
+      ["a", 2, "active"],
+    ]);
   });
 
   it("is paused at an approval Guard with the Output and where approving leads", () => {
