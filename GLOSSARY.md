@@ -20,6 +20,10 @@ _Avoid_: Asset, artifact, component
 A directed graph of **Steps** joined by **Transitions**. It is owned by Telemachus and stored in the **Workspace** under `.telemachus`.
 _Avoid_: Toolchain, pipeline, chain
 
+**Workflow Template**:
+A ready-made **Workflow** shipped with Telemachus that a **Designer** can start a new **Workflow** from. The new **Workflow** is a copy and keeps no tie to its **Workflow Template**: a later change to the **Workflow Template** never reaches it. Each **Workflow Template** follows one known pattern, such as a review loop, and says when to use it.
+_Avoid_: Pattern (for the thing itself), blueprint, preset, recipe, starter
+
 **Workspace Context**:
 The AGENTS.md content given to every **Step** of every **Run**. It is never a **Step** itself.
 _Avoid_: System prompt, global instructions
