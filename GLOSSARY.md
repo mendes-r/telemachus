@@ -150,11 +150,11 @@ One **Run** of one **Workflow Version** on one **Benchmark Case**, started by a 
 _Avoid_: Sample, attempt, epoch, iteration
 
 **Verdict**:
-What a **Benchmark Run** concludes about the candidate against the baseline: better, better but not by the margin, worse, no meaningful difference, or can't tell.
+What a **Benchmark Run** concludes about the candidate against the baseline, from how often the candidate's **Trials** beat the baseline's on the same **Benchmark Case**: better, better but not by the margin, worse, no meaningful difference, or can't tell.
 _Avoid_: Winner, result
 
 **Margin**:
-The smallest gain in mean **Grader** grade that is worth having, in points, fixed when a **Benchmark Run** starts.
+The smallest gain worth having, as how many more pairs of **Trials** out of 100 the candidate must win than lose, fixed when a **Benchmark Run** starts.
 _Avoid_: Threshold, minimum effect
 
 **Guardrail**:
@@ -164,6 +164,10 @@ _Avoid_: Constraint, cap
 **Trial repository**:
 The repository made for one **Trial**, holding a single commit with no history: the **Benchmark Case**'s commit or **Starting Files** with the **Workflow Version** laid over it. A **Trial** works in it instead of a worktree and branch of the **Workspace**.
 _Avoid_: Sandbox, clone
+
+**Trial Confinement**:
+What the operating system holds a **Trial**'s tools and its **Grader** to: only its own **Trial repository** and hidden files, only the network hosts and environment its **Benchmark** names, and a time limit. A **Benchmark Run** without it is marked unconfined.
+_Avoid_: Sandbox, container, jail
 
 ### People
 
