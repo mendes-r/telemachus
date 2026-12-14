@@ -55,13 +55,7 @@ import {
   type WorkflowEntry,
 } from "./workflows.js";
 import { replacedProfiles, resolveModel, type ModelProfile } from "./model-profile.js";
-import {
-  forgetChanges,
-  loadModelProfiles,
-  MODEL_PROFILES_FILE,
-  parseModelProfiles,
-  stepsOf,
-} from "./model-profiles-file.js";
+import { forgetChanges, loadModelProfiles, MODEL_PROFILES_FILE } from "./model-profiles-file.js";
 import {
   addModelProfile,
   deleteModelProfile,
@@ -630,14 +624,6 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     git,
     runs,
     findShell,
-    modelsAt: async (version, file) => {
-      const [workflow, profiles] = await Promise.all([
-        git.fileAt(version, file),
-        git.fileAt(version, MODEL_PROFILES_FILE),
-      ]);
-      const named = parseModelProfiles(profiles ?? "").profiles;
-      return Object.fromEntries(stepsOf(workflow ?? "").steps.map((s) => [s.id, resolveModel(named, s.model)]));
-    },
     countsInUsd: (model) => catalog.countsInUsd(model),
     uncommitted: async (file) =>
       uncommittedParts({ git, skillResources: () => readSkills() }, file, await loadModelProfiles(workspaceDir)),

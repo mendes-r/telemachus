@@ -1,0 +1,172 @@
+/**
+ * One Trial of a Benchmark Run: its Runs, each in a Trial repository of its own, and the grade of the one that counts.
+ */
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { overBudget } from "./benchmark-budget.js";
+import { halt, pause, resumed, type Clock, type Going } from "./benchmark-pauses.js";
+import type { BenchmarkRunRecord, TrialErrorKind, TrialRecord } from "./benchmark-run-record.js";
+import type { BenchmarkCase } from "./benchmarks.js";
+import { grade, readHiddenFiles } from "./grader.js";
+import { runState } from "./run-state.js";
+import { EngineError, type RunRecord, type Runs } from "./runs.js";
+import { createTrialRepository, removeTrialRepository, trialDiff, type TrialRepository } from "./trial-repository.js";
+import type { WorkspaceGit } from "./workspace-git.js";
+
+/** What running a Trial needs of the Benchmark Run that runs it. */
+export interface TrialHost {
+  workspaceDir: string;
+  git: WorkspaceGit;
+  runs: Runs;
+  /** A POSIX shell, for the Grader. */
+  shell: string;
+  clock: Clock;
+  save(record: BenchmarkRunRecord): Promise<void>;
+  /** Whether the engine is closing: nothing more is started. */
+  closed(): boolean;
+}
+
+export const messageOf = (e: unknown) =>
+  e instanceof EngineError && e.problems.length > 0
+    ? [e.message, ...e.problems.filter((p) => !e.message.includes(p))].join("; ")
+    : e instanceof Error
+      ? e.message
+      : String(e);
+
+/**
+ * Runs a Trial and grades it: again after each subscription limit that cuts it short, and once more if the
+ * infrastructure failed it.
+ */
+export async function runTrial(
+  host: TrialHost,
+  going: Going,
+  trial: TrialRecord,
+  benchmarkCase: BenchmarkCase,
+  workflowFile: string,
+): Promise<void> {
+  const { record } = going;
+  /** Counts what has been spent, and stops the Benchmark Run once that is more than its budget. */
+  const charge = () => {
+    if (overBudget(record)) halt(going, "budget");
+  };
+  const save = () => host.save(record);
+  /** Takes the Trial back to where it was before its last Run, keeping what that Run is remembered by. */
+  const again = (keep: Pick<TrialRecord, "interrupted" | "retried">) => {
+    const { case: id, side, number } = trial;
+    for (const key of Object.keys(trial)) delete trial[key as keyof TrialRecord];
+    Object.assign(trial, { case: id, side, number, status: "waiting", ...keep });
+  };
+  /** Whether a subscription limit cut the last Run short. */
+  let cut = false;
+  for (;;) {
+    const held = !!record.pause;
+    await resumed(going, host.clock, save);
+    if (host.closed()) return;
+    // A stop lets a running Trial finish, its infrastructure retry too, but waits for no limit.
+    if (record.stopped && (cut || held)) {
+      trial.status = "not-run";
+      return save();
+    }
+    trial.status = "running";
+    const limit = await runOnce(host, record, trial, benchmarkCase, workflowFile);
+    const { runId, error, measurements, retried, interrupted = [] } = trial;
+    cut = !!limit;
+    if (limit) {
+      const short = { runId, error: limit.reason, measurements };
+      again({ interrupted: [...interrupted, short], ...(retried ? { retried } : {}) });
+      charge();
+      if (!record.stopped) pause(going, host.clock, limit.reason, limit.resetsAt);
+    } else if (trial.errorKind === "infrastructure" && !retried && !host.closed()) {
+      const failed = { runId, error: error!, measurements };
+      again({ retried: failed, ...(interrupted.length ? { interrupted } : {}) });
+      charge();
+    } else {
+      if (trial.grade !== undefined) going.guesses = 0;
+      charge();
+      await save();
+      return;
+    }
+    await save();
+  }
+}
+
+/** One Run of a Trial, in a Trial repository made for it. */
+async function runOnce(
+  host: TrialHost,
+  record: BenchmarkRunRecord,
+  trial: TrialRecord,
+  benchmarkCase: BenchmarkCase,
+  workflowFile: string,
+): Promise<{ reason: string; resetsAt?: string } | undefined> {
+  const { workspaceDir, git, runs, shell } = host;
+  const { workflowId, version } = record[trial.side];
+  const runId = randomUUID();
+  const ungraded = (errorKind: TrialErrorKind, error: string) => {
+    trial.status = "ungraded";
+    trial.errorKind = errorKind;
+    trial.error = error;
+  };
+  const failed = (errorKind: TrialErrorKind, error: string) => {
+    trial.status = "graded";
+    trial.grade = 0;
+    trial.errorKind = errorKind;
+    trial.error = error;
+  };
+  let repository: TrialRepository | undefined;
+  let limit: { reason: string; resetsAt?: string } | undefined;
+  try {
+    repository = await createTrialRepository(workspaceDir, git, {
+      id: runId,
+      commit: benchmarkCase.commit,
+      overlay: { version, workflowFile },
+    });
+    trial.repository = repository.path;
+    const handle = await runs.startTrial({
+      id: runId,
+      workflowId,
+      version,
+      inputs: benchmarkCase.inputs,
+      benchmarkRunId: record.id,
+      repository: repository.path,
+    });
+    trial.runId = runId;
+    (record.models ??= {})[trial.side] ??= (await runs.get(runId))!.models;
+    await host.save(record);
+    let run: RunRecord = await handle.done;
+    const pause = run.status === "paused" ? runState(run.events).pause : undefined;
+    // Nothing will ever resume a Trial.
+    if (run.status === "paused") run = await runs.cancel(runId);
+    trial.measurements = run.measurements;
+    // A Trial can damage its own repository: that loses the diff, and says nothing about how its Run ended.
+    try {
+      trial.diff = await trialDiff(workspaceDir, repository);
+    } catch (e) {
+      trial.diffError = messageOf(e);
+    }
+    if (pause?.kind === "exhausted") failed("exhausted", pause.reason);
+    // Nothing can be said of it yet: it is run again once the limit resets.
+    else if (pause?.kind === "limit") limit = { reason: pause.reason, resetsAt: pause.resetsAt };
+    else if (run.status === "failed" && run.trial?.infrastructureFailure) ungraded("infrastructure", run.error!);
+    else if (run.status === "failed") failed("failed", run.error!);
+    else if (run.status !== "succeeded") ungraded("cancelled", "The Run was cancelled");
+    else {
+      const result = await grade(benchmarkCase.grader, {
+        directory: join(workspaceDir, repository.path),
+        hidden: await readHiddenFiles(git, benchmarkCase),
+        shell,
+        events: run.events,
+      });
+      trial.grade = result.grade;
+      trial.graderOutput = result.output;
+      trial.status = "graded";
+    }
+  } catch (e) {
+    ungraded("infrastructure", messageOf(e));
+  }
+  // A Run a limit cut short is run again, so there is nothing in it to look at.
+  if (repository && (!record.keepTrialRepositories || limit)) {
+    await removeTrialRepository(workspaceDir, repository.path);
+    delete trial.repository;
+  }
+  return limit;
+}

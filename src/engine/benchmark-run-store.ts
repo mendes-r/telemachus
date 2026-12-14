@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { BenchmarkRunRecord } from "./benchmark-runs.js";
+import type { BenchmarkRunRecord } from "./benchmark-run-record.js";
 import { BENCHMARK_RUNS_DIR } from "./benchmarks.js";
 
 /** Benchmark Run store: one JSON file per Benchmark Run, git-ignored by a `.gitignore` inside its folder. */

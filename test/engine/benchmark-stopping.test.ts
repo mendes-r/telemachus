@@ -189,7 +189,7 @@ it("starts no more Trials once spent cost exceeds the budget, and judges the com
   expect(run.comparison).toMatchObject({ cases: 1, difference: 0 });
 });
 
-it("counts what interrupted and retried attempts spent against the budget", async () => {
+it("counts what interrupted and retried Runs spent against the budget", async () => {
   const limited = {
     usage: { inputTokens: 1, outputTokens: 1, estimatedCostUsd: 0.7 },
     limit: { reason: "5-hour limit reached", resetsAt: RESETS },

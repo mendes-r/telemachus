@@ -1,0 +1,130 @@
+/** A Benchmark Run as it is asked for and kept: the shapes every part of running one shares. */
+import type { GraderCheck } from "./grader-check.js";
+import type { Measurements } from "./measurements.js";
+import type { ResolvedModel } from "./model-profile.js";
+import type { Comparison, GuardrailLimits } from "./verdict.js";
+
+export type Side = "baseline" | "candidate";
+export const SIDES: readonly Side[] = ["baseline", "candidate"];
+
+/** One side of a comparison: a Workflow Version. */
+export interface BenchmarkSide {
+  workflowId: string;
+  /** The commit of the Workflow Version, as `workflowVersions` lists it. */
+  version: string;
+}
+
+/** A Benchmark's Grader check, with how the sides asked about don't match it. */
+export interface BenchmarkCheck extends GraderCheck {
+  /** Why a Benchmark Run of these sides would be refused, one mismatch each; empty without sides. */
+  mismatches: string[];
+}
+
+export interface BenchmarkRunRequest {
+  benchmark: string;
+  baseline: BenchmarkSide;
+  candidate: BenchmarkSide;
+  /** Trials per side per Benchmark Case; 5 by default. */
+  k?: number;
+  /** The smallest gain worth having, on the grades' scale: 0.05, the default, is 5 points. */
+  margin?: number;
+  /** How many Trials run at once, 1 to 8; 2 by default. */
+  concurrency?: number;
+  /** The most the candidate may cost or take above the baseline, as a share of it. None by default. */
+  guardrails?: GuardrailLimits;
+  /**
+   * In USD: once the Trials have spent more, no more start. It counts money, and a subscription's API-equivalent
+   * estimate. Refused when what a Step spends can't be counted.
+   */
+  budget?: number;
+  /** Keeps each Trial repository after its Trial is graded, to look at. */
+  keepTrialRepositories?: boolean;
+}
+
+/**
+ * `failed` (the Run failed) and `exhausted` (a Step ran out of attempts) are the Workflow's doing and grade 0. The others
+ * leave the Trial ungraded: `infrastructure` (the Provider or the machine failed, twice) and `cancelled` (the Operator
+ * ended its Run). A subscription limit is neither: the Trial is run again.
+ */
+export type TrialErrorKind = "failed" | "exhausted" | "infrastructure" | "cancelled";
+
+export interface TrialRecord {
+  case: string;
+  side: Side;
+  /** Which of its side's K Trials on the Case it is, from 1. */
+  number: number;
+  /**
+   * `ungraded`: nothing could be said about it; `errorKind` and `error` say why. `not-run`: the Benchmark Run stopped
+   * before it was done.
+   */
+  status: "waiting" | "running" | "graded" | "ungraded" | "not-run";
+  /** Its Run, once it has one. */
+  runId?: string;
+  /** From 0 to 1. */
+  grade?: number;
+  /** Why it has no grade, or why its grade is 0 without the Grader having run. */
+  errorKind?: TrialErrorKind;
+  error?: string;
+  /** The Runs a subscription limit cut short, each run again: an infrastructure retry that is never a failure. */
+  interrupted?: { runId?: string; error: string; measurements?: Measurements }[];
+  /** The Run an infrastructure failure ended, which this one replaces. */
+  retried?: { runId?: string; error: string; measurements?: Measurements };
+  /** What it changed against the Case commit. */
+  diff?: string;
+  /** Why there is no diff: the Trial left a repository git can't read. It has no bearing on the grade. */
+  diffError?: string;
+  graderOutput?: string;
+  measurements?: Measurements;
+  /** Its Trial repository, relative to the Workspace root, while it exists. */
+  repository?: string;
+}
+
+export interface BenchmarkRunRecord {
+  id: string;
+  benchmark: string;
+  /** The commit the Benchmark was read at. */
+  benchmarkCommit: string;
+  baseline: BenchmarkSide;
+  candidate: BenchmarkSide;
+  /** Trials per side per Benchmark Case. K, the margin and the concurrency are fixed at the start. */
+  k: number;
+  margin: number;
+  concurrency: number;
+  /** The guardrail limits set at the start, if any. */
+  guardrails?: GuardrailLimits;
+  /** What each side's Steps resolved to, by Step id, once a Trial of the side has started. */
+  models?: Partial<Record<Side, Record<string, ResolvedModel>>>;
+  keepTrialRepositories: boolean;
+  status: "running" | "finished" | "failed";
+  /**
+   * Set while a subscription limit holds every Trial back. `resetsAt` is the Provider's reset time, when it gives one;
+   * the Benchmark Run goes on at `resumesAt`.
+   */
+  pause?: { reason: string; resetsAt?: string; resumesAt: string };
+  /** In USD, as `BenchmarkRunRequest.budget`. */
+  budget?: number;
+  /** What the Runs that have ended spent against the budget, in USD. Only kept when there is one. */
+  spentUsd?: number;
+  /** Why Trials were left `not-run`: the budget was exceeded, or the Operator pressed Stop. */
+  stopped?: "budget" | "operator";
+  startedAt: string;
+  finishedAt?: string;
+  error?: string;
+  /** The Telemachus process that drives it. */
+  pid: number;
+  /** Every Trial planned, in the order they start. */
+  trials: TrialRecord[];
+  /** What the grades say, once no more Trials are to run. */
+  comparison?: Comparison;
+  /** The Benchmark Cases without a reference: nothing shows that they can be solved. */
+  unreferenced?: string[];
+  /** The Benchmark Cases every graded Trial of both sides failed: check them before blaming a Workflow. */
+  suspect?: string[];
+  /** What to have in mind when reading the verdict, once it is over. */
+  validityNotes?: string[];
+}
+
+export interface BenchmarkRunHandle {
+  id: string;
+  done: Promise<BenchmarkRunRecord>;
+}

@@ -2,7 +2,7 @@
  * The validity notes of a Benchmark Run: what to have in mind when reading its verdict. The engine keeps them in the
  * record. Pure, so the UI uses it too, for a Benchmark Run still going.
  */
-import type { BenchmarkRunRecord } from "./benchmark-runs.js";
+import type { BenchmarkRunRecord } from "./benchmark-run-record.js";
 
 const SIDES = ["baseline", "candidate"] as const;
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;

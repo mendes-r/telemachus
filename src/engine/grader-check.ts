@@ -58,7 +58,7 @@ export async function checkGraders(
 
   const check = async (of: BenchmarkCase): Promise<string[]> => {
     const problems: string[] = [];
-    const attempt = async (what: string, run: () => Promise<string | undefined>) => {
+    const tryOn = async (what: string, run: () => Promise<string | undefined>) => {
       try {
         const problem = await run();
         if (problem) problems.push(problem);
@@ -66,7 +66,7 @@ export async function checkGraders(
         problems.push(`the Grader could not be checked on ${what}: ${(e as Error).message}`);
       }
     };
-    await attempt("the untouched Case commit", async () => {
+    await tryOn("the untouched Case commit", async () => {
       const result = await graded(of, of.commit);
       // A Grader that never judged has not failed the commit: it would fail every Trial in the same way.
       if (result.unjudged) return `on the untouched Case commit, ${result.unjudged}${said(result)}`;
@@ -76,7 +76,7 @@ export async function checkGraders(
     });
     const { reference } = of;
     if (reference)
-      await attempt("the reference", async () => {
+      await tryOn("the reference", async () => {
         const result = await ("commit" in reference
           ? graded(of, reference.commit)
           : graded(of, of.commit, reference.patch));
