@@ -2,6 +2,7 @@
 import type { GraderCheck } from "./grader-check.js";
 import type { Measurements } from "./measurements.js";
 import type { ResolvedModel } from "./model-profile.js";
+import type { Cost } from "./provider-catalog.js";
 import type { Comparison, GuardrailLimits } from "./verdict.js";
 
 export type Side = "baseline" | "candidate";
@@ -46,10 +47,24 @@ export interface BenchmarkRunRequest {
 
 /**
  * `failed` (the Run failed) and `exhausted` (a Step ran out of attempts) are the Workflow's doing and grade 0. The others
- * leave the Trial ungraded: `infrastructure` (the Provider or the machine failed, twice) and `cancelled` (the Operator
- * ended its Run). A subscription limit is neither: the Trial is run again.
+ * leave the Trial ungraded: `infrastructure` (the Provider or the machine failed, twice), `cancelled` (the Operator
+ * ended its Run) and `judge` (the judge could not be asked). A subscription limit is neither: the Trial is run again,
+ * or, when the judge hit it, the judge is asked again.
  */
-export type TrialErrorKind = "failed" | "exhausted" | "infrastructure" | "cancelled";
+export type TrialErrorKind = "failed" | "exhausted" | "infrastructure" | "cancelled" | "judge";
+
+/** What one judge said of one Trial. */
+export interface Judgement {
+  /** The judge, by the Model Profile as the Benchmark Run used it. */
+  judge: ResolvedModel;
+  /** From 0 to 1; absent when the judge could not be asked. */
+  grade?: number;
+  reasoning?: string;
+  /** Why there is no grade. */
+  error?: string;
+  /** What asking it spent, every attempt; absent when Telemachus can't count it. */
+  cost?: Cost;
+}
 
 export interface TrialRecord {
   case: string;
@@ -77,6 +92,10 @@ export interface TrialRecord {
   /** Why there is no diff: the Trial left a repository git can't read. It has no bearing on the grade. */
   diffError?: string;
   graderOutput?: string;
+  /** What a Judge Grader's judges were shown of the Trial, exactly. */
+  judgeShown?: string;
+  /** What each judge of a Judge Grader said; `grade` is what they come to. */
+  judgements?: Judgement[];
   measurements?: Measurements;
   /** Its Trial repository, relative to the Workspace root, while it exists. */
   repository?: string;
@@ -103,6 +122,8 @@ export interface BenchmarkRunRecord {
   /** What each side's Steps resolved to, by Step id, once a Trial of the side has started. */
   models?: Partial<Record<Side, Record<string, ResolvedModel>>>;
   keepTrialRepositories: boolean;
+  /** The judges of the Benchmark's Judge Grader Cases, when it has any. */
+  judges?: ResolvedModel[];
   status: "running" | "finished" | "failed";
   /**
    * Set while a subscription limit holds every Trial back. `resetsAt` is the Provider's reset time, when it gives one;

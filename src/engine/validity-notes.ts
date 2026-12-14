@@ -26,10 +26,12 @@ export function validityNotes(run: BenchmarkRunRecord): string[] {
     return SIDES.every((side) => graded.some((t) => t.side === side)) && graded.every((t) => t.grade === 1);
   });
   const broken = trials.filter((t) => t.status === "ungraded" && t.errorKind === "infrastructure").length;
+  const unjudged = trials.filter((t) => t.status === "ungraded" && t.errorKind === "judge").length;
   // A Benchmark Run that failed left Trials unfinished, not failed twice.
   const twice = run.status !== "failed";
   return [
     ...(run.status === "finished" ? stoppedNote(run) : []),
+    ...(run.judges ? ["Judge not calibrated: nothing shows how well its grades agree with yours."] : []),
     ...(suspect.length
       ? [
           `Suspect Benchmark Cases, failed by every Trial on both sides: ${suspect.join(", ")}. Check them before blaming a Workflow.`,
@@ -42,6 +44,9 @@ export function validityNotes(run: BenchmarkRunRecord): string[] {
       : []),
     ...(broken && !twice
       ? [`${count(broken, "Trial")} ${broken === 1 ? "has" : "have"} no grade, for an infrastructure reason.`]
+      : []),
+    ...(unjudged
+      ? [`${count(unjudged, "Trial")} ${unjudged === 1 ? "has" : "have"} no grade: the judge could not be asked.`]
       : []),
     ...(retried
       ? [`${count(retried, "Trial")} ${retried === 1 ? "was" : "were"} run again after an infrastructure failure.`]
