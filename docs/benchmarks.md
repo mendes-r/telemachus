@@ -69,15 +69,15 @@ Telemachus writes the files above and never commits them. What you give as a com
 
 A Benchmark Run compares a baseline and a candidate Workflow Version, of the same Workflow or of two different ones. It runs each K times on every Case (the Trials), in random order, each next to the other side's Trial of the same Case. These are fixed once it starts:
 
-| Setting        | Default  | Range                                |
-| -------------- | -------- | ------------------------------------ |
-| K              | 5        | 1 or more                            |
-| Margin         | 5 points | 0 to 100; the smallest gain worth it |
-| Trials at once | 2        | 1 to 8                               |
-| Guardrails     | none     | 0 or more, see [below](#guardrails)  |
-| Budget         | none     | above 0 USD                          |
+| Setting        | Default | Range                               |
+| -------------- | ------- | ----------------------------------- |
+| K              | 5       | 1 or more                           |
+| Margin         | 10      | 0 to 100; see [below](#the-verdict) |
+| Trials at once | 2       | 1 to 8                              |
+| Guardrails     | none    | 0 or more, see [below](#guardrails) |
+| Budget         | none    | above 0 USD                         |
 
-In the engine and the record the margin is on the grades' scale, so 5 points is `0.05`.
+The Margin is the smallest gain worth having, as how many more pairs of Trials out of 100 the candidate must win than lose. In the engine and the record it is a share, so 10 is `0.1`.
 
 **Committed.** A side is refused while its Workflow has uncommitted changes, so that a verdict is about the Workflow as you have it and can be returned to: its Workflow file, any file in the folder of a skill its Steps declare, or a Model Profile they name. Commit them, then start. (An older Workflow Version can still be picked as a side once the Workflow is committed.)
 
@@ -130,19 +130,25 @@ Nothing yet measures how well a judge agrees with you, so every report with a Ju
 
 ## The verdict
 
-Each Case's grades are averaged per side, and the verdict rests on the paired differences between the sides, Case by Case, with a 95% interval (Student's t). The formulas are in the [research note](research/workflow-benchmarking.md#22-the-statistics).
+The verdict rests on how often the candidate beats the baseline on the same Case. Within a Case, the baseline's Trial _i_ is paired with the candidate's Trial _i_, and the pair is scored +1 when the candidate's grade is higher, -1 when it is lower and 0 when they are equal, whatever the Grader. A Trial whose partner has no grade is left out. The **win score** is the average of these per Case, then over the Cases: the share of pairs the candidate won less the share it lost. It has a 95% interval (Student's t across the Cases), and there is no bootstrap, which is overconfident at these sizes ([research note](research/llm-judge-panels.md#4-from-pairwise-preferences-to-a-verdict-with-a-confidence-interval)). The report shows the win score as a _net, in pairs out of 100_.
 
-| Verdict                       | When                                         |
-| ----------------------------- | -------------------------------------------- |
-| Better                        | the interval is wholly above the margin      |
-| Better, but not by the margin | it is above 0, not above the margin          |
-| Worse                         | it is wholly below 0                         |
-| No meaningful difference      | it lies within the margin either side of 0   |
-| Can't tell                    | otherwise, or with fewer than 2 graded Cases |
+| Verdict                       | When the win score's interval                                   |
+| ----------------------------- | --------------------------------------------------------------- |
+| Better                        | is wholly above the Margin                                      |
+| Better, but not by the margin | is above 0, not above the Margin                                |
+| Worse                         | is wholly below 0                                               |
+| No meaningful difference      | lies within the Margin either side of 0                         |
+| Can't tell                    | does none of these, or there are fewer than 2 Cases with a pair |
+
+**The check.** An exact sign-flip permutation test on the per-Case averages is reported beside the interval (for Cases of more than 10 pairs it rounds to 1/2520). It does not change the verdict. When it disagrees with the interval about whether the sides differ (p above 0.05 while the interval is clear of 0, or the reverse), the report says to treat the verdict with caution. Its p can't go below 2 in 2^N for N Cases, so it takes 6 Cases to confirm any difference.
+
+The mean grade of each side and their paired difference are given too, over every graded Trial of the Cases graded on both sides. A Benchmark Run made before the win score keeps the verdict it recorded, which rests on that difference, with its margin in points of grade.
 
 When every grade is a pass or a fail, the report also gives **pass^k** (how often k Trials of a Case all pass) and **pass@k** (how often at least one does), averaged over the Cases. k is 3, or the fewest graded Trials a compared Case has on a side, if that is fewer.
 
-A Case that every graded Trial of both sides fails is marked suspect: check the Case before blaming the Workflow. A small Benchmark detects only large effects (10 to 30 Cases: about 15 to 20 points); the form states the figure before you start.
+A Case that every graded Trial of both sides fails is marked suspect: check the Case before blaming the Workflow.
+
+A small Benchmark detects only large effects, and the form states the figure before you start (at K = 5, about 34 pairs in 100 with 10 Cases, and 20 with 30). It is worked out as 2.8 × √((0.05 + 0.5 / K) / Cases), which assumes that the true win score varies by 0.05 between Cases and one pair's score by 0.5, the most a pass/fail pair can. Scores that seldom tie can vary up to 1, and then less can be detected than it says. After a _Can't tell_, the report's estimate of the Cases needed goes by the spread measured.
 
 ## Guardrails
 

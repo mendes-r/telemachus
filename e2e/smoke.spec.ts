@@ -966,7 +966,9 @@ test("Benchmark mode runs K Trials per side, shows a verdict and opens a Trial i
   await expect(run.getByText("4 of 4 Trials done")).toBeVisible();
   // One Benchmark Case has no spread to judge by.
   await expect(run.getByRole("region", { name: "Verdict" })).toContainText("Can't tell");
-  await expect(run.getByRole("region", { name: "Verdict" })).toContainText("100%");
+  // Both sides pass every Trial, so every pair ties.
+  await expect(run.getByRole("region", { name: "Verdict" })).toContainText("Ties100%");
+  await expect(run.getByRole("region", { name: "Verdict" })).toContainText("Mean grade: baseline 100%");
   await expect(run.getByRole("table", { name: "Reliability" })).toContainText("pass^2");
   await expect(run.getByRole("row", { name: /^Turns per Run/ })).toContainText("At most 20% more: within");
   const strip = run.getByRole("region", { name: "Strip of forty-two" });

@@ -7,6 +7,7 @@ import {
   headlineOf,
   judgementsOf,
   judgingOf,
+  marginOf,
   notesOf,
   pauseOf,
   progressOf,
@@ -20,30 +21,26 @@ import { short } from "./new-benchmark-run.js";
 function Headline({ run }: { run: BenchmarkRunRecord }) {
   const headline = headlineOf(run);
   if (!headline) return null;
-  const { verdict, label, detail, baseline, candidate, difference, interval } = headline;
+  const { verdict, label, detail, figures, notes } = headline;
   return (
     <section aria-label="Verdict">
       <p className="verdict run-status" data-status={verdict}>
         {label}
       </p>
       <p>{detail}</p>
-      {difference && (
+      {figures.length > 0 && (
         <dl className="perf-figures large">
-          <div>
-            <dt>Baseline mean grade</dt>
-            <dd>{baseline}</dd>
-          </div>
-          <div>
-            <dt>Candidate mean grade</dt>
-            <dd>{candidate}</dd>
-          </div>
-          <div>
-            <dt>Paired difference</dt>
-            <dd>{difference}</dd>
-          </div>
+          {figures.map(({ name, value }) => (
+            <div key={name}>
+              <dt>{name}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
         </dl>
       )}
-      {interval && <p>{interval}</p>}
+      {notes.map((note) => (
+        <p key={note}>{note}</p>
+      ))}
     </section>
   );
 }
@@ -224,8 +221,8 @@ export function BenchmarkReport({ run, onOpenRun }: { run: BenchmarkRunRecord; o
       <Headline run={run} />
       <p>
         Baseline <code>{run.baseline.workflowId}</code> at <code>{short(run.baseline.version)}</code>, candidate{" "}
-        <code>{run.candidate.workflowId}</code> at <code>{short(run.candidate.version)}</code>. K = {run.k}, margin{" "}
-        {Number((run.margin * 100).toFixed(1))} points, {run.concurrency} at once.
+        <code>{run.candidate.workflowId}</code> at <code>{short(run.candidate.version)}</code>. K = {run.k},{" "}
+        {marginOf(run)}, {run.concurrency} at once.
       </p>
       {judgingOf(run) && <p>{judgingOf(run)}</p>}
       <Reliability run={run} />

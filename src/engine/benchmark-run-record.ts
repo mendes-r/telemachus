@@ -27,7 +27,10 @@ export interface BenchmarkRunRequest {
   candidate: BenchmarkSide;
   /** Trials per side per Benchmark Case; 5 by default. */
   k?: number;
-  /** The smallest gain worth having, on the grades' scale: 0.05, the default, is 5 points. */
+  /**
+   * The smallest gain worth having, as a win score: how many more pairs of Trials the candidate must win than lose, as
+   * a share of them. 0.1, the default, is 10 pairs out of 100.
+   */
   margin?: number;
   /** How many Trials run at once, 1 to 8; 2 by default. */
   concurrency?: number;
@@ -108,6 +111,11 @@ export interface BenchmarkRunRecord {
   /** Trials per side per Benchmark Case. K, the margin and the concurrency are fixed at the start. */
   k: number;
   margin: number;
+  /**
+   * `wins`: the verdict rests on the win score, and the margin is one. Absent in a Benchmark Run recorded before that:
+   * its verdict rests on the mean grades, and its margin is on their scale.
+   */
+  verdictBy?: "wins";
   concurrency: number;
   /** The guardrail limits set at the start, if any. */
   guardrails?: GuardrailLimits;
