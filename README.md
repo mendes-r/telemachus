@@ -101,16 +101,13 @@ To send traces to Langfuse over OpenTelemetry, set `LANGFUSE_BASE_URL`, `LANGFUS
 
 ## Benchmark mode
 
-Early. It tells you whether a changed Workflow is really better. A **Benchmark** is a set of fixed problems, each with the commit it starts from, its Run Inputs and a Grader: a command that tests the result, or a check on an Output field. Pick one and two Workflow Versions, of one Workflow or of two that take those Run Inputs: each runs K times (5 by default) on every problem, unattended, and you get a verdict with a 95% interval, pass^k and pass@k, cost, Turns, duration and Visits, and every Trial's result, each opening in the Run view.
+Early. It tells you whether a changed Workflow is really better. A **Benchmark** is a set of fixed problems, each with the commit it starts from, its Run Inputs and a Grader that judges the result. Pick one and two committed Workflow Versions: each runs K times on every problem, unattended, and you get a verdict with a 95% interval, what it cost and every Trial's result.
 
-- Benchmarks are kept in `.telemachus/benchmarks/`, to commit with the Workspace. Telemachus writes the files and never commits them.
-- Results (`.telemachus/benchmark-runs/`) and Trial repositories (`.telemachus/trials/`, deleted once graded unless you keep them) stay on this machine, git-ignored.
-- Each Trial is a Run that spends like any other, so a Benchmark Run costs Cases × 2 × K Runs. The form first says how many Trials there will be, what past Runs suggest they cost, and how small a difference they could detect.
-- **Stop** ends it early, with a verdict over the completed Trials. A budget in USD does the same once it is exceeded, but only when every Step runs on `claude-code` (whose figure is an estimate, not a charge): Telemachus has no prices for API Providers and Copilot counts credits, so it refuses a budget it could not enforce.
-- At a subscription limit the Benchmark Run pauses and goes on by itself, as long as Telemachus keeps running.
-- It needs a POSIX shell. A Step granted a shell can still reach the rest of your machine by path.
+- Benchmarks are kept in `.telemachus/benchmarks/`, to commit with the Workspace. Telemachus never commits them.
+- Results (`.telemachus/benchmark-runs/`) and Trial repositories (`.telemachus/trials/`) stay on this machine, git-ignored.
+- Every Trial is a Run that spends like any other: Cases × 2 × K of them. It needs a POSIX shell.
 
-[Benchmarks](docs/benchmarks.md) has the file format, the rules of the verdict and what a Trial sees.
+[Benchmarks](docs/benchmarks.md) has the file format, the verdict's rules, guardrails, budgets, limit pauses and what a Trial sees.
 
 ## The Guide
 
@@ -128,7 +125,8 @@ Telemachus is early. These parts have been checked only against fakes or scripte
 - the Provider and model pickers, against Anthropic, OpenAI, Ollama, Claude Code and Copilot;
 - the Subscription Providers ([what is not verified](docs/subscription-providers.md));
 - Context Bounds;
-- the Guide.
+- the Guide;
+- Benchmark mode, its pauses at subscription limits and its budgets on `claude-code` included.
 
 ## Documentation
 
