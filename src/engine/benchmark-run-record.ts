@@ -1,4 +1,5 @@
 /** A Benchmark Run as it is asked for and kept: the shapes every part of running one shares. */
+import type { Calibration } from "./calibration.js";
 import type { GraderCheck } from "./grader-check.js";
 import type { Measurements } from "./measurements.js";
 import type { ResolvedModel } from "./model-profile.js";
@@ -19,6 +20,8 @@ export interface BenchmarkSide {
 export interface BenchmarkCheck extends GraderCheck {
   /** Why a Benchmark Run of these sides would be refused, one mismatch each; empty without sides. */
   mismatches: string[];
+  /** How far the judges can be trusted, by the Calibration Labels, when a Case has a Judge Grader. */
+  calibration?: Calibration;
 }
 
 export interface BenchmarkRunRequest {
@@ -43,6 +46,11 @@ export interface BenchmarkRunRequest {
   budget?: number;
   /** Keeps each Trial repository after its Trial is graded, to look at. */
   keepTrialRepositories?: boolean;
+  /**
+   * Runs the Trials of a Benchmark with a Judge Grader to have results to label, however little its judge is calibrated.
+   * It gives no verdict.
+   */
+  collectLabels?: boolean;
 }
 
 /**
@@ -94,6 +102,8 @@ export interface TrialRecord {
   graderOutput?: string;
   /** What a Judge Grader's judges were shown of the Trial, exactly. */
   judgeShown?: string;
+  /** Whether its Judge Grader grades pass or fail, or with a score; a Calibration Label of it is one or the other. */
+  judgeScale?: "pass-fail" | "score";
   /** What each judge of a Judge Grader said; `grade` is what they come to. */
   judgements?: Judgement[];
   measurements?: Measurements;
@@ -124,6 +134,10 @@ export interface BenchmarkRunRecord {
   keepTrialRepositories: boolean;
   /** The judges of the Benchmark's Judge Grader Cases, when it has any. */
   judges?: ResolvedModel[];
+  /** How far the judges could be trusted when it started, which it ran under. */
+  calibration?: Calibration;
+  /** Set when it was run only to collect results to label: it has no `comparison`. */
+  collectingLabels?: boolean;
   status: "running" | "finished" | "failed";
   /**
    * Set while a subscription limit holds every Trial back. `resetsAt` is the Provider's reset time, when it gives one;

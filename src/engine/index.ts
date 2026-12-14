@@ -32,6 +32,8 @@ import {
   type BenchmarkDraft,
   type NewBenchmark,
 } from "./benchmark-editing.js";
+import type { Calibration, LabelGrade } from "./calibration.js";
+import { labelTrial, workingCalibration, type TrialKey } from "./calibration-labels.js";
 import {
   BenchmarkRuns,
   systemClock,
@@ -115,6 +117,8 @@ export { questionsOf } from "./runs.js";
 export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunInputValue, RunRecord } from "./runs.js";
 export type { BenchmarkSummary, CommandGrader, Grader, JudgeGrader, OutputFieldGrader } from "./benchmarks.js";
 export type { CaseCheck, GraderCheck } from "./grader-check.js";
+export type { Calibration, CalibrationThresholds, JudgeCalibration, LabelGrade } from "./calibration.js";
+export type { TrialKey } from "./calibration-labels.js";
 export type { BenchmarkCaseDoc, BenchmarkCaseDraft, BenchmarkDraft, NewBenchmark } from "./benchmark-editing.js";
 export type { StartingFileChanges } from "./starting-files.js";
 export type { Commit } from "./workspace-git.js";
@@ -312,6 +316,13 @@ export interface Engine {
   createBenchmark(benchmark: NewBenchmark): Promise<BenchmarkDraft>;
   /** Names the Model Profiles that grade a Benchmark's Judge Grader Cases, in its `benchmark.yaml`. */
   setBenchmarkJudges(benchmarkId: string, judges: string[]): Promise<BenchmarkDraft>;
+  /** How far a Benchmark's judges can be trusted, by the Calibration Labels of its working copy. */
+  calibration(benchmarkId: string): Promise<Calibration>;
+  /**
+   * Writes a Calibration Label for a Trial of a Benchmark Run into its Benchmark, with a copy of what its judges were
+   * shown, and returns the calibration as it then is. Nothing is committed.
+   */
+  labelTrial(runId: string, trial: TrialKey, label: LabelGrade): Promise<Calibration>;
   /** Writes a new Benchmark Case. A commit is kept as its full id. Throws EngineError listing what is wrong. */
   addBenchmarkCase(benchmarkId: string, benchmarkCase: BenchmarkCaseDoc & { id: string }): Promise<BenchmarkCaseDraft>;
   /** Rewrites a Benchmark Case's file, and its Starting Files as `startingFileChanges` says. Hidden files stay. */
@@ -764,6 +775,9 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     benchmark: (id) => readBenchmarkDraft(workspaceDir, git, id),
     createBenchmark: (benchmark) => createBenchmark(workspaceDir, git, benchmark),
     setBenchmarkJudges: (benchmarkId, judges) => setBenchmarkJudges(workspaceDir, git, benchmarkId, judges),
+    calibration: (benchmarkId) => workingCalibration(workspaceDir, git, benchmarkId),
+    labelTrial: async (runId, trial, label) =>
+      labelTrial(workspaceDir, git, await benchmarkRuns.get(runId), runId, trial, label),
     addBenchmarkCase: (benchmarkId, benchmarkCase) => addBenchmarkCase(workspaceDir, git, benchmarkId, benchmarkCase),
     saveBenchmarkCase: (benchmarkId, caseId, doc) => saveBenchmarkCase(workspaceDir, git, benchmarkId, caseId, doc),
     deleteBenchmarkCase: (benchmarkId, caseId) => deleteBenchmarkCase(workspaceDir, benchmarkId, caseId),

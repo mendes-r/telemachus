@@ -3,6 +3,7 @@
  * record. Pure, so the UI uses it too, for a Benchmark Run still going.
  */
 import type { BenchmarkRunRecord } from "./benchmark-run-record.js";
+import { calibrationNotes } from "./calibration.js";
 
 const SIDES = ["baseline", "candidate"] as const;
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
@@ -31,7 +32,12 @@ export function validityNotes(run: BenchmarkRunRecord): string[] {
   const twice = run.status !== "failed";
   return [
     ...(run.status === "finished" ? stoppedNote(run) : []),
-    ...(run.judges ? ["Judge not calibrated: nothing shows how well its grades agree with yours."] : []),
+    ...(run.collectingLabels ? ["Made to collect results to label: it gives no verdict."] : []),
+    ...(run.calibration ? calibrationNotes(run.calibration) : []),
+    // Recorded before calibration was.
+    ...(run.judges && !run.calibration
+      ? ["Judge not calibrated: nothing shows how well its grades agree with yours."]
+      : []),
     ...(suspect.length
       ? [
           `Suspect Benchmark Cases, failed by every Trial on both sides: ${suspect.join(", ")}. Check them before blaming a Workflow.`,

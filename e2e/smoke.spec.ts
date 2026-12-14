@@ -990,6 +990,38 @@ test("Benchmark mode runs K Trials per side, shows a verdict and opens a Trial i
   await expect(page.getByRole("region", { name: "Runs panel" }).getByText("Answer", { exact: false })).toHaveCount(0);
 });
 
+test("a judged Trial's result is labelled in the report, and counted towards the judge's calibration", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Benchmark", exact: true }).click();
+  await page.getByRole("button", { name: "New Benchmark Run" }).click();
+  const form = page.getByRole("region", { name: "New Benchmark Run panel" });
+  await form.getByRole("combobox", { name: "Benchmark", exact: true }).selectOption("judged");
+  await form.getByRole("combobox", { name: "Baseline Workflow", exact: true }).selectOption({ label: "Answer" });
+  await form.getByRole("combobox", { name: "Candidate Workflow", exact: true }).selectOption({ label: "Answer" });
+  await form.getByRole("spinbutton", { name: "Trials per side per Benchmark Case (K)" }).fill("1");
+  await expect(form.getByText("grading: 0 labels", { exact: false })).toBeVisible();
+  await form.getByRole("button", { name: "Start Benchmark Run" }).click();
+  await expect(form.getByRole("alert")).toContainText("needs at least 30");
+  await form.getByRole("checkbox", { name: "Only collect results to label" }).check();
+  await form.getByRole("button", { name: "Start Benchmark Run" }).click();
+
+  const run = page.getByRole("article", { name: "Benchmark Run of judged" });
+  await expect(run.getByRole("heading", { level: 2 })).toContainText("finished", { timeout: 15_000 });
+  const calibration = run.getByRole("region", { name: "Calibration" });
+  await expect(calibration).toContainText("Labelled so far: 0 passes and 0 fails.");
+  await run.getByText("Every Trial, with its Grader output").click();
+  const row = run.getByRole("row", { name: /forty-two 1 Baseline/ });
+  await row.getByRole("button", { name: "Label this result" }).click();
+  await expect(row.getByRole("group", { name: "Your label" })).toContainText("The answer is 42.");
+  await row.getByRole("button", { name: "Fail", exact: true }).click();
+
+  await expect(row.getByRole("status")).toContainText("Labelled fail.");
+  await expect(calibration).toContainText("Labelled so far: 0 passes and 1 fail.");
+  await expect(calibration).toContainText("grading: 1 label,");
+});
+
 test("a Benchmark is created, gets a Case from a Run and one by hand, and they are edited and deleted", async ({
   page,
 }) => {

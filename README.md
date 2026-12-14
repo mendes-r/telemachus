@@ -107,7 +107,7 @@ Early. It tells you whether a changed Workflow is really better. A **Benchmark**
 - A Benchmark whose Cases all carry their own [Starting Files](docs/benchmarks.md#starting-files-and-portable-benchmarks) is portable: copy its folder into another Workspace and commit it. Build one in Benchmark mode, or from a finished Run in the Run view (**With Starting Files**).
 - Results (`.telemachus/benchmark-runs/`) and Trial repositories (`.telemachus/trials/`) stay on this machine, git-ignored.
 - Every Trial is a Run that spends like any other: Cases × 2 × K of them. It needs a POSIX shell.
-- A Judge Grader also calls its judge once per successful Trial, with the Trial's changes and final Output. The judge is a Model Profile named in the Benchmark, needs that Provider's key or login, and can't be from a Provider only one side uses. Its grades are not yet calibrated against yours.
+- A Judge Grader also calls its judge once per successful Trial, with the Trial's changes and final Output. The judge is a Model Profile named in the Benchmark, needs that Provider's key or login, and can't be from a Provider only one side uses. Before its verdicts count, you grade some results yourself: a Benchmark Run is refused while the judge has fewer than 30 such labels or agrees poorly with them, and one that only collects results to label gets you the first.
 
 [Benchmarks](docs/benchmarks.md) has the file format, the verdict's rules, guardrails, budgets, limit pauses and what a Trial sees.
 

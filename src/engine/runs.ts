@@ -280,6 +280,8 @@ export type EngineErrorCode =
   | "benchmark-run-not-active"
   | "grader-check-failed"
   | "biased-judge"
+  | "uncalibrated-judge"
+  | "invalid-calibration-label"
   | "missing-shell"
   | "not-awaiting-approval"
   | "not-awaiting-answer"
