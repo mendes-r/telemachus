@@ -152,7 +152,7 @@ The grade follows the Run alone. The diff is taken with a git directory that Tel
 
 ## Judge Graders
 
-When a Trial succeeds, each judge is asked once about that Trial alone. It is shown:
+When a Trial succeeds, each judge is asked once about that Trial alone. It is never asked which of two Trials is better: a grade given alone is harder to sway with wordy or assertive text, and can be used again in a later comparison. It is shown:
 
 - the rubric;
 - the Trial's diff, up to 60,000 characters;
