@@ -1196,7 +1196,10 @@ test("a Benchmark's Trial Confinement settings are edited and kept in its file",
   const panel = page.getByRole("region", { name: "Benchmarks", exact: true });
   await panel.getByRole("textbox", { name: "New Benchmark name" }).fill("Confined");
   await panel.getByRole("button", { name: "Create Benchmark" }).click();
-  const settings = panel.getByRole("form", { name: "Trial Confinement" });
+  // Until the list has the new Benchmark, another one's settings are on screen.
+  const settings = panel
+    .getByRole("region", { name: "Benchmark Confined" })
+    .getByRole("form", { name: "Trial Confinement" });
   await settings.getByRole("textbox", { name: "Allowed hosts" }).fill("https://example.com");
   await settings.getByRole("button", { name: "Save settings" }).click();
   await expect(settings.getByRole("alert")).toContainText("allowedHosts");
