@@ -110,6 +110,68 @@ it("refuses a Workflow Version that can't be run, before anything is spent", asy
   expect(await refused(made)).toEqual([expect.stringMatching(/^Candidate "other": it can't be run: .*write/)]);
 });
 
+const PARTS = `
+name: Parts
+inputs:
+  - { name: text, type: string }
+steps:
+  - id: write
+    instruction: Write the file.
+    model: fast
+    files: { write: true }
+    skills: { required: [style] }
+`;
+const profile = (model: string, spare = "a") =>
+  `profiles:\n  - { name: fast, provider: anthropic, model: ${model} }\n  - { name: spare, provider: anthropic, model: ${spare} }\n`;
+const skillFile = (name: string) => `---\nname: ${name}\ndescription: How.\n---\nDo.\n`;
+const parts = () =>
+  workspace({
+    workflows: { writer: PARTS },
+    files: {
+      ".telemachus/model-profiles.yaml": profile("small"),
+      ".claude/skills/style/SKILL.md": skillFile("style"),
+      ".claude/skills/style/reference.md": "notes",
+      ".claude/skills/other/SKILL.md": skillFile("other"),
+    },
+  });
+
+it.each([
+  ["its Workflow file", ".telemachus/workflows/writer.yaml", PARTS.replace("Write the file.", "Write it.")],
+  ["a declared skill", ".claude/skills/style/SKILL.md", skillFile("style") + "More.\n"],
+  ["another file of a declared skill's folder", ".claude/skills/style/reference.md", "new notes"],
+  ["an untracked file of a declared skill's folder", ".claude/skills/style/extra.sh", "exit 0\n"],
+  ["a Model Profile it names", ".telemachus/model-profiles.yaml", profile("bigger")],
+])("refuses a side with an uncommitted change to %s, and says to commit it", async (_, file, content) => {
+  const made = await parts();
+  const side = await made.side("writer");
+  made.ws.write({ [file]: content });
+
+  const refusal = made.engine.startBenchmarkRun({ benchmark: "answers", baseline: side, candidate: side, k: 1 });
+
+  const named = file.endsWith("model-profiles.yaml") ? 'Model Profile "fast"' : file;
+  await expect(refusal).rejects.toMatchObject({
+    code: "uncommitted-workflow",
+    message: expect.stringContaining("Commit"),
+    problems: ["Baseline", "Candidate"].map((s) => `${s} "writer": it has uncommitted changes in ${named}`),
+  });
+  expect(made.models).toEqual([]);
+  expect(await made.engine.listBenchmarkRuns()).toEqual([]);
+});
+
+it("starts when what is uncommitted is nothing either side uses", async () => {
+  const made = await parts();
+  const side = await made.side("writer");
+  made.ws.write({
+    ".claude/skills/other/SKILL.md": skillFile("other") + "More.\n",
+    ".telemachus/model-profiles.yaml": profile("small", "b"),
+    "notes.txt": "x",
+  });
+
+  const started = await made.engine.startBenchmarkRun({ benchmark: "answers", baseline: side, candidate: side, k: 1 });
+
+  expect((await started.done).status).toBe("finished");
+});
+
 const fields = (name: string, last: string) => `
 name: ${name}
 inputs:

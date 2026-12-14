@@ -45,6 +45,7 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "unknown-benchmark": 404,
   "invalid-benchmark": 400,
   "uncommitted-benchmark": 409,
+  "uncommitted-workflow": 409,
   "unknown-benchmark-case": 404,
   "benchmark-case-exists": 409,
   "unknown-workflow-version": 400,

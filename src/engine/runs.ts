@@ -263,6 +263,7 @@ export type EngineErrorCode =
   | "unknown-benchmark"
   | "invalid-benchmark"
   | "uncommitted-benchmark"
+  | "uncommitted-workflow"
   | "unknown-benchmark-case"
   | "benchmark-case-exists"
   | "unknown-workflow-version"

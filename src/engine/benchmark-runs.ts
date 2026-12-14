@@ -27,6 +27,10 @@ const DEFAULT_CONCURRENCY = 2;
 const MAX_CONCURRENCY = 8;
 const GUARDRAIL_NAMES: readonly GuardrailName[] = ["cost", "turns", "duration", "visits"];
 
+/** How a side is named in what refuses it. */
+const sideName = (side: Side, { workflowId }: BenchmarkSide) =>
+  `${side === "baseline" ? "Baseline" : "Candidate"} "${workflowId}"`;
+
 /** One side of a comparison: a Workflow Version. */
 export interface BenchmarkSide {
   workflowId: string;
@@ -265,6 +269,8 @@ export class BenchmarkRuns {
       modelsAt(version: string, workflowFile: string): Promise<Record<string, ModelSpec | undefined>>;
       /** Whether what a model spends is known in USD. */
       countsInUsd(model: ModelSpec): boolean;
+      /** What of a Workflow is not committed, by its file: empty when all a Workflow Version covers is. */
+      uncommitted(file: string): Promise<string[]>;
       /** The Workflow file of the working copy, which names the Workflow's versions. */
       workflow(id: string): Promise<WorkflowEntry | undefined>;
       clock: Clock;
@@ -298,6 +304,7 @@ export class BenchmarkRuns {
       baseline: await this.workflowFile(request.baseline),
       candidate: await this.workflowFile(request.candidate),
     };
+    await this.checkCommitted(request, files);
     await this.checkCompatibility(benchmark, request, files);
     if (settings.budget !== undefined) await this.checkBudget(request, files);
     const { cases } = await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark);
@@ -330,13 +337,28 @@ export class BenchmarkRuns {
     return { id: record.id, done };
   }
 
+  /** Refuses a side with uncommitted changes: the Workflow Version compared would not be the Workflow as it is. */
+  private async checkCommitted(request: BenchmarkRunRequest, files: Record<Side, string>) {
+    const problems: string[] = [];
+    for (const side of SIDES) {
+      const parts = await this.deps.uncommitted(files[side]);
+      if (parts.length > 0)
+        problems.push(`${sideName(side, request[side])}: it has uncommitted changes in ${parts.join(", ")}`);
+    }
+    if (problems.length > 0)
+      throw new EngineError(
+        "uncommitted-workflow",
+        `Nothing was run. Commit these changes, then start again. ${problems.join("; ")}`,
+        problems,
+      );
+  }
+
   /** Refuses the start, listing every way in which either side's Workflow doesn't match the Benchmark. */
   private async checkCompatibility(benchmark: Benchmark, request: BenchmarkRunRequest, files: Record<Side, string>) {
     const problems: string[] = [];
     for (const side of SIDES) {
       const found = await incompatibilities(this.deps.git, benchmark, request[side], files[side]);
-      const named = `${side === "baseline" ? "Baseline" : "Candidate"} "${request[side].workflowId}"`;
-      problems.push(...found.map((problem) => `${named}: ${problem}`));
+      problems.push(...found.map((problem) => `${sideName(side, request[side])}: ${problem}`));
     }
     if (problems.length > 0)
       throw new EngineError(

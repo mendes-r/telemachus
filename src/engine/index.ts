@@ -15,6 +15,7 @@ import { openCheckpointer } from "./checkpoints.js";
 import { aggregatePerformance, type Performance } from "./performance.js";
 import { listWorkflowTemplates, type WorkflowTemplate } from "./workflow-templates.js";
 import { WorkspaceGit, type Commit } from "./workspace-git.js";
+import { uncommittedParts } from "./draft-detection.js";
 import { listWorkflowVersions, type WorkflowVersion } from "./workflow-versions.js";
 import { listBenchmarks, type BenchmarkSummary } from "./benchmarks.js";
 import type { GraderCheck } from "./grader-check.js";
@@ -632,6 +633,8 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       return Object.fromEntries(stepsOf(workflow ?? "").steps.map((s) => [s.id, resolveModel(named, s.model)]));
     },
     countsInUsd: (model) => catalog.countsInUsd(model),
+    uncommitted: async (file) =>
+      uncommittedParts({ git, skillResources: () => readSkills() }, file, await loadModelProfiles(workspaceDir)),
     workflow: async (id) => (await listWorkflows(workspaceDir)).find((w) => w.id === id),
     changed: (list) => {
       for (const l of [...benchmarkListeners]) l(list);

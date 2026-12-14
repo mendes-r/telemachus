@@ -63,6 +63,8 @@ A Benchmark Run compares a baseline and a candidate Workflow Version, of the sam
 
 In the engine and the record the margin is on the grades' scale, so 5 points is `0.05`.
 
+**Committed.** A side is refused while its Workflow has uncommitted changes, so that a verdict is about the Workflow as you have it and can be returned to: its Workflow file, any file in the folder of a skill its Steps declare, or a Model Profile they name. Commit them, then start. (An older Workflow Version can still be picked as a side once the Workflow is committed.)
+
 **Compatibility.** Nothing is run unless both sides can be given the same problem and graded on it. Each Workflow, as its Workflow Version has it, must be runnable, declare every Run Input of the Benchmark with the same type, and require no Run Input that a Case does not give. For an `output-field` Grader, every Step the Workflow can end on (one with no Transition leaving it) must declare the field, with a type and options that can give the expected value. Every mismatch is listed.
 
 **Grader check.** Before any Trial, each Grader is run on the untouched Case commit and must fail (a grade below 1), and on the reference, if there is one, and must pass (a grade of 1). A setup that fails, a timeout, or a command the shell can't run (exit code 126 or 127, with no printed score) is not a fail: the Grader never judged the commit. A Case that fails this blocks the start. A Case without a reference only warns. The check spends no tokens, but it does run your Grader commands. It can also be run on its own (_Check Graders_), which does not check compatibility.
