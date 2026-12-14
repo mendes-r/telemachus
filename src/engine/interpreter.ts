@@ -18,6 +18,7 @@ import { objectSchema, routeFor } from "./output-fields.js";
 import type { KeptSessions } from "./kept-sessions.js";
 import {
   ContextOverflowError,
+  WorkflowFailure,
   type HostAdapter,
   type HostUsage,
   type ToolResult,
@@ -106,6 +107,8 @@ export interface InterpreterDeps {
   runId: string;
   /** Absolute path of the Run's worktree; file tools are confined to it. */
   worktreeDir: string;
+  /** The environment a Step's shell gets. Telemachus's own when not given. */
+  shellEnv?: NodeJS.ProcessEnv;
   /** Path of the POSIX shell used by Steps that grant the shell tool. */
   shellPath?: string;
   emit(event: RunEvent): void;
@@ -370,7 +373,7 @@ export async function runStep(
   if (limit) return { output: "", usage, turns, contextTokens, limit };
   // Still calling tools on the last Turn: a text Step has no Output, and a JSON Step never submitted one.
   if (run.output === undefined)
-    throw new Error(`Step "${step.id}" used all ${ctx.maxTurns} Turns without producing its Output`);
+    throw new WorkflowFailure(`Step "${step.id}" used all ${ctx.maxTurns} Turns without producing its Output`);
   // The feedback names the failed attempt's Output, so it is not kept: later Steps never see a rejected attempt. It is
   // found by its text, not by where it sits among the opening prompts.
   const kept =
@@ -548,7 +551,9 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             tools: deps.toolsFor?.(step),
             fileTools: [
               ...(step.files ? createFileTools(deps.worktreeDir, step.files) : []),
-              ...(step.shell && deps.shellPath ? [createShellTool(deps.worktreeDir, deps.shellPath)] : []),
+              ...(step.shell && deps.shellPath
+                ? [createShellTool(deps.worktreeDir, deps.shellPath, deps.shellEnv)]
+                : []),
             ],
             // A Step that continues its bound's context already holds the Run Inputs, which its first Step was given.
             ...(i === 0 && !continuing ? { runInputs: deps.runInputs } : {}),
@@ -581,7 +586,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         // A Provider that can't compact has nothing to do but stop: say which bound and Step outgrew the model.
         const error =
           e instanceof ContextOverflowError
-            ? new Error(
+            ? new WorkflowFailure(
                 `${bound ? `Context Bound "${bound.id}"` : "The context"} outgrew the context window of ${model} at Step "${step.id}", and ${provider} can't compact it: ${e.message}`,
               )
             : e;

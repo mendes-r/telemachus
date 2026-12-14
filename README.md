@@ -10,7 +10,7 @@ The graph decides, the model works.
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 [![Node ≥ 22.12](https://img.shields.io/badge/node-%E2%89%A5%2022.12-339933.svg)](package.json)
 
-[Try the demo](#try-the-demo) · [Use it on a Workspace](#use-it-on-a-real-workspace) · [The Guide](#the-guide) · [Glossary](GLOSSARY.md) · [Spec](docs/specs)
+[Try the demo](#try-the-demo) · [Use it on a Workspace](#use-it-on-a-real-workspace) · [Benchmark mode](#benchmark-mode) · [The Guide](#the-guide) · [Glossary](GLOSSARY.md) · [Spec](docs/specs)
 
 </div>
 
@@ -59,7 +59,7 @@ Once published, `npx telemachus` will run the latest release with nothing to ins
 
 **2. Prepare the Workspace.** It must be a git repository with at least one commit. Your `AGENTS.md`, skills and MCP configs are picked up where they are.
 
-**3. Set up your Providers.** A Step names a Model Profile: a name for one model of one Provider, such as `fast`. Add them in the settings view (the gear left of the Builder/Run switch, once Telemachus is running), where you also rename them and choose the default that new Steps get. They are kept in `.telemachus/model-profiles.yaml`, to commit with your Workflows.
+**3. Set up your Providers.** A Step names a Model Profile: a name for one model of one Provider, such as `fast`. Add them in the settings view (the gear left of the mode switch, once Telemachus is running), where you also rename them and choose the default that new Steps get. They are kept in `.telemachus/model-profiles.yaml`, to commit with your Workflows.
 
 | Provider       | Kind         | Needs                                                                                |
 | -------------- | ------------ | ------------------------------------------------------------------------------------ |
@@ -89,13 +89,25 @@ node /path/to/telemachus/dist/cli.js     # npx telemachus, once published
 
 It serves the UI on a free local port and opens your browser. You can pass the Workspace path instead of changing into it, and `--help` lists the options. Set `PORT` to fix the port, or `TELEMACHUS_NO_OPEN=1` to keep the browser closed. It refuses a folder that is not a git repository with a commit, and says why. From a checkout, `make run /path/to/your/workspace` builds and starts in one go (`make run REPO=...` if the path has spaces).
 
-**5. Design a Workflow** in Builder mode. It is saved as `.telemachus/workflows/<name>.yaml` and versioned with git like the rest; the [sample Workflow](demo/workspace/.telemachus/workflows/release-notes.yaml) and its [Model Profiles](demo/workspace/.telemachus/model-profiles.yaml) show the format. A Run with an uncommitted change to its Workflow, a skill or a Model Profile it uses is a Draft Run, left out of performance comparisons. Files that name a Provider and model on each Step still load, and are rewritten when you save them.
+**5. Design a Workflow** in Builder mode. It is saved as `.telemachus/workflows/<name>.yaml` and versioned with git like the rest; the [sample Workflow](demo/workspace/.telemachus/workflows/release-notes.yaml) and its [Model Profiles](demo/workspace/.telemachus/model-profiles.yaml) show the format. Committing a change to the Workflow, any file in the folder of a skill its Steps declare, or a Model Profile they name makes a new Workflow Version. A Run with an uncommitted change to any of them is a Draft Run, left out of performance comparisons. Files that name a Provider and model on each Step still load, and are rewritten when you save them.
 
 A Step starts from your `AGENTS.md`, its own instruction and skills, and the Outputs of the Steps that lead to it. To let connected Steps share one model context, select them and choose **Share context**. This draws a Context Bound, saved as `contextBounds`. All Steps of a bound must use the same Provider. Its transcript is kept with the Run, in the git-ignored Run store. See [ADR 0010](docs/adr/0010-telemachus-owns-the-context-of-a-context-bound.md) and [Context Bounds on a subscription Provider](docs/subscription-providers.md#context-bounds-resuming-a-kept-session).
 
 **6. Run it** in Run mode: press the green triangle beside the Workflow's name and fill in any Run Inputs. The panel on the right follows each Step; answer its questions and approve Outputs there. The Run works on `telemachus/run-<id>` in its own worktree under `.telemachus/worktrees`. When it finishes, review the diff under _Changes_ and merge the branch yourself.
 
+**7. Compare two versions** (early) in [Benchmark mode](#benchmark-mode).
+
 To send traces to Langfuse over OpenTelemetry, set `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`.
+
+## Benchmark mode
+
+Early. It tells you whether a changed Workflow is really better. A **Benchmark** is a set of fixed problems, each with the commit it starts from, its Run Inputs and a Grader that judges the result. Pick one and two committed Workflow Versions: each runs K times on every problem, unattended, and you get a verdict with a 95% interval, what it cost and every Trial's result.
+
+- Benchmarks are kept in `.telemachus/benchmarks/`, to commit with the Workspace. Telemachus never commits them.
+- Results (`.telemachus/benchmark-runs/`) and Trial repositories (`.telemachus/trials/`) stay on this machine, git-ignored.
+- Every Trial is a Run that spends like any other: Cases × 2 × K of them. It needs a POSIX shell.
+
+[Benchmarks](docs/benchmarks.md) has the file format, the verdict's rules, guardrails, budgets, limit pauses and what a Trial sees.
 
 ## The Guide
 
@@ -113,7 +125,8 @@ Telemachus is early. These parts have been checked only against fakes or scripte
 - the Provider and model pickers, against Anthropic, OpenAI, Ollama, Claude Code and Copilot;
 - the Subscription Providers ([what is not verified](docs/subscription-providers.md));
 - Context Bounds;
-- the Guide.
+- the Guide;
+- Benchmark mode, its pauses at subscription limits and its budgets on `claude-code` included.
 
 ## Documentation
 
@@ -123,6 +136,7 @@ Telemachus is early. These parts have been checked only against fakes or scripte
 | [Spec](docs/specs)                                       | The full v1 specification                            |
 | [Decisions](docs/adr)                                    | Architecture decision records                        |
 | [Subscription Providers](docs/subscription-providers.md) | Claude Code and Copilot, pickers, Context Bounds     |
+| [Benchmarks](docs/benchmarks.md)                         | The Benchmark file format, and what a Trial sees     |
 | [Security](SECURITY.md)                                  | What Telemachus can reach; reporting a vulnerability |
 | [Changelog](CHANGELOG.md)                                | What changed in each version                         |
 

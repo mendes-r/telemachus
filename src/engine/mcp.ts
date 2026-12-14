@@ -111,7 +111,8 @@ export function resolveSecrets(
 export type ToolListCache = Map<string, { at: number; tools: Promise<McpToolInfo[]> }>;
 const TOOL_CACHE_MS = 10_000;
 
-export function createTransport(definition: Definition): Transport {
+/** `cwd` is where a stdio server starts: Telemachus's own directory when not given. */
+export function createTransport(definition: Definition, cwd?: string): Transport {
   const type = definition.type;
   if (
     (type === "http" || type === "sse" || (!definition.command && definition.url)) &&
@@ -129,6 +130,7 @@ export function createTransport(definition: Definition): Transport {
     args: Array.isArray(definition.args) ? definition.args.map(String) : [],
     env: { ...getDefaultEnvironment(), ...((definition.env ?? {}) as Record<string, string>) },
     stderr: "pipe",
+    ...(cwd ? { cwd } : {}),
   });
 }
 

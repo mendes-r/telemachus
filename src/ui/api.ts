@@ -1,13 +1,23 @@
 import type {
+  BenchmarkCaseDoc,
+  BenchmarkCaseDraft,
+  BenchmarkDraft,
+  BenchmarkRunRecord,
+  BenchmarkRunRequest,
+  BenchmarkSummary,
+  Commit,
   ConnectionProvider,
   Connections,
   EngineErrorCode,
+  BenchmarkCheck,
+  BenchmarkSide,
   GuideAnswer,
   GuideListening,
   GuideQuestion,
   Inventory,
   ModelProfileChanges,
   ModelProfiles,
+  NewBenchmark,
   NewModelProfile,
   PendingApproval,
   Performance,
@@ -19,6 +29,7 @@ import type {
   ValidationResult,
   WorkflowEntry,
   WorkflowTemplate,
+  WorkflowVersion,
 } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import type { GuideLine } from "../server/app.js";
@@ -174,6 +185,8 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Invalid Workflows are saved too: the returned entry carries their problems. */
       save: (id: string, workflow: Workflow) => request<WorkflowEntry>("PUT", `/api/workflows/${enc(id)}`, workflow),
       remove: async (id: string) => void (await request("DELETE", `/api/workflows/${enc(id)}`)),
+      /** The Workflow Versions of a Workflow, newest first. */
+      versions: (id: string) => request<WorkflowVersion[]>("GET", `/api/workflows/${enc(id)}/versions`),
       /** The problems `draft` would have if it were saved as the Workflow `id`. Saves nothing. */
       validateDraft: (id: string, draft: Workflow) =>
         request<ValidationResult>("POST", `/api/workflows/${enc(id)}/validation`, draft),
@@ -219,6 +232,36 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Replays the Run's events, then streams new ones. */
       events: (id: string, listener: (event: RunEvent) => void) =>
         stream(`/api/runs/${enc(id)}/events`, "message", listener, { closeOnError: true }),
+    },
+    benchmarks: {
+      list: () => request<BenchmarkSummary[]>("GET", "/api/benchmarks"),
+      /** Runs a committed Benchmark's Grader check, and checks that the sides given match it. */
+      check: (id: string, sides: Partial<Record<"baseline" | "candidate", BenchmarkSide>>) =>
+        request<BenchmarkCheck>("POST", `/api/benchmarks/${enc(id)}/check`, sides),
+      get: (id: string) => request<BenchmarkDraft>("GET", `/api/benchmarks/${enc(id)}`),
+      /** Each change writes files of the Workspace, for the Designer to commit. */
+      create: (benchmark: NewBenchmark) => request<BenchmarkDraft>("POST", "/api/benchmarks", benchmark),
+      addCase: (id: string, doc: BenchmarkCaseDoc & { id: string }) =>
+        request<BenchmarkCaseDraft>("POST", `/api/benchmarks/${enc(id)}/cases`, doc),
+      /** A Case with the Run's base commit and Run Inputs, and no Grader yet. */
+      addCaseFromRun: (id: string, run: string) =>
+        request<BenchmarkCaseDraft>("POST", `/api/benchmarks/${enc(id)}/cases`, { run }),
+      saveCase: (id: string, caseId: string, doc: BenchmarkCaseDoc) =>
+        request<BenchmarkCaseDraft>("PUT", `/api/benchmarks/${enc(id)}/cases/${enc(caseId)}`, doc),
+      removeCase: async (id: string, caseId: string) =>
+        void (await request("DELETE", `/api/benchmarks/${enc(id)}/cases/${enc(caseId)}`)),
+      /** The newest commits of the Workspace. */
+      commits: () => request<Commit[]>("GET", "/api/commits"),
+    },
+    benchmarkRuns: {
+      start: (run: BenchmarkRunRequest) => request<{ id: string }>("POST", "/api/benchmark-runs", run),
+      /** Starts no more Trials; running ones finish. */
+      stop: (id: string) => request<BenchmarkRunRecord>("POST", `/api/benchmark-runs/${enc(id)}/stop`),
+      /** Benchmark Run history, newest first. */
+      list: () => request<BenchmarkRunRecord[]>("GET", "/api/benchmark-runs"),
+      /** Calls `listener` with the history whenever a Benchmark Run changes. */
+      subscribe: (listener: (runs: BenchmarkRunRecord[]) => void, onOpen?: () => void) =>
+        stream("/api/benchmark-runs/events", "benchmark-runs", listener, { onOpen }),
     },
     approvals: {
       list: () => request<PendingApproval[]>("GET", "/api/approvals"),

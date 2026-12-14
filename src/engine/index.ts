@@ -14,7 +14,33 @@ import { RunStore } from "./run-store.js";
 import { openCheckpointer } from "./checkpoints.js";
 import { aggregatePerformance, type Performance } from "./performance.js";
 import { listWorkflowTemplates, type WorkflowTemplate } from "./workflow-templates.js";
-import { WorkspaceGit } from "./workspace-git.js";
+import { WorkspaceGit, type Commit } from "./workspace-git.js";
+import { uncommittedParts } from "./draft-detection.js";
+import { listWorkflowVersions, type WorkflowVersion } from "./workflow-versions.js";
+import { listBenchmarks, type BenchmarkSummary } from "./benchmarks.js";
+import {
+  addBenchmarkCase,
+  caseFromRun,
+  createBenchmark,
+  deleteBenchmarkCase,
+  readBenchmarkDraft,
+  saveBenchmarkCase,
+  type BenchmarkCaseDoc,
+  type BenchmarkCaseDraft,
+  type BenchmarkDraft,
+  type NewBenchmark,
+} from "./benchmark-editing.js";
+import {
+  BenchmarkRuns,
+  systemClock,
+  type Clock,
+  type BenchmarkRunHandle,
+  type BenchmarkRunRecord,
+  type BenchmarkRunRequest,
+  type BenchmarkCheck,
+  type BenchmarkSide,
+  type Side,
+} from "./benchmark-runs.js";
 import { EngineError, Runs, type RunEvent, type RunHandle, type RunRecord } from "./runs.js";
 import { pendingApprovals, type PendingApproval } from "./run-state.js";
 import { problemText, validateWorkflow, type ValidationResult } from "./validation.js";
@@ -84,9 +110,27 @@ export { EngineError, type EngineErrorCode } from "./runs.js";
 export type { Measure, Measurements, ModelPrice, Pricing } from "./measurements.js";
 export type { Performance, RunPerformance, StepPerformance } from "./performance.js";
 export { questionsOf } from "./runs.js";
-export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunRecord } from "./runs.js";
+export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunInputValue, RunRecord } from "./runs.js";
+export type { BenchmarkSummary, CommandGrader, Grader, OutputFieldGrader } from "./benchmarks.js";
+export type { CaseCheck, GraderCheck } from "./grader-check.js";
+export type { BenchmarkCaseDoc, BenchmarkCaseDraft, BenchmarkDraft, NewBenchmark } from "./benchmark-editing.js";
+export type { Commit } from "./workspace-git.js";
+export type { Clock } from "./benchmark-runs.js";
+export type {
+  BenchmarkCheck,
+  BenchmarkRunHandle,
+  BenchmarkRunRecord,
+  BenchmarkRunRequest,
+  BenchmarkSide,
+  Side,
+  TrialErrorKind,
+  TrialRecord,
+} from "./benchmark-runs.js";
+export type { Guardrail, GuardrailLimits, GuardrailMeasure, GuardrailName, Reliability } from "./verdict.js";
+export type { CaseGrades, Comparison, Verdict } from "./verdict.js";
 export type { PendingApproval, RunPause, RunState } from "./run-state.js";
 export type { WorkflowEntry } from "./workflows.js";
+export type { WorkflowChange, WorkflowVersion } from "./workflow-versions.js";
 export type { ProblemRule, ValidationResult, WorkflowProblem } from "./validation.js";
 
 import {
@@ -209,6 +253,11 @@ export interface Engine {
   /** Validates Inputs and provider keys, then starts a Run in the background. Throws EngineError for fixable problems. */
   startRun(workflowId: string, inputs: Record<string, unknown>, options?: { answering?: boolean }): Promise<RunHandle>;
   getRun(id: string): Promise<RunRecord | undefined>;
+  /**
+   * The Workflow Versions of a Workflow, newest first: every commit that changed its file, a skill its Steps declare or
+   * a Model Profile they name. Empty if it was never committed. Throws EngineError if there is no such Workflow.
+   */
+  workflowVersions(workflowId: string): Promise<WorkflowVersion[]>;
   /** The Workflow a Run used, for drawing its graph. Undefined if there is no such Run. */
   runWorkflow(id: string): Promise<RunWorkflow | undefined>;
   /** Run history, newest first. */
@@ -246,6 +295,43 @@ export interface Engine {
   cancelRun(id: string): Promise<RunRecord>;
   /** Resolves once no Run is in flight and every Run record is saved. */
   idle(): Promise<void>;
+  /** The Benchmarks in the Workspace's working copy, each with what of it is not committed. */
+  benchmarks(): Promise<BenchmarkSummary[]>;
+  /**
+   * Runs a committed Benchmark's Grader check and, for the sides given, the checks that they could be compared on it.
+   * It spends nothing. A Benchmark Run runs the same before it starts.
+   */
+  checkGraders(benchmark: string, sides?: Partial<Record<Side, BenchmarkSide>>): Promise<BenchmarkCheck>;
+  /** A Benchmark as the working copy has it, each Benchmark Case with why a Benchmark Run would refuse it. */
+  benchmark(id: string): Promise<BenchmarkDraft>;
+  /** Writes a new Benchmark in a folder named after it. Nothing here commits: the Designer does. */
+  createBenchmark(benchmark: NewBenchmark): Promise<BenchmarkDraft>;
+  /** Writes a new Benchmark Case. A commit is kept as its full id. Throws EngineError listing what is wrong. */
+  addBenchmarkCase(benchmarkId: string, benchmarkCase: BenchmarkCaseDoc & { id: string }): Promise<BenchmarkCaseDraft>;
+  /** Rewrites a Benchmark Case's file, leaving its hidden files alone. */
+  saveBenchmarkCase(benchmarkId: string, caseId: string, doc: BenchmarkCaseDoc): Promise<BenchmarkCaseDraft>;
+  /** Deletes a Benchmark Case and its hidden files. */
+  deleteBenchmarkCase(benchmarkId: string, caseId: string): Promise<void>;
+  /** Adds a Benchmark Case with a Run's base commit and Run Inputs, and no Grader yet. */
+  addBenchmarkCaseFromRun(benchmarkId: string, runId: string): Promise<BenchmarkCaseDraft>;
+  /** The newest commits of the Workspace, for picking the one a Benchmark Case starts from. */
+  recentCommits(): Promise<Commit[]>;
+  /**
+   * Starts a Benchmark Run in the background: K Trials per side on every Benchmark Case. Throws EngineError for a
+   * Benchmark that is unknown, not committed or invalid, a side that is not a Workflow Version or does not match the
+   * Benchmark, a budget that could not be enforced, or a Grader that fails the Grader check.
+   */
+  startBenchmarkRun(request: BenchmarkRunRequest): Promise<BenchmarkRunHandle>;
+  /**
+   * Stops a Benchmark Run: no more Trials start, running ones finish, and the verdict covers the completed ones.
+   * Returns the record as it stands. Throws EngineError if it is not running here.
+   */
+  stopBenchmarkRun(id: string): Promise<BenchmarkRunRecord>;
+  getBenchmarkRun(id: string): Promise<BenchmarkRunRecord | undefined>;
+  /** Benchmark Run history, newest first. */
+  listBenchmarkRuns(): Promise<BenchmarkRunRecord[]>;
+  /** Calls `listener` with the history whenever a Benchmark Run changes. Returns an unsubscribe function. */
+  onBenchmarkRunsChange(listener: (runs: BenchmarkRunRecord[]) => void): () => void;
   /** Replays a Run's events, then streams new ones. Returns an unsubscribe function. */
   subscribe(id: string, listener: (event: RunEvent) => void): Promise<() => void>;
 }
@@ -269,6 +355,10 @@ export interface EngineOptions {
   tracerProvider?: TracerProvider;
   /** Locates a POSIX shell for shell-granting Steps. Defaults to /bin/sh, or Git Bash on Windows. */
   findShell?: () => string | undefined;
+  /** From 0 to 1, for the order of a Benchmark Run's Trials. Defaults to Math.random. */
+  random?: () => number;
+  /** What a Benchmark Run waits by at a subscription limit. Defaults to the real time. */
+  clock?: Clock;
 }
 
 const SKIPPED_DIRS = new Set([".git", "node_modules", ".telemachus"]);
@@ -351,14 +441,13 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     wfSchedule(null);
   };
 
-  const readAgentsMd = async (): Promise<AgentsMdResource[]> => {
-    const paths = (await findAgentsMd(workspaceDir)).sort();
-    return Promise.all(
-      paths.map(async (path) => ({ path, content: await readFile(join(workspaceDir, path), "utf8") })),
-    );
+  // `dir` is the Workspace, or a Trial repository, which a Trial reads in its place.
+  const readAgentsMd = async (dir = workspaceDir): Promise<AgentsMdResource[]> => {
+    const paths = (await findAgentsMd(dir)).sort();
+    return Promise.all(paths.map(async (path) => ({ path, content: await readFile(join(dir, path), "utf8") })));
   };
-  const readSkills = async (): Promise<SkillResource[]> => {
-    const results = await Promise.all(defaultReaders.map((r) => r.read(workspaceDir)));
+  const readSkills = async (dir = workspaceDir): Promise<SkillResource[]> => {
+    const results = await Promise.all(defaultReaders.map((r) => r.read(dir)));
     return results
       .flatMap((r) => r.resources)
       .filter((r): r is SkillResource => r.kind === "skill")
@@ -434,15 +523,19 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     return replaced.length > 0 ? { ...after, replaced } : after;
   };
   /** Applies the Inventory-aware rules to an entry: the one validation that the list, the editor and Runs all share. */
-  const withInventory = async (entry: WorkflowEntry, configOnly = false): Promise<WorkflowEntry> => {
+  const withInventory = async (
+    entry: WorkflowEntry,
+    configOnly = false,
+    dir = workspaceDir,
+  ): Promise<WorkflowEntry> => {
     const wf = entry.workflow;
     if (!wf) return entry;
     const servers = [...new Set(wf.steps.flatMap((s) => s.mcpTools.map((t) => t.server)))];
     const mcpServers = servers.length
-      ? (await readMcpServers(workspaceDir, env, { only: servers, cache: mcpCache, configOnly })).mcpServers
+      ? (await readMcpServers(dir, env, { only: servers, cache: mcpCache, configOnly })).mcpServers
       : [];
-    const skills = (await readSkills()).map((s) => s.name);
-    const { profiles, problem } = await loadModelProfiles(workspaceDir);
+    const skills = (await readSkills(dir)).map((s) => s.name);
+    const { profiles, problem } = await loadModelProfiles(dir);
     const issues = validateWorkflow(wf, {
       skills,
       mcpServers,
@@ -456,9 +549,9 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       : { ...rest, valid: false, problems: issues.map(problemText), issues };
   };
   const workflows = async () => Promise.all((await listWorkflows(workspaceDir)).map((e) => withInventory(e)));
-  const workflowEntry = async (id: string, configOnly = false) => {
-    const entry = (await listWorkflows(workspaceDir)).find((w) => w.id === id);
-    return entry && withInventory(entry, configOnly);
+  const workflowEntry = async (id: string, configOnly = false, dir = workspaceDir) => {
+    const entry = (await listWorkflows(dir)).find((w) => w.id === id);
+    return entry && withInventory(entry, configOnly, dir);
   };
   /** The problems of an entry, the file's or a draft's: one entry point, through the same Inventory-aware rules. */
   const validationOf = (entry: WorkflowEntry): ValidationResult => {
@@ -497,6 +590,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     }
   };
   const git = new WorkspaceGit(workspaceDir);
+  const findShell = options.findShell ?? (() => findPosixShell());
   const runs = new Runs({
     changed: () => void publishRuns(),
     store: new RunStore(workspaceDir),
@@ -504,18 +598,42 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     env,
     catalog,
     telemetry: new Telemetry(options.tracerProvider),
-    // A Run starts the servers itself and checks their tools then, so validation here does not start them too.
-    workflow: (id) => workflowEntry(id, true),
     workspaceDir,
-    // Not inventory(): that would start every MCP server, and a Run starts only the ones its Steps use.
-    workspaceContext: readAgentsMd,
-    skills: readSkills,
-    skillResources: readSkills,
-    modelProfiles: () => loadModelProfiles(workspaceDir),
-    findShell: options.findShell ?? (() => findPosixShell()),
+    source: (repository) => {
+      const dir = repository === undefined ? workspaceDir : join(workspaceDir, repository);
+      return {
+        // A Run starts the servers itself and checks their tools then, so validation here does not start them too.
+        workflow: (id) => workflowEntry(id, true, dir),
+        modelProfiles: () => loadModelProfiles(dir),
+        // Not inventory(): that would start every MCP server, and a Run starts only the ones its Steps use.
+        workspaceContext: () => readAgentsMd(dir),
+        skills: () => readSkills(dir),
+        // In a Trial, a server's relative paths are the Trial repository's, not the Workspace's.
+        mcp: { dir, ...(repository === undefined ? {} : { cwd: dir }) },
+      };
+    },
+    skillResources: () => readSkills(),
+    findShell,
     openCheckpointer: () => openCheckpointer(workspaceDir),
   });
+  const benchmarkListeners = new Set<(runs: BenchmarkRunRecord[]) => void>();
+  const benchmarkRuns = new BenchmarkRuns({
+    clock: options.clock ?? systemClock,
+    random: options.random ?? Math.random,
+    workspaceDir,
+    git,
+    runs,
+    findShell,
+    countsInUsd: (model) => catalog.countsInUsd(model),
+    uncommitted: async (file) =>
+      uncommittedParts({ git, skillResources: () => readSkills() }, file, await loadModelProfiles(workspaceDir)),
+    workflow: async (id) => (await listWorkflows(workspaceDir)).find((w) => w.id === id),
+    changed: (list) => {
+      for (const l of [...benchmarkListeners]) l(list);
+    },
+  });
   await runs.recover();
+  await benchmarkRuns.recover();
   return {
     workspaceDir,
     inventory,
@@ -577,6 +695,11 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       validationOf(await withInventory(draftEntry(id, doc, (await loadModelProfiles(workspaceDir)).profiles))),
     startRun: (id, inputs, options) => runs.start(id, inputs, options),
     getRun: (id) => runs.get(id),
+    workflowVersions: async (id) => {
+      const entry = (await listWorkflows(workspaceDir)).find((w) => w.id === id);
+      if (!entry?.file) throw new EngineError("unknown-workflow", `No Workflow "${id}" in this Workspace`);
+      return listWorkflowVersions(git, entry.file);
+    },
     runWorkflow: async (id) => {
       const record = await runs.get(id);
       if (!record) return undefined;
@@ -590,9 +713,11 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       for (const file of candidates) {
         const source = await git.fileAt(record.workflowVersion, file);
         if (source === undefined) continue;
-        // Deleted, edited or committed over since: the graph still shows what the Run used, and says so.
-        const now = await git.fileVersion(file);
-        const changedSince = now.draft || now.version !== record.workflowVersion;
+        // Deleted, edited or committed over since: the graph still shows what the Run used, and says so. By its text, as
+        // the Run's Workflow Version may be a commit that never touched the file.
+        // A Trial ran the Workflow Version it was given, older ones included: nothing changed under it.
+        const changedSince =
+          !record.trial && ((await git.fileVersion(file)).draft || (await git.fileAt("HEAD", file)) !== source);
         const { profiles } = await loadModelProfiles(workspaceDir);
         return { workflow: parseWorkflow(record.workflowId, source, profiles).workflow ?? null, changedSince };
       }
@@ -614,7 +739,29 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     rejectRun: (id, comment) => runs.reject(id, comment),
     performance: async () => aggregatePerformance(await runs.list(), { langfuseBaseUrl: env.LANGFUSE_BASE_URL }),
     cancelRun: (id) => runs.cancel(id),
-    idle: () => runs.idle(),
+    idle: async () => {
+      // A Benchmark Run starts Runs, so it ends first.
+      await benchmarkRuns.idle();
+      await runs.idle();
+    },
+    benchmarks: () => listBenchmarks(workspaceDir, git),
+    checkGraders: (id, sides) => benchmarkRuns.check(id, sides),
+    benchmark: (id) => readBenchmarkDraft(workspaceDir, git, id),
+    createBenchmark: (benchmark) => createBenchmark(workspaceDir, git, benchmark),
+    addBenchmarkCase: (benchmarkId, benchmarkCase) => addBenchmarkCase(workspaceDir, git, benchmarkId, benchmarkCase),
+    saveBenchmarkCase: (benchmarkId, caseId, doc) => saveBenchmarkCase(workspaceDir, git, benchmarkId, caseId, doc),
+    deleteBenchmarkCase: (benchmarkId, caseId) => deleteBenchmarkCase(workspaceDir, benchmarkId, caseId),
+    addBenchmarkCaseFromRun: async (benchmarkId, runId) =>
+      caseFromRun(workspaceDir, git, benchmarkId, await runs.get(runId), runId),
+    recentCommits: () => git.commitsTouching(["."], 50),
+    startBenchmarkRun: (request) => benchmarkRuns.start(request),
+    stopBenchmarkRun: (id) => benchmarkRuns.stop(id),
+    getBenchmarkRun: (id) => benchmarkRuns.get(id),
+    listBenchmarkRuns: () => benchmarkRuns.list(),
+    onBenchmarkRunsChange(listener) {
+      benchmarkListeners.add(listener);
+      return () => void benchmarkListeners.delete(listener);
+    },
     subscribe: (id, listener) => runs.subscribe(id, listener),
     onInventoryChange(listener) {
       listeners.add(listener);
@@ -630,6 +777,8 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       wfWatcher?.close();
       wfListeners.clear();
       runListeners.clear();
+      benchmarkListeners.clear();
+      benchmarkRuns.close();
       runs.close();
       forgetChanges(workspaceDir);
       await Promise.all(Object.values(options.hosts ?? {}).map((h) => h.close?.()));

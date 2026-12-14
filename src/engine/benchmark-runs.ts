@@ -1,0 +1,221 @@
+/**
+ * Benchmark Runs: starting one once nothing refuses it, running its Trials under the concurrency limit, stopping it and
+ * keeping its record. What refuses one, its order, its budget, its pauses and its Trials are each a module of their own.
+ */
+import { randomUUID } from "node:crypto";
+import { checkBudget } from "./benchmark-budget.js";
+import { conclude } from "./benchmark-conclusion.js";
+import { halt, resumed, type Clock, type Going } from "./benchmark-pauses.js";
+import { planTrials } from "./benchmark-planning.js";
+import { recoverBenchmarkRuns } from "./benchmark-recovery.js";
+import {
+  type BenchmarkCheck,
+  type BenchmarkRunHandle,
+  type BenchmarkRunRecord,
+  type BenchmarkRunRequest,
+  type BenchmarkSide,
+  type Side,
+} from "./benchmark-run-record.js";
+import { BenchmarkRunStore } from "./benchmark-run-store.js";
+import { messageOf, runTrial, type TrialHost } from "./benchmark-trials.js";
+import { checkSides, settingsOf, sideFile, sideMismatches, type SideEvidence } from "./benchmark-validation.js";
+import { readBenchmark, type Benchmark } from "./benchmarks.js";
+import { checkGraders } from "./grader-check.js";
+import type { ModelSpec } from "./providers.js";
+import { EngineError, type Runs } from "./runs.js";
+import { MISSING_SHELL_MESSAGE } from "./shell-tool.js";
+import { validityNotes } from "./validity-notes.js";
+
+export { systemClock, type Clock } from "./benchmark-pauses.js";
+export type * from "./benchmark-run-record.js";
+
+export class BenchmarkRuns {
+  private readonly store: BenchmarkRunStore;
+  private live = new Map<string, Going>();
+  private closed = false;
+  /** The last save asked for, so that Trials finishing together are saved one after another, in order. */
+  private saving: Promise<void> = Promise.resolve();
+
+  constructor(
+    private deps: SideEvidence & {
+      workspaceDir: string;
+      runs: Runs;
+      findShell(): string | undefined;
+      /** Whether what a model spends is known in USD. */
+      countsInUsd(model: ModelSpec): boolean;
+      clock: Clock;
+      /** From 0 to 1, for the order of the Trials. */
+      random(): number;
+      /** Called with the history whenever a Benchmark Run changes. */
+      changed(list: BenchmarkRunRecord[]): void;
+    },
+  ) {
+    this.store = new BenchmarkRunStore(deps.workspaceDir);
+  }
+
+  private shell(): string {
+    const shell = this.deps.findShell();
+    if (!shell) throw new EngineError("missing-shell", MISSING_SHELL_MESSAGE);
+    return shell;
+  }
+
+  /**
+   * Checks a committed Benchmark's Graders, and that the sides given could be compared on it: what a start checks
+   * before it spends anything.
+   */
+  async check(id: string, sides: Partial<Record<Side, BenchmarkSide>> = {}): Promise<BenchmarkCheck> {
+    const shell = this.shell();
+    const benchmark = await readBenchmark(this.deps.git, id);
+    const mismatches = await sideMismatches(this.deps, benchmark, sides);
+    return { ...(await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark)), mismatches };
+  }
+
+  async start(request: BenchmarkRunRequest): Promise<BenchmarkRunHandle> {
+    const settings = settingsOf(request);
+    const shell = this.shell();
+    const benchmark = await readBenchmark(this.deps.git, request.benchmark);
+    const files = {
+      baseline: await sideFile(this.deps, request.baseline),
+      candidate: await sideFile(this.deps, request.candidate),
+    };
+    await checkSides(this.deps, benchmark, request, files);
+    if (settings.budget !== undefined) await checkBudget(this.deps.git, this.deps.countsInUsd, request, files);
+    const { cases } = await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark);
+    const failures = cases.flatMap((c) => c.problems.map((problem) => `${c.case}: ${problem}`));
+    if (failures.length > 0)
+      throw new EngineError(
+        "grader-check-failed",
+        `Nothing was run. The Grader check failed: ${failures.join("; ")}`,
+        failures,
+      );
+    const record: BenchmarkRunRecord = {
+      id: randomUUID(),
+      benchmark: benchmark.id,
+      benchmarkCommit: benchmark.commit,
+      baseline: { workflowId: request.baseline.workflowId, version: request.baseline.version },
+      candidate: { workflowId: request.candidate.workflowId, version: request.candidate.version },
+      ...settings,
+      keepTrialRepositories: request.keepTrialRepositories === true,
+      unreferenced: cases.filter((c) => !c.referenced && !c.unchecked).map((c) => c.case),
+      status: "running",
+      startedAt: new Date().toISOString(),
+      pid: process.pid,
+      trials: planTrials(benchmark, settings.k, this.deps.random),
+    };
+    await this.store.save(record);
+    const going: Going = { record, halt: new AbortController(), guesses: 0 };
+    this.live.set(record.id, going);
+    const done = (going.done = this.drive(going, benchmark, files, shell));
+    await this.publish();
+    return { id: record.id, done };
+  }
+
+  /** Ends a Benchmark Run early: running Trials finish, and the verdict covers the completed ones. */
+  async stop(id: string): Promise<BenchmarkRunRecord> {
+    const going = this.live.get(id);
+    if (!going || going.record.status !== "running") {
+      if (!going && !(await this.store.get(id)))
+        throw new EngineError("unknown-benchmark-run", `No Benchmark Run "${id}"`);
+      throw new EngineError("benchmark-run-not-active", `Benchmark Run "${id}" is not running`);
+    }
+    halt(going, "operator");
+    await this.save(going.record);
+    return structuredClone(going.record);
+  }
+
+  private async drive(
+    going: Going,
+    benchmark: Benchmark,
+    files: Record<Side, string>,
+    shell: string,
+  ): Promise<BenchmarkRunRecord> {
+    const { record } = going;
+    const host: TrialHost = {
+      workspaceDir: this.deps.workspaceDir,
+      git: this.deps.git,
+      runs: this.deps.runs,
+      shell,
+      clock: this.deps.clock,
+      save: (changed) => this.save(changed),
+      closed: () => this.closed,
+    };
+    try {
+      let next = 0;
+      const work = async () => {
+        // The engine is closing: what is left is failed when Telemachus is next opened.
+        while (next < record.trials.length) {
+          await resumed(going, host.clock, () => this.save(record));
+          if (this.closed || record.stopped || next >= record.trials.length) return;
+          const trial = record.trials[next++]!;
+          const found = benchmark.cases.find((c) => c.id === trial.case)!;
+          await runTrial(host, going, trial, found, files[trial.side]);
+        }
+      };
+      const workers = await Promise.allSettled(Array.from({ length: record.concurrency }, work));
+      const broken = workers.find((w) => w.status === "rejected");
+      if (broken) throw broken.reason;
+      if (!this.closed) {
+        const left = record.trials.filter((t) => t.status === "waiting");
+        for (const trial of left) trial.status = "not-run";
+        // Stopped with nothing left to do is just finished.
+        if (!record.trials.some((t) => t.status === "not-run")) delete record.stopped;
+        delete record.pause;
+        record.status = "finished";
+        conclude(record, benchmark);
+      }
+    } catch (e) {
+      record.status = "failed";
+      record.error = messageOf(e);
+    }
+    if (record.status !== "running") {
+      record.finishedAt = new Date().toISOString();
+      record.validityNotes = validityNotes(record);
+    }
+    await this.save(record);
+    this.live.delete(record.id);
+    await this.publish();
+    return record;
+  }
+
+  private save(record: BenchmarkRunRecord): Promise<void> {
+    const saved = this.saving.then(async () => {
+      await this.store.save(record);
+      await this.publish();
+    });
+    this.saving = saved.catch(() => {});
+    return saved;
+  }
+
+  private async publish() {
+    if (!this.closed) this.deps.changed(await this.list());
+  }
+
+  async get(id: string): Promise<BenchmarkRunRecord | undefined> {
+    const live = this.live.get(id);
+    return live ? structuredClone(live.record) : this.store.get(id);
+  }
+
+  async list(): Promise<BenchmarkRunRecord[]> {
+    const stored = await this.store.list();
+    return stored.map((r) => {
+      const live = this.live.get(r.id);
+      return live ? structuredClone(live.record) : r;
+    });
+  }
+
+  /** Resolves once no Benchmark Run is going and every record is saved. */
+  async idle(): Promise<void> {
+    while (this.live.size > 0) await Promise.allSettled([...this.live.values()].map((l) => l.done));
+  }
+
+  /** Starts no more Trials. */
+  close(): void {
+    this.closed = true;
+    for (const { halt } of this.live.values()) halt.abort();
+  }
+
+  /** Fails every Benchmark Run left going by a Telemachus that has since stopped. */
+  recover(): Promise<void> {
+    return recoverBenchmarkRuns(this.deps.workspaceDir, this.store);
+  }
+}

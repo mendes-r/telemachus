@@ -174,6 +174,12 @@ export const NOT_RUN: ToolResult = { text: "Not run: this reply submits the Step
 export const BEGIN_MESSAGE = "Begin.";
 
 /**
+ * A Run that fails by the Workflow's own doing, such as a Step that used all its Turns. Any other failure is the
+ * Provider's or the machine's, which a Benchmark Run does not hold against the Workflow.
+ */
+export class WorkflowFailure extends Error {}
+
+/**
  * Thrown by `send` when the context is larger than the model's context window and the host can't compact it.
  * The engine fails the Run with a reason that names the Context Bound and the Step.
  */

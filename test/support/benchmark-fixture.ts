@@ -1,0 +1,112 @@
+import { execFileSync } from "node:child_process";
+import { AIMessage, type BaseMessage } from "@langchain/core/messages";
+import { openEngine, type EngineOptions } from "../../src/engine/index.js";
+import { createFixtureWorkspace, type FixtureWorkspace } from "./fixture-workspace.js";
+import { ScriptedChatModel, type ScriptItem } from "./scripted-chat-model.js";
+
+export const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" }).trim();
+
+export const toolCall = (name: string, args: Record<string, unknown>) =>
+  new AIMessage({ content: "", tool_calls: [{ id: `${name}-${Math.random()}`, name, args, type: "tool_call" }] });
+
+export const WRITER = `
+name: Writer
+inputs:
+  - { name: text, type: string }
+steps:
+  - id: write
+    instruction: Write the file.
+    model: { name: m }
+    files: { write: true }
+`;
+
+/** A model that writes the Run Input to answer.txt. */
+export const writesAnswer = (): ScriptItem[] => [
+  (messages: BaseMessage[]) =>
+    toolCall("write_file", { path: "answer.txt", content: /text: (.*)/.exec(String(messages.at(-1)!.content))![1] }),
+  new AIMessage("done"),
+];
+
+export interface CaseFiles {
+  /** The Case's YAML, without its `commit`, which is the Workspace's first commit. */
+  yaml: string;
+  /** The Case's hidden files, by path inside the Trial repository. */
+  hidden?: Record<string, string>;
+}
+
+export const ANSWER_CASE: CaseFiles = {
+  yaml: `
+inputs: { text: "42" }
+grader:
+  type: command
+  run: sh check/answer.sh
+`,
+  hidden: { "check/answer.sh": 'test "$(cat answer.txt)" = 42\n' },
+};
+
+export const BENCHMARK = "name: Answers\ninputs:\n  - { name: text, type: string }\n";
+
+/** The files of a Benchmark whose Cases all start at `commit`. */
+export function benchmarkFiles(commit: string, cases: Record<string, CaseFiles>, name = "answers") {
+  const root = `.telemachus/benchmarks/${name}`;
+  const files: Record<string, string> = { [`${root}/benchmark.yaml`]: BENCHMARK };
+  for (const [id, { yaml, hidden = {} }] of Object.entries(cases)) {
+    files[`${root}/cases/${id}.yaml`] = `commit: ${commit}\n${yaml}`;
+    for (const [path, content] of Object.entries(hidden)) files[`${root}/cases/${id}/${path}`] = content;
+  }
+  return files;
+}
+
+/** Writes and commits files in the Workspace, and returns the commit. */
+export function commit(ws: FixtureWorkspace, files: Record<string, string>, message = "change") {
+  ws.write(files);
+  git(ws.dir, "add", "-A");
+  git(ws.dir, "commit", "-q", "-m", message);
+  return git(ws.dir, "rev-parse", "HEAD");
+}
+
+export interface BenchmarkSetup {
+  workflows?: Record<string, string>;
+  files?: Record<string, string>;
+  cases?: Record<string, CaseFiles>;
+  /** A new script for every model the engine makes. */
+  script?: () => ScriptItem[];
+  options?: Partial<EngineOptions>;
+}
+
+/** A Workspace with Workflows and, committed after them, a Benchmark named "answers", and an engine opened on it. */
+export async function benchmarkWorkspace({
+  workflows = { writer: WRITER },
+  files = {},
+  cases = { "forty-two": ANSWER_CASE },
+  script = writesAnswer,
+  options = {},
+}: BenchmarkSetup = {}) {
+  const ws = createFixtureWorkspace({
+    "README.md": "hello\n",
+    ...Object.fromEntries(Object.entries(workflows).map(([id, yaml]) => [`.telemachus/workflows/${id}.yaml`, yaml])),
+    ...files,
+  });
+  const base = git(ws.dir, "rev-parse", "HEAD");
+  commit(ws, benchmarkFiles(base, cases), "benchmark");
+  const models: ScriptedChatModel[] = [];
+  const engine = await openEngine({
+    workspaceDir: ws.dir,
+    env: { ANTHROPIC_API_KEY: "k" },
+    chatModelFactory: () => {
+      const model = new ScriptedChatModel(script());
+      models.push(model);
+      return model;
+    },
+    // Keeps the Trials in the order they are planned: by Case, the baseline first.
+    random: () => 0.999999,
+    ...options,
+  });
+  /** The newest Workflow Version of a Workflow, as one side of a Benchmark Run. */
+  const side = async (workflowId = "writer") => ({
+    workflowId,
+    version: (await engine.workflowVersions(workflowId))[0]!.commit,
+  });
+  return { ws, engine, base, side, models };
+}

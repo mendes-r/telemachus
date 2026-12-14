@@ -1,6 +1,13 @@
 import { Hono, type Context } from "hono";
 import { stream, streamSSE } from "hono/streaming";
-import { EngineError, type Engine, type EngineErrorCode, type RunEvent } from "../engine/index.js";
+import {
+  EngineError,
+  type BenchmarkCaseDoc,
+  type Engine,
+  type EngineErrorCode,
+  type NewBenchmark,
+  type RunEvent,
+} from "../engine/index.js";
 import { streamIsOver } from "../engine/run-state.js";
 
 /** HTTP status of every typed engine error. Adding an error code without a status is a compile error. */
@@ -34,6 +41,20 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "mcp-start-failed": 400,
   "run-active": 409,
   "run-discarded": 409,
+  "run-is-trial": 409,
+  "unknown-benchmark": 404,
+  "invalid-benchmark": 400,
+  "uncommitted-benchmark": 409,
+  "uncommitted-workflow": 409,
+  "unknown-benchmark-case": 404,
+  "benchmark-case-exists": 409,
+  "unknown-workflow-version": 400,
+  "unknown-benchmark-run": 404,
+  "invalid-benchmark-run": 400,
+  "incompatible-benchmark-run": 409,
+  "unenforceable-budget": 400,
+  "benchmark-run-not-active": 409,
+  "grader-check-failed": 409,
   "not-awaiting-approval": 409,
   "not-awaiting-answer": 409,
   "not-resumable": 409,
@@ -176,6 +197,10 @@ export function createApp(engine: Engine): Hono {
       return c.json(await engine.createWorkflow(String(body.name ?? ""), options), 201);
     }),
   );
+  // The commits a Workflow can be compared at, newest first.
+  app.get("/api/workflows/:id/versions", (c) =>
+    guarded(c, async () => c.json(await engine.workflowVersions(c.req.param("id")))),
+  );
   app.put("/api/workflows/:id", (c) =>
     guarded(c, async () => c.json(await engine.saveWorkflow(c.req.param("id"), await c.req.json().catch(() => ({}))))),
   );
@@ -268,6 +293,91 @@ export function createApp(engine: Engine): Hono {
       await engine.discardRun(c.req.param("id"));
       return c.json({ ok: true });
     }),
+  );
+  // The Benchmarks of the working copy, each with what of it is not committed.
+  app.get("/api/benchmarks", async (c) => c.json(await engine.benchmarks()));
+  // Writing Benchmarks: the engine checks what is given and writes the files. Nothing is committed.
+  const given = async (c: Context) => ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  app.post("/api/benchmarks", async (c) => {
+    const { name, inputs } = await given(c);
+    return guarded(c, async () =>
+      c.json(await engine.createBenchmark({ name: String(name ?? ""), inputs: inputs as NewBenchmark["inputs"] }), 201),
+    );
+  });
+  app.get("/api/benchmarks/:id", (c) => guarded(c, async () => c.json(await engine.benchmark(c.req.param("id")))));
+  // `{ run }` makes the Case from that Run; otherwise the body is the Case, with the `id` to give it.
+  app.post("/api/benchmarks/:id/cases", async (c) => {
+    const { run, ...doc } = await given(c);
+    const id = c.req.param("id")!;
+    return guarded(c, async () =>
+      c.json(
+        typeof run === "string"
+          ? await engine.addBenchmarkCaseFromRun(id, run)
+          : await engine.addBenchmarkCase(id, { ...(doc as BenchmarkCaseDoc), id: String(doc.id ?? "") }),
+        201,
+      ),
+    );
+  });
+  app.put("/api/benchmarks/:id/cases/:case", async (c) => {
+    const doc = (await given(c)) as BenchmarkCaseDoc;
+    return guarded(c, async () =>
+      c.json(await engine.saveBenchmarkCase(c.req.param("id")!, c.req.param("case")!, doc)),
+    );
+  });
+  app.delete("/api/benchmarks/:id/cases/:case", (c) =>
+    guarded(c, async () => {
+      await engine.deleteBenchmarkCase(c.req.param("id"), c.req.param("case"));
+      return c.json({ ok: true });
+    }),
+  );
+  // The commits a Benchmark Case can start from, newest first.
+  app.get("/api/commits", async (c) => c.json(await engine.recentCommits()));
+  const side = (value: unknown) => {
+    const { workflowId, version } = (value ?? {}) as Record<string, unknown>;
+    return { workflowId: String(workflowId ?? ""), version: String(version ?? "") };
+  };
+  // Runs the Grader check, and for the sides given that they match the Benchmark. It spends nothing.
+  app.post("/api/benchmarks/:id/check", async (c) => {
+    const { baseline, candidate } = await given(c);
+    return guarded(c, async () =>
+      c.json(
+        await engine.checkGraders(c.req.param("id")!, {
+          ...(baseline === undefined ? {} : { baseline: side(baseline) }),
+          ...(candidate === undefined ? {} : { candidate: side(candidate) }),
+        }),
+      ),
+    );
+  });
+  app.post("/api/benchmark-runs", async (c) => {
+    const body = await given(c);
+    return guarded(c, async () => {
+      const run = await engine.startBenchmarkRun({
+        benchmark: String(body.benchmark ?? ""),
+        baseline: side(body.baseline),
+        candidate: side(body.candidate),
+        // The engine refuses a value out of range, or of the wrong kind.
+        ...(body.k === undefined ? {} : { k: body.k as number }),
+        ...(body.margin === undefined ? {} : { margin: body.margin as number }),
+        ...(body.concurrency === undefined ? {} : { concurrency: body.concurrency as number }),
+        ...(body.guardrails === undefined ? {} : { guardrails: body.guardrails as object }),
+        ...(body.budget === undefined ? {} : { budget: body.budget as number }),
+        keepTrialRepositories: body.keepTrialRepositories === true,
+      });
+      return c.json({ id: run.id }, 202);
+    });
+  });
+  app.get("/api/benchmark-runs", async (c) => c.json(await engine.listBenchmarkRuns()));
+  // One `benchmark-runs` event, carrying the whole history, per change of a Benchmark Run. Registered before :id.
+  app.get("/api/benchmark-runs/events", (c) =>
+    sse(c, "benchmark-runs", (listener) => engine.onBenchmarkRunsChange(listener)),
+  );
+  app.get("/api/benchmark-runs/:id", async (c) => {
+    const run = await engine.getBenchmarkRun(c.req.param("id"));
+    return run ? c.json(run) : c.json({ error: "No such Benchmark Run" }, 404);
+  });
+  // No more Trials start; running ones finish, and the verdict covers the completed ones.
+  app.post("/api/benchmark-runs/:id/stop", (c) =>
+    guarded(c, async () => c.json(await engine.stopBenchmarkRun(c.req.param("id")))),
   );
   app.get("/api/performance", async (c) => c.json(await engine.performance()));
   app.get("/api/approvals", async (c) => c.json(await engine.pendingApprovals()));

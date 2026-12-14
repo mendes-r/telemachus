@@ -55,6 +55,14 @@ function parseFrontmatter(text: string): { data: Record<string, string>; error?:
   return { data };
 }
 
+/** A skill file's frontmatter, or why it isn't a skill. */
+export function parseSkill(content: string): { name: string; description: string } | { problem: string } {
+  const { data, error } = parseFrontmatter(content);
+  if (error) return { problem: error };
+  if (!data.name) return { problem: "frontmatter has no name" };
+  return { name: data.name, description: data.description ?? "" };
+}
+
 /** Reads `<location>/<skill>/SKILL.md` for each skill directory in a skills location. */
 export function skillsReader(location: string): ResourceReader {
   return {
@@ -78,18 +86,9 @@ export function skillsReader(location: string): ResourceReader {
         } catch {
           continue; // not a skill directory
         }
-        const { data, error } = parseFrontmatter(content);
-        if (error) problems.push({ path, message: error });
-        else if (!data.name) problems.push({ path, message: "frontmatter has no name" });
-        else
-          resources.push({
-            kind: "skill",
-            name: data.name,
-            description: data.description ?? "",
-            location,
-            path,
-            content,
-          });
+        const skill = parseSkill(content);
+        if ("problem" in skill) problems.push({ path, message: skill.problem });
+        else resources.push({ kind: "skill", ...skill, location, path, content });
       }
       return { resources, problems };
     },
