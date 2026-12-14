@@ -116,7 +116,7 @@ export { questionsOf } from "./runs.js";
 export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunInputValue, RunRecord } from "./runs.js";
 export type { BenchmarkSummary, CommandGrader, Grader, JudgeGrader, OutputFieldGrader } from "./benchmarks.js";
 export type { CaseCheck, GraderCheck } from "./grader-check.js";
-export type { Calibration, CalibrationThresholds, JudgeCalibration, LabelGrade } from "./calibration.js";
+export type { Agreement, Calibration, CalibrationThresholds, JudgeCalibration, LabelGrade } from "./calibration.js";
 export type { TrialKey } from "./calibration-labels.js";
 export type { BenchmarkCaseDoc, BenchmarkCaseDraft, BenchmarkDraft, NewBenchmark } from "./benchmark-editing.js";
 export type { Commit } from "./workspace-git.js";

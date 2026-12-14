@@ -20,10 +20,12 @@ import {
   labelledSoFar,
   marginOf,
   notesOf,
+  panelGradeOf,
   pauseOf,
   progressOf,
   reliabilityOf,
   setupOf,
+  splitsOf,
   stripsOf,
 } from "../../src/ui/benchmark-report-model.js";
 import { when } from "../../src/ui/format.js";
@@ -538,5 +540,85 @@ describe("calibration", () => {
 
   it("marks a Benchmark Run made to collect results to label, which has no verdict", () => {
     expect(chipOf(run({ collectingLabels: true }))).toEqual({ status: "finished", label: "To label" });
+  });
+});
+
+describe("a Judge Panel", () => {
+  const judges = [
+    { profile: "Ann", provider: "anthropic" as const, model: "a" },
+    { profile: "Otto", provider: "openai" as const, model: "o" },
+    { profile: "Zoe", provider: "azure-openai" as const, model: "z" },
+    { profile: "Cleo", provider: "anthropic" as const, model: "c" },
+  ];
+  /** A Trial on which the members voted these, undefined being one who could not be asked. */
+  const voted = (votes: (number | undefined)[], more: Partial<TrialRecord> = {}) =>
+    trial({
+      judgements: votes.map((grade, i) => ({
+        judge: judges[i]!,
+        ...(grade === undefined ? { error: "503" } : { grade, reasoning: `Vote ${i}.` }),
+      })),
+      judgeScale: "pass-fail",
+      ...more,
+    });
+
+  it("shows each member's vote with its reasoning", () => {
+    expect(judgementsOf(voted([1, 0, undefined]))).toEqual([
+      { said: "Ann: pass", reasoning: "Vote 0." },
+      { said: "Otto: fail", reasoning: "Vote 1." },
+      { said: "Zoe: no grade" },
+    ]);
+  });
+
+  it("says what the votes come to, and how", () => {
+    expect(panelGradeOf(voted([1, 1, 0], { grade: 1 }))).toBe("Judge Panel: pass, by 2 passes and 1 fail.");
+    expect(panelGradeOf(voted([1, 1, 0, 0], { grade: 0 }))).toBe(
+      "Judge Panel: fail, by 2 passes and 2 fails: a tie fails.",
+    );
+    expect(panelGradeOf(voted([0.9, 0.5, 0.2], { grade: 0.533333333333, judgeScale: "score" }))).toBe(
+      "Judge Panel: 0.53, the mean of 3 scores.",
+    );
+    expect(panelGradeOf(voted([1, undefined, 1], { status: "ungraded", grade: undefined }))).toBe(
+      "Judge Panel: no grade, since not every member answered.",
+    );
+    // One judge is no panel.
+    expect(panelGradeOf(voted([1], { grade: 1 }))).toBeUndefined();
+  });
+
+  it("lists the Trials the panel split on, with the votes", () => {
+    const agreed = voted([1, 1, 1]);
+    const split = voted([1, 0, 1], { case: "b", side: "candidate", number: 2 });
+
+    expect(splitsOf(run({ judges: judges.slice(0, 3), trials: [agreed, split] }))).toEqual([
+      { trial: split, name: "b, Trial 2, Candidate", votes: "Ann: pass, Otto: fail, Zoe: pass" },
+    ]);
+    expect(splitsOf(run({ judges: judges.slice(0, 3), trials: [agreed] }))).toEqual([]);
+    // One judge can't split: there is no such list.
+    expect(splitsOf(run({ judges: judges.slice(0, 1) }))).toBeUndefined();
+    expect(splitsOf(run())).toBeUndefined();
+  });
+
+  it("is named as one, with every member", () => {
+    expect(judgingOf(run({ judges: judges.slice(0, 3), trials: [] }))).toBe(
+      "Judge Panel: Ann (a on anthropic), Otto (o on openai), Zoe (z on azure-openai).",
+    );
+  });
+
+  it("says how far the panel is to be trusted, and how each member agrees", () => {
+    const member = (i: number, kappa: number) => ({ judge: judges[i]!, labels: 34, kappa, trust: "refused" as const });
+
+    expect(
+      calibrationLines({
+        thresholds: { minLabels: 30, minKappa: 0.4, trustedLabels: 100, trustedKappa: 0.6 },
+        passes: 20,
+        fails: 14,
+        judges: [member(0, 0.3), member(1, 0.7), member(2, 0.2)],
+        panel: { labels: 34, kappa: 0.52, trust: "partial" },
+      }),
+    ).toEqual([
+      "Judge Panel: 34 labels, κ = 0.52. Not yet fully calibrated: that takes 100 labels and κ 0.6.",
+      "Ann: 34 labels, κ = 0.30.",
+      "Otto: 34 labels, κ = 0.70.",
+      "Zoe: 34 labels, κ = 0.20.",
+    ]);
   });
 });

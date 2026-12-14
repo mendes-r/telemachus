@@ -5,6 +5,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { BenchmarkCaseDraft, BenchmarkDraft, Commit } from "../engine/index.js";
 import { DEFAULT_GRADER_TIMEOUT_SECONDS } from "../engine/grader-kinds.js";
+import { PANEL } from "../engine/judge-panel.js";
 import { api } from "./api.js";
 import {
   caseDoc,
@@ -123,17 +124,50 @@ function graderFields<K extends keyof GraderForms>(
   return GRADER_FIELDS[kind](graders[kind], (fields) => onChange({ ...form, graders: { ...graders, [kind]: fields } }));
 }
 
+/** The Benchmark's one judge, or the members of its Judge Panel. */
+function JudgeFields({ judges, onChange }: { judges: string[]; onChange(judges: string[]): void }) {
+  const one = judges.length === 1;
+  return (
+    <>
+      {judges.map((judge, i) => (
+        <div key={i}>
+          <ModelProfileSelect
+            label={one ? "Judge" : `Judge ${i + 1}`}
+            value={judge}
+            onChange={(name) => onChange(judges.with(i, name))}
+          />
+          {!one && (
+            <button type="button" onClick={() => onChange(judges.toSpliced(i, 1))}>
+              Remove judge {i + 1}
+            </button>
+          )}
+        </div>
+      ))}
+      {judges.length < PANEL.largest && (
+        <button type="button" onClick={() => onChange([...judges, ""])}>
+          Add a judge
+        </button>
+      )}
+      <small>
+        Every Judge Grader Case of this Benchmark is graded by these: changing them here changes them for all. Name one
+        judge, or a Judge Panel of {PANEL.smallest} to {PANEL.largest} from at least {PANEL.providers} Providers, which
+        grades by majority, or by the mean for scores.
+      </small>
+    </>
+  );
+}
+
 function GraderFieldset({
   form,
   onChange,
-  judge,
-  onJudge,
+  judges,
+  onJudges,
 }: {
   form: CaseForm;
   onChange(form: CaseForm): void;
-  /** The Benchmark's judge, by Model Profile name. */
-  judge: string;
-  onJudge(name: string): void;
+  /** The Benchmark's judges, by Model Profile name. */
+  judges: string[];
+  onJudges(judges: string[]): void;
 }) {
   const { kind } = form;
   return (
@@ -150,14 +184,7 @@ function GraderFieldset({
         </select>
       </label>
       {graderFields(kind, form, onChange)}
-      {kind === "judge" && (
-        <>
-          <ModelProfileSelect label="Judge" value={judge} onChange={onJudge} />
-          <small>
-            One judge grades every Judge Grader Case of this Benchmark: changing it here changes it for all.
-          </small>
-        </>
-      )}
+      {kind === "judge" && <JudgeFields judges={judges} onChange={onJudges} />}
     </fieldset>
   );
 }
@@ -178,7 +205,7 @@ export function CaseEditor({
 }) {
   const [id, setId] = useState(stored?.id ?? "");
   const [form, setForm] = useState(() => caseForm(stored ?? { commit: commits[0]?.commit ?? "" }));
-  const [judge, setJudge] = useState(benchmark.judges[0] ?? "");
+  const [judges, setJudges] = useState(benchmark.judges.length ? benchmark.judges : [""]);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [saving, setSaving] = useState(false);
   const startingFiles = !!stored?.startingFiles.length;
@@ -191,9 +218,10 @@ export function CaseEditor({
     setFailure(null);
     try {
       const doc = caseDoc(benchmark.inputs, form);
-      // First, so that a judge that can't be one leaves nothing half saved.
-      if (form.kind === "judge" && judge && judge !== benchmark.judges[0])
-        await api.benchmarks.setJudges(benchmark.id, [judge]);
+      // First, so that judges that can't be ones leave nothing half saved.
+      const named = judges.filter(Boolean);
+      if (form.kind === "judge" && named.length && JSON.stringify(named) !== JSON.stringify(benchmark.judges))
+        await api.benchmarks.setJudges(benchmark.id, named);
       if (stored) await api.benchmarks.saveCase(benchmark.id, stored.id, doc);
       else await api.benchmarks.addCase(benchmark.id, { ...doc, id });
       onSaved();
@@ -260,7 +288,7 @@ export function CaseEditor({
           </label>
         );
       })}
-      <GraderFieldset form={form} onChange={setForm} judge={judge} onJudge={setJudge} />
+      <GraderFieldset form={form} onChange={setForm} judges={judges} onJudges={setJudges} />
       {usesReference(form.kind) && (
         <fieldset>
           <legend>Reference solution (optional)</legend>
