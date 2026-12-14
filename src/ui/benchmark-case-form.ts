@@ -1,0 +1,83 @@
+/** The Benchmark Case form: what it holds as typed, and the Case it makes of that. */
+import type { BenchmarkCaseDoc, Grader } from "../engine/index.js";
+import type { RunInputDecl } from "../engine/workflow-schema.js";
+import { typedInputs, type TypedValues } from "./run-inputs.js";
+
+const DEFAULT_TIMEOUT_SECONDS = 600;
+
+type GraderDoc = NonNullable<BenchmarkCaseDoc["grader"]>;
+type Kind = Grader["type"];
+
+/** What each kind of Grader's fields hold. A new kind of Grader is a new entry here and in `GRADER_KINDS`. */
+export interface GraderForms {
+  command: { setup: string; run: string; timeoutSeconds: string };
+}
+
+export const GRADER_KINDS: {
+  [K in Kind]: {
+    label: string;
+    /** The fields of a stored Grader of this kind, or empty ones. */
+    fields(grader?: GraderDoc & { type: K }): GraderForms[K];
+    /** The Grader of the typed fields, or undefined when nothing was typed. */
+    grader(fields: GraderForms[K]): (GraderDoc & { type: K }) | undefined;
+  };
+} = {
+  command: {
+    label: "Command",
+    fields: (g) => ({
+      setup: g?.setup ?? "",
+      run: g?.run ?? "",
+      timeoutSeconds:
+        g?.timeoutSeconds === undefined || g.timeoutSeconds === DEFAULT_TIMEOUT_SECONDS ? "" : `${g.timeoutSeconds}`,
+    }),
+    grader: ({ setup, run, timeoutSeconds }) =>
+      setup || run || timeoutSeconds
+        ? {
+            type: "command",
+            ...(setup ? { setup } : {}),
+            run,
+            ...(timeoutSeconds ? { timeoutSeconds: Number(timeoutSeconds) } : {}),
+          }
+        : undefined,
+  },
+};
+
+export type ReferenceKind = "none" | "commit" | "patch";
+
+export interface CaseForm {
+  commit: string;
+  values: TypedValues;
+  kind: Kind;
+  /** Kept for every kind, so switching back and forth loses nothing. */
+  graders: GraderForms;
+  reference: { kind: ReferenceKind; commit: string; patch: string };
+}
+
+/** The form of a stored Case, or of a new one. */
+export function caseForm(stored: Partial<BenchmarkCaseDoc> = {}): CaseForm {
+  const { commit = "", inputs = {}, grader, reference } = stored;
+  return {
+    commit,
+    values: Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, typeof v === "boolean" ? v : String(v)])),
+    kind: grader?.type ?? "command",
+    graders: { command: GRADER_KINDS.command.fields(grader) },
+    reference: {
+      kind: !reference ? "none" : "commit" in reference ? "commit" : "patch",
+      commit: reference && "commit" in reference ? reference.commit : "",
+      patch: reference && "patch" in reference ? reference.patch : "",
+    },
+  };
+}
+
+/** The Case the form says, for the Run Inputs its Benchmark declares. */
+export function caseDoc(declared: RunInputDecl[], { commit, values, kind, graders, reference }: CaseForm) {
+  const grader = GRADER_KINDS[kind].grader(graders[kind]);
+  const doc: BenchmarkCaseDoc = {
+    commit: commit.trim(),
+    inputs: typedInputs(declared, values),
+    ...(grader ? { grader } : {}),
+    ...(reference.kind === "commit" ? { reference: { commit: reference.commit.trim() } } : {}),
+    ...(reference.kind === "patch" ? { reference: { patch: reference.patch } } : {}),
+  };
+  return doc;
+}

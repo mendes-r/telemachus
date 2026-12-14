@@ -32,6 +32,12 @@ grader:
 
 `reference` may also be given, as `{ commit: <id> }` or `{ patch: <text> }`. It is read but not used yet.
 
+## Making them in Telemachus
+
+In Benchmark mode you create a Benchmark (its name and Run Inputs), and add, change and delete its Benchmark Cases. **Make a Benchmark Case from this Run**, in the Run view, adds a Case with the commit the Run started from and its Run Inputs, which must be the ones the Benchmark declares. The Case has no `grader` until you give it one, and a Benchmark Run is refused until then. Uncommitted changes to the Workspace were not part of that Run, so they are not part of the Case.
+
+Telemachus writes the files above and never commits them. What you give as a commit, such as `HEAD` or a branch, is written as its full id. Saving rewrites the file, so comments in it are lost. Hidden files are not uploaded: put them in `cases/<case>/` yourself. Deleting a Case deletes them too.
+
 ## Grading
 
 When a Trial succeeds, the Case's hidden files are copied into its Trial repository (`cases/quoting/hidden/x.test.ts` becomes `hidden/x.test.ts`), and `setup` and `run` are run there with a POSIX shell. Exit code 0 is a grade of 1 and any other a grade of 0. A last line of standard output of the form `{"score": 0.5}`, from 0 to 1, overrides the exit code. A failed setup or a timeout is a grade of 0. A Trial whose Run fails or pauses gets no grade.

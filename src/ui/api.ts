@@ -1,7 +1,11 @@
 import type {
+  BenchmarkCaseDoc,
+  BenchmarkCaseDraft,
+  BenchmarkDraft,
   BenchmarkRunRecord,
   BenchmarkRunRequest,
   BenchmarkSummary,
+  Commit,
   ConnectionProvider,
   Connections,
   EngineErrorCode,
@@ -11,6 +15,7 @@ import type {
   Inventory,
   ModelProfileChanges,
   ModelProfiles,
+  NewBenchmark,
   NewModelProfile,
   PendingApproval,
   Performance,
@@ -228,6 +233,20 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
     },
     benchmarks: {
       list: () => request<BenchmarkSummary[]>("GET", "/api/benchmarks"),
+      get: (id: string) => request<BenchmarkDraft>("GET", `/api/benchmarks/${enc(id)}`),
+      /** Each change writes files of the Workspace, for the Designer to commit. */
+      create: (benchmark: NewBenchmark) => request<BenchmarkDraft>("POST", "/api/benchmarks", benchmark),
+      addCase: (id: string, doc: BenchmarkCaseDoc & { id: string }) =>
+        request<BenchmarkCaseDraft>("POST", `/api/benchmarks/${enc(id)}/cases`, doc),
+      /** A Case with the Run's base commit and Run Inputs, and no Grader yet. */
+      addCaseFromRun: (id: string, run: string) =>
+        request<BenchmarkCaseDraft>("POST", `/api/benchmarks/${enc(id)}/cases`, { run }),
+      saveCase: (id: string, caseId: string, doc: BenchmarkCaseDoc) =>
+        request<BenchmarkCaseDraft>("PUT", `/api/benchmarks/${enc(id)}/cases/${enc(caseId)}`, doc),
+      removeCase: async (id: string, caseId: string) =>
+        void (await request("DELETE", `/api/benchmarks/${enc(id)}/cases/${enc(caseId)}`)),
+      /** The newest commits of the Workspace. */
+      commits: () => request<Commit[]>("GET", "/api/commits"),
     },
     benchmarkRuns: {
       start: (run: BenchmarkRunRequest) => request<{ id: string }>("POST", "/api/benchmark-runs", run),

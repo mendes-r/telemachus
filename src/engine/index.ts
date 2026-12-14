@@ -14,9 +14,21 @@ import { RunStore } from "./run-store.js";
 import { openCheckpointer } from "./checkpoints.js";
 import { aggregatePerformance, type Performance } from "./performance.js";
 import { listWorkflowTemplates, type WorkflowTemplate } from "./workflow-templates.js";
-import { WorkspaceGit } from "./workspace-git.js";
+import { WorkspaceGit, type Commit } from "./workspace-git.js";
 import { listWorkflowVersions, type WorkflowVersion } from "./workflow-versions.js";
 import { listBenchmarks, type BenchmarkSummary } from "./benchmarks.js";
+import {
+  addBenchmarkCase,
+  caseFromRun,
+  createBenchmark,
+  deleteBenchmarkCase,
+  readBenchmarkDraft,
+  saveBenchmarkCase,
+  type BenchmarkCaseDoc,
+  type BenchmarkCaseDraft,
+  type BenchmarkDraft,
+  type NewBenchmark,
+} from "./benchmark-editing.js";
 import {
   BenchmarkRuns,
   type BenchmarkRunHandle,
@@ -92,8 +104,10 @@ export { EngineError, type EngineErrorCode } from "./runs.js";
 export type { Measure, Measurements, ModelPrice, Pricing } from "./measurements.js";
 export type { Performance, RunPerformance, StepPerformance } from "./performance.js";
 export { questionsOf } from "./runs.js";
-export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunRecord } from "./runs.js";
+export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunInputValue, RunRecord } from "./runs.js";
 export type { BenchmarkSummary, CommandGrader, Grader } from "./benchmarks.js";
+export type { BenchmarkCaseDoc, BenchmarkCaseDraft, BenchmarkDraft, NewBenchmark } from "./benchmark-editing.js";
+export type { Commit } from "./workspace-git.js";
 export type {
   BenchmarkRunHandle,
   BenchmarkRunRecord,
@@ -271,6 +285,20 @@ export interface Engine {
   idle(): Promise<void>;
   /** The Benchmarks in the Workspace's working copy, each with what of it is not committed. */
   benchmarks(): Promise<BenchmarkSummary[]>;
+  /** A Benchmark as the working copy has it, each Benchmark Case with why a Benchmark Run would refuse it. */
+  benchmark(id: string): Promise<BenchmarkDraft>;
+  /** Writes a new Benchmark in a folder named after it. Nothing here commits: the Designer does. */
+  createBenchmark(benchmark: NewBenchmark): Promise<BenchmarkDraft>;
+  /** Writes a new Benchmark Case. A commit is kept as its full id. Throws EngineError listing what is wrong. */
+  addBenchmarkCase(benchmarkId: string, benchmarkCase: BenchmarkCaseDoc & { id: string }): Promise<BenchmarkCaseDraft>;
+  /** Rewrites a Benchmark Case's file, leaving its hidden files alone. */
+  saveBenchmarkCase(benchmarkId: string, caseId: string, doc: BenchmarkCaseDoc): Promise<BenchmarkCaseDraft>;
+  /** Deletes a Benchmark Case and its hidden files. */
+  deleteBenchmarkCase(benchmarkId: string, caseId: string): Promise<void>;
+  /** Adds a Benchmark Case with a Run's base commit and Run Inputs, and no Grader yet. */
+  addBenchmarkCaseFromRun(benchmarkId: string, runId: string): Promise<BenchmarkCaseDraft>;
+  /** The newest commits of the Workspace, for picking the one a Benchmark Case starts from. */
+  recentCommits(): Promise<Commit[]>;
   /**
    * Starts a Benchmark Run in the background: one Trial per side on every Benchmark Case. Throws EngineError for a
    * Benchmark that is unknown, not committed or invalid, or a side that is not a Workflow Version.
@@ -685,6 +713,14 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       await runs.idle();
     },
     benchmarks: () => listBenchmarks(workspaceDir, git),
+    benchmark: (id) => readBenchmarkDraft(workspaceDir, git, id),
+    createBenchmark: (benchmark) => createBenchmark(workspaceDir, git, benchmark),
+    addBenchmarkCase: (benchmarkId, benchmarkCase) => addBenchmarkCase(workspaceDir, git, benchmarkId, benchmarkCase),
+    saveBenchmarkCase: (benchmarkId, caseId, doc) => saveBenchmarkCase(workspaceDir, git, benchmarkId, caseId, doc),
+    deleteBenchmarkCase: (benchmarkId, caseId) => deleteBenchmarkCase(workspaceDir, benchmarkId, caseId),
+    addBenchmarkCaseFromRun: async (benchmarkId, runId) =>
+      caseFromRun(workspaceDir, git, benchmarkId, await runs.get(runId), runId),
+    recentCommits: () => git.commitsTouching(["."], 50),
     startBenchmarkRun: (request) => benchmarkRuns.start(request),
     getBenchmarkRun: (id) => benchmarkRuns.get(id),
     listBenchmarkRuns: () => benchmarkRuns.list(),

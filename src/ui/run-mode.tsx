@@ -12,6 +12,7 @@ import type { PendingApproval, RunRecord, WorkflowEntry } from "../engine/index.
 import { isFinished } from "../engine/run-state.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { api, errorMessage } from "./api.js";
+import { typedInputs } from "./run-inputs.js";
 import { when } from "./format.js";
 import { useLoadedRuns, useLoadedWorkflows } from "./use-live-data.js";
 
@@ -32,15 +33,9 @@ function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) =
 
   async function start() {
     if (starting) return;
-    const inputs: Record<string, unknown> = {};
-    for (const d of decls) {
-      const v = values[d.name];
-      if (d.type === "boolean") inputs[d.name] = v === true;
-      else if (v !== undefined && v !== "") inputs[d.name] = d.type === "number" ? Number(v) : v;
-    }
     setStarting(true);
     try {
-      const { id } = await api.runs.start(entry!.id, inputs);
+      const { id } = await api.runs.start(entry!.id, typedInputs(decls, values));
       setAsking(null);
       setFailure(null);
       onStarted(id);

@@ -1,35 +1,13 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import type { BenchmarkRunRecord, BenchmarkSide, BenchmarkSummary, WorkflowVersion } from "../engine/index.js";
-import { api, errorMessage } from "./api.js";
+import { api } from "./api.js";
+import { Benchmarks } from "./benchmarks.js";
 import { when } from "./format.js";
 import { failureOf, type Failure } from "./model-profile-refusal.js";
+import { useFetched } from "./use-fetched.js";
 import { useBenchmarkRuns, useWorkflows } from "./use-live-data.js";
 
 const short = (commit: string) => commit.slice(0, 7);
-
-/**
- * What `load` answers, read again when `key` changes and when the window is focused: a commit made meanwhile changes
- * what is committed, and nothing announces it.
- */
-function useFetched<T>(key: string, load: () => Promise<T>) {
-  const [state, setState] = useState<{ key: string; value?: T; error?: string }>({ key });
-  useEffect(() => {
-    let current = true;
-    const read = () =>
-      load()
-        .then((value) => current && setState({ key, value }))
-        .catch((e) => current && setState({ key, error: errorMessage(e) }));
-    void read();
-    window.addEventListener("focus", read);
-    return () => {
-      current = false;
-      window.removeEventListener("focus", read);
-    };
-    // `key` says what `load` reads.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  return state.key === key ? state : { key };
-}
 
 interface Picked {
   workflowId: string;
@@ -120,9 +98,7 @@ function NewBenchmarkRun() {
       <h2>New Benchmark Run</h2>
       {benchmarks.error && <p role="alert">{benchmarks.error}</p>}
       {benchmarks.value?.length === 0 ? (
-        <p>
-          No Benchmarks yet. Add one under <code>.telemachus/benchmarks/</code> and commit it.
-        </p>
+        <p>No Benchmarks yet. Create one under Benchmarks, then commit it.</p>
       ) : (
         <form onSubmit={start}>
           <label>
@@ -220,6 +196,7 @@ export function BenchmarkMode({ onOpenRun }: { onOpenRun(runId: string): void })
   const runs = useBenchmarkRuns();
   return (
     <div className="benchmark-mode">
+      <Benchmarks />
       <NewBenchmarkRun />
       <section aria-label="Benchmark Runs">
         <h2>Benchmark Runs</h2>

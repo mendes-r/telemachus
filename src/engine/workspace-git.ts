@@ -76,12 +76,13 @@ export class WorkspaceGit {
     }
   }
 
-  /** The commits that touched any of `paths`, no commit before its children. */
-  async commitsTouching(paths: readonly string[]): Promise<Commit[]> {
+  /** The commits that touched any of `paths`, no commit before its children; at most `limit`, when given. */
+  async commitsTouching(paths: readonly string[], limit?: number): Promise<Commit[]> {
     const out = await git(
       this.workspaceDir,
       "log",
       "--topo-order",
+      ...(limit === undefined ? [] : [`--max-count=${limit}`]),
       "-z",
       "--format=%H%x00%P%x00%cI%x00%s",
       "--",
