@@ -171,6 +171,20 @@ it("refuses a Benchmark that can't be read, and a side that is not a Workflow Ve
   await expect(benchmarked(opened, { benchmark: "none" })).rejects.toMatchObject({ code: "unknown-benchmark" });
 });
 
+it("keeps the validity notes in the Benchmark Run record", async () => {
+  const opened = await workspace();
+
+  const { id } = await benchmarked(opened);
+
+  expect((await opened.engine.getBenchmarkRun(id))!.validityNotes).toEqual([
+    "Passed by every Trial on both sides, so they can show no difference: forty-two.",
+    "Without a reference, so nothing shows they can be solved: forty-two.",
+    "Operator Questions in Trials went unanswered.",
+    "Approval Guards were approved automatically.",
+    "Trials had no git history.",
+  ]);
+});
+
 const breaker = (limits: string) => `
 name: Writer
 inputs:

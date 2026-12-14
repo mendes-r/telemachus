@@ -10,6 +10,7 @@ import type {
   Verdict,
 } from "../engine/index.js";
 import type { Measure } from "../engine/measurements.js";
+import { validityNotes } from "../engine/validity-notes.js";
 import { detectableEffect } from "../engine/verdict.js";
 import { cost, duration, num, when } from "./format.js";
 
@@ -137,16 +138,6 @@ export function pauseOf({ pause }: BenchmarkRunRecord): string | undefined {
   return `Paused at a subscription limit: ${reason.replace(/\.$/, "")}. ${next}`;
 }
 
-/** Why Trials were left out, once the Benchmark Run is over. */
-function stoppedNote({ stopped, budget = 0, spentUsd = 0 }: BenchmarkRunRecord): string[] {
-  if (!stopped) return [];
-  const why =
-    stopped === "operator"
-      ? "You stopped it early"
-      : `It stopped early, having spent $${spentUsd.toFixed(2)} of its $${budget.toFixed(2)} budget`;
-  return [`${why}: the verdict covers only the completed Trials.`];
-}
-
 /** How a Benchmark Run is marked in history: by its verdict once it has one, else by where it stands. */
 export function chipOf(run: BenchmarkRunRecord): { status: string; label: string } {
   const { status, comparison, pause, stopped } = run;
@@ -156,41 +147,8 @@ export function chipOf(run: BenchmarkRunRecord): { status: string; label: string
   return { status, label: { running: "Running", failed: "Failed", finished: "Finished" }[status] };
 }
 
-/** What to have in mind when reading the verdict: what weakens it first, then how every Trial differs from a Run. */
-export function notesOf(run: BenchmarkRunRecord): string[] {
-  const { suspect = [], unreferenced = [], trials } = run;
-  const retried = trials.filter((t) => t.retried).length;
-  const saturated = [...new Set(trials.map((t) => t.case))].sort().filter((id) => {
-    const graded = trials.filter((t) => t.case === id && t.grade !== undefined);
-    return SIDES.every((side) => graded.some((t) => t.side === side)) && graded.every((t) => t.grade === 1);
-  });
-  const broken = trials.filter((t) => t.status === "ungraded" && t.errorKind === "infrastructure").length;
-  return [
-    ...(run.status === "finished" ? stoppedNote(run) : []),
-    ...(suspect.length
-      ? [
-          `Suspect Benchmark Cases, failed by every Trial on both sides: ${suspect.join(", ")}. Check them before blaming a Workflow.`,
-        ]
-      : []),
-    ...(broken
-      ? [
-          `${count(broken, "Trial")} failed for an infrastructure reason, twice, and ${broken === 1 ? "has" : "have"} no grade.`,
-        ]
-      : []),
-    ...(retried
-      ? [`${count(retried, "Trial")} ${retried === 1 ? "was" : "were"} run again after an infrastructure failure.`]
-      : []),
-    ...(saturated.length
-      ? [`Passed by every Trial on both sides, so they can show no difference: ${saturated.join(", ")}.`]
-      : []),
-    ...(unreferenced.length
-      ? [`Without a reference, so nothing shows they can be solved: ${unreferenced.join(", ")}.`]
-      : []),
-    "Operator Questions in Trials went unanswered.",
-    "Approval Guards were approved automatically.",
-    "Trials had no git history.",
-  ];
-}
+/** The record's validity notes; while it is still running, what they are so far. */
+export const notesOf = (run: BenchmarkRunRecord): string[] => run.validityNotes ?? validityNotes(run);
 
 /** What a Benchmark Run of this many Benchmark Cases would run, and what it could show. */
 export function setupOf(cases: number, k: number): string {

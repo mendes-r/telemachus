@@ -1,8 +1,9 @@
 import { afterEach, expect, it } from "vitest";
-import type { BenchmarkRunRecord, BenchmarkRunRequest } from "../../src/engine/index.js";
+import { openEngine, type BenchmarkRunRecord, type BenchmarkRunRequest } from "../../src/engine/index.js";
 import { ANSWER_CASE, benchmarkWorkspace, writesAnswer } from "../support/benchmark-fixture.js";
 import { fakeClock } from "../support/fake-clock.js";
 import { FakeHost, type FakeTurn } from "../support/fake-host.js";
+import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
 type Opened = Awaited<ReturnType<typeof benchmarkWorkspace>>;
 const opened: Opened[] = [];
@@ -314,4 +315,15 @@ it("stops waiting when the engine closes, and fails the Benchmark Run when it is
 
   expect(made.clock.sleeping).toBe(0);
   expect((await made.engine.getBenchmarkRun(id))!.status).toBe("running");
+
+  const reopened = await openEngine({
+    workspaceDir: made.ws.dir,
+    env: {},
+    chatModelFactory: () => new ScriptedChatModel([]),
+  });
+  const failed = (await reopened.getBenchmarkRun(id))!;
+  await reopened.close();
+
+  expect(failed.status).toBe("failed");
+  expect(failed.validityNotes).toContain("2 Trials have no grade, for an infrastructure reason.");
 });

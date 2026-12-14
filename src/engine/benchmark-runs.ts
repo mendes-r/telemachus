@@ -13,6 +13,7 @@ import type { Measurements } from "./measurements.js";
 import { drivenElsewhere, EngineError, type RunRecord, type Runs } from "./runs.js";
 import { MISSING_SHELL_MESSAGE } from "./shell-tool.js";
 import { createTrialRepository, removeTrialRepository, trialDiff, type TrialRepository } from "./trial-repository.js";
+import { validityNotes } from "./validity-notes.js";
 import { listWorkflowVersions } from "./workflow-versions.js";
 import type { WorkflowEntry } from "./workflows.js";
 import { compare, type Comparison, type GuardrailLimits, type GuardrailName } from "./verdict.js";
@@ -144,6 +145,8 @@ export interface BenchmarkRunRecord {
   unreferenced?: string[];
   /** The Benchmark Cases every graded Trial of both sides failed: check them before blaming a Workflow. */
   suspect?: string[];
+  /** What to have in mind when reading the verdict, once it is over. */
+  validityNotes?: string[];
 }
 
 export interface BenchmarkRunHandle {
@@ -549,7 +552,10 @@ export class BenchmarkRuns {
       record.status = "failed";
       record.error = messageOf(e);
     }
-    if (record.status !== "running") record.finishedAt = new Date().toISOString();
+    if (record.status !== "running") {
+      record.finishedAt = new Date().toISOString();
+      record.validityNotes = validityNotes(record);
+    }
     await this.save(record);
     this.live.delete(record.id);
     await this.publish();
@@ -744,6 +750,7 @@ export class BenchmarkRuns {
       record.status = "failed";
       record.error = STOPPED;
       record.finishedAt = new Date().toISOString();
+      record.validityNotes = validityNotes(record);
       await this.store.save(record);
     }
   }
