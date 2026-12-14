@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { BENCHMARK_RUNS_DIR, BENCHMARKS_DIR } from "./benchmarks.js";
 import { MODEL_PROFILES_FILE } from "./model-profiles-file.js";
 import { KNOWN_SKILL_LOCATIONS } from "./skill-editing.js";
-import { declaredBy, skillFilesByName } from "./workflow-versions.js";
+import { declaredBy, skillFilesByName, skillFolder } from "./workflow-versions.js";
 import { git, WORKTREES_DIR, type TreeFile, type WorkspaceGit } from "./workspace-git.js";
 
 export const TRIALS_DIR = ".telemachus/trials";
@@ -35,7 +35,6 @@ export function sealedEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 const under = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
-const folderOf = (file: string) => file.slice(0, file.lastIndexOf("/"));
 
 /** What a Trial repository holds. */
 export interface TrialContent {
@@ -78,11 +77,11 @@ async function trialFiles(workspace: WorkspaceGit, { commit, overlay }: TrialCon
   const read = (tree: Map<string, TreeFile>) => (path: string) => workspace.blob(tree.get(path)!.id);
   // The Case's own copies go first, wherever they are, so none of them is picked over the Workflow Version's.
   const inCase = await skillFilesByName(files.keys(), read(files));
-  for (const name of declared) for (const file of inCase.get(name) ?? []) drop(folderOf(file));
+  for (const name of declared) for (const file of inCase.get(name) ?? []) drop(skillFolder(file));
   const inVersion = await skillFilesByName(inOverlay.keys(), read(inOverlay));
   for (const name of declared) {
     const [file] = inVersion.get(name) ?? [];
-    if (file) lay(folderOf(file));
+    if (file) lay(skillFolder(file));
   }
   return [...files.values()];
 }

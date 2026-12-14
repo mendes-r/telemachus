@@ -137,11 +137,6 @@ export class WorkspaceGit {
     return stdout;
   }
 
-  /** The id of the content of every file at or under `paths` at a commit, by path relative to the Workspace. */
-  async blobsAt(commit: string, paths: readonly string[]): Promise<Map<string, string>> {
-    return new Map((await this.filesAt(commit, paths)).map(({ path, id }) => [path, id]));
-  }
-
   /** The text of the content with this id. */
   async blob(id: string): Promise<string> {
     return git(this.workspaceDir, "cat-file", "blob", id);

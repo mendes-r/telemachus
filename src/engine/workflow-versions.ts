@@ -6,9 +6,9 @@ import { findModelProfile } from "./model-profile.js";
 import { MODEL_PROFILES_FILE, parseModelProfiles, stepsOf } from "./model-profiles-file.js";
 import { parseSkill } from "./resources.js";
 import { KNOWN_SKILL_LOCATIONS } from "./skill-editing.js";
-import type { WorkspaceGit } from "./workspace-git.js";
+import type { TreeFile, WorkspaceGit } from "./workspace-git.js";
 
-export type VersionHistory = Pick<WorkspaceGit, "commitsTouching" | "blobsAt" | "blob">;
+export type VersionHistory = Pick<WorkspaceGit, "commitsTouching" | "filesAt" | "blob">;
 
 export type WorkflowChange = "workflow" | "skills" | "model-profiles";
 
@@ -26,6 +26,9 @@ export interface WorkflowVersion {
 type State = Record<WorkflowChange, string>;
 
 const SKILL_FILE = new RegExp(`^(${KNOWN_SKILL_LOCATIONS.join("|").replaceAll(".", "\\.")})/[^/]+/SKILL\\.md$`);
+
+/** The folder a skill has to itself: all of it is part of the skill. */
+export const skillFolder = (skillFile: string) => skillFile.slice(0, skillFile.lastIndexOf("/"));
 
 /**
  * The skills a Workflow file's Steps declare and the Model Profiles they name, as far as it can be read. A model written
@@ -62,18 +65,27 @@ export async function* workflowVersions(git: VersionHistory, file: string): Asyn
   const paths = [file, MODEL_PROFILES_FILE, ...KNOWN_SKILL_LOCATIONS];
   const texts = new Map<string, Promise<string>>();
   const text = (id: string) => texts.get(id) ?? texts.set(id, git.blob(id)).get(id)!;
-  const trees = new Map<string, Promise<Map<string, string>>>();
-  const tree = (commit: string) => trees.get(commit) ?? trees.set(commit, git.blobsAt(commit, paths)).get(commit)!;
+  const trees = new Map<string, Promise<Map<string, TreeFile>>>();
+  const tree = (commit: string) =>
+    trees.get(commit) ??
+    trees.set(commit, git.filesAt(commit, paths).then((files) => new Map(files.map((f) => [f.path, f])))).get(commit)!;
 
-  /** The content id of each declared skill at a commit: of its first file by path, as a Run picks it. */
-  const skillsAt = async (files: Map<string, string>, names: string[]) => {
-    const found = await skillFilesByName(files.keys(), (path) => text(files.get(path)!));
-    return JSON.stringify(names.map((name) => files.get(found.get(name)?.[0] ?? "") ?? null));
+  /** Every file of each declared skill's folder at a commit: of its first SKILL.md by path, as a Run picks it. */
+  const skillsAt = async (files: Map<string, TreeFile>, names: string[]) => {
+    const found = await skillFilesByName(files.keys(), (path) => text(files.get(path)!.id));
+    return JSON.stringify(
+      names.map((name) => {
+        const [first] = found.get(name) ?? [];
+        if (!first) return null;
+        const folder = `${skillFolder(first)}/`;
+        return [...files.values()].filter((f) => f.path.startsWith(folder)).map((f) => [f.path, f.mode, f.id]);
+      }),
+    );
   };
 
   /** The Provider and model each named Model Profile stands for at a commit. */
-  const profilesAt = async (files: Map<string, string>, names: string[]) => {
-    const id = files.get(MODEL_PROFILES_FILE);
+  const profilesAt = async (files: Map<string, TreeFile>, names: string[]) => {
+    const id = files.get(MODEL_PROFILES_FILE)?.id;
     const { profiles } = parseModelProfiles(id ? await text(id) : "");
     return JSON.stringify(
       names.map((name) => {
@@ -83,8 +95,8 @@ export async function* workflowVersions(git: VersionHistory, file: string): Asyn
     );
   };
 
-  const stateOf = async (files: Map<string, string>, declared: ReturnType<typeof declaredBy>): Promise<State> => ({
-    workflow: files.get(file) ?? "",
+  const stateOf = async (files: Map<string, TreeFile>, declared: ReturnType<typeof declaredBy>): Promise<State> => ({
+    workflow: files.get(file)?.id ?? "",
     skills: await skillsAt(files, declared.skills),
     "model-profiles": await profilesAt(files, declared.profiles),
   });
@@ -92,7 +104,7 @@ export async function* workflowVersions(git: VersionHistory, file: string): Asyn
   const differing = (a: State, b: State) => (Object.keys(a) as WorkflowChange[]).filter((kind) => a[kind] !== b[kind]);
 
   for (const { commit, parents, date, message } of await git.commitsTouching(paths)) {
-    const source = (await tree(commit)).get(file);
+    const source = (await tree(commit)).get(file)?.id;
     // Before the Workflow was written, or the commit that deleted it: there is nothing to run.
     if (source === undefined) continue;
     const declared = declaredBy(await text(source));

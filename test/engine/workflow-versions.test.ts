@@ -245,6 +245,30 @@ steps:
   const profiles = (fast: string, spare = "a") =>
     `profiles:\n  - { name: Fast, provider: anthropic, model: ${fast} }\n  - { name: spare, provider: anthropic, model: ${spare} }\n`;
 
+  it("is the commit that changed any other file of a declared skill's folder", async () => {
+    ws = createFixtureWorkspace({
+      [FILE]: WORKFLOW_WITH_SKILL,
+      [SKILL]: skillMd("house"),
+      ".claude/skills/house/scripts/check.sh": "exit 0\n",
+    });
+    const changed = commit("stricter check", { ".claude/skills/house/scripts/check.sh": "exit 1\n" });
+    commit("unrelated", { "other.txt": "x" });
+    expect(await runVersion()).toBe(changed);
+    expect((await (await engineFor()).workflowVersions("work"))[0]!.changed).toEqual(["skills"]);
+  });
+
+  it("is the commit that made a file of a declared skill executable", async () => {
+    ws = createFixtureWorkspace({
+      [FILE]: WORKFLOW_WITH_SKILL,
+      [SKILL]: skillMd("house"),
+      ".claude/skills/house/check.sh": "exit 0\n",
+    });
+    git(ws.dir, "update-index", "--chmod=+x", ".claude/skills/house/check.sh");
+    git(ws.dir, "commit", "-m", "executable");
+    const changed = git(ws.dir, "rev-parse", "HEAD");
+    expect((await (await engineFor()).workflowVersions("work"))[0]!.commit).toBe(changed);
+  });
+
   it("is the commit that repointed a named Model Profile, not one that changed another profile", async () => {
     ws = createFixtureWorkspace({ [FILE]: WORKFLOW_WITH_PROFILE, [PROFILES]: profiles("small") });
     const repointed = commit("fast is bigger now", { [PROFILES]: profiles("bigger") });
@@ -261,7 +285,6 @@ steps:
     });
     const first = git(ws.dir, "rev-parse", "HEAD");
     commit("edit another skill", { ".claude/skills/other/SKILL.md": skillMd("other", "A skill", "Edited.\n") });
-    commit("add a reference file", { ".claude/skills/house/reference.md": "notes", "other.txt": "x" });
     expect(await runVersion()).toBe(first);
   });
 });

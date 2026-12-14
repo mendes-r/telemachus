@@ -19,6 +19,6 @@ First release.
 - A Benchmark Run's report gives pass^k and pass@k, cost, Turns, duration and Visits with optional guardrail limits, a strip of every Trial per Benchmark Case, and, before the start, a cost estimate from past Runs.
 - A Benchmark Run can be stopped, or given a budget, and pauses at a subscription limit and goes on by itself.
 - Make Benchmarks and Benchmark Cases in Benchmark mode, or a Case from a Run in the Run view. They are written as plain YAML for you to commit.
-- Measurements per Workflow Version: cost, Turns, Visits and retries. A committed change to the Workflow, a skill its Steps declare or a Model Profile they name makes a new Workflow Version.
+- Measurements per Workflow Version: cost, Turns, Visits and retries. A committed change to the Workflow, any file in the folder of a skill its Steps declare, or a Model Profile they name makes a new Workflow Version.
 - `telemachus [workspace]`, with `--help` and `--version`. It refuses to start on a folder that is not a git repository with a commit.
 - The local server only answers its own page: it refuses other hostnames and changes sent by other sites.

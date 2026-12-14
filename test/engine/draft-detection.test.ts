@@ -20,7 +20,7 @@ function evidence(committed: string[], committedProfiles?: string, skills: strin
       fileAt: async (_commit, file) => (file === PROFILES ? committedProfiles : undefined),
       // One commit, which wrote the Workflow.
       commitsTouching: async () => [{ commit: "abc123", parents: [], date: "2026-01-01T00:00:00Z", message: "add" }],
-      blobsAt: async () => new Map([[FILE, "blob"]]),
+      filesAt: async () => [{ mode: "100644", id: "blob", path: FILE }],
       blob: async () => yaml("fast"),
     },
     skillResources: async () => skills.map((name) => ({ name, path: SKILL }) as SkillResource),
