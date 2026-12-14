@@ -20,6 +20,7 @@ First release.
 - Trial Confinement: a Trial's shell commands run in the operating system's sandbox (macOS; Linux with `bubblewrap`), held to their Trial repository, the hosts and environment variables the Benchmark lists and a time limit. Without a sandbox a Benchmark Run is refused unless run unconfined. MCP servers and Graders are not confined yet.
 - A Judge Grader has a model, named in the Benchmark, grade what each Trial left behind against your rubric, pass/fail or a score, and the report shows its reasoning and what it cost. A judge from a Provider only one side uses is refused. Its grades are not yet calibrated.
 - A Benchmark Run can be stopped, or given a budget, and pauses at a subscription limit and goes on by itself.
+- A Benchmark Case can start from Starting Files kept in its Benchmark instead of a Workspace commit, so a Benchmark folder copied into another Workspace runs there.
 - Make Benchmarks and Benchmark Cases in Benchmark mode, or a Case from a Run in the Run view. They are written as plain YAML for you to commit.
 - Measurements per Workflow Version: cost, Turns, Visits and retries. A committed change to the Workflow, any file in the folder of a skill its Steps declare, or a Model Profile they name makes a new Workflow Version.
 - `telemachus [workspace]`, with `--help` and `--version`. It refuses to start on a folder that is not a git repository with a commit.

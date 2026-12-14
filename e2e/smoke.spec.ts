@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -1078,4 +1078,22 @@ test("a Benchmark is created, gets a Case from a Run and one by hand, and they a
   await added.getByRole("button", { name: "Delete Benchmark Case" }).click();
   await added.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(added).toHaveCount(0);
+
+  // Starting Files are put in the Benchmark's folder by hand, and the Case is given no commit.
+  const startingFiles = benchmarkFile("cases/portable").replace(/yaml$/, "start");
+  mkdirSync(startingFiles, { recursive: true });
+  writeFileSync(join(startingFiles, "notes.txt"), "notes\n");
+  await open.getByRole("button", { name: "Add Benchmark Case" }).click();
+  await byHand.getByLabel("Benchmark Case name").fill("portable");
+  await byHand.getByLabel("Commit", { exact: true }).fill("");
+  await byHand.getByLabel("text *").fill("7");
+  await byHand.getByLabel("Grader command").fill("true");
+  await byHand.getByRole("button", { name: "Save Benchmark Case" }).click();
+  const portable = open.getByRole("listitem", { name: "Benchmark Case portable" });
+  await expect(portable).toContainText("Starts from Starting Files: notes.txt");
+  await portable.getByRole("button", { name: "Edit Benchmark Case" }).click();
+  await expect(portable.getByLabel("Commit", { exact: true })).toHaveCount(0);
+  await portable.getByRole("button", { name: "Save Benchmark Case" }).click();
+  await expect(portable.getByRole("form")).toHaveCount(0);
+  expect(readFileSync(benchmarkFile("cases/portable"), "utf8")).not.toContain("commit");
 });

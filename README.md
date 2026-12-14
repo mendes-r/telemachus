@@ -101,9 +101,10 @@ To send traces to Langfuse over OpenTelemetry, set `LANGFUSE_BASE_URL`, `LANGFUS
 
 ## Benchmark mode
 
-Early. It tells you whether a changed Workflow is really better. A **Benchmark** is a set of fixed problems, each with the commit it starts from, its Run Inputs and a Grader that grades the result: a command, a check on an Output field, or a **Judge Grader**, which has a model grade it against your rubric. Pick one and two committed Workflow Versions: each runs K times on every problem, unattended, and you get how often the second beats the first on the same problem, with a 95% interval and a verdict, what it cost and every Trial's result.
+Early. It tells you whether a changed Workflow is really better. A **Benchmark** is a set of fixed problems, each with what it starts from (a commit, or files kept in the Benchmark), its Run Inputs and a Grader that grades the result: a command, a check on an Output field, or a **Judge Grader**, which has a model grade it against your rubric. Pick one and two committed Workflow Versions: each runs K times on every problem, unattended, and you get how often the second beats the first on the same problem, with a 95% interval and a verdict, what it cost and every Trial's result.
 
 - Benchmarks are kept in `.telemachus/benchmarks/`, to commit with the Workspace. Telemachus never commits them.
+- A Benchmark whose Cases all carry their own [Starting Files](docs/benchmarks.md#starting-files-and-portable-benchmarks) is portable: copy its folder into another Workspace and commit it.
 - Results (`.telemachus/benchmark-runs/`) and Trial repositories (`.telemachus/trials/`) stay on this machine, git-ignored.
 - Every Trial is a Run that spends like any other: Cases × 2 × K of them. It needs a POSIX shell.
 - A Judge Grader also calls its judge once per successful Trial, with the Trial's changes and final Output. The judge is a Model Profile named in the Benchmark, needs that Provider's key or login, and can't be from a Provider only one side uses. Its grades are not yet calibrated against yours.

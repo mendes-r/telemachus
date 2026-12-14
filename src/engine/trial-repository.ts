@@ -5,7 +5,7 @@
 import { spawn } from "node:child_process";
 import { chmod, cp, lstat, mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { BENCHMARK_RUNS_DIR, BENCHMARKS_DIR } from "./benchmarks.js";
+import { BENCHMARK_RUNS_DIR, BENCHMARKS_DIR, type CaseStart } from "./benchmarks.js";
 import { MODEL_PROFILES_FILE } from "./model-profiles-file.js";
 import { KNOWN_SKILL_LOCATIONS } from "./skill-editing.js";
 import { declaredBy, skillFilesByName, skillFolder } from "./workflow-versions.js";
@@ -13,7 +13,7 @@ import { git, WORKTREES_DIR, type TreeFile, type WorkspaceGit } from "./workspac
 
 export const TRIALS_DIR = ".telemachus/trials";
 
-/** What of the Case commit's tree a Trial never gets. */
+/** What of the Case's starting tree a Trial never gets. */
 const LEFT_OUT = [BENCHMARKS_DIR, BENCHMARK_RUNS_DIR, ".telemachus/runs", TRIALS_DIR, WORKTREES_DIR];
 
 /** The commit of a submodule, which is not a file of the repository. */
@@ -38,19 +38,19 @@ const under = (path: string, folder: string) => path === folder || path.startsWi
 
 /** What a Trial repository holds. */
 export interface TrialContent {
-  /** The commit whose tree it starts from. */
-  commit: string;
+  /** The commit whose tree it starts from, or the Starting Files that are the tree. */
+  start: CaseStart;
   /** The Workflow Version laid over it. Absent in a repository made to check a Grader. */
   overlay?: { version: string; workflowFile: string };
 }
 
 /**
- * The files of a Trial: the Case commit's, with the Workflow Version's Workflow file, declared skills (each its whole
+ * The files of a Trial: the Case commit's or its Starting Files, with the Workflow Version's Workflow file, declared skills (each its whole
  * folder) and Model Profiles file laid over them, and without the Benchmarks and Run records.
  */
-async function trialFiles(workspace: WorkspaceGit, { commit, overlay }: TrialContent): Promise<TreeFile[]> {
+async function trialFiles(workspace: WorkspaceGit, { start, overlay }: TrialContent): Promise<TreeFile[]> {
   const byPath = (files: TreeFile[]) => new Map(files.map((f) => [f.path, f]));
-  const files = byPath(await workspace.filesAt(commit));
+  const files = byPath("files" in start ? start.files : await workspace.filesAt(start.commit));
   const drop = (folder: string) => {
     for (const path of files.keys()) if (under(path, folder)) files.delete(path);
   };

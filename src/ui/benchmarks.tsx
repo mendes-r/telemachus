@@ -103,12 +103,13 @@ function CaseItem({
   return (
     <li aria-label={`Benchmark Case ${found.id}`}>
       <h4>{found.id}</h4>
-      {!found.unreadable && (
+      {found.commit && (
         <p>
           Starts at <code>{found.commit.slice(0, 7)}</code>
           {from && ` ${from.message} (${when(from.date)})`}
         </p>
       )}
+      {found.startingFiles.length > 0 && <p>Starts from Starting Files: {found.startingFiles.join(", ")}</p>}
       {found.problems.map((problem) => (
         <p key={problem} role="status">
           {problem}
@@ -126,7 +127,11 @@ function CaseItem({
       )}
       {confirming ? (
         <span role="group" aria-label="Confirm delete">
-          <span>Delete this Benchmark Case and its hidden files?</span>
+          <span>
+            {found.startingFiles.length > 0
+              ? "Delete this Benchmark Case, its hidden files and its Starting Files?"
+              : "Delete this Benchmark Case and its hidden files?"}
+          </span>
           <button type="button" className="danger" onClick={() => void remove()}>
             Delete
           </button>
