@@ -174,6 +174,32 @@ it("checks each Grader before any Trial: it must fail on the untouched Case comm
   expect(readdirSync(join(made.ws.dir, ".telemachus/trials"))).toEqual([".gitignore"]);
 });
 
+it("blocks the start when a Grader can't get as far as judging the untouched Case commit", async () => {
+  const grader = (yaml: string): CaseFiles => ({ yaml: `inputs: { text: "42" }\ngrader: { type: command, ${yaml} }\n` });
+  const made = await workspace({
+    cases: {
+      "a-missing": grader("run: no-such-test-runner --all"),
+      "b-setup": grader('setup: "echo no network >&2; exit 4", run: exit 1'),
+      "c-hangs": grader("run: sleep 30, timeoutSeconds: 0.5"),
+      "d-setup-hangs": grader("setup: sleep 30, run: exit 1, timeoutSeconds: 0.5"),
+      "e-fails": grader("run: exit 1"),
+    },
+  });
+
+  const check = await made.engine.checkGraders("answers");
+
+  const [missing, setup, hangs, setupHangs, fails] = check.cases.map((c) => c.problems.join(" "));
+  expect(missing).toContain("could not be run");
+  expect(missing).toContain("no-such-test-runner");
+  expect(setup).toContain("setup failed");
+  expect(setup).toContain("no network");
+  expect(hangs).toContain("timed out");
+  expect(setupHangs).toContain("timed out");
+  expect(fails).toBe("");
+  await expect(benchmarked(made)).rejects.toMatchObject({ code: "grader-check-failed" });
+  expect(made.models).toEqual([]);
+});
+
 it("takes a reference commit, and only warns about a Case without a reference", async () => {
   const made = await workspace({ cases: { plain: ANSWER_CASE } });
   git(made.ws.dir, "checkout", "-q", "-b", "solution");

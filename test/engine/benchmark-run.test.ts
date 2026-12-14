@@ -115,7 +115,7 @@ it("runs the Grader's setup first and ends a Grader that runs past its timeout",
         yaml: `inputs: { text: "42" }\ngrader: { type: command, setup: echo ready > ready, run: test -f ready && test -f answer.txt }\n`,
       },
       "b-hangs": {
-        yaml: `inputs: { text: "42" }\ngrader: { type: command, run: "echo started; sleep 30", timeoutSeconds: 0.5 }\n`,
+        yaml: `inputs: { text: "42" }\ngrader: { type: command, run: "test -f answer.txt || exit 1; echo started; sleep 30", timeoutSeconds: 0.5 }\n`,
       },
     },
   });

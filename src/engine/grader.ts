@@ -13,6 +13,11 @@ export interface GraderResult {
   grade: number;
   /** What the Grader printed, or what it read. Kept with the Trial. */
   output: string;
+  /**
+   * Why it never got as far as judging: a setup that failed, a command that could not be run, a timeout. The grade is 0,
+   * which a Trial takes; the Grader check does not take it for a fail.
+   */
+  unjudged?: string;
 }
 
 export interface HiddenFile {
@@ -125,22 +130,27 @@ function printedScore(stdout: string): number | undefined {
   }
 }
 
+/** How a shell exits when it can't run a command: not executable, and not found. */
+const NOT_RUNNABLE = [126, 127];
+
 /** Exit code 0 passes and any other fails, unless the last line of output states a score. */
 async function gradeByCommand(grader: CommandGrader, { directory, shell }: Graded): Promise<GraderResult> {
   const deadline = Date.now() + grader.timeoutSeconds * 1000;
   const run = (command: string) => runCommand(shell, command, directory, Math.max(0, deadline - Date.now()));
-  const timedOut = (output: string) => ({
-    grade: 0,
-    output: `${output}\nThe Grader timed out after ${grader.timeoutSeconds}s.`,
-  });
+  const unjudged = (output: string, why: string) => ({ grade: 0, output: `${output}\n${why}.`, unjudged: why });
+  const timedOut = (output: string) => unjudged(output, `The Grader timed out after ${grader.timeoutSeconds}s`);
   let before = "";
   if (grader.setup) {
     const setup = await run(grader.setup);
     before = setup.output;
     if (setup.exit === "timeout") return timedOut(before);
-    if (setup.exit !== 0) return { grade: 0, output: `${before}\nThe Grader's setup failed: exit ${setup.exit}.` };
+    if (setup.exit !== 0) return unjudged(before, `The Grader's setup failed: exit ${setup.exit}`);
   }
   const { exit, stdout, output } = await run(grader.run);
   if (exit === "timeout") return timedOut(before + output);
-  return { grade: printedScore(stdout) ?? (exit === 0 ? 1 : 0), output: tail(before + output) };
+  const said = tail(before + output);
+  const score = printedScore(stdout);
+  if (score === undefined && (typeof exit !== "number" || NOT_RUNNABLE.includes(exit)))
+    return unjudged(said, `The Grader's command could not be run: exit ${exit}`);
+  return { grade: score ?? (exit === 0 ? 1 : 0), output: said };
 }

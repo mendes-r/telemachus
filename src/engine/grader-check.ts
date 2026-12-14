@@ -1,6 +1,6 @@
 /**
- * The Grader check, before anything is spent: each Benchmark Case's Grader must fail on the untouched Case commit, and
- * pass on the Case's reference when it has one, so that a broken or already solved Case is caught.
+ * The Grader check, before anything is spent: each Benchmark Case's Grader must judge the untouched Case commit and fail
+ * it, and pass on the Case's reference when it has one, so that a broken or already solved Case is caught.
  *
  * An Output Field Grader reads the Output of the Step a Trial ended on, and neither commit has one: it fails on the
  * untouched commit by its nature and could never pass on a reference, so nothing is tried. That its field can hold the
@@ -67,6 +67,8 @@ export async function checkGraders(
     };
     await attempt("the untouched Case commit", async () => {
       const result = await graded(of, of.commit);
+      // A Grader that never judged has not failed the commit: it would fail every Trial in the same way.
+      if (result.unjudged) return `on the untouched Case commit, ${result.unjudged}${said(result)}`;
       return result.grade < 1
         ? undefined
         : `the Grader passes on the untouched Case commit, so the Case is solved already or the Grader tests nothing`;
