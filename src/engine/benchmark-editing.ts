@@ -74,8 +74,8 @@ function folderOf(workspaceDir: string, id: string): string {
   return join(workspaceDir, BENCHMARKS_DIR, id);
 }
 
-/** The name and Run Inputs of a Benchmark of the working copy. */
-async function header(workspaceDir: string, id: string) {
+/** The `benchmark.yaml` of a Benchmark of the working copy, and its folder. */
+export async function header(workspaceDir: string, id: string) {
   const folder = folderOf(workspaceDir, id);
   const source = await readFile(join(folder, "benchmark.yaml"), "utf8").catch(() => {
     throw new EngineError("unknown-benchmark", `No Benchmark "${id}" in this Workspace`);

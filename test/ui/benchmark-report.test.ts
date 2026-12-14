@@ -10,12 +10,14 @@ import type {
 } from "../../src/engine/index.js";
 import { emptyMeasure, type Measure } from "../../src/engine/measurements.js";
 import {
+  calibrationLines,
   chipOf,
   estimateOf,
   guardrailsOf,
   headlineOf,
   judgementsOf,
   judgingOf,
+  labelledSoFar,
   marginOf,
   notesOf,
   pauseOf,
@@ -513,5 +515,36 @@ describe("judging", () => {
     );
     expect(judgingOf(judged())).toBe("Judge: Grading (m on anthropic).");
     expect(judgingOf(run())).toBeUndefined();
+  });
+});
+
+describe("calibration", () => {
+  const judge = { profile: "Grading", provider: "anthropic" as const, model: "m" };
+  const thresholds = { minLabels: 30, minKappa: 0.4, trustedLabels: 100, trustedKappa: 0.6 };
+  const calibration = (labels: number, kappa: number | undefined, trust: "refused" | "partial" | "full") => ({
+    thresholds,
+    passes: labels - 1,
+    fails: 1,
+    judges: [{ judge, labels, trust, ...(kappa === undefined ? {} : { kappa }) }],
+  });
+
+  it("says how far each judge is to be trusted, and by what", () => {
+    expect(calibrationLines(calibration(12, undefined, "refused"))).toEqual([
+      "Grading: 12 labels, κ = not measurable. A Benchmark Run needs 30 labels and κ 0.4.",
+    ]);
+    expect(calibrationLines(calibration(34, 0.518, "partial"))).toEqual([
+      "Grading: 34 labels, κ = 0.52. Not yet fully calibrated: that takes 100 labels and κ 0.6.",
+    ]);
+    expect(calibrationLines(calibration(1, 1, "full"))).toEqual(["Grading: 1 label, κ = 1.00. Fully calibrated."]);
+  });
+
+  it("counts the passes and fails labelled, and asks for plenty of fails", () => {
+    expect(labelledSoFar({ passes: 1, fails: 2 })).toBe(
+      "Labelled so far: 1 pass and 2 fails. Label plenty of fails: only they show up a lenient judge.",
+    );
+  });
+
+  it("marks a Benchmark Run made to collect results to label, which has no verdict", () => {
+    expect(chipOf(run({ collectingLabels: true }))).toEqual({ status: "finished", label: "To label" });
   });
 });

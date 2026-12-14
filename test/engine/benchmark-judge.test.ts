@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   BENCHMARK,
   benchmarkWorkspace,
+  labelFiles,
   toolCall,
   WRITER,
   writesAnswer,
@@ -34,14 +35,16 @@ const judgedCase = (scale = "pass-fail") => ({
   yaml: `inputs: { text: "42" }\ngrader: { type: judge, scale: ${scale}, rubric: "${RUBRIC}" }\n`,
 });
 
-/** A Benchmark judged by the "Grading" Model Profile, whose model answers from `judge`. */
+/** A Benchmark judged by the "Grading" Model Profile, fully calibrated, whose model answers from `judge`. */
 async function judged(judge: ScriptItem[], setup: BenchmarkSetup = {}) {
   const judgeModel = new ScriptedChatModel(judge);
+  const profiles = setup.files?.[".telemachus/model-profiles.yaml"] ?? PROFILES;
+  const provider = /provider: ([\w-]+)/.exec(profiles)![1]!;
   opened = await benchmarkWorkspace({
     benchmark: `${BENCHMARK}judges: [Grading]\n`,
-    files: { ".telemachus/model-profiles.yaml": PROFILES },
     cases: { "forty-two": judgedCase() },
     ...setup,
+    files: { ".telemachus/model-profiles.yaml": profiles, ...labelFiles(undefined, { provider }) },
     options: {
       chatModelFactory: (spec) => (spec.model === "m-judge" ? judgeModel : new ScriptedChatModel(writesAnswer())),
       pricing: { "m-judge": { inputPerMTok: 1_000_000, outputPerMTok: 1_000_000 } },
@@ -353,7 +356,7 @@ it("names the Benchmark's judge as asked, keeping the rest of the file", async (
   expect(file).toContain("judges:");
 });
 
-it("tries no Judge Grader in the Grader check, and notes that the judge is not calibrated", async () => {
+it("tries no Judge Grader in the Grader check", async () => {
   const made = await judged([passes(), passes()]);
 
   expect((await made.engine.checkGraders("answers")).cases).toEqual([
@@ -361,7 +364,6 @@ it("tries no Judge Grader in the Grader check, and notes that the judge is not c
   ]);
   const run = await benchmarked(made);
   expect(run.unreferenced).toEqual([]);
-  expect(run.validityNotes).toContain("Judge not calibrated: nothing shows how well its grades agree with yours.");
 });
 
 it("cuts what is too long for the judge and says so, and follows no link the Trial made", async () => {

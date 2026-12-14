@@ -1,6 +1,7 @@
 /** What a Benchmark Run's report says, worked out from its record. */
 import type {
   BenchmarkRunRecord,
+  Calibration,
   BenchmarkSide,
   Guardrail,
   GuardrailMeasure,
@@ -11,6 +12,7 @@ import type {
   Wins,
 } from "../engine/index.js";
 import { COST_UNITS, costUncounted, type Measure } from "../engine/measurements.js";
+import { kappaText } from "../engine/calibration.js";
 import { validityNotes } from "../engine/validity-notes.js";
 import { detectableEffect } from "../engine/verdict.js";
 import { cost, duration, num, when } from "./format.js";
@@ -219,7 +221,8 @@ function standingOf(run: BenchmarkRunRecord): { status: string; label: string } 
     const net = comparison.wins ? ` (${signed(comparison.wins.score)} pairs in 100)` : "";
     return { status: comparison.verdict, label: `${labelOf(run)}${net}` };
   }
-  return { status, label: { running: "Running", failed: "Failed", finished: "Finished" }[status] };
+  const finished = run.collectingLabels ? "To label" : "Finished";
+  return { status, label: { running: "Running", failed: "Failed", finished }[status] };
 }
 
 /** The record's validity notes; while it is still running, what they are so far. */
@@ -397,4 +400,22 @@ export function judgingOf({ judges, trials }: BenchmarkRunRecord): string | unde
   for (const call of calls) for (const unit of COST_UNITS) total[unit] += call.cost?.[unit] ?? 0;
   const known = calls.every((call) => call.cost);
   return `${who} Judge calls, not part of the Trials' cost: ${known ? cost(total) : "not known"}.`;
+}
+
+/** How far each judge is to be trusted, by its Calibration Labels. */
+export function calibrationLines({ judges, thresholds }: Calibration): string[] {
+  const { minLabels, minKappa, trustedLabels, trustedKappa } = thresholds;
+  return judges.map(({ judge, labels, kappa, trust }) => {
+    const means = {
+      refused: `A Benchmark Run needs ${minLabels} labels and κ ${minKappa}.`,
+      partial: `Not yet fully calibrated: that takes ${trustedLabels} labels and κ ${trustedKappa}.`,
+      full: "Fully calibrated.",
+    }[trust];
+    return `${judge.profile}: ${count(labels, "label")}, κ = ${kappaText(kappa)}. ${means}`;
+  });
+}
+
+export function labelledSoFar({ passes, fails }: Pick<Calibration, "passes" | "fails">): string {
+  const labelled = `${passes} ${passes === 1 ? "pass" : "passes"} and ${count(fails, "fail")}`;
+  return `Labelled so far: ${labelled}. Label plenty of fails: only they show up a lenient judge.`;
 }

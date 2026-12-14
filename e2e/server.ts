@@ -23,6 +23,7 @@ profiles:
   - { name: slow, provider: anthropic, model: fake-claude }
   - { name: sonnet, provider: claude-code, model: fake-sonnet }
   - { name: locked, provider: copilot, model: gpt-5-mini }
+  - { name: grading, provider: anthropic, model: m-judge }
 `,
   ".claude/skills/house-style/SKILL.md": `---
 name: house-style
@@ -122,11 +123,17 @@ steps:
 });
 writeFileSync(join(tmpdir(), "telemachus-e2e-workspace.txt"), ws.dir);
 
-// A Benchmark, committed after the commit its one Case starts from.
+// Two Benchmarks, committed after the commit their one Case starts from: one graded by a command, one by a judge.
 const git = (...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: ws.dir, encoding: "utf8" });
 const answers = ".telemachus/benchmarks/answers";
+const judged = ".telemachus/benchmarks/judged";
 ws.write({
+  [`${judged}/benchmark.yaml`]: "name: Judged\ninputs:\n  - { name: text, type: string }\njudges: [grading]\n",
+  [`${judged}/cases/forty-two.yaml`]: `commit: ${git("rev-parse", "HEAD").trim()}
+inputs: { text: "42" }
+grader: { type: judge, rubric: The answer is 42. }
+`,
   [`${answers}/benchmark.yaml`]: "name: Answers\ninputs:\n  - { name: text, type: string }\n",
   [`${answers}/cases/forty-two.yaml`]: `commit: ${git("rev-parse", "HEAD").trim()}
 inputs: { text: "42" }
@@ -135,7 +142,7 @@ grader: { type: command, run: sh check.sh }
   [`${answers}/cases/forty-two/check.sh`]: 'test "$(cat answer.txt)" = 42\n',
 });
 git("add", "-A");
-git("commit", "-q", "-m", "Add the Answers Benchmark");
+git("commit", "-q", "-m", "Add the Benchmarks");
 
 const model = new ScriptedChatModel([new AIMessage("Draft v1"), new AIMessage("published")]);
 const bounded = new ScriptedChatModel([new AIMessage("The plan."), new AIMessage("The build.")]);
@@ -228,6 +235,18 @@ const bench = new ScriptedChatModel(
           }),
   ),
 );
+const judge = new ScriptedChatModel(
+  Array.from(
+    { length: 10 },
+    () =>
+      new AIMessage({
+        content: "",
+        tool_calls: [
+          { id: "g", name: "extract", args: { reasoning: "It is 42.", verdict: "pass" }, type: "tool_call" },
+        ],
+      }),
+  ),
+);
 const engine = await openEngine({
   fetch: lists as typeof fetch,
   hosts: { "claude-code": claudeCode, copilot },
@@ -238,9 +257,14 @@ const engine = await openEngine({
     shell: { ANTHROPIC_API_KEY: "k", AZURE_OPENAI_API_KEY: "k" },
   }),
   chatModelFactory: (spec) =>
-    ({ "m-bench": bench, "m-stuck": stuck, "m-bounded": bounded, "fake-haiku": guideModel, "fake-claude": slowGuide })[
-      spec.model
-    ] ?? model,
+    ({
+      "m-bench": bench,
+      "m-judge": judge,
+      "m-stuck": stuck,
+      "m-bounded": bounded,
+      "fake-haiku": guideModel,
+      "fake-claude": slowGuide,
+    })[spec.model] ?? model,
 });
 const app = createApp(engine);
 const root = join(process.cwd(), "dist", "ui");

@@ -6,21 +6,54 @@
  *       cases/<case>.yaml     one Benchmark Case
  *       cases/<case>/...      its hidden files, at the paths the Grader finds them in the Trial repository
  *       cases/<case>.start/...  its Starting Files, for a Case that starts from them instead of a commit
+ *       labels/<label>.yaml   one Calibration Label: the Designer's grade of a result, with a copy of it
  */
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
 import { parseHost } from "./confinement-proxy.js";
+import { DEFAULT_THRESHOLDS, type CalibrationThresholds } from "./calibration.js";
 import { DEFAULT_GRADER_TIMEOUT_SECONDS } from "./grader-kinds.js";
 import { findModelProfile, type ModelProfile, type ResolvedModel } from "./model-profile.js";
 import { MODEL_PROFILES_FILE, parseModelProfiles } from "./model-profiles-file.js";
 import { EngineError, validateInputs, type RunInputValue } from "./runs.js";
-import { RunInputSchema, type RunInputDecl } from "./workflow-schema.js";
+import { PROVIDERS, RunInputSchema, type RunInputDecl } from "./workflow-schema.js";
 import type { TreeFile, WorkspaceGit } from "./workspace-git.js";
 
 export const BENCHMARKS_DIR = ".telemachus/benchmarks";
 export const BENCHMARK_RUNS_DIR = ".telemachus/benchmark-runs";
+
+/** A calibration threshold of a Benchmark: the default, or stricter. */
+const raised = (number: z.ZodNumber, least: number) =>
+  number.min(least, `can be raised above ${least}, never lowered`).optional();
+
+const ThresholdsSchema = z.strictObject({
+  minLabels: raised(z.number().int(), DEFAULT_THRESHOLDS.minLabels),
+  minKappa: raised(z.number().max(1), DEFAULT_THRESHOLDS.minKappa),
+  trustedLabels: raised(z.number().int(), DEFAULT_THRESHOLDS.trustedLabels),
+  trustedKappa: raised(z.number().max(1), DEFAULT_THRESHOLDS.trustedKappa),
+});
+
+const GradeSchema = z.number().min(0).max(1);
+
+export const LabelSchema = z.strictObject({
+  case: z.string().min(1),
+  label: z.union([z.literal("pass"), z.literal("fail"), GradeSchema]),
+  /** What judges made of the result, so that their agreement can be measured wherever the Benchmark is. */
+  judged: z.array(z.strictObject({ provider: z.enum(PROVIDERS), model: z.string(), grade: GradeSchema })).default([]),
+  /** The copy of the result: what a judge is shown of it. */
+  shown: z.string().min(1),
+});
+
+export type CalibrationLabelFile = z.infer<typeof LabelSchema>;
+
+export const LABEL_FILE = /^labels\/[^/]+\.ya?ml$/;
+
+export const thresholdsOf = (raisedTo: z.infer<typeof ThresholdsSchema> | undefined): CalibrationThresholds => ({
+  ...DEFAULT_THRESHOLDS,
+  ...(raisedTo as Partial<CalibrationThresholds> | undefined),
+});
 
 export const BenchmarkSchema = z.strictObject({
   name: z.string().min(1),
@@ -37,6 +70,8 @@ export const BenchmarkSchema = z.strictObject({
   timeLimitMinutes: z.number().positive().default(60),
   /** The Model Profiles, by name, that grade every Case with a Judge Grader. */
   judges: z.array(z.string().min(1)).min(1).max(1, "name one judge").optional(),
+  /** How far its judges must agree with its Calibration Labels, when stricter than the defaults. */
+  calibration: ThresholdsSchema.optional(),
 });
 
 function isRegExp(source: string): boolean {
@@ -126,6 +161,9 @@ export interface Benchmark {
   cases: BenchmarkCase[];
   /** The judges of its Judge Grader Cases, as their Model Profiles were at `commit`; empty when no Case has one. */
   judges: ResolvedModel[];
+  /** Its Calibration Labels, when a Case has a Judge Grader. */
+  labels: CalibrationLabelFile[];
+  thresholds: CalibrationThresholds;
 }
 
 /** A Benchmark as the working copy has it, for picking one. */
@@ -290,11 +328,11 @@ export async function readBenchmark(workspaceDir: string, git: WorkspaceGit, id:
     if (!file) throw new EngineError("invalid-benchmark", `${root}/${path} is missing`);
     return git.blob(file.id);
   };
-  const { judges: named, ...settings } = parseAs(
-    BenchmarkSchema,
-    await text("benchmark.yaml"),
-    `${root}/benchmark.yaml`,
-  );
+  const {
+    judges: named,
+    calibration,
+    ...settings
+  } = parseAs(BenchmarkSchema, await text("benchmark.yaml"), `${root}/benchmark.yaml`);
   const { inputs } = settings;
 
   const cases: BenchmarkCase[] = [];
@@ -330,5 +368,8 @@ export async function readBenchmark(workspaceDir: string, git: WorkspaceGit, id:
   if (cases.length === 0) throw new EngineError("invalid-benchmark", `Benchmark "${id}" has no Benchmark Cases`);
   const judged = cases.some((c) => c.grader.type === "judge");
   const judges = judged ? await readJudges(workspaceDir, git, commit, named) : [];
-  return { id, ...settings, commit, cases, judges };
+  const labels: CalibrationLabelFile[] = [];
+  for (const path of judged ? [...files.keys()].filter((p) => LABEL_FILE.test(p)).sort() : [])
+    labels.push(parseAs(LabelSchema, await text(path), `${root}/${path}`));
+  return { id, ...settings, commit, cases, judges, labels, thresholds: thresholdsOf(calibration) };
 }

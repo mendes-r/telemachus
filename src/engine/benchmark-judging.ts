@@ -63,6 +63,7 @@ export async function judgeTrial(
   shown: string,
 ): Promise<void> {
   trial.judgeShown = shown;
+  trial.judgeScale = grader.scale;
   const judgements: Judgement[] = [];
   for (const judge of judges) judgements.push(await judgementOf(host, going, judge, grader, shown));
   trial.judgements = judgements;

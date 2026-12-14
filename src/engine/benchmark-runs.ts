@@ -22,11 +22,16 @@ import { messageOf, runTrial, type TrialHost } from "./benchmark-trials.js";
 import { checkSides, settingsOf, sideFile, sideMismatches, type SideEvidence } from "./benchmark-validation.js";
 import { readBenchmark, type Benchmark } from "./benchmarks.js";
 import type { Sandbox } from "./confinement.js";
+import { calibrationOf, calibrationProblems, type Calibration } from "./calibration.js";
 import { checkGraders } from "./grader-check.js";
 import type { ProviderCatalog } from "./provider-catalog.js";
 import { EngineError, type Runs } from "./runs.js";
 import { MISSING_SHELL_MESSAGE } from "./shell-tool.js";
 import { validityNotes } from "./validity-notes.js";
+
+/** How far a Benchmark's judges can be trusted, by its Calibration Labels; nothing without a Judge Grader. */
+const calibrationFor = ({ judges, labels, thresholds }: Benchmark): Calibration | undefined =>
+  judges.length ? calibrationOf(labels, judges, thresholds) : undefined;
 
 export { systemClock, type Clock } from "./benchmark-pauses.js";
 export type * from "./benchmark-run-record.js";
@@ -80,10 +85,12 @@ export class BenchmarkRuns {
       };
       mismatches.push(...(await judgeMismatches(this.deps, benchmark.judges, { baseline, candidate }, files)));
     }
+    const calibration = calibrationFor(benchmark);
     const unconfinable = await this.deps.sandbox.unavailable();
     return {
       ...(await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark)),
       mismatches,
+      ...(calibration ? { calibration } : {}),
       ...(unconfinable === undefined ? {} : { unconfinable }),
     };
   }
@@ -106,6 +113,14 @@ export class BenchmarkRuns {
     };
     await checkSides(this.deps, benchmark, request, files);
     await checkJudges(this.deps, benchmark.judges, request, files);
+    const calibration = calibrationFor(benchmark);
+    const uncalibrated = calibration && !request.collectLabels ? calibrationProblems(calibration) : [];
+    if (uncalibrated.length > 0)
+      throw new EngineError(
+        "uncalibrated-judge",
+        `Nothing was run. ${uncalibrated.join("; ")}. To get results to label, start it as only collecting them.`,
+        uncalibrated,
+      );
     if (settings.budget !== undefined)
       await checkBudget(this.deps.git, (m) => this.deps.catalog.countsInUsd(m), request, files, benchmark.judges);
     const { cases } = await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark);
@@ -129,6 +144,8 @@ export class BenchmarkRuns {
       ...(unconfined ? { unconfined: true as const } : {}),
       ...(fromStartingFiles.length ? { fromStartingFiles } : {}),
       ...(benchmark.judges.length ? { judges: benchmark.judges } : {}),
+      ...(calibration ? { calibration } : {}),
+      ...(calibration && request.collectLabels ? { collectingLabels: true } : {}),
       unreferenced: cases.filter((c) => !c.referenced && !c.unchecked).map((c) => c.case),
       status: "running",
       startedAt: new Date().toISOString(),

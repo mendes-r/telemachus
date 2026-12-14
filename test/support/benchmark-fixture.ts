@@ -76,6 +76,29 @@ export function benchmarkFiles(
   return files;
 }
 
+/**
+ * Committed Calibration Labels of a Benchmark, each of another result, by how the Designer and the judge graded them:
+ * both a pass, only the Designer, only the judge, neither. By default enough, agreeing, for a fully calibrated judge.
+ */
+export function labelFiles(
+  [both, onlyYou, onlyJudge, neither]: [number, number, number, number] = [50, 0, 0, 50],
+  { provider = "anthropic", model = "m-judge" } = {},
+  name = "answers",
+) {
+  const kinds = [
+    ...Array<[string, number]>(both).fill(["pass", 1]),
+    ...Array<[string, number]>(onlyYou).fill(["pass", 0]),
+    ...Array<[string, number]>(onlyJudge).fill(["fail", 1]),
+    ...Array<[string, number]>(neither).fill(["fail", 0]),
+  ];
+  return Object.fromEntries(
+    kinds.map(([label, grade], i) => [
+      `.telemachus/benchmarks/${name}/labels/forty-two-${i}.yaml`,
+      `case: forty-two\nlabel: ${label}\njudged: [{ provider: ${provider}, model: ${model}, grade: ${grade} }]\nshown: result ${i}\n`,
+    ]),
+  );
+}
+
 /** Writes and commits files in the Workspace, and returns the commit. */
 export function commit(ws: FixtureWorkspace, files: Record<string, string>, message = "change") {
   ws.write(files);
