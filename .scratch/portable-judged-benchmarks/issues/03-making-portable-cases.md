@@ -4,9 +4,9 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The Case form chooses the start: a commit, or Starting Files; Starting Files can be listed, added (from a file or pasted), replaced and removed; the reference becomes a patch for Starting Files.
-- [ ] "Make a Benchmark Case from this Run, with Starting Files" copies the Run's base commit's tracked files into the Case, after a warning that states their number and total size.
-- [ ] Changes are written as plain files for the Designer to commit; Telemachus never commits.
-- [ ] Engine and server tests: making a Case with Starting Files from a Run, the size figures, and the round trip of the Case format with Starting Files. A UI unit test of the form's start choice.
+- [x] The Case form chooses the start: a commit, or Starting Files; Starting Files can be listed, added (from a file or pasted), replaced and removed; the reference becomes a patch for Starting Files.
+- [x] "Make a Benchmark Case from this Run, with Starting Files" copies the Run's base commit's tracked files into the Case, after a warning that states their number and total size.
+- [x] Changes are written as plain files for the Designer to commit; Telemachus never commits.
+- [x] Engine and server tests: making a Case with Starting Files from a Run, the size figures, and the round trip of the Case format with Starting Files. A UI unit test of the form's start choice.

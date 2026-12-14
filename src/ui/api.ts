@@ -246,9 +246,15 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Names the Model Profiles that grade its Judge Grader Cases. */
       setJudges: (id: string, judges: string[]) =>
         request<BenchmarkDraft>("PUT", `/api/benchmarks/${enc(id)}/judges`, { judges }),
-      /** A Case with the Run's base commit and Run Inputs, and no Grader yet. */
-      addCaseFromRun: (id: string, run: string) =>
-        request<BenchmarkCaseDraft>("POST", `/api/benchmarks/${enc(id)}/cases`, { run }),
+      /**
+       * A Case with the Run's base commit and Run Inputs, and no Grader yet. With `startingFiles`, that commit's files
+       * are copied into the Case instead.
+       */
+      addCaseFromRun: (id: string, run: string, startingFiles = false) =>
+        request<BenchmarkCaseDraft>("POST", `/api/benchmarks/${enc(id)}/cases`, { run, startingFiles }),
+      /** How many files, and how many bytes, such a copy would be. */
+      startingFilesFromRun: (run: string) =>
+        request<{ files: number; bytes: number }>("GET", `/api/runs/${enc(run)}/starting-files`),
       saveCase: (id: string, caseId: string, doc: BenchmarkCaseDoc) =>
         request<BenchmarkCaseDraft>("PUT", `/api/benchmarks/${enc(id)}/cases/${enc(caseId)}`, doc),
       removeCase: async (id: string, caseId: string) =>

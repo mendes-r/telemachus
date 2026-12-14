@@ -4,7 +4,7 @@ import type { BenchmarkCaseDraft, BenchmarkDraft, BenchmarkSummary, Commit } fro
 import type { RunInputDecl } from "../engine/workflow-schema.js";
 import { api } from "./api.js";
 import { CaseEditor } from "./benchmark-case-editor.js";
-import { when } from "./format.js";
+import { listed, when } from "./format.js";
 import { failureOf } from "./model-profile-refusal.js";
 import { benchmarksChanged, useFetched } from "./use-fetched.js";
 
@@ -109,13 +109,13 @@ function CaseItem({
           {from && ` ${from.message} (${when(from.date)})`}
         </p>
       )}
-      {found.startingFiles.length > 0 && <p>Starts from Starting Files: {found.startingFiles.join(", ")}</p>}
+      {found.startingFiles.length > 0 && <p>Starts from Starting Files: {listed(found.startingFiles)}</p>}
       {found.problems.map((problem) => (
         <p key={problem} role="status">
           {problem}
         </p>
       ))}
-      {found.hidden.length > 0 && <p>Hidden files: {found.hidden.join(", ")}</p>}
+      {found.hidden.length > 0 && <p>Hidden files: {listed(found.hidden)}</p>}
       {found.unreadable ? (
         <p>
           Fix <code>cases/{found.id}.yaml</code> by hand.
@@ -174,7 +174,7 @@ function OpenBenchmark({ id, uncommitted }: { id: string; uncommitted: string[] 
         Run Inputs: {draft.inputs.length === 0 ? "none" : draft.inputs.map((i) => `${i.name} (${i.type})`).join(", ")}
       </p>
       {uncommitted.length > 0 && (
-        <p role="status">Commit this Benchmark's files yourself before a Benchmark Run: {uncommitted.join(", ")}</p>
+        <p role="status">Commit this Benchmark's files yourself before a Benchmark Run: {listed(uncommitted)}</p>
       )}
       <ul>
         {draft.cases.map((found) => (

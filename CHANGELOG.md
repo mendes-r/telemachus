@@ -19,7 +19,7 @@ First release.
 - A Benchmark Run's report gives pass^k and pass@k, cost, Turns, duration and Visits with optional guardrail limits, a strip of every Trial per Benchmark Case, and, before the start, a cost estimate from past Runs.
 - A Judge Grader has a model, named in the Benchmark, grade what each Trial left behind against your rubric, pass/fail or a score, and the report shows its reasoning and what it cost. A judge from a Provider only one side uses is refused. Its grades are not yet calibrated.
 - A Benchmark Run can be stopped, or given a budget, and pauses at a subscription limit and goes on by itself.
-- A Benchmark Case can start from Starting Files kept in its Benchmark instead of a Workspace commit, so a Benchmark folder copied into another Workspace runs there.
+- A Benchmark Case can start from Starting Files kept in its Benchmark instead of a Workspace commit, so a Benchmark folder copied into another Workspace runs there. Add, replace and remove them in the Case form, or copy the files a Run started from into a new Case.
 - Make Benchmarks and Benchmark Cases in Benchmark mode, or a Case from a Run in the Run view. They are written as plain YAML for you to commit.
 - Measurements per Workflow Version: cost, Turns, Visits and retries. A committed change to the Workflow, any file in the folder of a skill its Steps declare, or a Model Profile they name makes a new Workflow Version.
 - `telemachus [workspace]`, with `--help` and `--version`. It refuses to start on a folder that is not a git repository with a commit.

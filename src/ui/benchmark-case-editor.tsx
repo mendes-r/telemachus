@@ -1,6 +1,6 @@
 /**
- * The form of one Benchmark Case: the commit it starts from, its Run Inputs, its Grader and its reference. Starting
- * Files, which a Case has instead of a commit, are put in its folder by hand.
+ * The form of one Benchmark Case: what it starts from (a commit or its Starting Files), its Run Inputs, its Grader and
+ * its reference.
  */
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { BenchmarkCaseDraft, BenchmarkDraft, Commit } from "../engine/index.js";
@@ -11,13 +11,16 @@ import {
   caseForm,
   GRADER_KINDS,
   usesReference,
+  withStart,
   type CaseForm,
   type GraderForms,
   type ReferenceKind,
+  type StartKind,
 } from "./benchmark-case-form.js";
 import { when } from "./format.js";
 import { failureOf, type Failure } from "./model-profile-refusal.js";
 import { ModelProfileSelect } from "./model-profile-select.js";
+import { entryStarted, NO_ENTRY, StartingFilesField } from "./starting-files-field.js";
 
 const COMMITS = "benchmark-commits";
 
@@ -181,12 +184,17 @@ export function CaseEditor({
   const [judge, setJudge] = useState(benchmark.judges[0] ?? "");
   const [failure, setFailure] = useState<Failure | null>(null);
   const [saving, setSaving] = useState(false);
-  const startingFiles = !!stored?.startingFiles.length;
+  const [entry, setEntry] = useState(NO_ENTRY);
+  const startingFiles = stored?.startingFiles.length ?? 0;
   const reference = (changes: Partial<CaseForm["reference"]>) =>
     setForm({ ...form, reference: { ...form.reference, ...changes } });
 
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (form.start === "files" && entryStarted(entry)) {
+      setFailure({ message: "Add the Starting File you have begun, or clear it, then save." });
+      return;
+    }
     setSaving(true);
     setFailure(null);
     try {
@@ -218,20 +226,26 @@ export function CaseEditor({
           <input type="text" required value={id} onChange={(e) => setId(e.target.value)} />
         </label>
       )}
-      {startingFiles && (
-        <p>
-          Starts from the Starting Files in <code>cases/{stored!.id}.start/</code>.
-        </p>
-      )}
-      {/* One that declares both is put right by emptying it. The engine refuses a Case that declares neither. */}
-      {(!startingFiles || stored!.commit) && (
-        <CommitField label="Commit" value={form.commit} onChange={(commit) => setForm({ ...form, commit })} />
-      )}
-      {!stored && (
-        <p>
-          To start from Starting Files instead, put them under <code>cases/{id || "<name>"}.start/</code> and leave
-          Commit empty.
-        </p>
+      <label>
+        Starts from
+        <select value={form.start} onChange={(e) => setForm(withStart(form, e.target.value as StartKind))}>
+          <option value="commit">A commit</option>
+          <option value="files">Starting Files</option>
+        </select>
+      </label>
+      {form.start === "commit" ? (
+        <>
+          <CommitField label="Commit" value={form.commit} onChange={(commit) => setForm({ ...form, commit })} />
+          {startingFiles > 0 && (
+            <p role="status">
+              Saving deletes this Benchmark Case's {startingFiles === 1 ? "Starting File" : "Starting Files"} (
+              {startingFiles}).
+            </p>
+          )}
+        </>
+      ) : (
+        // Reading a file takes a moment, in which the form may change.
+        <StartingFilesField form={form} onChange={setForm} entry={entry} onEntry={setEntry} />
       )}
       {benchmark.inputs.map((input) => {
         const value = form.values[input.name];
@@ -268,7 +282,7 @@ export function CaseEditor({
             Reference
             <select value={form.reference.kind} onChange={(e) => reference({ kind: e.target.value as ReferenceKind })}>
               <option value="none">None</option>
-              {(!startingFiles || form.reference.kind === "commit") && <option value="commit">A commit</option>}
+              {form.start === "commit" && <option value="commit">A commit</option>}
               <option value="patch">A patch</option>
             </select>
           </label>

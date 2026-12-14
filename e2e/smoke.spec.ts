@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -1060,22 +1060,75 @@ test("a Benchmark is created, gets a Case from a Run and one by hand, and they a
   await added.getByRole("button", { name: "Delete Benchmark Case" }).click();
   await added.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(added).toHaveCount(0);
+});
 
-  // Starting Files are put in the Benchmark's folder by hand, and the Case is given no commit.
-  const startingFiles = benchmarkFile("cases/portable").replace(/yaml$/, "start");
-  mkdirSync(startingFiles, { recursive: true });
-  writeFileSync(join(startingFiles, "notes.txt"), "notes\n");
+test("a portable Benchmark Case is built by hand and made from a Run", async ({ page }) => {
+  const benchmarkFile = (path: string) => join(workspaceDir(), ".telemachus/benchmarks/carried", `${path}.yaml`);
+  await page.goto("/");
+  await page.request.post("/api/benchmarks", { data: { name: "Carried", inputs: [{ name: "text", type: "string" }] } });
+  await page.getByRole("button", { name: "Benchmark", exact: true }).click();
+  const band = page.getByRole("button", { name: "Benchmarks", exact: true });
+  await band.click();
+  const benchmarks = page.getByRole("region", { name: "Benchmarks", exact: true });
+  await benchmarks.getByRole("button", { name: "Carried" }).click();
+  const open = benchmarks.getByRole("region", { name: "Benchmark Carried" });
+  const byHand = open.getByRole("form", { name: "New Benchmark Case" });
+
+  // A portable Case built by hand: Starting Files pasted and taken from a file, then replaced and removed.
   await open.getByRole("button", { name: "Add Benchmark Case" }).click();
   await byHand.getByLabel("Benchmark Case name").fill("portable");
-  await byHand.getByLabel("Commit", { exact: true }).fill("");
+  await byHand.getByLabel("Starts from").selectOption({ label: "Starting Files" });
+  await expect(byHand.getByLabel("Commit", { exact: true })).toHaveCount(0);
+  await byHand.getByLabel("Path in the Trial repository").fill("docs/notes.txt");
+  await byHand.getByLabel("Or paste its content").fill("notes\n");
+  await byHand.getByRole("button", { name: "Add Starting File" }).click();
+  await byHand
+    .getByLabel("Content from a file")
+    .setInputFiles({ name: "data.bin", mimeType: "application/octet-stream", buffer: Buffer.from([0, 255, 10]) });
+  await byHand.getByRole("button", { name: "Add Starting File" }).click();
   await byHand.getByLabel("text *").fill("7");
   await byHand.getByLabel("Grader command").fill("true");
   await byHand.getByRole("button", { name: "Save Benchmark Case" }).click();
   const portable = open.getByRole("listitem", { name: "Benchmark Case portable" });
-  await expect(portable).toContainText("Starts from Starting Files: notes.txt");
+  await expect(portable).toContainText("Starts from Starting Files: data.bin, docs/notes.txt");
+  const startingFile = (path: string) =>
+    readFileSync(join(benchmarkFile("cases/portable"), "..", "portable.start", path));
+  expect([...startingFile("data.bin")]).toEqual([0, 255, 10]);
+  expect(readFileSync(benchmarkFile("cases/portable"), "utf8")).not.toContain("commit");
+
   await portable.getByRole("button", { name: "Edit Benchmark Case" }).click();
-  await expect(portable.getByLabel("Commit", { exact: true })).toHaveCount(0);
+  await portable.getByRole("button", { name: "Remove data.bin" }).click();
+  await portable.getByRole("button", { name: "Replace docs/notes.txt" }).click();
+  await portable.getByLabel("Or paste its content").fill("other notes\n");
+  await portable.getByRole("button", { name: "Replace Starting File" }).click();
   await portable.getByRole("button", { name: "Save Benchmark Case" }).click();
   await expect(portable.getByRole("form")).toHaveCount(0);
-  expect(readFileSync(benchmarkFile("cases/portable"), "utf8")).not.toContain("commit");
+  await expect(portable).toContainText("Starts from Starting Files: docs/notes.txt");
+  await expect(portable).not.toContainText("data.bin");
+  expect(startingFile("docs/notes.txt").toString()).toBe("other notes\n");
+
+  // From a Run: how much is copied is said first.
+  await page.getByRole("button", { name: "Builder", exact: true }).click();
+  await openWorkflow(page, "Answer");
+  await page.getByRole("button", { name: /^Run( \d+ pending approvals?)?$/ }).click();
+  await page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Start Run" }).click();
+  const inputs = page.getByRole("form", { name: "Run Inputs" });
+  await inputs.getByRole("textbox").fill("42");
+  await inputs.getByRole("button", { name: "Start Run" }).click();
+  await expect(page.getByRole("region", { name: "Run view" }).getByText("succeeded", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Make a Benchmark Case from this Run" }).click();
+  const make = page.getByRole("form", { name: "New Benchmark Case from this Run" });
+  await make.getByLabel("Benchmark").selectOption({ label: "Carried" });
+  await make.getByLabel("With Starting Files").check();
+  await expect(make.getByRole("status")).toContainText(/This copies \d+ files \([\d.]+ k?B\)/);
+  await make.getByRole("button", { name: "Copy files and make Benchmark Case" }).click();
+  const said = page.getByRole("status").filter({ hasText: "with its Starting Files" });
+  await expect(said).toContainText("added to Carried");
+  const copied = (await said.getByRole("code").textContent())!;
+  await page.getByRole("button", { name: "Benchmark", exact: true }).click();
+  await band.click();
+  await benchmarks.getByRole("button", { name: "Carried" }).click();
+  await expect(open.getByRole("listitem", { name: `Benchmark Case ${copied}` })).toContainText(
+    ".telemachus/workflows/answer.yaml",
+  );
 });

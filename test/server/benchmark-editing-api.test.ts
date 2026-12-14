@@ -65,3 +65,30 @@ it("makes a Case from a Run, and answers a refusal with what is wrong", async ()
   expect((await send(app, "DELETE", "/api/benchmarks/answers/cases/none")).status).toBe(404);
   expect((await app.request("/api/benchmarks/none")).status).toBe(404);
 });
+
+it("copies a Run's files into a portable Case after giving their size, and changes its Starting Files", async () => {
+  open = await benchmarkWorkspace();
+  const app = createApp(open.engine);
+  const run = await open.engine.startRun("writer", { text: "7" });
+  await run.done;
+
+  const size = await app.request(`/api/runs/${run.id}/starting-files`);
+  expect(await size.json()).toEqual({ files: 2, bytes: expect.any(Number) });
+  expect((await app.request("/api/runs/none/starting-files")).status).toBe(404);
+
+  const made = await send(app, "POST", "/api/benchmarks/answers/cases", { run: run.id, startingFiles: true });
+  expect(made.status).toBe(201);
+  const { id, startingFiles } = (await made.json()) as { id: string; startingFiles: string[] };
+  expect(startingFiles).toEqual([".telemachus/workflows/writer.yaml", "README.md"]);
+
+  const content = Buffer.from("notes\n").toString("base64");
+  const changes = { write: [{ path: "docs/notes.txt", content }], remove: ["README.md"] };
+  const path = `/api/benchmarks/answers/cases/${id}`;
+  const saved = await send(app, "PUT", path, { inputs: { text: "7" }, startingFileChanges: changes });
+  expect(await saved.json()).toMatchObject({ startingFiles: [".telemachus/workflows/writer.yaml", "docs/notes.txt"] });
+
+  for (const bad of [{ write: [{ path: "../x", content }] }, { write: [{ path: "x", content: "not base64!" }] }, 7]) {
+    const refused = await send(app, "PUT", path, { inputs: { text: "7" }, startingFileChanges: bad });
+    expect(refused.status).toBe(400);
+  }
+});

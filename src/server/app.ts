@@ -306,19 +306,23 @@ export function createApp(engine: Engine): Hono {
     );
   });
   app.get("/api/benchmarks/:id", (c) => guarded(c, async () => c.json(await engine.benchmark(c.req.param("id")))));
-  // `{ run }` makes the Case from that Run; otherwise the body is the Case, with the `id` to give it.
+  // `{ run }` makes the Case from that Run, with `startingFiles` copying the files it started from; otherwise the body is the Case, with the `id` to give it.
   app.post("/api/benchmarks/:id/cases", async (c) => {
-    const { run, ...doc } = await given(c);
+    const { run, startingFiles, ...doc } = await given(c);
     const id = c.req.param("id")!;
     return guarded(c, async () =>
       c.json(
         typeof run === "string"
-          ? await engine.addBenchmarkCaseFromRun(id, run)
+          ? await engine.addBenchmarkCaseFromRun(id, run, { startingFiles: startingFiles === true })
           : await engine.addBenchmarkCase(id, { ...(doc as BenchmarkCaseDoc), id: String(doc.id ?? "") }),
         201,
       ),
     );
   });
+  // What "with Starting Files" would copy, to warn before it does.
+  app.get("/api/runs/:id/starting-files", (c) =>
+    guarded(c, async () => c.json(await engine.startingFilesFromRun(c.req.param("id")))),
+  );
   app.put("/api/benchmarks/:id/judges", async (c) => {
     const { judges } = await given(c);
     // The engine refuses anything but a list of Model Profile names.

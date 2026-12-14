@@ -78,7 +78,7 @@ The folder is what declares them: a Case whose YAML has a `commit` and that has 
 
 A Benchmark whose Cases all have Starting Files is portable. To make one:
 
-1. In a Benchmark's folder, write each Case's YAML without `commit`, and put its files in `cases/<case>.start/`. A reference, if you give one, is a `patch`.
+1. Make each Case with Starting Files, [in Telemachus](#making-them-in-telemachus) or by hand: its YAML without `commit`, and its files in `cases/<case>.start/`. A reference, if you give one, is a `patch`.
 2. Commit the folder. Then **Check Graders** tries each Grader on the untouched Starting Files, where it has to fail, and with the reference applied, where it has to pass.
 3. To run it elsewhere, copy the folder into that Workspace's `.telemachus/benchmarks/` and commit it. There is nothing to import. That Workspace needs its own Workflows, declaring the Benchmark's Run Inputs, their Model Profiles and skills, and the judge's Model Profile if a Case has a Judge Grader.
 
@@ -88,9 +88,11 @@ Git has to take every Starting File. One that a `.gitignore` (the Workspace's, o
 
 In Benchmark mode you create a Benchmark (its name and Run Inputs), and add, change and delete its Benchmark Cases. The Case form offers each kind of Grader; for a Judge Grader it also picks the Benchmark's judge, which writes `judges` in `benchmark.yaml`. **Make a Benchmark Case from this Run**, in the Run view, adds a Case with the commit the Run started from and its Run Inputs, which must be the ones the Benchmark declares. The Case has no `grader` until you give it one, and a Benchmark Run is refused until then. Uncommitted changes to the Workspace were not part of that Run, so they are not part of the Case.
 
-For a Case with Starting Files, put them in `cases/<case>.start/` yourself, then add the Case and leave **Commit** empty.
+In the Case form, **Starts from** chooses a commit or Starting Files. With Starting Files you add, replace and remove them one at a time: give each its path in the Trial repository, and take its content from a file or paste it. They are written when you save the Case, and a path can't lead outside the Case's folder. A reference is then a patch. Changing such a Case to start from a commit deletes its Starting Files when you save, and the form says so first. You can also put files in `cases/<case>.start/` yourself.
 
-Telemachus writes the files above and never commits them. What you give as a commit, such as `HEAD` or a branch, is written as its full id. Saving rewrites the file, so comments in it are lost. Hidden files and Starting Files are not uploaded: put them in their folders yourself. Deleting a Case deletes them too.
+To make a real problem portable, tick **With Starting Files** under **Make a Benchmark Case from this Run**. It says how many files that copies and their total size, and then copies the files tracked in the commit the Run started from into the new Case, with executable bits and symbolic links, in place of naming the commit. Benchmarks, Run records and submodules are left out. If a `.gitignore` makes git ignore one of the copies, a Benchmark Run is refused until you `git add -f` it.
+
+Telemachus writes the files above and never commits them. What you give as a commit, such as `HEAD` or a branch, is written as its full id. Saving rewrites the file, so comments in it are lost. Hidden files are not uploaded: put them in their folder yourself. Deleting a Case deletes them and its Starting Files too.
 
 ## A Benchmark Run
 

@@ -21,12 +21,24 @@ import {
 import { withoutDefaults } from "./grader-kinds.js";
 import { findModelProfile, type ModelProfile } from "./model-profile.js";
 import { loadModelProfiles } from "./model-profiles-file.js";
+import {
+  filesUnder,
+  planStartingFiles,
+  planStartingFilesCopy,
+  StartingFileChangesSchema,
+  type PlannedStartingFiles,
+  type StartingFileChanges,
+} from "./starting-files.js";
 import { EngineError, validateInputs, type RunInputValue, type RunRecord } from "./runs.js";
+import { carriedIntoTrials } from "./trial-repository.js";
 import type { RunInputDecl } from "./workflow-schema.js";
 import type { WorkspaceGit } from "./workspace-git.js";
 
 /** A Benchmark Case as it is given to be written. Its `commit` may be any name git knows; the id is what is kept. */
-export type BenchmarkCaseDoc = z.input<typeof CaseSchema>;
+export type BenchmarkCaseDoc = z.input<typeof CaseSchema> & {
+  /** Made as the Case is saved, so that neither is written without the other. */
+  startingFileChanges?: StartingFileChanges;
+};
 
 /** A Benchmark Case as the working copy has it. */
 export interface BenchmarkCaseDraft {
@@ -92,15 +104,6 @@ async function caseFiles(folder: string): Promise<Map<string, string>> {
   return new Map(found.sort(([a], [b]) => a.localeCompare(b)));
 }
 
-/** The files under a folder of a Benchmark, by path inside it. */
-async function filesUnder(folder: string, under: string): Promise<string[]> {
-  const root = join(folder, under);
-  const found = await readdir(root, { withFileTypes: true, recursive: true }).catch(() => []);
-  return found
-    .flatMap((e) => (e.isDirectory() ? [] : [relative(root, join(e.parentPath, e.name)).split(sep).join("/")]))
-    .sort();
-}
-
 /** What a Case is checked against: its Benchmark's Run Inputs and judges. */
 interface Header {
   folder: string;
@@ -119,8 +122,8 @@ async function readCase(
   id: string,
   path: string,
 ): Promise<BenchmarkCaseDraft> {
-  const hidden = await filesUnder(folder, `cases/${id}`);
-  const startingFiles = await filesUnder(folder, startingFilesFolder(id));
+  const hidden = await filesUnder(join(folder, "cases", id));
+  const startingFiles = await filesUnder(join(folder, startingFilesFolder(id)));
   let parsed;
   try {
     parsed = parseAs(CaseSchema, await readFile(path, "utf8"), relative(folder, path).split(sep).join("/"));
@@ -198,21 +201,31 @@ export async function createBenchmark(
   return readBenchmarkDraft(workspaceDir, git, id);
 }
 
-/** Checks a Case and writes its file, readable and without what is only the default. */
+const unsaved = (problems: string[]) =>
+  new EngineError("invalid-benchmark", `The Benchmark Case can't be saved: ${problems.join("; ")}`, problems);
+
+/** The change to its Starting Files a given Case asks for, checked, and the Case without it. */
+async function planned(folder: string, id: string, { startingFileChanges, ...doc }: BenchmarkCaseDoc) {
+  const changes = StartingFileChangesSchema.safeParse(startingFileChanges ?? {});
+  if (!changes.success) throw unsaved(changes.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
+  const files = await planStartingFiles(folder, id, changes.data);
+  if (files.problems.length > 0) throw unsaved(files.problems);
+  return { doc, files };
+}
+
+/** Checks a Case, then changes its Starting Files and writes its file, readable and without what is only the default. */
 async function writeCase(
   git: WorkspaceGit,
-  folder: string,
   declared: RunInputDecl[],
   id: string,
   path: string,
-  doc: BenchmarkCaseDoc,
+  doc: z.input<typeof CaseSchema>,
+  files: PlannedStartingFiles,
 ) {
-  const invalid = (problems: string[]) =>
-    new EngineError("invalid-benchmark", `The Benchmark Case can't be saved: ${problems.join("; ")}`, problems);
   // A branch or HEAD is pinned here: the Case file holds a commit id.
   const pin = async (ref: string) => {
     const commit = await git.resolveCommit(ref);
-    if (!commit) throw invalid([`there is no commit "${ref}" in this Workspace`]);
+    if (!commit) throw unsaved([`there is no commit "${ref}" in this Workspace`]);
     return commit;
   };
   const { reference } = doc;
@@ -224,21 +237,20 @@ async function writeCase(
     // git applies a patch only when its last line ends.
     ...(reference && "patch" in reference ? { reference: { patch: reference.patch.replace(/\n?$/, "\n") } } : {}),
   });
-  if (!result.success) throw invalid(result.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
+  if (!result.success) throw unsaved(result.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
   const { commit, inputs, grader } = result.data;
-  // Its Starting Files are put in its folder first, like its hidden files.
-  const startingFiles = (await filesUnder(folder, startingFilesFolder(id))).length > 0;
   const problems = [
-    ...startProblems(id, result.data, commit, startingFiles),
+    ...startProblems(id, result.data, commit, files.after.length > 0),
     ...validateInputs(declared, inputs, "Benchmark"),
   ];
-  if (problems.length > 0) throw invalid(problems);
+  if (problems.length > 0) throw unsaved(problems);
   const form = {
     ...(commit ? { commit } : {}),
     ...(Object.keys(inputs).length ? { inputs } : {}),
     ...(grader ? { grader: withoutDefaults(grader) } : {}),
     ...(result.data.reference ? { reference: result.data.reference } : {}),
   };
+  await files.apply();
   await mkdir(join(path, ".."), { recursive: true });
   await writeFile(path, stringify(form));
 }
@@ -247,7 +259,7 @@ export async function addBenchmarkCase(
   workspaceDir: string,
   git: WorkspaceGit,
   benchmarkId: string,
-  { id, ...doc }: BenchmarkCaseDoc & { id: string },
+  { id, ...given }: BenchmarkCaseDoc & { id: string },
 ): Promise<BenchmarkCaseDraft> {
   const found = await header(workspaceDir, benchmarkId);
   const { folder, inputs } = found;
@@ -260,7 +272,8 @@ export async function addBenchmarkCase(
   if ((await caseFiles(folder)).has(id))
     throw new EngineError("benchmark-case-exists", `Benchmark "${benchmarkId}" already has a Benchmark Case "${id}"`);
   const path = join(folder, "cases", `${id}.yaml`);
-  await writeCase(git, folder, inputs, id, path, doc);
+  const { doc, files } = await planned(folder, id, given);
+  await writeCase(git, inputs, id, path, doc, files);
   return readCase(git, workspaceDir, found, id, path);
 }
 
@@ -277,11 +290,12 @@ export async function saveBenchmarkCase(
   git: WorkspaceGit,
   benchmarkId: string,
   caseId: string,
-  doc: BenchmarkCaseDoc,
+  given: BenchmarkCaseDoc,
 ): Promise<BenchmarkCaseDraft> {
   const found = await header(workspaceDir, benchmarkId);
   const path = await caseFile(found.folder, benchmarkId, caseId);
-  await writeCase(git, found.folder, found.inputs, caseId, path, doc);
+  const { doc, files } = await planned(found.folder, caseId, given);
+  await writeCase(git, found.inputs, caseId, path, doc, files);
   return readCase(git, workspaceDir, found, caseId, path);
 }
 
@@ -292,21 +306,54 @@ export async function deleteBenchmarkCase(workspaceDir: string, benchmarkId: str
     await rm(join(folder, own), { recursive: true, force: true });
 }
 
+/** The Run a Case can be made of, with the commit it started from. */
+function startOf(run: RunRecord | undefined, runId: string): RunRecord & { baseCommit: string } {
+  if (!run) throw new EngineError("unknown-run", `No Run "${runId}"`);
+  if (run.trial) throw new EngineError("run-is-trial", `Run "${runId}" is a Trial: its Benchmark Case already exists`);
+  if (!run.baseCommit)
+    throw new EngineError("invalid-benchmark", "This Run has no commit it started from, so no Case can be made of it");
+  return run as RunRecord & { baseCommit: string };
+}
+
+/** The tracked files of a Run's base commit that a portable Case would carry. */
+const carriedBy = async (git: WorkspaceGit, commit: string) =>
+  (await git.sizedFilesAt(commit)).filter(carriedIntoTrials);
+
+export async function startingFilesFromRun(
+  git: WorkspaceGit,
+  run: RunRecord | undefined,
+  runId: string,
+): Promise<{ files: number; bytes: number }> {
+  const files = await carriedBy(git, startOf(run, runId).baseCommit);
+  return { files: files.length, bytes: files.reduce((sum, f) => sum + f.size, 0) };
+}
+
 export async function caseFromRun(
   workspaceDir: string,
   git: WorkspaceGit,
   benchmarkId: string,
   run: RunRecord | undefined,
   runId: string,
+  { startingFiles = false }: { startingFiles?: boolean } = {},
 ): Promise<BenchmarkCaseDraft> {
-  if (!run) throw new EngineError("unknown-run", `No Run "${runId}"`);
-  if (run.trial) throw new EngineError("run-is-trial", `Run "${runId}" is a Trial: its Benchmark Case already exists`);
-  if (!run.baseCommit)
-    throw new EngineError("invalid-benchmark", "This Run has no commit it started from, so no Case can be made of it");
-  const { folder } = await header(workspaceDir, benchmarkId);
+  const from = startOf(run, runId);
+  const found = await header(workspaceDir, benchmarkId);
+  const { folder, inputs } = found;
   const taken = await caseFiles(folder);
-  const base = `run-${run.id.slice(0, 8)}`;
+  const base = `run-${from.id.slice(0, 8)}`;
   let id = base;
-  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
-  return addBenchmarkCase(workspaceDir, git, benchmarkId, { id, commit: run.baseCommit, inputs: run.inputs });
+  // A copy goes into a folder that holds nothing: what is there already would be taken for part of the Case.
+  const used = async (id: string) =>
+    taken.has(id) ||
+    (startingFiles &&
+      ((await exists(join(folder, "cases", id))) || (await exists(join(folder, startingFilesFolder(id))))));
+  for (let n = 2; await used(id); n++) id = `${base}-${n}`;
+  if (!startingFiles)
+    return addBenchmarkCase(workspaceDir, git, benchmarkId, { id, commit: from.baseCommit, inputs: from.inputs });
+
+  const files = planStartingFilesCopy(folder, id, git, await carriedBy(git, from.baseCommit));
+  if (files.problems.length > 0) throw unsaved(files.problems);
+  const path = join(folder, "cases", `${id}.yaml`);
+  await writeCase(git, inputs, id, path, { inputs: from.inputs }, files);
+  return readCase(git, workspaceDir, found, id, path);
 }

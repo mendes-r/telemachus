@@ -36,6 +36,10 @@ export function sealedEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 const under = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
 
+/** Whether a file of a commit is one a Trial starting there gets: not a submodule, and not of Telemachus's own records. */
+export const carriedIntoTrials = ({ mode, path }: TreeFile) =>
+  mode !== SUBMODULE && !LEFT_OUT.some((folder) => under(path, folder));
+
 /** What a Trial repository holds. */
 export interface TrialContent {
   /** The commit whose tree it starts from, or the Starting Files that are the tree. */
