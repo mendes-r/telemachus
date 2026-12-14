@@ -229,7 +229,7 @@ async function runOnce(
     await removeTrialRepository(workspaceDir, repository.path);
     delete trial.repository;
   } else if (repository && host.confine) {
-    // Out of reach of what its Grader left running, too. If it can't be moved, it stays where the record says it is.
+    // Out of reach of what its Grader left running, too. A move that fails takes nothing from the Trial's grade.
     await moveOutOfReach(workspaceDir, repository).then(
       (moved) => (trial.repository = moved.path),
       () => {},
