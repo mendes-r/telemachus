@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { parse } from "yaml";
-import { benchmarkWorkspace, commit, git } from "../support/benchmark-fixture.js";
+import { benchmarkWorkspace, commit, git, WRITER } from "../support/benchmark-fixture.js";
 
 let open: Awaited<ReturnType<typeof benchmarkWorkspace>> | undefined;
 const workspace = async (...args: Parameters<typeof benchmarkWorkspace>) => (open = await benchmarkWorkspace(...args));
@@ -47,7 +47,9 @@ it("makes a Benchmark Case from a Run's base commit and Run Inputs, for the Desi
 });
 
 it("writes a Benchmark and its Cases as plain YAML and reads back what was written", async () => {
-  const { ws, engine, base, side } = await workspace();
+  // A Workflow has to declare every Run Input of the Benchmark it is compared on.
+  const writer = WRITER.replace("steps:", "  - { name: note, type: string, required: false }\nsteps:");
+  const { ws, engine, base, side } = await workspace({ workflows: { writer } });
 
   const created = await engine.createBenchmark({
     name: "Parser fixes",

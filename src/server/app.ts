@@ -50,6 +50,7 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "unknown-workflow-version": 400,
   "unknown-benchmark-run": 404,
   "invalid-benchmark-run": 400,
+  "incompatible-benchmark-run": 409,
   "grader-check-failed": 409,
   "not-awaiting-approval": 409,
   "not-awaiting-answer": 409,

@@ -68,7 +68,11 @@ function CheckResults({ check }: { check: GraderCheck }) {
               {problem}
             </p>
           ))}
-          {!c.referenced && <p>Warning: without a reference, nothing shows that it can be solved.</p>}
+          {c.unchecked ? (
+            <p>Its Grader reads a Trial's Output, so nothing is tried before the Trials run.</p>
+          ) : (
+            !c.referenced && <p>Warning: without a reference, nothing shows that it can be solved.</p>
+          )}
         </li>
       ))}
     </ul>

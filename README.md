@@ -101,7 +101,7 @@ To send traces to Langfuse over OpenTelemetry, set `LANGFUSE_BASE_URL`, `LANGFUS
 
 ## Benchmark mode
 
-Early. It tells you whether a changed Workflow is really better. A **Benchmark** is a set of fixed problems, each with the commit it starts from, its Run Inputs and a command that grades the result. Pick one and two Workflow Versions: each runs K times (5 by default) on every problem, unattended, and you get a verdict with a 95% interval, pass^k and pass@k, cost, Turns, duration and Visits, and every Trial's result, each opening in the Run view.
+Early. It tells you whether a changed Workflow is really better. A **Benchmark** is a set of fixed problems, each with the commit it starts from, its Run Inputs and a Grader: a command that tests the result, or a check on an Output field. Pick one and two Workflow Versions, of one Workflow or of two that take those Run Inputs: each runs K times (5 by default) on every problem, unattended, and you get a verdict with a 95% interval, pass^k and pass@k, cost, Turns, duration and Visits, and every Trial's result, each opening in the Run view.
 
 - Benchmarks are kept in `.telemachus/benchmarks/`, to commit with the Workspace. Telemachus writes the files and never commits them.
 - Results (`.telemachus/benchmark-runs/`) and Trial repositories (`.telemachus/trials/`, deleted once graded unless you keep them) stay on this machine, git-ignored.

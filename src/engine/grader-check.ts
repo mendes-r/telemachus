@@ -1,6 +1,10 @@
 /**
  * The Grader check, before anything is spent: each Benchmark Case's Grader must fail on the untouched Case commit, and
  * pass on the Case's reference when it has one, so that a broken or already solved Case is caught.
+ *
+ * An Output Field Grader reads the Output of the Step a Trial ended on, and neither commit has one: it fails on the
+ * untouched commit by its nature and could never pass on a reference, so nothing is tried. That its field can hold the
+ * expected value is checked against each side's Workflow instead (benchmark-compatibility.ts).
  */
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -15,6 +19,8 @@ export interface CaseCheck {
   referenced: boolean;
   /** Why the Case can't be used; empty when it can. */
   problems: string[];
+  /** Its Grader reads a Trial's Output, so there was nothing to try it on: a reference, if it has one, is not used. */
+  unchecked?: true;
 }
 
 export interface GraderCheck {
@@ -42,6 +48,7 @@ export async function checkGraders(
         directory: join(workspaceDir, repository.path),
         hidden: await hiddenFiles(git, of),
         shell,
+        events: [],
       });
     } finally {
       await removeTrialRepository(workspaceDir, repository.path);
@@ -76,6 +83,11 @@ export async function checkGraders(
   };
 
   const cases: CaseCheck[] = [];
-  for (const c of benchmark.cases) cases.push({ case: c.id, referenced: !!c.reference, problems: await check(c) });
+  for (const c of benchmark.cases)
+    cases.push({
+      case: c.id,
+      referenced: !!c.reference,
+      ...(c.grader.type === "output-field" ? { problems: [], unchecked: true } : { problems: await check(c) }),
+    });
   return { benchmark: benchmark.id, benchmarkCommit: benchmark.commit, cases };
 }

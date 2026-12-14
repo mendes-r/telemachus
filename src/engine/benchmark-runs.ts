@@ -1,6 +1,7 @@
 /** Benchmark Runs: planning the Trials, running each in its Trial repository, grading it and keeping the record. */
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { incompatibilities } from "./benchmark-compatibility.js";
 import { BenchmarkRunStore } from "./benchmark-run-store.js";
 import { readBenchmark, type Benchmark, type BenchmarkCase } from "./benchmarks.js";
 import { checkGraders, type GraderCheck } from "./grader-check.js";
@@ -211,6 +212,7 @@ export class BenchmarkRuns {
       baseline: await this.workflowFile(request.baseline),
       candidate: await this.workflowFile(request.candidate),
     };
+    await this.checkCompatibility(benchmark, request, files);
     const { cases } = await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark);
     const failures = cases.flatMap((c) => c.problems.map((problem) => `${c.case}: ${problem}`));
     if (failures.length > 0)
@@ -227,7 +229,7 @@ export class BenchmarkRuns {
       candidate: { workflowId: request.candidate.workflowId, version: request.candidate.version },
       ...settings,
       keepTrialRepositories: request.keepTrialRepositories === true,
-      unreferenced: cases.filter((c) => !c.referenced).map((c) => c.case),
+      unreferenced: cases.filter((c) => !c.referenced && !c.unchecked).map((c) => c.case),
       status: "running",
       startedAt: new Date().toISOString(),
       pid: process.pid,
@@ -238,6 +240,22 @@ export class BenchmarkRuns {
     this.live.set(record.id, { record, done });
     await this.publish();
     return { id: record.id, done };
+  }
+
+  /** Refuses the start, listing every way in which either side's Workflow doesn't match the Benchmark. */
+  private async checkCompatibility(benchmark: Benchmark, request: BenchmarkRunRequest, files: Record<Side, string>) {
+    const problems: string[] = [];
+    for (const side of SIDES) {
+      const found = await incompatibilities(this.deps.git, benchmark, request[side], files[side]);
+      const named = `${side === "baseline" ? "Baseline" : "Candidate"} "${request[side].workflowId}"`;
+      problems.push(...found.map((problem) => `${named}: ${problem}`));
+    }
+    if (problems.length > 0)
+      throw new EngineError(
+        "incompatible-benchmark-run",
+        `Nothing was run. The Workflows and the Benchmark don't match: ${problems.join("; ")}`,
+        problems,
+      );
   }
 
   /** `list` in an order drawn from the random source. */
@@ -388,6 +406,7 @@ export class BenchmarkRuns {
           directory: join(workspaceDir, repository.path),
           hidden: await hiddenFiles(git, benchmarkCase),
           shell,
+          events: run.events,
         });
         trial.grade = result.grade;
         trial.graderOutput = result.output;

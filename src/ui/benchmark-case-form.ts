@@ -11,6 +11,7 @@ type Kind = Grader["type"];
 /** What each kind of Grader's fields hold. A new kind of Grader is a new entry here and in `GRADER_KINDS`. */
 export interface GraderForms {
   command: { setup: string; run: string; timeoutSeconds: string };
+  "output-field": { field: string; match: "equals" | "pattern"; value: string };
 }
 
 export const GRADER_KINDS: {
@@ -40,7 +41,23 @@ export const GRADER_KINDS: {
           }
         : undefined,
   },
+  "output-field": {
+    label: "Output Field",
+    fields: (g) => ({
+      field: g?.field ?? "",
+      match: g?.pattern === undefined ? "equals" : "pattern",
+      value: String(g?.pattern ?? g?.equals ?? ""),
+    }),
+    // The engine takes a number or yes/no written as text.
+    grader: ({ field, match, value }) =>
+      field || value
+        ? { type: "output-field", field, ...(match === "pattern" ? { pattern: value } : { equals: value }) }
+        : undefined,
+  },
 };
+
+/** Only a command Grader can be tried on a reference; an Output Field Grader reads a Trial's Output. */
+export const usesReference = (kind: Kind) => kind === "command";
 
 export type ReferenceKind = "none" | "commit" | "patch";
 
@@ -53,6 +70,12 @@ export interface CaseForm {
   reference: { kind: ReferenceKind; commit: string; patch: string };
 }
 
+/** The fields of a stored Grader if it is of this kind, or empty ones. */
+const fieldsOf = <K extends Kind>(kind: K, grader?: GraderDoc): GraderForms[K] =>
+  GRADER_KINDS[kind].fields(grader?.type === kind ? (grader as GraderDoc & { type: K }) : undefined);
+
+const graderOf = <K extends Kind>(kind: K, graders: GraderForms) => GRADER_KINDS[kind].grader(graders[kind]);
+
 /** The form of a stored Case, or of a new one. */
 export function caseForm(stored: Partial<BenchmarkCaseDoc> = {}): CaseForm {
   const { commit = "", inputs = {}, grader, reference } = stored;
@@ -60,7 +83,7 @@ export function caseForm(stored: Partial<BenchmarkCaseDoc> = {}): CaseForm {
     commit,
     values: Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, typeof v === "boolean" ? v : String(v)])),
     kind: grader?.type ?? "command",
-    graders: { command: GRADER_KINDS.command.fields(grader) },
+    graders: { command: fieldsOf("command", grader), "output-field": fieldsOf("output-field", grader) },
     reference: {
       kind: !reference ? "none" : "commit" in reference ? "commit" : "patch",
       commit: reference && "commit" in reference ? reference.commit : "",
@@ -71,13 +94,13 @@ export function caseForm(stored: Partial<BenchmarkCaseDoc> = {}): CaseForm {
 
 /** The Case the form says, for the Run Inputs its Benchmark declares. */
 export function caseDoc(declared: RunInputDecl[], { commit, values, kind, graders, reference }: CaseForm) {
-  const grader = GRADER_KINDS[kind].grader(graders[kind]);
+  const grader = graderOf(kind, graders);
   const doc: BenchmarkCaseDoc = {
     commit: commit.trim(),
     inputs: typedInputs(declared, values),
     ...(grader ? { grader } : {}),
-    ...(reference.kind === "commit" ? { reference: { commit: reference.commit.trim() } } : {}),
-    ...(reference.kind === "patch" ? { reference: { patch: reference.patch } } : {}),
+    ...(usesReference(kind) && reference.kind === "commit" ? { reference: { commit: reference.commit.trim() } } : {}),
+    ...(usesReference(kind) && reference.kind === "patch" ? { reference: { patch: reference.patch } } : {}),
   };
   return doc;
 }
