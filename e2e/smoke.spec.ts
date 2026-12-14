@@ -959,12 +959,10 @@ test("Benchmark mode runs a Trial per side, shows each grade and opens a Trial i
   await expect(run.getByRole("row", { name: /forty-two Baseline 1/ })).toBeVisible();
   await expect(run.getByRole("row", { name: /forty-two Candidate 1/ })).toBeVisible();
 
-  await page.screenshot({ path: "/Users/viseroij/.claude/jobs/55077b5a/tmp/t02-bench.png", fullPage: true });
   await run.getByRole("button", { name: "Open in Run view" }).first().click();
   const view = page.getByRole("region", { name: "Run view" });
   await expect(view.getByText("succeeded", { exact: true })).toBeVisible();
   await expect(page.getByText("Its changes are kept with the Benchmark Run.", { exact: false })).toBeVisible();
-  await page.screenshot({ path: "/Users/viseroij/.claude/jobs/55077b5a/tmp/t02-run.png" });
   await expect(page.getByRole("button", { name: "Discard branch" })).toHaveCount(0);
   // Trials are not part of Run mode's history.
   await page.getByRole("button", { name: "Runs", exact: true }).click();
