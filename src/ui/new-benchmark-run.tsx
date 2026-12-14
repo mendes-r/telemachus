@@ -1,0 +1,209 @@
+/** The New Benchmark Run band: what to compare, how often, and the Grader check. */
+import { useState, type FormEvent } from "react";
+import type { BenchmarkSide, GraderCheck, WorkflowVersion } from "../engine/index.js";
+import { api, errorMessage } from "./api.js";
+import { setupOf } from "./benchmark-report-model.js";
+import { when } from "./format.js";
+import { useFetched } from "./use-fetched.js";
+import { useWorkflows } from "./use-live-data.js";
+
+export const short = (commit: string) => commit.slice(0, 7);
+
+/** One side of the comparison: a Workflow, and one of its Workflow Versions. */
+function usePickedSide() {
+  const workflows = useWorkflows();
+  const [picked, setPicked] = useState({ workflowId: "", version: "" });
+  const workflowId = picked.workflowId || workflows[0]?.id || "";
+  const versions = useFetched<WorkflowVersion[]>(workflowId, () =>
+    workflowId ? api.workflows.versions(workflowId) : Promise.resolve([]),
+  );
+  /** Empty while there is none to pick. */
+  const version = picked.version || versions.value?.[0]?.commit || "";
+  return { workflows, workflowId, version, versions, setPicked };
+}
+
+function SidePicker({ label, side }: { label: string; side: ReturnType<typeof usePickedSide> }) {
+  const { workflows, workflowId, version, versions, setPicked } = side;
+  return (
+    <fieldset>
+      <legend>{label}</legend>
+      <label>
+        {label} Workflow
+        <select value={workflowId} onChange={(e) => setPicked({ workflowId: e.target.value, version: "" })}>
+          {workflows.map((w) => (
+            <option key={w.id} value={w.id}>
+              {w.workflow?.name ?? w.id}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        {label} Workflow Version
+        <select value={version} onChange={(e) => setPicked({ workflowId, version: e.target.value })}>
+          {versions.value?.map((v) => (
+            <option key={v.commit} value={v.commit}>
+              {short(v.commit)} {v.message} ({when(v.date)})
+            </option>
+          ))}
+        </select>
+      </label>
+      {versions.value?.length === 0 && workflowId && (
+        <p role="status">This Workflow has no Workflow Version. Commit it first.</p>
+      )}
+      {versions.error && <p role="alert">{versions.error}</p>}
+    </fieldset>
+  );
+}
+
+function CheckResults({ check }: { check: GraderCheck }) {
+  return (
+    <ul aria-label="Grader check" className="grader-check">
+      {check.cases.map((c) => (
+        <li key={c.case}>
+          <strong>{c.case}</strong>: {c.problems.length > 0 ? "can't be used" : "ready"}
+          {c.problems.map((problem) => (
+            <p key={problem} role="alert">
+              {problem}
+            </p>
+          ))}
+          {!c.referenced && <p>Warning: without a reference, nothing shows that it can be solved.</p>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) {
+  const benchmarks = useFetched("benchmarks", api.benchmarks.list);
+  const [chosen, setChosen] = useState("");
+  const benchmark = benchmarks.value?.find((b) => b.id === chosen) ?? benchmarks.value?.[0];
+  const baseline = usePickedSide();
+  const candidate = usePickedSide();
+  const [k, setK] = useState("5");
+  /** In points: 5 is 0.05 of a grade. */
+  const [margin, setMargin] = useState("5");
+  const [concurrency, setConcurrency] = useState("2");
+  const [keep, setKeep] = useState(false);
+  const [busy, setBusy] = useState<"checking" | "starting" | null>(null);
+  const [check, setCheck] = useState<GraderCheck | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  async function attempt(doing: "checking" | "starting", work: () => Promise<void>) {
+    setBusy(doing);
+    setFailure(null);
+    try {
+      await work();
+    } catch (e) {
+      setFailure(errorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function start(event: FormEvent) {
+    event.preventDefault();
+    if (!benchmark) return;
+    const sideOf = ({ workflowId, version }: BenchmarkSide) => ({ workflowId, version });
+    void attempt("starting", async () => {
+      const { id } = await api.benchmarkRuns.start({
+        benchmark: benchmark.id,
+        baseline: sideOf(baseline),
+        candidate: sideOf(candidate),
+        k: Number(k),
+        margin: Number(margin) / 100,
+        concurrency: Number(concurrency),
+        keepTrialRepositories: keep,
+      });
+      onStarted(id);
+    });
+  }
+
+  return (
+    <section aria-label="New Benchmark Run">
+      {benchmarks.error && <p role="alert">{benchmarks.error}</p>}
+      {benchmarks.value?.length === 0 ? (
+        <p>
+          No Benchmarks yet. Add one under <code>.telemachus/benchmarks/</code> and commit it.
+        </p>
+      ) : (
+        <form onSubmit={start}>
+          <label>
+            Benchmark
+            <select
+              value={benchmark?.id ?? ""}
+              onChange={(e) => {
+                setChosen(e.target.value);
+                setCheck(null);
+              }}
+            >
+              {benchmarks.value?.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name} ({b.cases.length} {b.cases.length === 1 ? "Benchmark Case" : "Benchmark Cases"})
+                </option>
+              ))}
+            </select>
+          </label>
+          {!!benchmark?.uncommitted.length && (
+            <div role="status">
+              <p>Commit these files before starting:</p>
+              <ul>
+                {benchmark.uncommitted.map((file) => (
+                  <li key={file}>
+                    <code>{file}</code>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <SidePicker label="Baseline" side={baseline} />
+          <SidePicker label="Candidate" side={candidate} />
+          <label>
+            Trials per side per Benchmark Case (K)
+            <input type="number" min={1} step={1} required value={k} onChange={(e) => setK(e.target.value)} />
+          </label>
+          <label>
+            Margin, in points
+            <input
+              type="number"
+              min={0}
+              max={100}
+              step="any"
+              required
+              value={margin}
+              onChange={(e) => setMargin(e.target.value)}
+            />
+          </label>
+          <label>
+            Trials at once
+            <input
+              type="number"
+              min={1}
+              max={8}
+              step={1}
+              required
+              value={concurrency}
+              onChange={(e) => setConcurrency(e.target.value)}
+            />
+          </label>
+          <label>
+            <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+            Keep Trial repositories
+          </label>
+          {benchmark && Number(k) >= 1 && <p className="field-note">{setupOf(benchmark.cases.length, Number(k))}</p>}
+          <button
+            type="button"
+            disabled={!!busy || !benchmark}
+            onClick={() => void attempt("checking", async () => setCheck(await api.benchmarks.check(benchmark!.id)))}
+          >
+            {busy === "checking" ? "Checking Graders…" : "Check Graders"}
+          </button>{" "}
+          <button type="submit" disabled={!!busy || !benchmark || !baseline.version || !candidate.version}>
+            {busy === "starting" ? "Checking Graders and starting…" : "Start Benchmark Run"}
+          </button>
+          {check && <CheckResults check={check} />}
+          {failure && <p role="alert">{failure}</p>}
+        </form>
+      )}
+    </section>
+  );
+}

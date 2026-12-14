@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { MISSING_SHELL_MESSAGE } from "./shell-tool.js";
+import { WorkflowFailure } from "./host.js";
 import { emptyMeasurements, type Measure, type Measurements } from "./measurements.js";
 import { isSpanContextValid } from "@opentelemetry/api";
-import { Command } from "@langchain/langgraph";
+import { Command, GraphRecursionError } from "@langchain/langgraph";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
 import { buildGraph, type ApprovalDecision, type PauseRequest } from "./interpreter.js";
 import { isFinished, runState, streamIsOver, type ApprovalRecord, type RunPause, type RunState } from "./run-state.js";
@@ -203,7 +204,12 @@ export interface RunRecord {
    * Set for a Trial, which has no branch or worktree of the Workspace: its Benchmark Run, and its Trial repository,
    * relative to the Workspace root.
    */
-  trial?: { benchmarkRunId: string; repository: string };
+  trial?: {
+    benchmarkRunId: string;
+    repository: string;
+    /** Set when the Trial's Run failed through no doing of its Workflow: its Benchmark Run retries it. */
+    infrastructureFailure?: true;
+  };
 }
 
 /**
@@ -259,6 +265,8 @@ export type EngineErrorCode =
   | "uncommitted-benchmark"
   | "unknown-workflow-version"
   | "unknown-benchmark-run"
+  | "invalid-benchmark-run"
+  | "grader-check-failed"
   | "missing-shell"
   | "not-awaiting-approval"
   | "not-awaiting-answer"
@@ -654,6 +662,9 @@ export class Runs {
         if (abort.signal.aborted) ending = { status: "cancelled" };
         else {
           ending = { status: "failed", error: e instanceof Error ? e.message : String(e) };
+          // A loop that never ends is stopped by the graph's own limit, and is the Workflow's doing too.
+          if (record.trial && !(e instanceof WorkflowFailure || e instanceof GraphRecursionError))
+            record.trial.infrastructureFailure = true;
           fail(runSpan, e);
         }
       } finally {

@@ -18,6 +18,7 @@ import { objectSchema, routeFor } from "./output-fields.js";
 import type { KeptSessions } from "./kept-sessions.js";
 import {
   ContextOverflowError,
+  WorkflowFailure,
   type HostAdapter,
   type HostUsage,
   type ToolResult,
@@ -372,7 +373,7 @@ export async function runStep(
   if (limit) return { output: "", usage, turns, contextTokens, limit };
   // Still calling tools on the last Turn: a text Step has no Output, and a JSON Step never submitted one.
   if (run.output === undefined)
-    throw new Error(`Step "${step.id}" used all ${ctx.maxTurns} Turns without producing its Output`);
+    throw new WorkflowFailure(`Step "${step.id}" used all ${ctx.maxTurns} Turns without producing its Output`);
   // The feedback names the failed attempt's Output, so it is not kept: later Steps never see a rejected attempt. It is
   // found by its text, not by where it sits among the opening prompts.
   const kept =
@@ -585,7 +586,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         // A Provider that can't compact has nothing to do but stop: say which bound and Step outgrew the model.
         const error =
           e instanceof ContextOverflowError
-            ? new Error(
+            ? new WorkflowFailure(
                 `${bound ? `Context Bound "${bound.id}"` : "The context"} outgrew the context window of ${model} at Step "${step.id}", and ${provider} can't compact it: ${e.message}`,
               )
             : e;

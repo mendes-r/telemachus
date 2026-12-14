@@ -17,6 +17,7 @@ import { listWorkflowTemplates, type WorkflowTemplate } from "./workflow-templat
 import { WorkspaceGit } from "./workspace-git.js";
 import { listWorkflowVersions, type WorkflowVersion } from "./workflow-versions.js";
 import { listBenchmarks, type BenchmarkSummary } from "./benchmarks.js";
+import type { GraderCheck } from "./grader-check.js";
 import {
   BenchmarkRuns,
   type BenchmarkRunHandle,
@@ -94,14 +95,17 @@ export type { Performance, RunPerformance, StepPerformance } from "./performance
 export { questionsOf } from "./runs.js";
 export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunRecord } from "./runs.js";
 export type { BenchmarkSummary, CommandGrader, Grader } from "./benchmarks.js";
+export type { CaseCheck, GraderCheck } from "./grader-check.js";
 export type {
   BenchmarkRunHandle,
   BenchmarkRunRecord,
   BenchmarkRunRequest,
   BenchmarkSide,
   Side,
+  TrialErrorKind,
   TrialRecord,
 } from "./benchmark-runs.js";
+export type { CaseGrades, Comparison, Verdict } from "./verdict.js";
 export type { PendingApproval, RunPause, RunState } from "./run-state.js";
 export type { WorkflowEntry } from "./workflows.js";
 export type { WorkflowChange, WorkflowVersion } from "./workflow-versions.js";
@@ -271,9 +275,12 @@ export interface Engine {
   idle(): Promise<void>;
   /** The Benchmarks in the Workspace's working copy, each with what of it is not committed. */
   benchmarks(): Promise<BenchmarkSummary[]>;
+  /** Runs a committed Benchmark's Grader check, which spends nothing. A Benchmark Run runs it too, before it starts. */
+  checkGraders(benchmark: string): Promise<GraderCheck>;
   /**
-   * Starts a Benchmark Run in the background: one Trial per side on every Benchmark Case. Throws EngineError for a
-   * Benchmark that is unknown, not committed or invalid, or a side that is not a Workflow Version.
+   * Starts a Benchmark Run in the background: K Trials per side on every Benchmark Case. Throws EngineError for a
+   * Benchmark that is unknown, not committed or invalid, a side that is not a Workflow Version, or a Grader that fails
+   * the Grader check.
    */
   startBenchmarkRun(request: BenchmarkRunRequest): Promise<BenchmarkRunHandle>;
   getBenchmarkRun(id: string): Promise<BenchmarkRunRecord | undefined>;
@@ -304,6 +311,8 @@ export interface EngineOptions {
   tracerProvider?: TracerProvider;
   /** Locates a POSIX shell for shell-granting Steps. Defaults to /bin/sh, or Git Bash on Windows. */
   findShell?: () => string | undefined;
+  /** From 0 to 1, for the order of a Benchmark Run's Trials. Defaults to Math.random. */
+  random?: () => number;
 }
 
 const SKIPPED_DIRS = new Set([".git", "node_modules", ".telemachus"]);
@@ -563,6 +572,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
   });
   const benchmarkListeners = new Set<(runs: BenchmarkRunRecord[]) => void>();
   const benchmarkRuns = new BenchmarkRuns({
+    random: options.random ?? Math.random,
     workspaceDir,
     git,
     runs,
@@ -685,6 +695,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       await runs.idle();
     },
     benchmarks: () => listBenchmarks(workspaceDir, git),
+    checkGraders: (id) => benchmarkRuns.check(id),
     startBenchmarkRun: (request) => benchmarkRuns.start(request),
     getBenchmarkRun: (id) => benchmarkRuns.get(id),
     listBenchmarkRuns: () => benchmarkRuns.list(),

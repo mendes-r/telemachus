@@ -1,0 +1,81 @@
+/**
+ * The Grader check, before anything is spent: each Benchmark Case's Grader must fail on the untouched Case commit, and
+ * pass on the Case's reference when it has one, so that a broken or already solved Case is caught.
+ */
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import type { Benchmark, BenchmarkCase } from "./benchmarks.js";
+import { grade, hiddenFiles, type GraderResult } from "./grader.js";
+import { applyPatch, createTrialRepository, removeTrialRepository } from "./trial-repository.js";
+import type { WorkspaceGit } from "./workspace-git.js";
+
+export interface CaseCheck {
+  case: string;
+  /** Whether it has a reference. Without one, nothing shows that it can be solved. */
+  referenced: boolean;
+  /** Why the Case can't be used; empty when it can. */
+  problems: string[];
+}
+
+export interface GraderCheck {
+  benchmark: string;
+  /** The commit the Benchmark was read at. */
+  benchmarkCommit: string;
+  cases: CaseCheck[];
+}
+
+/** The end of what a Grader printed, enough to see what went wrong. */
+const said = ({ output }: GraderResult) => (output.trim() ? `: ${output.trim().slice(-500)}` : "");
+
+export async function checkGraders(
+  workspaceDir: string,
+  git: WorkspaceGit,
+  shell: string,
+  benchmark: Benchmark,
+): Promise<GraderCheck> {
+  /** Grades a repository holding a commit, with a patch applied to it if one is given. */
+  const graded = async (of: BenchmarkCase, commit: string, patch?: string): Promise<GraderResult> => {
+    const repository = await createTrialRepository(workspaceDir, git, { id: `check-${randomUUID()}`, commit });
+    try {
+      if (patch !== undefined) await applyPatch(workspaceDir, repository, patch);
+      return await grade(of.grader, {
+        directory: join(workspaceDir, repository.path),
+        hidden: await hiddenFiles(git, of),
+        shell,
+      });
+    } finally {
+      await removeTrialRepository(workspaceDir, repository.path);
+    }
+  };
+
+  const check = async (of: BenchmarkCase): Promise<string[]> => {
+    const problems: string[] = [];
+    const attempt = async (what: string, run: () => Promise<string | undefined>) => {
+      try {
+        const problem = await run();
+        if (problem) problems.push(problem);
+      } catch (e) {
+        problems.push(`the Grader could not be checked on ${what}: ${(e as Error).message}`);
+      }
+    };
+    await attempt("the untouched Case commit", async () => {
+      const result = await graded(of, of.commit);
+      return result.grade < 1
+        ? undefined
+        : `the Grader passes on the untouched Case commit, so the Case is solved already or the Grader tests nothing`;
+    });
+    const { reference } = of;
+    if (reference)
+      await attempt("the reference", async () => {
+        const result = await ("commit" in reference
+          ? graded(of, reference.commit)
+          : graded(of, of.commit, reference.patch));
+        return result.grade === 1 ? undefined : `the Grader does not pass on the reference${said(result)}`;
+      });
+    return problems;
+  };
+
+  const cases: CaseCheck[] = [];
+  for (const c of benchmark.cases) cases.push({ case: c.id, referenced: !!c.reference, problems: await check(c) });
+  return { benchmark: benchmark.id, benchmarkCommit: benchmark.commit, cases };
+}

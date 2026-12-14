@@ -216,7 +216,7 @@ const lists = async (url: string | URL | Request) => {
 const home = mkdtempSync(join(tmpdir(), "telemachus-e2e-home-"));
 const bench = new ScriptedChatModel(
   Array.from(
-    { length: 20 },
+    { length: 40 },
     () => (messages: BaseMessage[]) =>
       messages.at(-1)!.getType() === "tool"
         ? new AIMessage("done")

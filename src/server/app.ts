@@ -40,6 +40,8 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "uncommitted-benchmark": 409,
   "unknown-workflow-version": 400,
   "unknown-benchmark-run": 404,
+  "invalid-benchmark-run": 400,
+  "grader-check-failed": 409,
   "not-awaiting-approval": 409,
   "not-awaiting-answer": 409,
   "not-resumable": 409,
@@ -281,6 +283,10 @@ export function createApp(engine: Engine): Hono {
   );
   // The Benchmarks of the working copy, each with what of it is not committed.
   app.get("/api/benchmarks", async (c) => c.json(await engine.benchmarks()));
+  // Runs the Grader check, which spends nothing.
+  app.post("/api/benchmarks/:id/check", (c) =>
+    guarded(c, async () => c.json(await engine.checkGraders(c.req.param("id")))),
+  );
   app.post("/api/benchmark-runs", async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const side = (value: unknown) => {
@@ -292,6 +298,10 @@ export function createApp(engine: Engine): Hono {
         benchmark: String(body.benchmark ?? ""),
         baseline: side(body.baseline),
         candidate: side(body.candidate),
+        // The engine refuses a value out of range, or of the wrong kind.
+        ...(body.k === undefined ? {} : { k: body.k as number }),
+        ...(body.margin === undefined ? {} : { margin: body.margin as number }),
+        ...(body.concurrency === undefined ? {} : { concurrency: body.concurrency as number }),
         keepTrialRepositories: body.keepTrialRepositories === true,
       });
       return c.json({ id: run.id }, 202);

@@ -33,6 +33,9 @@ it("runs one Trial per side on a Case in a repository of its own, grades each an
     benchmark: "answers",
     baseline: await side(),
     candidate: await side(),
+    k: 1,
+    concurrency: 1,
+    // Keeps the two sides in their order.
   });
   const run = await started.done;
 
@@ -63,6 +66,8 @@ async function benchmarked(opened: NonNullable<typeof open>, more: Partial<Bench
     benchmark: "answers",
     baseline: more.baseline ?? (await side()),
     candidate: more.candidate ?? (await side()),
+    k: 1,
+    concurrency: 1,
     ...more,
   };
   return (await engine.startBenchmarkRun(request)).done;
@@ -81,11 +86,11 @@ grader:
 it("grades with exit code 0 as pass and any other as fail, unless the last line of output states a score", async () => {
   const opened = await workspace({
     cases: {
-      "a-pass": graded("echo fine"),
+      "a-pass": graded("test -f answer.txt && echo fine"),
       "b-fail": graded("echo broken >&2; exit 3"),
       "c-score": graded(`echo checking; echo '{"score": 0.25}'; exit 1`),
-      "d-out-of-range": graded(`echo '{"score": 7}'`),
-      "e-score-not-last": graded(`echo '{"score": 0.5}'; echo after`),
+      "d-out-of-range": graded(`test -f answer.txt && echo '{"score": 7}'`),
+      "e-score-not-last": graded(`test -f answer.txt && echo '{"score": 0.5}' && echo after`),
     },
   });
 
@@ -107,7 +112,7 @@ it("runs the Grader's setup first and ends a Grader that runs past its timeout",
   const opened = await workspace({
     cases: {
       "a-setup": {
-        yaml: `inputs: { text: "42" }\ngrader: { type: command, setup: echo ready > ready, run: test -f ready }\n`,
+        yaml: `inputs: { text: "42" }\ngrader: { type: command, setup: echo ready > ready, run: test -f ready && test -f answer.txt }\n`,
       },
       "b-hangs": {
         yaml: `inputs: { text: "42" }\ngrader: { type: command, run: "echo started; sleep 30", timeoutSeconds: 0.5 }\n`,
@@ -190,7 +195,7 @@ it("seals a Trial: one commit with no parent, and no Benchmark files, Run record
     workflows: { snoop: SNOOP },
     // Committed history a Trial must not see: an earlier solution on another branch.
     files: { ".telemachus/runs/old.txt": "OLD-RUN-RECORD\n" },
-    cases: { one: graded("exit 0", { hidden: { "check/secret.sh": "echo HIDDEN-TEST\n" } }) },
+    cases: { one: graded("exit 1", { hidden: { "check/secret.sh": "echo HIDDEN-TEST\n" } }) },
     script: () => [...SNOOPING.map((command) => toolCall("run_command", { command })), new AIMessage("seen")],
   });
   git(opened.ws.dir, "checkout", "-q", "-b", "telemachus/run-earlier");
@@ -274,6 +279,8 @@ it("lays the Workflow Version's Workflow, skills and Model Profiles over the Cas
       benchmark: "answers",
       baseline: version,
       candidate: version,
+      k: 1,
+      concurrency: 1,
       keepTrialRepositories: true,
     })
   ).done;
@@ -357,19 +364,6 @@ it("leaves Trials out of the Run list, pending approvals and Performance", async
   });
 });
 
-it("records a Trial whose Run fails as ungraded, with why, and goes on with the others", async () => {
-  let made = 0;
-  const opened = await workspace({ script: () => (made++ === 0 ? [] : writesAnswer()) });
-
-  const run = await benchmarked(opened);
-
-  expect(run.status).toBe("finished");
-  expect(run.trials.map((t) => t.status)).toEqual(["ungraded", "graded"]);
-  expect(run.trials[0]!.error).toContain("script exhausted");
-  expect(run.trials[0]!.grade).toBeUndefined();
-  expect(readdirSync(join(opened.ws.dir, ".telemachus/trials"))).toEqual([".gitignore"]);
-});
-
 const TOOLED = `
 name: Tooled
 inputs:
@@ -423,7 +417,7 @@ it("cancels a Trial whose Step ran out of attempts, since nothing will resume it
     candidate: await opened.side("numbered"),
   });
 
-  expect(run.trials.map((t) => t.status)).toEqual(["ungraded", "ungraded"]);
+  expect(run.trials.map((t) => t.status)).toEqual(["graded", "graded"]);
   expect((await opened.engine.getRun(run.trials[0]!.runId!))!.status).toBe("cancelled");
 });
 
@@ -440,6 +434,7 @@ it("works when the Workspace is a folder of its repository", async () => {
     workspaceDir: dir,
     env: { ANTHROPIC_API_KEY: "k" },
     chatModelFactory: () => new ScriptedChatModel(writesAnswer()),
+    random: () => 0.999999,
   });
   open = { ws, engine } as NonNullable<typeof open>;
   const version = { workflowId: "writer", version: (await engine.workflowVersions("writer"))[0]!.commit };
@@ -449,6 +444,8 @@ it("works when the Workspace is a folder of its repository", async () => {
       benchmark: "answers",
       baseline: version,
       candidate: version,
+      k: 1,
+      concurrency: 1,
       keepTrialRepositories: true,
     })
   ).done;
@@ -492,7 +489,8 @@ it("fails a Benchmark Run that a stopped Telemachus left going, and removes its 
 
 it("settles when the engine is closed in the middle of a Benchmark Run, and starts no more Trials", async () => {
   const opened = await workspace();
-  const request = { benchmark: "answers", baseline: await opened.side(), candidate: await opened.side() };
+  const side = await opened.side();
+  const request = { benchmark: "answers", baseline: side, candidate: side, k: 1, concurrency: 1 };
   const started = await opened.engine.startBenchmarkRun(request);
 
   await opened.engine.close();

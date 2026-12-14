@@ -30,11 +30,45 @@ grader:
   timeoutSeconds: 600 # the default, for setup and run together
 ```
 
-`reference` may also be given, as `{ commit: <id> }` or `{ patch: <text> }`. It is read but not used yet.
+A Case may also give a `reference`, a known solution: `{ commit: <id> }`, or `{ patch: <text> }` to apply to the Case commit.
+
+## A Benchmark Run
+
+A Benchmark Run compares a baseline and a candidate Workflow Version. It runs each K times on every Case (the Trials), in random order, each next to the other side's Trial of the same Case. These are fixed once it starts:
+
+| Setting        | Default  | Range                                |
+| -------------- | -------- | ------------------------------------ |
+| K              | 5        | 1 or more                            |
+| Margin         | 5 points | 0 to 100; the smallest gain worth it |
+| Trials at once | 2        | 1 to 8                               |
+
+In the engine and the record the margin is on the grades' scale, so 5 points is `0.05`.
+
+**Grader check.** Before any Trial, each Grader is run on the untouched Case commit and must fail (a grade below 1), and on the reference, if there is one, and must pass (a grade of 1). A Case that fails this blocks the start. A Case without a reference only warns. The check spends no tokens, but it does run your Grader commands. It can also be run on its own (_Check Graders_).
 
 ## Grading
 
-When a Trial succeeds, the Case's hidden files are copied into its Trial repository (`cases/quoting/hidden/x.test.ts` becomes `hidden/x.test.ts`), and `setup` and `run` are run there with a POSIX shell. Exit code 0 is a grade of 1 and any other a grade of 0. A last line of standard output of the form `{"score": 0.5}`, from 0 to 1, overrides the exit code. A failed setup or a timeout is a grade of 0. A Trial whose Run fails or pauses gets no grade.
+When a Trial succeeds, the Case's hidden files are copied into its Trial repository (`cases/quoting/hidden/x.test.ts` becomes `hidden/x.test.ts`), and `setup` and `run` are run there with a POSIX shell. Exit code 0 is a grade of 1 and any other a grade of 0. A last line of standard output of the form `{"score": 0.5}`, from 0 to 1, overrides the exit code. A failed setup or a timeout is a grade of 0.
+
+A Trial that does not succeed:
+
+- A Step that ran out of attempts, or a Run that failed by the Workflow's doing (all its Turns used, the context window outgrown, a loop that never ended), is a grade of 0.
+- Any other failure, such as an error from the Provider or an MCP server that would not start, is taken to be the infrastructure's. The Trial is run once more, and if that fails too it gets no grade.
+- A Trial stopped by a subscription limit, or cancelled, gets no grade.
+
+## The verdict
+
+Each Case's grades are averaged per side, and the verdict rests on the paired differences between the sides, Case by Case, with a 95% interval (Student's t). The formulas are in the [research note](research/workflow-benchmarking.md#22-the-statistics).
+
+| Verdict                       | When                                         |
+| ----------------------------- | -------------------------------------------- |
+| Better                        | the interval is wholly above the margin      |
+| Better, but not by the margin | it is above 0, not above the margin          |
+| Worse                         | it is wholly below 0                         |
+| No meaningful difference      | it lies within the margin either side of 0   |
+| Can't tell                    | otherwise, or with fewer than 2 graded Cases |
+
+A Case that every graded Trial of both sides fails is marked suspect: check the Case before blaming the Workflow. A small Benchmark detects only large effects (10 to 30 Cases: about 15 to 20 points); the form states the figure before you start.
 
 ## What a Trial sees
 

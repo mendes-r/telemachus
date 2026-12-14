@@ -2,8 +2,9 @@
 import { spawn } from "node:child_process";
 import { lstat, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { CommandGrader, Grader } from "./benchmarks.js";
+import type { BenchmarkCase, CommandGrader, Grader } from "./benchmarks.js";
 import { sealedEnv } from "./trial-repository.js";
+import type { WorkspaceGit } from "./workspace-git.js";
 
 export interface GraderResult {
   /** From 0, a fail, to 1, a pass. */
@@ -17,6 +18,12 @@ export interface HiddenFile {
   mode: string;
   content: Buffer;
 }
+
+/** A Benchmark Case's hidden files, read from the Workspace's repository. */
+export const hiddenFiles = (git: WorkspaceGit, benchmarkCase: BenchmarkCase): Promise<HiddenFile[]> =>
+  Promise.all(
+    benchmarkCase.hidden.map(async (f) => ({ path: f.path, mode: f.mode, content: await git.blobBytes(f.id) })),
+  );
 
 /** What a Grader is given of one finished Trial. */
 export interface Graded {

@@ -25,7 +25,14 @@ it("lists Benchmarks, starts a Benchmark Run, and reads it and the history back"
   ]);
 
   const side = await open.side();
-  const res = await post(app, { benchmark: "answers", baseline: side, candidate: side });
+  const res = await post(app, {
+    benchmark: "answers",
+    baseline: side,
+    candidate: side,
+    k: 1,
+    margin: 0.1,
+    concurrency: 1,
+  });
   expect(res.status).toBe(202);
   const { id } = (await res.json()) as { id: string };
   await open.engine.idle();
@@ -33,7 +40,11 @@ it("lists Benchmarks, starts a Benchmark Run, and reads it and the history back"
   expect(await (await app.request(`/api/benchmark-runs/${id}`)).json()).toMatchObject({
     id,
     status: "finished",
+    k: 1,
+    margin: 0.1,
+    concurrency: 1,
     trials: [{ grade: 1 }, { grade: 1 }],
+    comparison: { verdict: "cant-tell" },
   });
   expect(await (await app.request("/api/benchmark-runs")).json()).toMatchObject([{ id, status: "finished" }]);
   expect(await (await app.request("/api/runs")).json()).toEqual([]);
@@ -53,4 +64,18 @@ it("answers a refused Benchmark Run with the reason, and an empty request with n
     problems: [".telemachus/benchmarks/answers/benchmark.yaml"],
   });
   expect((await post(app, {})).status).toBe(404);
+});
+
+it("checks a Benchmark's Graders, and refuses settings out of range", async () => {
+  open = await benchmarkWorkspace();
+  const app = createApp(open.engine);
+
+  const check = await app.request("/api/benchmarks/answers/check", { method: "POST" });
+  expect(await check.json()).toMatchObject({ cases: [{ case: "forty-two", referenced: false, problems: [] }] });
+  expect((await app.request("/api/benchmarks/none/check", { method: "POST" })).status).toBe(404);
+
+  const side = await open.side();
+  const refused = await post(app, { benchmark: "answers", baseline: side, candidate: side, concurrency: 20 });
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toMatchObject({ code: "invalid-benchmark-run" });
 });

@@ -133,6 +133,14 @@ _Avoid_: Eval run, experiment, test run
 One **Run** of one **Workflow Version** on one **Benchmark Case**, started by a **Benchmark Run** with nobody to answer its **Operator Questions** and its **Guards** approved automatically. It is a **Run** in every other respect.
 _Avoid_: Sample, attempt, epoch, iteration
 
+**Verdict**:
+What a **Benchmark Run** concludes about the candidate against the baseline: better, better but not by the margin, worse, no meaningful difference, or can't tell.
+_Avoid_: Winner, result
+
+**Margin**:
+The smallest gain in mean **Grader** grade that is worth having, in points, fixed when a **Benchmark Run** starts.
+_Avoid_: Threshold, minimum effect
+
 **Trial repository**:
 The repository made for one **Trial**, holding a single commit with no history: the **Benchmark Case**'s commit with the **Workflow Version** laid over it. A **Trial** works in it instead of a worktree and branch of the **Workspace**.
 _Avoid_: Sandbox, clone

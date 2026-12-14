@@ -145,8 +145,14 @@ export async function readBenchmark(git: WorkspaceGit, id: string): Promise<Benc
     const file = `${root}/${path}`;
     const parsed = parseAs(CaseSchema, await text(path), file);
     const from = await git.resolveCommit(parsed.commit);
+    const { reference } = parsed;
+    const solved = reference && "commit" in reference ? await git.resolveCommit(reference.commit) : undefined;
+    const missing = [
+      ...(from ? [] : [parsed.commit]),
+      ...(reference && "commit" in reference && !solved ? [reference.commit] : []),
+    ];
     const problems = [
-      ...(from ? [] : [`there is no commit "${parsed.commit}" in this Workspace`]),
+      ...missing.map((commit) => `there is no commit "${commit}" in this Workspace`),
       ...validateInputs(inputs, parsed.inputs),
     ];
     if (problems.length > 0) throw new EngineError("invalid-benchmark", `${file}: ${problems.join("; ")}`, problems);
@@ -154,7 +160,7 @@ export async function readBenchmark(git: WorkspaceGit, id: string): Promise<Benc
     const hidden = [...files].flatMap(([p, f]) =>
       p.startsWith(folder) ? [{ ...f, path: p.slice(folder.length) }] : [],
     );
-    cases.push({ ...parsed, id: caseId, commit: from!, hidden });
+    cases.push({ ...parsed, id: caseId, commit: from!, ...(solved ? { reference: { commit: solved } } : {}), hidden });
   }
   if (cases.length === 0) throw new EngineError("invalid-benchmark", `Benchmark "${id}" has no Benchmark Cases`);
   return { id, name, inputs, commit, cases };

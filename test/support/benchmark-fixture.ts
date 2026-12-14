@@ -99,6 +99,8 @@ export async function benchmarkWorkspace({
       models.push(model);
       return model;
     },
+    // Keeps the Trials in the order they are planned: by Case, the baseline first.
+    random: () => 0.999999,
     ...options,
   });
   /** The newest Workflow Version of a Workflow, as one side of a Benchmark Run. */

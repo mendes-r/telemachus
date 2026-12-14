@@ -37,28 +37,35 @@ export function sealedEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 const under = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
 const folderOf = (file: string) => file.slice(0, file.lastIndexOf("/"));
 
+/** What a Trial repository holds. */
+export interface TrialContent {
+  /** The commit whose tree it starts from. */
+  commit: string;
+  /** The Workflow Version laid over it. Absent in a repository made to check a Grader. */
+  overlay?: { version: string; workflowFile: string };
+}
+
 /**
  * The files of a Trial: the Case commit's, with the Workflow Version's Workflow file, declared skills (each its whole
  * folder) and Model Profiles file laid over them, and without the Benchmarks and Run records.
  */
-async function trialFiles(
-  workspace: WorkspaceGit,
-  { caseCommit, version, workflowFile }: { caseCommit: string; version: string; workflowFile: string },
-): Promise<TreeFile[]> {
+async function trialFiles(workspace: WorkspaceGit, { commit, overlay }: TrialContent): Promise<TreeFile[]> {
   const byPath = (files: TreeFile[]) => new Map(files.map((f) => [f.path, f]));
-  const files = byPath(await workspace.filesAt(caseCommit));
-  const overlay = byPath(
-    await workspace.filesAt(version, [workflowFile, MODEL_PROFILES_FILE, ...KNOWN_SKILL_LOCATIONS]),
-  );
+  const files = byPath(await workspace.filesAt(commit));
   const drop = (folder: string) => {
     for (const path of files.keys()) if (under(path, folder)) files.delete(path);
   };
+  LEFT_OUT.forEach(drop);
+  if (!overlay) return [...files.values()];
+
+  const { version, workflowFile } = overlay;
+  const inOverlay = byPath(
+    await workspace.filesAt(version, [workflowFile, MODEL_PROFILES_FILE, ...KNOWN_SKILL_LOCATIONS]),
+  );
   const lay = (folder: string) => {
     drop(folder);
-    for (const [path, file] of overlay) if (under(path, folder)) files.set(path, file);
+    for (const [path, file] of inOverlay) if (under(path, folder)) files.set(path, file);
   };
-
-  LEFT_OUT.forEach(drop);
   // A Workflow file of the same id with the other extension would be taken for the same Workflow.
   const stem = workflowFile.replace(/\.ya?ml$/, "");
   drop(`${stem}.yaml`);
@@ -66,13 +73,13 @@ async function trialFiles(
   lay(workflowFile);
   lay(MODEL_PROFILES_FILE);
 
-  const source = overlay.get(workflowFile);
+  const source = inOverlay.get(workflowFile);
   const declared = source ? declaredBy((await workspace.blob(source.id)).toString()).skills : [];
   const read = (tree: Map<string, TreeFile>) => (path: string) => workspace.blob(tree.get(path)!.id);
   // The Case's own copies go first, wherever they are, so none of them is picked over the Workflow Version's.
   const inCase = await skillFilesByName(files.keys(), read(files));
   for (const name of declared) for (const file of inCase.get(name) ?? []) drop(folderOf(file));
-  const inVersion = await skillFilesByName(overlay.keys(), read(overlay));
+  const inVersion = await skillFilesByName(inOverlay.keys(), read(inOverlay));
   for (const name of declared) {
     const [file] = inVersion.get(name) ?? [];
     if (file) lay(folderOf(file));
@@ -123,10 +130,11 @@ async function inTrial(dir: string, args: string[], input?: string | Buffer): Pr
 export async function createTrialRepository(
   workspaceDir: string,
   workspace: WorkspaceGit,
-  from: { id: string; caseCommit: string; version: string; workflowFile: string },
+  { id, ...content }: TrialContent & { id: string },
 ): Promise<TrialRepository> {
-  const files = await trialFiles(workspace, from);
-  const path = `${TRIALS_DIR}/${from.id}`;
+  const files = await trialFiles(workspace, content);
+  // A folder of its own, so that the repositories of other Trials are not its neighbours.
+  const path = `${TRIALS_DIR}/${id}/repository`;
   const dir = join(workspaceDir, path);
   try {
     await build(workspaceDir, dir, files);
@@ -158,6 +166,12 @@ async function build(workspaceDir: string, dir: string, files: TreeFile[]) {
   await inTrial(dir, ["checkout-index", "-a", "-f"]);
 }
 
+/** Applies a patch to a Trial repository's files. */
+export async function applyPatch(workspaceDir: string, { path }: TrialRepository, patch: string): Promise<void> {
+  const ended = patch.endsWith("\n") ? patch : `${patch}\n`;
+  await inTrial(join(workspaceDir, path), ["apply", "--whitespace=nowarn"], ended);
+}
+
 /** Everything the Trial changed since its repository was made, committed by the Trial or not, as a unified diff. */
 export async function trialDiff(workspaceDir: string, { path, baseCommit }: TrialRepository): Promise<string> {
   const dir = join(workspaceDir, path);
@@ -166,5 +180,8 @@ export async function trialDiff(workspaceDir: string, { path, baseCommit }: Tria
 }
 
 export async function removeTrialRepository(workspaceDir: string, path: string): Promise<void> {
-  await rm(join(workspaceDir, path), { recursive: true, force: true });
+  const parent = path.slice(0, path.lastIndexOf("/"));
+  // The folder it has to itself goes with it. A Trial repository of an earlier Telemachus has none.
+  const own = under(parent, TRIALS_DIR) && parent !== TRIALS_DIR;
+  await rm(join(workspaceDir, own ? parent : path), { recursive: true, force: true });
 }

@@ -5,6 +5,7 @@ import type {
   ConnectionProvider,
   Connections,
   EngineErrorCode,
+  GraderCheck,
   GuideAnswer,
   GuideListening,
   GuideQuestion,
@@ -228,6 +229,8 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
     },
     benchmarks: {
       list: () => request<BenchmarkSummary[]>("GET", "/api/benchmarks"),
+      /** Runs a committed Benchmark's Grader check. */
+      check: (id: string) => request<GraderCheck>("POST", `/api/benchmarks/${enc(id)}/check`),
     },
     benchmarkRuns: {
       start: (run: BenchmarkRunRequest) => request<{ id: string }>("POST", "/api/benchmark-runs", run),
