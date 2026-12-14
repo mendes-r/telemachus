@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { MISSING_SHELL_MESSAGE } from "./shell-tool.js";
 import { emptyMeasurements, type Measure, type Measurements } from "./measurements.js";
 import { isSpanContextValid } from "@opentelemetry/api";
@@ -20,6 +21,7 @@ import { ANSWERING_BY_DEFAULT, type RunInputDecl, type Workflow } from "./workfl
 import type { WorkflowEntry } from "./workflows.js";
 import { resolveModel, sameName, type ModelProfile, type ResolvedModel } from "./model-profile.js";
 import type { WorkspaceProfiles } from "./model-profiles-file.js";
+import { sealedEnv } from "./trial-repository.js";
 import { versionOf } from "./draft-detection.js";
 import { unusableProfileText } from "./validation.js";
 
@@ -70,7 +72,15 @@ export type RunEvent =
   /** Only in Runs saved before `run-paused` had a `kind`: the Output the pause that follows waits on. */
   | { type: "approval-requested"; step: string; output: string }
   /** `at` is absent in Runs saved before it was kept in the event. */
-  | { type: "approval-decided"; step: string; decision: "approved" | "rejected"; comment?: string; at?: string }
+  | {
+      type: "approval-decided";
+      step: string;
+      decision: "approved" | "rejected";
+      comment?: string;
+      at?: string;
+      /** Set when a Benchmark Run approved a Trial's Guard: no Operator decided it. */
+      by?: "benchmark-run";
+    }
   /** The Operator switched answering on or off, or started the Run with it off. */
   | { type: "answering-changed"; answering: boolean }
   /** A Step put a question to the Operator and is waiting for the answer. */
@@ -189,6 +199,37 @@ export interface RunRecord {
   baseCommit?: string;
   /** True once the Operator discarded the Run's branch and worktree. */
   discarded?: boolean;
+  /**
+   * Set for a Trial, which has no branch or worktree of the Workspace: its Benchmark Run, and its Trial repository,
+   * relative to the Workspace root.
+   */
+  trial?: { benchmarkRunId: string; repository: string };
+}
+
+/**
+ * Where a Run reads its Workflow and Resources from: the Workspace, or a Trial's repository. A resumed Run reads from
+ * the same place it started in.
+ */
+export interface RunSource {
+  workflow(id: string): Promise<WorkflowEntry | undefined>;
+  modelProfiles(): Promise<WorkspaceProfiles>;
+  workspaceContext(): Promise<{ path: string; content: string }[]>;
+  skills(): Promise<SkillDef[]>;
+  /** Where the MCP configuration is read, and where stdio servers start; Telemachus's own directory without `cwd`. */
+  mcp: { dir: string; cwd?: string };
+}
+
+/** What a Benchmark Run gives to start a Trial. */
+export interface TrialStart {
+  /** The Run's id, which names its Trial repository too. */
+  id: string;
+  workflowId: string;
+  /** The Workflow Version the Trial repository holds. */
+  version: string;
+  inputs: Record<string, unknown>;
+  benchmarkRunId: string;
+  /** The Trial repository, relative to the Workspace root. */
+  repository: string;
 }
 
 export interface RunHandle {
@@ -212,6 +253,12 @@ export type EngineErrorCode =
   | "unknown-run"
   | "run-active"
   | "run-discarded"
+  | "run-is-trial"
+  | "unknown-benchmark"
+  | "invalid-benchmark"
+  | "uncommitted-benchmark"
+  | "unknown-workflow-version"
+  | "unknown-benchmark-run"
   | "missing-shell"
   | "not-awaiting-approval"
   | "not-awaiting-answer"
@@ -243,7 +290,7 @@ export class EngineError extends Error {
 }
 
 /** Whether another process, still alive, is the one named. Signal 0 only asks; EPERM means it exists. */
-function drivenElsewhere(pid: number | undefined): boolean {
+export function drivenElsewhere(pid: number | undefined): boolean {
   if (pid === undefined || pid === process.pid) return false;
   try {
     process.kill(pid, 0);
@@ -389,10 +436,8 @@ export class Runs {
       workspaceDir: string;
       catalog: ProviderCatalog;
       telemetry: Telemetry;
-      workflow(id: string): Promise<WorkflowEntry | undefined>;
-      modelProfiles(): Promise<WorkspaceProfiles>;
-      workspaceContext(): Promise<{ path: string; content: string }[]>;
-      skills(): Promise<SkillDef[]>;
+      /** What a Run reads: the Workspace, or the Trial repository named, relative to the Workspace root. */
+      source(repository?: string): RunSource;
       /** Every skill in the Inventory, with its path, used to find a Step's declared skills on disk for Draft detection. */
       skillResources(): Promise<SkillResource[]>;
       /** Locates a POSIX shell; undefined when there is none. */
@@ -409,7 +454,42 @@ export class Runs {
     inputs: Record<string, unknown>,
     options: { answering?: boolean } = {},
   ): Promise<RunHandle> {
-    const entry = await this.deps.workflow(workflowId);
+    const { entry, workflow, shellPath, profiles, host } = await this.prepare(this.deps.source(), workflowId, inputs);
+    return this.drive(
+      {
+        ...this.newRecord(randomUUID(), workflowId, workflow, profiles, entry.file, inputs),
+        ...(await versionOf(this.deps, { file: entry.file, workflow, profiles })),
+        ...(options.answering === false ? { answering: false } : {}),
+      },
+      workflow,
+      host,
+      shellPath,
+    );
+  }
+
+  /**
+   * Starts a Trial: a Run that reads everything from a Trial repository and works in it, with answering off and its
+   * Guards approved by the Benchmark Run. It is a Run in every other respect.
+   */
+  async startTrial(trial: TrialStart): Promise<RunHandle> {
+    const source = this.deps.source(trial.repository);
+    const { entry, workflow, shellPath, profiles, host } = await this.prepare(source, trial.workflowId, trial.inputs);
+    return this.drive(
+      {
+        ...this.newRecord(trial.id, trial.workflowId, workflow, profiles, entry.file, trial.inputs),
+        workflowVersion: trial.version,
+        answering: false,
+        trial: { benchmarkRunId: trial.benchmarkRunId, repository: trial.repository },
+      },
+      workflow,
+      host,
+      shellPath,
+    );
+  }
+
+  /** Checks a Workflow and its Run Inputs against where the Run reads from, and starts its MCP servers. */
+  private async prepare(source: RunSource, workflowId: string, inputs: Record<string, unknown>) {
+    const entry = await source.workflow(workflowId);
     if (!entry) throw new EngineError("unknown-workflow", `No Workflow "${workflowId}" in this Workspace`);
     if (!entry.valid || !entry.workflow) throw notRunnable(workflowId, entry);
     const workflow = entry.workflow;
@@ -418,30 +498,34 @@ export class Runs {
     if (problems.length > 0) throw new EngineError("invalid-inputs", problems.join("; "), problems);
 
     const shellPath = this.preflight(workflow);
-    const profiles = await this.deps.modelProfiles();
-    const host = await this.startHost(workflow);
-    return this.drive(
-      {
-        id: randomUUID(),
-        workflowId,
-        workflowName: workflow.name,
-        ...(await versionOf(this.deps, { file: entry.file, workflow, profiles })),
-        models: resolveModels(workflow, profiles.profiles),
-        ...(entry.file ? { workflowFile: entry.file } : {}),
-        inputs: inputs as Record<string, RunInputValue>,
-        status: "running",
-        startedAt: new Date().toISOString(),
-        outputs: {},
-        measurements: emptyMeasurements(),
-        events: [],
-        approvals: [],
-        questions: [],
-        ...(options.answering === false ? { answering: false } : {}),
-      },
-      workflow,
-      host,
-      shellPath,
-    );
+    const profiles = await source.modelProfiles();
+    const host = await this.startHost(workflow, source);
+    return { entry, workflow, shellPath, profiles, host };
+  }
+
+  private newRecord(
+    id: string,
+    workflowId: string,
+    workflow: Workflow,
+    profiles: WorkspaceProfiles,
+    file: string | undefined,
+    inputs: Record<string, unknown>,
+  ): RunRecord {
+    return {
+      id,
+      workflowId,
+      workflowName: workflow.name,
+      models: resolveModels(workflow, profiles.profiles),
+      ...(file ? { workflowFile: file } : {}),
+      inputs: inputs as Record<string, RunInputValue>,
+      status: "running",
+      startedAt: new Date().toISOString(),
+      outputs: {},
+      measurements: emptyMeasurements(),
+      events: [],
+      approvals: [],
+      questions: [],
+    };
   }
 
   /** Checks what a Run needs from this machine before it starts or resumes. Returns the shell path, if any Step needs one. */
@@ -452,9 +536,9 @@ export class Runs {
     return shellPath;
   }
 
-  private async startHost(workflow: Workflow): Promise<McpHost> {
+  private async startHost(workflow: Workflow, { mcp }: RunSource): Promise<McpHost> {
     try {
-      return await startMcpHost(this.deps.workspaceDir, this.deps.env, workflow.steps);
+      return await startMcpHost(mcp.dir, this.deps.env, workflow.steps, mcp.cwd);
     } catch (e) {
       if (e instanceof McpUsageError) throw new EngineError(e.code, e.message, e.problems);
       throw e;
@@ -507,6 +591,7 @@ export class Runs {
         record.branch && record.worktree && record.baseCommit
           ? { branch: record.branch, worktree: record.worktree, baseCommit: record.baseCommit }
           : undefined;
+      const source = this.deps.source(record.trial?.repository);
       // Sessions the hosts keep for Context Bounds live only as long as this drive of the Run.
       const kept = new KeptSessions();
       // A new Run started with answering off says so as its second event; its record holds the setting until then.
@@ -517,7 +602,8 @@ export class Runs {
       try {
         emit(resume?.event ?? { type: "run-started" });
         if (startsNotAnswering) emit({ type: "answering-changed", answering: false });
-        if (!wt) {
+        // A Trial works in its Trial repository, made for it, so it has no worktree or branch of the Workspace.
+        if (!wt && !record.trial) {
           wt = await this.deps.git.createWorktree(record.id);
           Object.assign(record, wt);
         }
@@ -525,16 +611,19 @@ export class Runs {
         const graph = buildGraph(workflow, {
           models: record.models!,
           hostFor: (spec) => this.deps.catalog.adapterFor(spec),
-          workspaceContext: await this.deps.workspaceContext(),
-          skills: await this.deps.skills(),
-          skillsNow: () => this.deps.skills(),
+          workspaceContext: await source.workspaceContext(),
+          skills: await source.skills(),
+          skillsNow: () => source.skills(),
           runInputs: record.inputs,
           toolsFor: (step) => host.toolsFor(step),
           costOf: (spec, usage) => this.deps.catalog.costOf(spec, usage),
           telemetry: this.deps.telemetry,
           runSpan,
           runId: record.id,
-          worktreeDir: this.deps.git.absolute(wt.worktree),
+          worktreeDir: record.trial
+            ? join(this.deps.workspaceDir, record.trial.repository)
+            : this.deps.git.absolute(wt!.worktree),
+          ...(record.trial ? { shellEnv: sealedEnv(process.env) } : {}),
           shellPath,
           checkpointer: this.checkpointer(),
           signal: abort.signal,
@@ -548,13 +637,18 @@ export class Runs {
           }),
         );
         cancelled.catch(() => {});
-        const invoking = graph.invoke(resume ? new Command({ resume: resume.value }) : {}, {
-          configurable: { thread_id: record.id },
-          signal: abort.signal,
-        });
-        invoking.catch(() => {});
-        const result = (await Promise.race([invoking, cancelled])) as { __interrupt__?: { value: PauseRequest }[] };
-        paused = result.__interrupt__?.[0]?.value;
+        let input = resume ? new Command({ resume: resume.value }) : {};
+        for (;;) {
+          const invoking = graph.invoke(input, { configurable: { thread_id: record.id }, signal: abort.signal });
+          invoking.catch(() => {});
+          const result = (await Promise.race([invoking, cancelled])) as { __interrupt__?: { value: PauseRequest }[] };
+          paused = result.__interrupt__?.[0]?.value;
+          if (!record.trial || paused?.kind !== "approval") break;
+          // Nobody watches a Trial: its Guard is approved at once, without a pause, and the record says by whom.
+          const at = new Date().toISOString();
+          emit({ type: "approval-decided", step: paused.step, decision: "approved", at, by: "benchmark-run" });
+          input = new Command({ resume: { approved: true } });
+        }
         if (paused) emit(pauseEvent(paused));
       } catch (e) {
         if (abort.signal.aborted) ending = { status: "cancelled" };
@@ -657,7 +751,10 @@ export class Runs {
   async setAnswering(id: string, answering: boolean): Promise<void> {
     if (typeof answering !== "boolean")
       throw new EngineError("answering-required", "Say whether the Operator is answering: true or false");
+    const noAnswers = () =>
+      new EngineError("run-is-trial", `Run "${id}" is a Trial: its Operator Questions are never answered`);
     const live = this.live.get(id);
+    if (live?.record.trial) throw noAnswers();
     if (live) {
       // The switch is announced as an event, which keeps the record's setting.
       await live.questions.setAnswering(answering, () => this.deps.store.save(live.record));
@@ -665,6 +762,7 @@ export class Runs {
     }
     const record = await this.deps.store.get(id);
     if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
+    if (record.trial) throw noAnswers();
     if (record.status !== "paused") throw new EngineError("run-not-active", `Run "${id}" is not running or paused`);
     keepEvent(record, { type: "answering-changed", answering });
     await this.deps.store.save(record);
@@ -686,11 +784,12 @@ export class Runs {
       if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
       const resume = record.status === "paused" ? plan(record) : undefined;
       if (!resume) throw refused();
-      const entry = await this.deps.workflow(record.workflowId);
+      const source = this.deps.source(record.trial?.repository);
+      const entry = await source.workflow(record.workflowId);
       if (!entry?.valid || !entry.workflow) throw notRunnable(record.workflowId, entry);
       const shellPath = this.preflight(entry.workflow);
-      record.models = resolveModels(entry.workflow, (await this.deps.modelProfiles()).profiles, record.models);
-      const host = await this.startHost(entry.workflow);
+      record.models = resolveModels(entry.workflow, (await source.modelProfiles()).profiles, record.models);
+      const host = await this.startHost(entry.workflow, source);
       // The event announcing what the Operator did sets the Run going again in its record.
       return this.drive(record, entry.workflow, host, shellPath, resume);
     } finally {
@@ -798,6 +897,7 @@ export class Runs {
     this.deps.changed?.();
   }
 
+  /** Run history, newest first. Trials are not part of it: a Benchmark Run keeps them. */
   async list(): Promise<RunRecord[]> {
     // A Run live when reading starts may pause or end, and leave the live Runs, before its saved record is read:
     // its live record, the newest, wins, whether it was live before reading the store or only after.
@@ -805,9 +905,9 @@ export class Runs {
     const stored = await this.deps.store.list();
     const liveRecords = [...new Set([...before, ...this.live.values()])].map((l) => l.record);
     const ids = new Set(liveRecords.map((r) => r.id));
-    return [...liveRecords, ...stored.filter((r) => !ids.has(r.id))].sort((a, b) =>
-      b.startedAt.localeCompare(a.startedAt),
-    );
+    return [...liveRecords, ...stored.filter((r) => !ids.has(r.id))]
+      .filter((r) => !r.trial)
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   }
 
   /** Replays the Run's events so far, then delivers new ones. Returns an unsubscribe function. */

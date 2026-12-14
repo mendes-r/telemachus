@@ -25,13 +25,21 @@ export interface Commit {
   message: string;
 }
 
-const git = async (cwd: string, ...args: string[]) =>
+/** Runs git in `cwd` as Telemachus, and returns what it printed. */
+export const git = async (cwd: string, ...args: string[]) =>
   (
     await run("git", ["-c", "user.name=Telemachus", "-c", "user.email=telemachus@localhost", ...args], {
       cwd,
       maxBuffer: 64 * 1024 * 1024,
     })
   ).stdout;
+
+/** One file of a commit: its git mode, the id of its content, and its path relative to the Workspace. */
+export interface TreeFile {
+  mode: string;
+  id: string;
+  path: string;
+}
 
 /**
  * Workspace git: a worktree and a `telemachus/run-<id>` branch per Run, diffs, and discards.
@@ -88,11 +96,49 @@ export class WorkspaceGit {
     return commits;
   }
 
+  /** The full id of the commit `ref` names, or undefined if it names none. */
+  async resolveCommit(ref: string): Promise<string | undefined> {
+    try {
+      return (
+        await git(this.workspaceDir, "rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`)
+      ).trim();
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The files of the Workspace at a commit: all of them, or those at or under `paths`. */
+  async filesAt(commit: string, paths: readonly string[] = ["."]): Promise<TreeFile[]> {
+    const out = await git(this.workspaceDir, "ls-tree", "-r", "-z", commit, "--", ...paths);
+    return out
+      .split("\0")
+      .filter(Boolean)
+      .map((entry) => {
+        const [mode, , id] = entry.slice(0, entry.indexOf("\t")).split(" ") as [string, string, string];
+        return { mode, id, path: entry.slice(entry.indexOf("\t") + 1) };
+      });
+  }
+
+  /** The files at or under `path` that differ from HEAD: changed, staged, deleted or untracked. */
+  async uncommitted(path: string): Promise<string[]> {
+    const changed = await git(this.workspaceDir, "diff", "--name-only", "-z", "--relative", "HEAD", "--", path);
+    const untracked = await git(this.workspaceDir, "ls-files", "-z", "--others", "--exclude-standard", "--", path);
+    return [...new Set(`${changed}${untracked}`.split("\0").filter(Boolean))].sort();
+  }
+
+  /** The content with this id, byte for byte. */
+  async blobBytes(id: string): Promise<Buffer> {
+    const { stdout } = await run("git", ["cat-file", "blob", id], {
+      cwd: this.workspaceDir,
+      encoding: "buffer",
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    return stdout;
+  }
+
   /** The id of the content of every file at or under `paths` at a commit, by path relative to the Workspace. */
   async blobsAt(commit: string, paths: readonly string[]): Promise<Map<string, string>> {
-    const out = await git(this.workspaceDir, "ls-tree", "-r", "-z", commit, "--", ...paths);
-    const entries = out.split("\0").filter(Boolean);
-    return new Map(entries.map((e) => [e.slice(e.indexOf("\t") + 1), e.slice(0, e.indexOf("\t")).split(" ")[2]!]));
+    return new Map((await this.filesAt(commit, paths)).map(({ path, id }) => [path, id]));
   }
 
   /** The text of the content with this id. */

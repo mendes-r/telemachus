@@ -218,19 +218,24 @@ export function RunMode({
   approvals,
   openWorkflowId = null,
   openLayout,
+  openRunId = null,
 }: {
   approvals: PendingApproval[];
   /** The Workflow open in Builder mode, already selected here. */
   openWorkflowId?: string | null;
   /** Where Builder mode has its Steps, saved or not. Positions have no effect on Runs. */
   openLayout?: Workflow["layout"];
+  /** A Run to show at once, such as a Trial opened from Benchmark mode. */
+  openRunId?: string | null;
 }) {
   const loadedWorkflows = useLoadedWorkflows();
   const workflows = loadedWorkflows ?? [];
   const history = useLoadedRuns();
   const [selected, setSelected] = useState<string | null>(openWorkflowId);
   // `nth` counts the openings, so a Run opened again is read afresh: a finished one then shows all its details.
-  const [opened, setOpened] = useState<{ id: string; nth: number } | null>(null);
+  const [opened, setOpened] = useState<{ id: string; nth: number } | null>(
+    openRunId ? { id: openRunId, nth: 1 } : null,
+  );
   const open = (id: string) => setOpened((o) => ({ id, nth: (o?.nth ?? 0) + 1 }));
   const [band, setBand] = useState<RunBand | null>(null);
   const entry = workflows.find((w) => w.id === selected);

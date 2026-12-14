@@ -31,7 +31,7 @@ const SKILL_FILE = new RegExp(`^(${KNOWN_SKILL_LOCATIONS.join("|").replaceAll(".
  * The skills a Workflow file's Steps declare and the Model Profiles they name, as far as it can be read. A model written
  * inline is part of the file itself, and no Model Profile can point it elsewhere.
  */
-function declaredBy(source: string): { skills: string[]; profiles: string[] } {
+export function declaredBy(source: string): { skills: string[]; profiles: string[] } {
   type Skills = { required?: unknown; available?: unknown } | null | undefined;
   const { steps } = stepsOf(source);
   const unique = (values: unknown[]) => [...new Set(values.filter((v): v is string => typeof v === "string"))].sort();
@@ -39,6 +39,22 @@ function declaredBy(source: string): { skills: string[]; profiles: string[] } {
     skills: unique(steps.flatMap(({ skills }) => [(skills as Skills)?.required, (skills as Skills)?.available].flat())),
     profiles: unique(steps.map((s) => s.model)),
   };
+}
+
+/**
+ * The SKILL.md of every skill among `files` (paths relative to the Workspace), by the name in its frontmatter: of the
+ * files naming one skill, the first by path, as a Run picks it.
+ */
+export async function skillFilesByName(
+  files: Iterable<string>,
+  read: (path: string) => Promise<string>,
+): Promise<Map<string, string[]>> {
+  const found = new Map<string, string[]>();
+  for (const path of [...files].filter((p) => SKILL_FILE.test(p)).sort((a, b) => a.localeCompare(b))) {
+    const skill = parseSkill(await read(path));
+    if ("name" in skill) found.set(skill.name, [...(found.get(skill.name) ?? []), path]);
+  }
+  return found;
 }
 
 /** `file` is the Workflow's file, relative to the Workspace. Newest first. */
@@ -51,12 +67,8 @@ export async function* workflowVersions(git: VersionHistory, file: string): Asyn
 
   /** The content id of each declared skill at a commit: of its first file by path, as a Run picks it. */
   const skillsAt = async (files: Map<string, string>, names: string[]) => {
-    const found = new Map<string, string>();
-    for (const path of [...files.keys()].filter((p) => SKILL_FILE.test(p)).sort((a, b) => a.localeCompare(b))) {
-      const skill = parseSkill(await text(files.get(path)!));
-      if ("name" in skill && !found.has(skill.name)) found.set(skill.name, files.get(path)!);
-    }
-    return JSON.stringify(names.map((name) => found.get(name) ?? null));
+    const found = await skillFilesByName(files.keys(), (path) => text(files.get(path)!));
+    return JSON.stringify(names.map((name) => files.get(found.get(name)?.[0] ?? "") ?? null));
   };
 
   /** The Provider and model each named Model Profile stands for at a commit. */

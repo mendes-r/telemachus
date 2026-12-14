@@ -1,5 +1,6 @@
 // Test-only entry: serves the built UI over a fixture Workspace, with the scripted fake model (no API keys).
 import { AIMessage, AIMessageChunk, type BaseMessage } from "@langchain/core/messages";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -104,6 +105,14 @@ inputs:
 steps:
   - { id: only, instruction: Release it., model: { provider: claude-code, name: m } }
 `,
+  // Benchmarked: its model writes the Run Input to answer.txt, which the Benchmark Case's Grader reads.
+  ".telemachus/workflows/answer.yaml": `
+name: Answer
+inputs:
+  - { name: text, type: string }
+steps:
+  - { id: write, instruction: Write the file., model: { name: m-bench }, files: { write: true } }
+`,
   // Its subscription Provider reaches its limit once.
   ".telemachus/workflows/limited.yaml": `
 name: Limited
@@ -112,6 +121,21 @@ steps:
 `,
 });
 writeFileSync(join(tmpdir(), "telemachus-e2e-workspace.txt"), ws.dir);
+
+// A Benchmark, committed after the commit its one Case starts from.
+const git = (...args: string[]) =>
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: ws.dir, encoding: "utf8" });
+const answers = ".telemachus/benchmarks/answers";
+ws.write({
+  [`${answers}/benchmark.yaml`]: "name: Answers\ninputs:\n  - { name: text, type: string }\n",
+  [`${answers}/cases/forty-two.yaml`]: `commit: ${git("rev-parse", "HEAD").trim()}
+inputs: { text: "42" }
+grader: { type: command, run: sh check.sh }
+`,
+  [`${answers}/cases/forty-two/check.sh`]: 'test "$(cat answer.txt)" = 42\n',
+});
+git("add", "-A");
+git("commit", "-q", "-m", "Add the Answers Benchmark");
 
 const model = new ScriptedChatModel([new AIMessage("Draft v1"), new AIMessage("published")]);
 const bounded = new ScriptedChatModel([new AIMessage("The plan."), new AIMessage("The build.")]);
@@ -190,6 +214,20 @@ const lists = async (url: string | URL | Request) => {
 };
 // This machine's Connections, kept apart from the real ones.
 const home = mkdtempSync(join(tmpdir(), "telemachus-e2e-home-"));
+const bench = new ScriptedChatModel(
+  Array.from(
+    { length: 20 },
+    () => (messages: BaseMessage[]) =>
+      messages.at(-1)!.getType() === "tool"
+        ? new AIMessage("done")
+        : new AIMessage({
+            content: "",
+            tool_calls: [
+              { id: "w", name: "write_file", args: { path: "answer.txt", content: "42" }, type: "tool_call" },
+            ],
+          }),
+  ),
+);
 const engine = await openEngine({
   fetch: lists as typeof fetch,
   hosts: { "claude-code": claudeCode, copilot },
@@ -200,8 +238,9 @@ const engine = await openEngine({
     shell: { ANTHROPIC_API_KEY: "k", AZURE_OPENAI_API_KEY: "k" },
   }),
   chatModelFactory: (spec) =>
-    ({ "m-stuck": stuck, "m-bounded": bounded, "fake-haiku": guideModel, "fake-claude": slowGuide })[spec.model] ??
-    model,
+    ({ "m-bench": bench, "m-stuck": stuck, "m-bounded": bounded, "fake-haiku": guideModel, "fake-claude": slowGuide })[
+      spec.model
+    ] ?? model,
 });
 const app = createApp(engine);
 const root = join(process.cwd(), "dist", "ui");

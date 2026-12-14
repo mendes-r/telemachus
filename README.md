@@ -59,7 +59,7 @@ Once published, `npx telemachus` will run the latest release with nothing to ins
 
 **2. Prepare the Workspace.** It must be a git repository with at least one commit. Your `AGENTS.md`, skills and MCP configs are picked up where they are.
 
-**3. Set up your Providers.** A Step names a Model Profile: a name for one model of one Provider, such as `fast`. Add them in the settings view (the gear left of the Builder/Run switch, once Telemachus is running), where you also rename them and choose the default that new Steps get. They are kept in `.telemachus/model-profiles.yaml`, to commit with your Workflows.
+**3. Set up your Providers.** A Step names a Model Profile: a name for one model of one Provider, such as `fast`. Add them in the settings view (the gear left of the mode switch, once Telemachus is running), where you also rename them and choose the default that new Steps get. They are kept in `.telemachus/model-profiles.yaml`, to commit with your Workflows.
 
 | Provider       | Kind         | Needs                                                                                |
 | -------------- | ------------ | ------------------------------------------------------------------------------------ |
@@ -95,6 +95,8 @@ A Step starts from your `AGENTS.md`, its own instruction and skills, and the Out
 
 **6. Run it** in Run mode: press the green triangle beside the Workflow's name and fill in any Run Inputs. The panel on the right follows each Step; answer its questions and approve Outputs there. The Run works on `telemachus/run-<id>` in its own worktree under `.telemachus/worktrees`. When it finishes, review the diff under _Changes_ and merge the branch yourself.
 
+**7. Compare two versions** (early) in Benchmark mode. A Benchmark is a set of fixed problems, committed under `.telemachus/benchmarks/`, each with the commit it starts from, its Run Inputs and a command that grades the result. Pick a Benchmark and two Workflow Versions: each runs once on every Benchmark Case, unattended, and you see each grade. There are no repeats, statistics or verdict yet, so one grade per side proves little. Each such Run (a Trial) spends tokens like any other, works in a repository of its own under `.telemachus/trials/` (deleted once graded, unless you keep it) and needs a POSIX shell. A Step granted a shell can still reach the rest of your machine by path. Results stay in `.telemachus/benchmark-runs/`, git-ignored. [Benchmarks](docs/benchmarks.md) has the file format.
+
 To send traces to Langfuse over OpenTelemetry, set `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`.
 
 ## The Guide
@@ -123,6 +125,7 @@ Telemachus is early. These parts have been checked only against fakes or scripte
 | [Spec](docs/specs)                                       | The full v1 specification                            |
 | [Decisions](docs/adr)                                    | Architecture decision records                        |
 | [Subscription Providers](docs/subscription-providers.md) | Claude Code and Copilot, pickers, Context Bounds     |
+| [Benchmarks](docs/benchmarks.md)                         | The Benchmark file format, and what a Trial sees     |
 | [Security](SECURITY.md)                                  | What Telemachus can reach; reporting a vulnerability |
 | [Changelog](CHANGELOG.md)                                | What changed in each version                         |
 

@@ -34,6 +34,12 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "mcp-start-failed": 400,
   "run-active": 409,
   "run-discarded": 409,
+  "run-is-trial": 409,
+  "unknown-benchmark": 404,
+  "invalid-benchmark": 400,
+  "uncommitted-benchmark": 409,
+  "unknown-workflow-version": 400,
+  "unknown-benchmark-run": 404,
   "not-awaiting-approval": 409,
   "not-awaiting-answer": 409,
   "not-resumable": 409,
@@ -273,6 +279,33 @@ export function createApp(engine: Engine): Hono {
       return c.json({ ok: true });
     }),
   );
+  // The Benchmarks of the working copy, each with what of it is not committed.
+  app.get("/api/benchmarks", async (c) => c.json(await engine.benchmarks()));
+  app.post("/api/benchmark-runs", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const side = (value: unknown) => {
+      const { workflowId, version } = (value ?? {}) as Record<string, unknown>;
+      return { workflowId: String(workflowId ?? ""), version: String(version ?? "") };
+    };
+    return guarded(c, async () => {
+      const run = await engine.startBenchmarkRun({
+        benchmark: String(body.benchmark ?? ""),
+        baseline: side(body.baseline),
+        candidate: side(body.candidate),
+        keepTrialRepositories: body.keepTrialRepositories === true,
+      });
+      return c.json({ id: run.id }, 202);
+    });
+  });
+  app.get("/api/benchmark-runs", async (c) => c.json(await engine.listBenchmarkRuns()));
+  // One `benchmark-runs` event, carrying the whole history, per change of a Benchmark Run. Registered before :id.
+  app.get("/api/benchmark-runs/events", (c) =>
+    sse(c, "benchmark-runs", (listener) => engine.onBenchmarkRunsChange(listener)),
+  );
+  app.get("/api/benchmark-runs/:id", async (c) => {
+    const run = await engine.getBenchmarkRun(c.req.param("id"));
+    return run ? c.json(run) : c.json({ error: "No such Benchmark Run" }, 404);
+  });
   app.get("/api/performance", async (c) => c.json(await engine.performance()));
   app.get("/api/approvals", async (c) => c.json(await engine.pendingApprovals()));
   app.post("/api/runs/:id/approve", (c) =>

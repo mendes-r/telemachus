@@ -45,7 +45,7 @@ const resultText = (result: unknown): string => {
  * Starts only the servers the given Steps reference. Everything fixable (unknown or conflicting servers,
  * missing secrets, undeclared tools) is checked first, so a bad Run starts no processes at all where possible.
  */
-export async function startMcpHost(root: string, env: Env, steps: Step[]): Promise<McpHost> {
+export async function startMcpHost(root: string, env: Env, steps: Step[], cwd?: string): Promise<McpHost> {
   const refs = steps.flatMap((s) => s.mcpTools);
   if (refs.length === 0) return NO_HOST;
   const wanted = [...new Set(refs.map((r) => r.server))];
@@ -97,7 +97,7 @@ export async function startMcpHost(root: string, env: Env, steps: Step[]): Promi
       const client = new Client({ name: "telemachus", version: "0.0.0" });
       clients.set(name, client);
       try {
-        await client.connect(createTransport(definition), { timeout: START_TIMEOUT_MS });
+        await client.connect(createTransport(definition, cwd), { timeout: START_TIMEOUT_MS });
         const names = new Set<string>();
         let cursor: string | undefined;
         do {

@@ -34,11 +34,15 @@ const TIMEOUT_MS = 120_000;
 const MAX_OUTPUT = 30_000;
 
 /** The shell tool: runs one command with the Run's worktree as working directory. */
-export function createShellTool(worktreeRoot: string, shell: string) {
+export function createShellTool(worktreeRoot: string, shell: string, env?: NodeJS.ProcessEnv) {
   return tool(
     (args: { command: string }) =>
       new Promise<string>((done) => {
-        const child = spawn(shell, ["-c", args.command], { cwd: worktreeRoot, stdio: ["ignore", "pipe", "pipe"] });
+        const child = spawn(shell, ["-c", args.command], {
+          cwd: worktreeRoot,
+          stdio: ["ignore", "pipe", "pipe"],
+          ...(env ? { env } : {}),
+        });
         let output = "";
         const collect = (b: Buffer) => {
           if (output.length <= MAX_OUTPUT) output += b.toString("utf8");

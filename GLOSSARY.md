@@ -133,6 +133,10 @@ _Avoid_: Eval run, experiment, test run
 One **Run** of one **Workflow Version** on one **Benchmark Case**, started by a **Benchmark Run** with nobody to answer its **Operator Questions** and its **Guards** approved automatically. It is a **Run** in every other respect.
 _Avoid_: Sample, attempt, epoch, iteration
 
+**Trial repository**:
+The repository made for one **Trial**, holding a single commit with no history: the **Benchmark Case**'s commit with the **Workflow Version** laid over it. A **Trial** works in it instead of a worktree and branch of the **Workspace**.
+_Avoid_: Sandbox, clone
+
 ### People
 
 **Designer**:

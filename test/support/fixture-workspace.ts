@@ -13,6 +13,8 @@ export const fixtureServer = (...tools: string[]) => ({
 
 export interface FixtureWorkspace {
   dir: string;
+  /** Writes files (path -> content) into the Workspace, without committing them. */
+  write(files: Record<string, string>): void;
   cleanup(): void;
 }
 
@@ -23,12 +25,15 @@ const git = (cwd: string, ...args: string[]) =>
 export function createFixtureWorkspace(files: Record<string, string> = {}): FixtureWorkspace {
   const dir = mkdtempSync(join(tmpdir(), "telemachus-ws-"));
   git(dir, "init", "-b", "main");
-  for (const [rel, content] of Object.entries(files)) {
-    const abs = join(dir, rel);
-    mkdirSync(dirname(abs), { recursive: true });
-    writeFileSync(abs, content);
-  }
+  const write = (files: Record<string, string>) => {
+    for (const [rel, content] of Object.entries(files)) {
+      const abs = join(dir, rel);
+      mkdirSync(dirname(abs), { recursive: true });
+      writeFileSync(abs, content);
+    }
+  };
+  write(files);
   git(dir, "add", "-A");
   git(dir, "commit", "--allow-empty", "-m", "fixture");
-  return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, write, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }

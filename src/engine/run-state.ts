@@ -19,6 +19,8 @@ export interface ApprovalRecord {
   decision: "approved" | "rejected";
   comment?: string;
   at: string;
+  /** Set when a Benchmark Run approved a Trial's Guard: no Operator decided it. */
+  by?: "benchmark-run";
 }
 
 /** One visit to a Step: a Step reached again by a loop is a new visit. */
@@ -122,6 +124,7 @@ export function runState(events: readonly RunEvent[]): RunState {
           decision: e.decision,
           ...(e.comment !== undefined ? { comment: e.comment } : {}),
           at: e.at ?? "",
+          ...(e.by ? { by: e.by } : {}),
         });
         // A decision sets the Run going again, like a resume.
         status = "running";

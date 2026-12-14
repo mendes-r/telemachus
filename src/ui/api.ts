@@ -1,4 +1,7 @@
 import type {
+  BenchmarkRunRecord,
+  BenchmarkRunRequest,
+  BenchmarkSummary,
   ConnectionProvider,
   Connections,
   EngineErrorCode,
@@ -19,6 +22,7 @@ import type {
   ValidationResult,
   WorkflowEntry,
   WorkflowTemplate,
+  WorkflowVersion,
 } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import type { GuideLine } from "../server/app.js";
@@ -174,6 +178,8 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Invalid Workflows are saved too: the returned entry carries their problems. */
       save: (id: string, workflow: Workflow) => request<WorkflowEntry>("PUT", `/api/workflows/${enc(id)}`, workflow),
       remove: async (id: string) => void (await request("DELETE", `/api/workflows/${enc(id)}`)),
+      /** The Workflow Versions of a Workflow, newest first. */
+      versions: (id: string) => request<WorkflowVersion[]>("GET", `/api/workflows/${enc(id)}/versions`),
       /** The problems `draft` would have if it were saved as the Workflow `id`. Saves nothing. */
       validateDraft: (id: string, draft: Workflow) =>
         request<ValidationResult>("POST", `/api/workflows/${enc(id)}/validation`, draft),
@@ -219,6 +225,17 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Replays the Run's events, then streams new ones. */
       events: (id: string, listener: (event: RunEvent) => void) =>
         stream(`/api/runs/${enc(id)}/events`, "message", listener, { closeOnError: true }),
+    },
+    benchmarks: {
+      list: () => request<BenchmarkSummary[]>("GET", "/api/benchmarks"),
+    },
+    benchmarkRuns: {
+      start: (run: BenchmarkRunRequest) => request<{ id: string }>("POST", "/api/benchmark-runs", run),
+      /** Benchmark Run history, newest first. */
+      list: () => request<BenchmarkRunRecord[]>("GET", "/api/benchmark-runs"),
+      /** Calls `listener` with the history whenever a Benchmark Run changes. */
+      subscribe: (listener: (runs: BenchmarkRunRecord[]) => void, onOpen?: () => void) =>
+        stream("/api/benchmark-runs/events", "benchmark-runs", listener, { onOpen }),
     },
     approvals: {
       list: () => request<PendingApproval[]>("GET", "/api/approvals"),

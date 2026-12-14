@@ -106,6 +106,8 @@ export interface InterpreterDeps {
   runId: string;
   /** Absolute path of the Run's worktree; file tools are confined to it. */
   worktreeDir: string;
+  /** The environment a Step's shell gets. Telemachus's own when not given. */
+  shellEnv?: NodeJS.ProcessEnv;
   /** Path of the POSIX shell used by Steps that grant the shell tool. */
   shellPath?: string;
   emit(event: RunEvent): void;
@@ -548,7 +550,9 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             tools: deps.toolsFor?.(step),
             fileTools: [
               ...(step.files ? createFileTools(deps.worktreeDir, step.files) : []),
-              ...(step.shell && deps.shellPath ? [createShellTool(deps.worktreeDir, deps.shellPath)] : []),
+              ...(step.shell && deps.shellPath
+                ? [createShellTool(deps.worktreeDir, deps.shellPath, deps.shellEnv)]
+                : []),
             ],
             // A Step that continues its bound's context already holds the Run Inputs, which its first Step was given.
             ...(i === 0 && !continuing ? { runInputs: deps.runInputs } : {}),

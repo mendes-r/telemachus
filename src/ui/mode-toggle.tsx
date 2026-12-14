@@ -1,11 +1,11 @@
 import { Badge } from "./badge.js";
 
-export type Mode = "builder" | "run";
+export type Mode = "builder" | "run" | "benchmark";
 
 export const approvalsLabel = (n: number) => `${n} pending approval${n === 1 ? "" : "s"}`;
 
 /**
- * The Builder/Run switch: it changes only the view, never permissions. The app renders it once, outside both modes, so
+ * The mode switch: it changes only the view, never permissions. The app renders it once, outside both modes, so
  * it stays put and its thumb can slide across.
  */
 export function ModeToggle({
@@ -37,6 +37,9 @@ export function ModeToggle({
       >
         Run
         <Badge count={pendingApprovals} label={approvalsLabel(pendingApprovals)} />
+      </button>
+      <button aria-pressed={mode === "benchmark"} onClick={() => onChange("benchmark")}>
+        Benchmark
       </button>
     </div>
   );

@@ -18,8 +18,9 @@
   --dock-head: 44px;
 }
 
-/* Builder mode: GitHub light high contrast. */
-:root[data-mode="builder"] {
+/* Builder and Benchmark mode: GitHub light high contrast. */
+:root[data-mode="builder"],
+:root[data-mode="benchmark"] {
   color-scheme: light;
   --work-area: #ffffff;
   --text: #0e1116;
@@ -1121,8 +1122,8 @@ input[type="radio"] {
   translate: -50% 0;
   z-index: 10;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  width: 176px;
+  grid-template-columns: 1fr 1fr 1fr;
+  width: 264px;
   height: 32px;
   padding: 2px;
   background: var(--frame-muted);
@@ -1133,7 +1134,7 @@ input[type="radio"] {
 button.icon-only.settings-gear {
   position: fixed;
   bottom: 16px;
-  left: calc(50% - 34px - 8px - 32px);
+  left: calc(50% - 78px - 8px - 32px);
   z-index: 10;
   width: 32px;
   height: 32px;
@@ -1151,13 +1152,16 @@ button.icon-only.settings-gear:hover {
   top: 2px;
   bottom: 2px;
   left: 2px;
-  width: calc(50% - 2px);
+  width: calc((100% - 4px) / 3);
   border-radius: 14px;
   background: var(--text);
   transition: translate 200ms ease;
 }
 .mode-toggle[data-mode="run"]::before {
   translate: 100% 0;
+}
+.mode-toggle[data-mode="benchmark"]::before {
+  translate: 200% 0;
 }
 .mode-toggle button {
   position: relative;
@@ -2386,4 +2390,45 @@ button.primary:disabled:hover {
   width: 100%;
   height: 100%;
   max-width: 60rem;
+}
+
+/* Benchmark mode: one column, clear of the mode switch at the foot of the window. */
+.benchmark-mode {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.5rem 5rem;
+}
+.benchmark-mode fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  border: 1px solid var(--border);
+}
+.benchmark-mode label {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  margin-bottom: 0.75rem;
+}
+.benchmark-mode label.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.benchmark-mode table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.benchmark-mode th,
+.benchmark-mode td {
+  padding: 0.25rem 0.5rem 0.25rem 0;
+  border-bottom: 1px solid var(--frame-muted);
+  text-align: left;
+  vertical-align: top;
+}
+.benchmark-mode pre {
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre-wrap;
 }
