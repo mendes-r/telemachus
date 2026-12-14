@@ -15,7 +15,8 @@ import { z } from "zod";
 import { parseHost } from "./confinement-proxy.js";
 import { DEFAULT_THRESHOLDS, type CalibrationThresholds } from "./calibration.js";
 import { DEFAULT_GRADER_TIMEOUT_SECONDS } from "./grader-kinds.js";
-import { findModelProfile, type ModelProfile, type ResolvedModel } from "./model-profile.js";
+import { PANEL } from "./judge-panel.js";
+import { findModelProfile, samePair, type ModelProfile, type ResolvedModel } from "./model-profile.js";
 import { MODEL_PROFILES_FILE, parseModelProfiles } from "./model-profiles-file.js";
 import { EngineError, validateInputs, type RunInputValue } from "./runs.js";
 import { PROVIDERS, RunInputSchema, type RunInputDecl } from "./workflow-schema.js";
@@ -68,8 +69,8 @@ export const BenchmarkSchema = z.strictObject({
     .default([]),
   /** How long a Trial's Run may take before it is cancelled and graded as the Workflow's failure. */
   timeLimitMinutes: z.number().positive().default(60),
-  /** The Model Profiles, by name, that grade every Case with a Judge Grader. */
-  judges: z.array(z.string().min(1)).min(1).max(1, "name one judge").optional(),
+  /** The Model Profiles, by name, that grade every Case with a Judge Grader: one judge, or a Judge Panel. */
+  judges: z.array(z.string().min(1)).min(1).optional(),
   /** How far its judges must agree with its Calibration Labels, when stricter than the defaults. */
   calibration: ThresholdsSchema.optional(),
 });
@@ -249,9 +250,37 @@ export function startProblems(
 /** Why the judges a Benchmark names can't grade, by the Model Profiles given; empty when they can. */
 export function judgeProblems(judges: readonly string[] | undefined, profiles: readonly ModelProfile[]): string[] {
   if (!judges) return ["its Benchmark names no judge"];
-  return judges.flatMap((name) =>
-    findModelProfile(profiles, name) ? [] : [`there is no Model Profile "${name}" for its judge`],
-  );
+  const found = judges.map((name) => findModelProfile(profiles, name));
+  const unknown = judges.flatMap((name, i) => (found[i] ? [] : [`there is no Model Profile "${name}" for its judge`]));
+  if (judges.length === 1) return unknown;
+  const size =
+    judges.length < PANEL.smallest || judges.length > PANEL.largest
+      ? [
+          `its Benchmark names ${judges.length} judges: name one, or a Judge Panel of ${PANEL.smallest} to ${PANEL.largest}`,
+        ]
+      : [];
+  return [...size, ...unknown, ...(size.length || unknown.length ? [] : panelProblems(found as ModelProfile[]))];
+}
+
+/** Why judges of a Judge Panel's size can't be one. */
+function panelProblems(members: ModelProfile[]): string[] {
+  const twice = members.find((m, i) => members.indexOf(m) !== i);
+  if (twice) return [`its Judge Panel names "${twice.name}" twice`];
+  const same = members.flatMap((m, i) => {
+    const first = members.findIndex((other) => samePair(other, m));
+    return first === i
+      ? []
+      : [
+          `judges "${members[first]!.name}" and "${m.name}" are the same model, ${m.model} on ${m.provider}: each member needs its own`,
+        ];
+  });
+  if (same.length > 0) return same;
+  const providers = [...new Set(members.map((m) => m.provider))];
+  return providers.length < PANEL.providers
+    ? [
+        `its Judge Panel has judges from ${providers.length} ${providers.length === 1 ? "Provider" : "Providers"} (${providers.join(", ")}): name judges from at least ${PANEL.providers}`,
+      ]
+    : [];
 }
 
 /**

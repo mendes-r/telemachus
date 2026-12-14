@@ -134,7 +134,7 @@ A **Grader** that has a model, through a **Model Profile** named in its **Benchm
 _Avoid_: LLM-as-a-judge, evaluator, critic
 
 **Judge Panel**:
-Several **Judge Graders**, each through a **Model Profile** of a different provider, whose grades are combined by vote into one grade for a **Trial**.
+Three to five judges, each a **Model Profile**, from at least three different **Providers**, that a **Judge Grader** asks instead of one: their grades are combined by vote into one grade for a **Trial**.
 _Avoid_: Jury, ensemble, committee
 
 **Calibration Label**:

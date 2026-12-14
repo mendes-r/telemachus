@@ -57,7 +57,9 @@ export function validityNotes(run: BenchmarkRunRecord): string[] {
       ? [`${count(broken, "Trial")} ${broken === 1 ? "has" : "have"} no grade, for an infrastructure reason.`]
       : []),
     ...(unjudged
-      ? [`${count(unjudged, "Trial")} ${unjudged === 1 ? "has" : "have"} no grade: the judge could not be asked.`]
+      ? [
+          `${count(unjudged, "Trial")} ${unjudged === 1 ? "has" : "have"} no grade: ${(run.judges?.length ?? 1) > 1 ? "a member of the Judge Panel" : "the judge"} could not be asked.`,
+        ]
       : []),
     ...(retried
       ? [`${count(retried, "Trial")} ${retried === 1 ? "was" : "were"} run again after an infrastructure failure.`]

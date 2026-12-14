@@ -1,5 +1,6 @@
 /** What a Benchmark Run's report says, worked out from its record. */
 import type {
+  Agreement,
   BenchmarkRunRecord,
   Calibration,
   BenchmarkSide,
@@ -13,6 +14,7 @@ import type {
 } from "../engine/index.js";
 import { COST_UNITS, costUncounted, type Measure } from "../engine/measurements.js";
 import { kappaText } from "../engine/calibration.js";
+import { isPassingGrade, splitTrials } from "../engine/judge-panel.js";
 import { validityNotes } from "../engine/validity-notes.js";
 import { detectableEffect } from "../engine/verdict.js";
 import { cost, duration, num, when } from "./format.js";
@@ -389,11 +391,36 @@ export function judgementsOf({ judgements = [] }: TrialRecord): { said: string; 
   }));
 }
 
+const votesOf = (votes: number) => (votes === 1 ? "1 pass" : `${votes} passes`);
+
+/** What a Judge Panel's votes on a Trial come to, and how; nothing for one judge, whose vote is the grade. */
+export function panelGradeOf({ judgements = [], grade, judgeScale }: TrialRecord): string | undefined {
+  if (judgements.length < 2) return undefined;
+  if (grade === undefined) return "Judge Panel: no grade, since not every member answered.";
+  if (judgeScale === "score") return `Judge Panel: ${gradeWords(grade)}, the mean of ${judgements.length} scores.`;
+  const passed = judgements.filter((j) => isPassingGrade(j.grade!)).length;
+  const failed = judgements.length - passed;
+  const tie = passed === failed ? ": a tie fails" : "";
+  return `Judge Panel: ${gradeWords(grade)}, by ${votesOf(passed)} and ${count(failed, "fail")}${tie}.`;
+}
+
+/** The Trials a Judge Panel split on, each with its votes; nothing when one judge or none judged. */
+export function splitsOf({ judges, trials }: BenchmarkRunRecord) {
+  if (!judges || judges.length < 2) return undefined;
+  return splitTrials(trials).map((trial) => ({
+    trial,
+    name: `${trial.case}, Trial ${trial.number}, ${SIDE_NAMES[trial.side]}`,
+    votes: judgementsOf(trial)
+      .map((j) => j.said)
+      .join(", "),
+  }));
+}
+
 /** Who judged a Benchmark Run, and what asking them cost; nothing without a Judge Grader. */
 export function judgingOf({ judges, trials }: BenchmarkRunRecord): string | undefined {
   if (!judges) return undefined;
   const named = judges.map((j) => `${j.profile} (${j.model} on ${j.provider})`).join(", ");
-  const who = `${judges.length === 1 ? "Judge" : "Judges"}: ${named}.`;
+  const who = `${judges.length === 1 ? "Judge" : "Judge Panel"}: ${named}.`;
   const calls = trials.flatMap((t) => t.judgements ?? []);
   if (calls.length === 0) return who;
   const total = { costUsd: 0, estimatedCostUsd: 0, credits: 0 };
@@ -402,17 +429,23 @@ export function judgingOf({ judges, trials }: BenchmarkRunRecord): string | unde
   return `${who} Judge calls, not part of the Trials' cost: ${known ? cost(total) : "not known"}.`;
 }
 
-/** How far each judge is to be trusted, by its Calibration Labels. */
-export function calibrationLines({ judges, thresholds }: Calibration): string[] {
+/** How far the judge or Judge Panel is to be trusted, by its Calibration Labels, and how each member agrees. */
+export function calibrationLines({ judges, panel, thresholds }: Calibration): string[] {
   const { minLabels, minKappa, trustedLabels, trustedKappa } = thresholds;
-  return judges.map(({ judge, labels, kappa, trust }) => {
+  const agrees = (name: string, { labels, kappa }: Agreement) =>
+    `${name}: ${count(labels, "label")}, κ = ${kappaText(kappa)}.`;
+  // The thresholds apply to the panel's grade, or to the one judge's.
+  const trusted = (name: string, of: Agreement) => {
     const means = {
       refused: `A Benchmark Run needs ${minLabels} labels and κ ${minKappa}.`,
       partial: `Not yet fully calibrated: that takes ${trustedLabels} labels and κ ${trustedKappa}.`,
       full: "Fully calibrated.",
-    }[trust];
-    return `${judge.profile}: ${count(labels, "label")}, κ = ${kappaText(kappa)}. ${means}`;
-  });
+    }[of.trust];
+    return `${agrees(name, of)} ${means}`;
+  };
+  return panel
+    ? [trusted("Judge Panel", panel), ...judges.map((j) => agrees(j.judge.profile, j))]
+    : judges.map((j) => trusted(j.judge.profile, j));
 }
 
 export function labelledSoFar({ passes, fails }: Pick<Calibration, "passes" | "fails">): string {
