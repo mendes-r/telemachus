@@ -1,22 +1,28 @@
 /**
  * The statistics of a Benchmark Run: what its grades say about the candidate against the baseline. Pure, so the UI uses
- * it too. The formulas are in docs/research/workflow-benchmarking.md §2.
+ * it too. The formulas are in docs/research/workflow-benchmarking.md §2 and docs/research/llm-judge-panels.md §4.
  *
- * Grades, means, differences and the margin are all on the grades' own scale, from 0 to 1: 0.05 is 5 points.
+ * The verdict rests on the win score: from -1 to 1, the share of pairs of Trials the candidate won less the share it
+ * lost, so 0.1, a margin's default, is 10 more pairs out of 100. Mean grades, on their own scale from 0 to 1, are kept
+ * beside it.
  */
 
 import { COST_UNITS, costUncounted, type Measure, type Measurements } from "./measurements.js";
 
 export type Verdict = "better" | "better-within-margin" | "worse" | "no-meaningful-difference" | "cant-tell";
 
-/** The grades of one Benchmark Case's graded Trials, by side. */
+/** The grades of one Benchmark Case's Trials, by side. */
 export interface CaseGrades {
   case: string;
-  baseline: number[];
-  candidate: number[];
+  /** In planned order, so that Trial i of one side is paired with Trial i of the other; `undefined` without a grade. */
+  baseline: (number | undefined)[];
+  candidate: (number | undefined)[];
   /** What each graded Trial's Run measured, for the guardrails. */
   measured?: { baseline: Measurements[]; candidate: Measurements[] };
 }
+
+/** A Case's grades without the Trials that have none. */
+type GradedCase = CaseGrades & { baseline: number[]; candidate: number[] };
 
 /** What the Designer may put a limit on. Cost is one limit, held against each unit of cost by itself. */
 export type GuardrailName = "cost" | "turns" | "duration" | "visits";
@@ -39,18 +45,38 @@ export interface Guardrail {
   broken?: boolean;
 }
 
+/** How often the candidate's Trial beat the baseline's on the same Case, over the Cases with a graded pair. */
+export interface Wins {
+  /** The pairs of Trials with a grade on both sides. */
+  pairs: number;
+  /** The shares of the pairs the candidate won, lost and tied, averaged per Case and then over the Cases. */
+  won: number;
+  lost: number;
+  tied: number;
+  /** The win score: `won` less `lost`. */
+  score: number;
+  /** The score's 95% interval, and the two-sided p of the sign-flip permutation test. Absent for fewer than 2 Cases. */
+  interval?: [number, number];
+  pValue?: number;
+}
+
 export interface Comparison {
-  /** The Cases with a grade on both sides: only they are compared. */
+  /** The Cases with a graded pair of Trials: only they are compared. */
   cases: number;
-  /** The mean grade of each side over those Cases. Absent, with the difference, when there are none. */
+  /**
+   * What the verdict rests on. Absent when there is no pair, and in a Benchmark Run recorded before the win score,
+   * whose verdict rests on `difference`.
+   */
+  wins?: Wins;
+  /** The mean grade of each side over the Cases graded on both. Absent, with the difference, when there are none. */
   baseline?: number;
   candidate?: number;
-  /** The paired mean difference, candidate less baseline. */
+  /** The paired mean difference of grades, candidate less baseline. */
   difference?: number;
   /** The difference's 95% interval. Absent for fewer than 2 Cases, which have no spread. */
   interval?: [number, number];
   verdict: Verdict;
-  /** The smallest effect this many Cases and K could be expected to detect, as assumed before any was run. */
+  /** The smallest win score this many Cases and K could be expected to detect, as assumed before any was run. */
   detectable: number;
   /** For "can't tell": about how many Cases would likely settle it, going by the spread just measured. */
   casesNeeded?: number;
@@ -89,14 +115,17 @@ function studentT(df: number): number {
 /** z(α/2) + z(β), at α = 0.05 and 80% power. */
 const POWER = 2.8;
 /**
- * What is assumed before anything is measured: the variance across Cases of the true difference (ω²), and the variance
- * of one Case's Trials (σ²). Those of the research note's power table.
+ * What is assumed of the win score before anything is measured: the variance across Cases of the true score (ω²), the
+ * higher of the research note's two, and the variance of one pair of Trials. 0.5 is the most a pair of pass/fail Trials
+ * can vary (both sides passing half the time). Scores that seldom tie can vary up to 1, and then less can be detected
+ * than this says.
  */
-const BETWEEN_CASES = 0.02;
-const WITHIN_CASE = 0.15;
+const BETWEEN_CASES = 0.05;
+const PAIR_VARIANCE = 0.5;
 
+/** The smallest win score this many Cases and K could be expected to tell from 0. */
 export const detectableEffect = (cases: number, k: number): number =>
-  POWER * Math.sqrt((BETWEEN_CASES + (2 * WITHIN_CASE) / k) / cases);
+  POWER * Math.sqrt((BETWEEN_CASES + PAIR_VARIANCE / k) / cases);
 
 /** Takes floating-point noise off a sum, so that a difference exactly at a limit is at it. */
 const clean = (n: number) => Math.round(n * 1e10) / 1e10;
@@ -117,6 +146,64 @@ function pairedOn(baseline: number[], candidate: number[]) {
   return { difference, sd, interval };
 }
 
+/** The finest grid the permutation test counts on: 2520 is exact for Cases of up to 10 pairs each. */
+const FINEST = 2520;
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+
+/**
+ * The exact sign-flip permutation test: were the candidate no different, each Case's score would as likely have the
+ * other sign. The share of the 2^N ways to sign them whose sum is as far from 0 as the sum measured. The sums are
+ * counted up on a grid of whole numbers rather than one pattern at a time, so the work grows with N², not 2^N. Cases of
+ * more than 10 pairs may be rounded to the grid's 1/2520.
+ */
+function signFlip(scores: { sum: number; pairs: number }[]): number {
+  const grid = scores.reduce((g, { pairs }) => Math.min(FINEST, (g / gcd(g, pairs)) * pairs), 1);
+  const values = scores.map(({ sum, pairs }) => Math.sign(sum) * Math.round((Math.abs(sum) * grid) / pairs));
+  const observed = Math.abs(values.reduce((a, b) => a + b, 0));
+  const flipped = values.map(Math.abs).filter((v) => v > 0);
+  const total = flipped.reduce((a, b) => a + b, 0);
+  // The chance of each sum, at its place from -total.
+  let chances = new Float64Array(2 * total + 1);
+  chances[total] = 1;
+  let reach = 0;
+  for (const value of flipped) {
+    const next = new Float64Array(chances.length);
+    for (let at = total - reach; at <= total + reach; at++) {
+      const half = chances[at]! / 2;
+      next[at - value]! += half;
+      next[at + value]! += half;
+    }
+    chances = next;
+    reach += value;
+  }
+  return chances.reduce((p, chance, at) => (Math.abs(at - total) >= observed ? p + chance : p), 0);
+}
+
+/** Each Case's pairs of graded Trials, scored +1 when the candidate's grade is higher, -1 when lower and 0 when equal. */
+function pairsOf({ baseline, candidate }: CaseGrades): number[] {
+  return baseline.flatMap((b, i) => {
+    const c = candidate[i];
+    return b === undefined || c === undefined ? [] : [Math.sign(c - b)];
+  });
+}
+
+function winsOf(cases: number[][]): Wins {
+  const share = (score: number) => clean(mean(cases.map((c) => c.filter((s) => s === score).length / c.length)));
+  const sums = cases.map((c) => ({ sum: c.reduce((a, b) => a + b, 0), pairs: c.length }));
+  const { difference: score, interval } = pairedOn(
+    cases.map(() => 0),
+    sums.map(({ sum, pairs }) => sum / pairs),
+  );
+  return {
+    pairs: cases.reduce((n, c) => n + c.length, 0),
+    won: share(1),
+    lost: share(-1),
+    tied: share(0),
+    score,
+    ...(interval ? { interval, pValue: signFlip(sums) } : {}),
+  };
+}
+
 function verdictOf(difference: number, interval: [number, number], margin: number): Verdict {
   const [low, high] = interval;
   if (low > margin) return "better";
@@ -133,7 +220,7 @@ const RELIABILITY_K = 3;
 const allOf = (passed: number, n: number, k: number) =>
   Array.from({ length: k }, (_, i) => Math.max(0, passed - i) / (n - i)).reduce((a, b) => a * b, 1);
 
-function reliabilityOf(paired: CaseGrades[]): Reliability | undefined {
+function reliabilityOf(paired: GradedCase[]): Reliability | undefined {
   const sides = paired.flatMap((c) => [c.baseline, c.candidate]);
   if (sides.length === 0 || sides.some((grades) => grades.some((g) => g !== 0 && g !== 1))) return undefined;
   const k = Math.min(RELIABILITY_K, ...sides.map((grades) => grades.length));
@@ -154,7 +241,7 @@ const limitName = (measure: GuardrailMeasure): GuardrailName =>
 /** Whether any Step of a Run used a model that no cost was counted for. */
 const unpriced = ({ steps }: Measurements) => Object.values(steps).some(costUncounted);
 
-function guardrailsOf(paired: CaseGrades[], limits: GuardrailLimits) {
+function guardrailsOf(paired: GradedCase[], limits: GuardrailLimits) {
   const cases = paired.flatMap(({ measured }) =>
     measured && measured.baseline.length > 0 && measured.candidate.length > 0 ? [measured] : [],
   );
@@ -195,34 +282,46 @@ export function compare(
   grades: CaseGrades[],
   { margin, k, guardrails = {} }: { margin: number; k: number; guardrails?: GuardrailLimits },
 ): Comparison {
-  const paired = grades.filter((c) => c.baseline.length > 0 && c.candidate.length > 0);
-  const n = paired.length;
-  const detectable = detectableEffect(grades.length, k);
-  if (n === 0) return { cases: 0, verdict: "cant-tell", detectable };
-
-  const baseline = paired.map((c) => mean(c.baseline));
-  const candidate = paired.map((c) => mean(c.candidate));
-  const { difference, sd, interval } = pairedOn(baseline, candidate);
+  const graded = (side: (number | undefined)[]) => side.filter((g) => g !== undefined);
+  const paired: GradedCase[] = grades
+    .map((c) => ({ ...c, baseline: graded(c.baseline), candidate: graded(c.candidate) }))
+    .filter((c) => c.baseline.length > 0 && c.candidate.length > 0);
+  const pairs = grades.map(pairsOf).filter((c) => c.length > 0);
+  const n = pairs.length;
+  const wins = n > 0 ? winsOf(pairs) : undefined;
   const reliability = reliabilityOf(paired);
+  const means = () => {
+    const baseline = paired.map((c) => mean(c.baseline));
+    const candidate = paired.map((c) => mean(c.candidate));
+    const { difference, interval } = pairedOn(baseline, candidate);
+    return {
+      baseline: clean(mean(baseline)),
+      candidate: clean(mean(candidate)),
+      difference,
+      ...(interval ? { interval } : {}),
+    };
+  };
   const summary = {
     cases: n,
-    baseline: clean(mean(baseline)),
-    candidate: clean(mean(candidate)),
-    difference,
-    detectable,
+    detectable: detectableEffect(grades.length, k),
+    ...(wins ? { wins } : {}),
+    ...(paired.length > 0 ? means() : {}),
     ...(reliability ? { reliability } : {}),
     ...guardrailsOf(paired, guardrails),
   };
-  if (!interval) return { ...summary, verdict: "cant-tell" };
+  if (!wins?.interval) return { ...summary, verdict: "cant-tell" };
 
-  const verdict = verdictOf(difference, interval, margin);
-  if (verdict !== "cant-tell") return { ...summary, interval, verdict };
+  const verdict = verdictOf(wins.score, wins.interval, margin);
+  if (verdict !== "cant-tell") return { ...summary, verdict };
 
-  // The widest interval half-width that would give another verdict, if the difference stayed what it is.
-  const settling = Math.max(Math.abs(difference), margin - Math.abs(difference));
+  // The widest interval half-width that would give another verdict, if the win score stayed what it is.
+  const settling = Math.max(Math.abs(wins.score), margin - Math.abs(wins.score));
+  const { sd } = pairedOn(
+    pairs.map(() => 0),
+    pairs.map((c) => mean(c)),
+  );
   return {
     ...summary,
-    interval,
     verdict,
     ...(settling > 0 ? { casesNeeded: Math.max(n + 1, Math.ceil(((POWER * sd) / settling) ** 2)) } : {}),
   };

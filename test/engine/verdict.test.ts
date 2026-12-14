@@ -17,6 +17,117 @@ const WORKED = A.map((a, i) => passes(`c${i}`, a, B[i]!));
 /** Cases whose per-Case difference, in points of 10 Trials, is each of `tenths`. */
 const differing = (...tenths: number[]) => tenths.map((d, i) => passes(`c${i}`, 5, 5 + d, 10));
 
+describe("the win score", () => {
+  // By hand, Trial i against Trial i: case a wins, ties, loses, wins (+1/4); case b loses, loses (-1); c wins twice (+1).
+  const mixed: CaseGrades[] = [
+    { case: "a", baseline: [0, 1, 1, 0.25], candidate: [1, 1, 0, 0.5] },
+    { case: "b", baseline: [1, 1], candidate: [0, 0] },
+    { case: "c", baseline: [0.2, 0.2], candidate: [0.3, 0.9] },
+  ];
+
+  it("scores each pair +1, 0 or -1 by the higher grade, averages per Case, then over the Cases", () => {
+    const { wins } = compare(mixed, { margin: 0.1, k: 4 });
+
+    expect(wins!.pairs).toBe(8);
+    expect(wins!.score).toBeCloseTo(1 / 12, 9);
+    // Shares are averaged per Case too, so that won less lost is the score.
+    expect(wins!.won).toBeCloseTo((0.5 + 0 + 1) / 3, 9);
+    expect(wins!.lost).toBeCloseTo((0.25 + 1 + 0) / 3, 9);
+    expect(wins!.tied).toBeCloseTo(0.25 / 3, 9);
+    // Per-Case averages 0.25, -1 and 1: sd 1.0104, SE 0.5833, t(2) = 4.303.
+    expect(wins!.interval![0]).toBeCloseTo(1 / 12 - 4.303 * 0.58333, 3);
+    expect(wins!.interval![1]).toBeCloseTo(1 / 12 + 4.303 * 0.58333, 3);
+  });
+
+  it("leaves out a Trial without a graded partner, at its place or past the other side's last", () => {
+    const { wins, cases } = compare(
+      [
+        // Trial 1 and Trial 3 have no partner; Trial 2 is the only pair, and Trial 4 has none past the end.
+        { case: "a", baseline: [undefined, 0, 1], candidate: [1, 1, undefined, 1] },
+        // Graded on both sides, yet no pair: it has no part in the win score.
+        { case: "b", baseline: [1, undefined], candidate: [undefined, 0] },
+      ],
+      { margin: 0.1, k: 4 },
+    );
+
+    expect(cases).toBe(1);
+    expect(wins).toMatchObject({ pairs: 1, score: 1, won: 1, lost: 0, tied: 0 });
+  });
+
+  it("keeps the mean grades of every graded Trial beside it", () => {
+    const result = compare([{ case: "a", baseline: [undefined, 0, 1], candidate: [1, 1, 1] }], {
+      margin: 0.1,
+      k: 3,
+    });
+
+    expect(result).toMatchObject({ baseline: 0.5, candidate: 1, difference: 0.5 });
+    expect(result.wins!.score).toBe(0.5);
+  });
+
+  it("decides the verdict on who wins, not on by how much", () => {
+    // The candidate is a hair higher in every pair.
+    const hair = ["a", "b", "c", "d", "e", "f"].map((id) => ({ case: id, baseline: [0.5], candidate: [0.51] }));
+
+    const result = compare(hair, { margin: 0.1, k: 1 });
+
+    expect(result.verdict).toBe("better");
+    expect(result.difference).toBeCloseTo(0.01, 9);
+    expect(result.wins!.score).toBe(1);
+  });
+});
+
+describe("the sign-flip permutation test", () => {
+  const pValue = (grades: CaseGrades[]) => compare(grades, { margin: 0.1, k: 2 }).wins!.pValue;
+
+  // Per-Case averages 1, 0.5 and -0.5, sum 1. The 8 ways to sign them sum to 2, 1, 1, 0, 0, -1, -1 and -2: 6 of them
+  // are as far from 0 as 1 is. A Case that only ties adds nothing either way.
+  it("is the share of the 2^N sign patterns that are as far from 0 as the Cases' sum", () => {
+    expect(
+      pValue([
+        { case: "a", baseline: [0, 0], candidate: [1, 1] },
+        { case: "b", baseline: [0, 1], candidate: [1, 1] },
+        { case: "c", baseline: [1, 0], candidate: [0, 0] },
+        { case: "d", baseline: [1, 1], candidate: [1, 1] },
+      ]),
+    ).toBe(6 / 8);
+  });
+
+  // Averages 1 (of 2 pairs), 1 (of 1) and -1/3 (of 3), sum 5/3. The 8 sums are ±7/3, ±5/3 and twice ±1/3.
+  it("counts Cases of unequal Trial counts exactly", () => {
+    expect(
+      pValue([
+        { case: "a", baseline: [0, 0], candidate: [1, 1] },
+        { case: "b", baseline: [0, undefined], candidate: [1, 1] },
+        { case: "c", baseline: [1, 1, 0], candidate: [0, 1, 0] },
+      ]),
+    ).toBe(4 / 8);
+  });
+
+  // With every Case won, only all plus and all minus are as far: 2 of 2^N.
+  it("can't go below 2 in 2^N, so 6 Cases are the fewest that reach 0.05", () => {
+    expect(pValue(differing(2, 2, 2, 2, 2))).toBe(2 / 32);
+    expect(pValue(differing(2, 2, 2, 2, 2, 2))).toBe(2 / 64);
+  });
+
+  it("is 1 when every pair ties", () => {
+    expect(pValue(differing(0, 0, 0))).toBe(1);
+  });
+
+  // 200 Cases of 1 to 10 pairs: far past what could be enumerated.
+  it("stays exact and quick over many Cases", () => {
+    const won = Array.from({ length: 200 }, (_, i) => passes(`c${i}`, 0, 1, 1 + (i % 10)));
+
+    expect(pValue(won)).toBeLessThan(1e-20);
+  });
+
+  it("is beside the verdict and does not change it", () => {
+    const result = compare(differing(2, 2, 2), { margin: 0.05, k: 10 });
+
+    expect(result.verdict).toBe("better");
+    expect(result.wins!.pValue).toBe(0.25);
+  });
+});
+
 describe("the research note's worked example", () => {
   it("gives each side's mean, the paired difference, its interval and 'better' with no margin", () => {
     const result = compare(WORKED, { margin: 0, k: 5 });
@@ -27,6 +138,10 @@ describe("the research note's worked example", () => {
     expect(result.difference).toBeCloseTo(0.15, 10);
     expect(result.interval![0]).toBeCloseTo(0.04, 3);
     expect(result.interval![1]).toBeCloseTo(0.26, 3);
+    expect(result.wins!.score).toBeCloseTo(0.15, 10);
+    expect(result.wins!.interval).toEqual(result.interval);
+    // The note's exact figure over 4,096 patterns.
+    expect(result.wins!.pValue).toBeCloseTo(0.031, 3);
     expect(result.verdict).toBe("better");
   });
 
@@ -61,6 +176,9 @@ it("can't tell anything from a single Case: no spread, no interval", () => {
 
   expect(result).toMatchObject({ cases: 1, baseline: 0, candidate: 1, difference: 1, verdict: "cant-tell" });
   expect(result.interval).toBeUndefined();
+  expect(result.wins).toMatchObject({ pairs: 5, score: 1 });
+  expect(result.wins!.interval).toBeUndefined();
+  expect(result.wins!.pValue).toBeUndefined();
   expect(result.casesNeeded).toBeUndefined();
 });
 
@@ -73,7 +191,7 @@ it("has an interval of no width when every Case differs by the same amount", () 
   expect(compare(differing(0, 0, 0), { margin: 0.05, k: 10 }).verdict).toBe("no-meaningful-difference");
 });
 
-it("averages scores between 0 and 1", () => {
+it("averages scores between 0 and 1 in the mean grades", () => {
   const result = compare(
     [
       { case: "a", baseline: [0.25, 0.75], candidate: [1, 0.5] },
@@ -94,6 +212,7 @@ it("pairs only the Cases graded on both sides, and compares nothing when there a
   const none = compare([half], { margin: 0.05, k: 5 });
   expect(none).toMatchObject({ cases: 0, verdict: "cant-tell" });
   expect(none.difference).toBeUndefined();
+  expect(none.wins).toBeUndefined();
 });
 
 it("takes Student's t past 30 Cases too", () => {
@@ -106,11 +225,10 @@ it("takes Student's t past 30 Cases too", () => {
   expect(result.interval![1]).toBeCloseTo((2.021 * 0.1) / Math.sqrt(41), 4);
 });
 
-// The note's power table, at ω² = 0.02 and σ² = 0.15: 16 Cases at K = 5 detect 20 points, 63 at K = 5 detect 10.
-it("states the smallest effect a number of Cases and K can detect", () => {
-  expect(detectableEffect(16, 5)).toBeCloseTo(0.2, 2);
-  expect(detectableEffect(63, 5)).toBeCloseTo(0.1, 2);
-  expect(detectableEffect(63, 1)).toBeCloseTo(0.2, 2);
+// By hand, at a variance of 0.05 between Cases and 0.5 for one pair: 2.8 * sqrt((0.05 + 0.5 / K) / N).
+it("states the smallest win score a number of Cases and K can detect", () => {
+  expect(detectableEffect(12, 5)).toBeCloseTo(2.8 * Math.sqrt(0.15 / 12), 9);
+  expect(detectableEffect(100, 1)).toBeCloseTo(2.8 * Math.sqrt(0.55 / 100), 9);
   expect(compare(WORKED, { margin: 0.05, k: 5 }).detectable).toBe(detectableEffect(12, 5));
 });
 

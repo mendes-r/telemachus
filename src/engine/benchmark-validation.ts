@@ -12,7 +12,7 @@ import type { WorkflowEntry } from "./workflows.js";
 import type { WorkspaceGit } from "./workspace-git.js";
 
 const DEFAULT_K = 5;
-const DEFAULT_MARGIN = 0.05;
+const DEFAULT_MARGIN = 0.1;
 const DEFAULT_CONCURRENCY = 2;
 const MAX_CONCURRENCY = 8;
 const GUARDRAIL_NAMES: readonly GuardrailName[] = ["cost", "turns", "duration", "visits"];
