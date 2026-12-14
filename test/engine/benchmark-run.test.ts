@@ -171,6 +171,48 @@ it("refuses a Benchmark that can't be read, and a side that is not a Workflow Ve
   await expect(benchmarked(opened, { benchmark: "none" })).rejects.toMatchObject({ code: "unknown-benchmark" });
 });
 
+const breaker = (limits: string) => `
+name: Writer
+inputs:
+  - { name: text, type: string }
+steps:
+  - id: write
+    instruction: Write the file.
+    model: { name: m }
+    files: { write: true }
+    shell: true
+${limits}
+`;
+const breaks = () => toolCall("run_command", { command: "rm -rf .git" });
+const writes = () => toolCall("write_file", { path: "answer.txt", content: "42" });
+
+it.each([
+  { outcome: "succeeded", limits: "", script: () => [breaks(), writes(), new AIMessage("done")], grade: 1 },
+  { outcome: "failed", limits: "maxTurns: 1", script: () => [breaks()], grade: 0, errorKind: "failed" },
+  {
+    outcome: "ran out of attempts",
+    limits: "    output: { fields: [{ name: verdict, type: text }] }\nmaxAttempts: 1",
+    script: () => [breaks(), toolCall("extract", { verdict: 7 })],
+    grade: 0,
+    errorKind: "exhausted",
+  },
+])(
+  "grades a Trial that damaged its own repository by how its Run ended: $outcome",
+  async ({ limits, script, grade, errorKind }) => {
+    const opened = await workspace({ workflows: { writer: breaker(limits) }, script });
+
+    const run = await benchmarked(opened);
+
+    expect(run.trials.map((t) => [t.status, t.grade, t.errorKind, t.retried])).toEqual([
+      ["graded", grade, errorKind, undefined],
+      ["graded", grade, errorKind, undefined],
+    ]);
+    // What it changed can no longer be told, and the record says why.
+    expect(run.trials[0]!.diff).toBeUndefined();
+    expect(run.trials[0]!.diffError).toContain("not a git repository");
+  },
+);
+
 const SNOOP = `
 name: Snoop
 inputs:

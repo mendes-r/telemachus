@@ -161,6 +161,7 @@ function TrialRow({ trial, onOpenRun }: { trial: TrialRecord; onOpenRun(id: stri
           <p key={i}>Infrastructure retry after a subscription limit: {cut.error}</p>
         ))}
         {trial.retried && <p>Run again after an infrastructure failure: {trial.retried.error}</p>}
+        {trial.diffError && <p>Its changes could not be kept: {trial.diffError}</p>}
         {trial.graderOutput && (
           <details>
             <summary>Grader output</summary>

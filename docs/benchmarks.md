@@ -88,6 +88,8 @@ A Trial that does not succeed:
 - A Trial stopped by a subscription limit is run again (above).
 - A Trial that is cancelled gets no grade.
 
+The grade follows the Run alone. A Trial that damaged its Trial repository so that git can't read it is graded as above, without its diff.
+
 ## The verdict
 
 Each Case's grades are averaged per side, and the verdict rests on the paired differences between the sides, Case by Case, with a 95% interval (Student's t). The formulas are in the [research note](research/workflow-benchmarking.md#22-the-statistics).

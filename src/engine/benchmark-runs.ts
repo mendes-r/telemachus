@@ -85,6 +85,8 @@ export interface TrialRecord {
   retried?: { runId?: string; error: string; measurements?: Measurements };
   /** What it changed against the Case commit. */
   diff?: string;
+  /** Why there is no diff: the Trial left a repository git can't read. It has no bearing on the grade. */
+  diffError?: string;
   graderOutput?: string;
   measurements?: Measurements;
   /** Its Trial repository, relative to the Workspace root, while it exists. */
@@ -599,7 +601,12 @@ export class BenchmarkRuns {
       // Nothing will ever resume a Trial.
       if (run.status === "paused") run = await runs.cancel(runId);
       trial.measurements = run.measurements;
-      trial.diff = await trialDiff(workspaceDir, repository);
+      // A Trial can damage its own repository: that loses the diff, and says nothing about how its Run ended.
+      try {
+        trial.diff = await trialDiff(workspaceDir, repository);
+      } catch (e) {
+        trial.diffError = messageOf(e);
+      }
       if (pause?.kind === "exhausted") failed("exhausted", pause.reason);
       // Nothing can be said of it yet: it is run again once the limit resets.
       else if (pause?.kind === "limit") limit = { reason: pause.reason, resetsAt: pause.resetsAt };
