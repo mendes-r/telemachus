@@ -442,17 +442,20 @@ export class BenchmarkRuns {
   }
 
   /** Resolves once nothing holds the Benchmark Run back: at once when it is not paused. */
-  private resumed(going: Going): Promise<void> {
-    const { record, halt } = going;
-    if (!record.pause || halt.signal.aborted) return Promise.resolve();
-    return (going.waiting ??= (async () => {
-      const left = () => Date.parse(record.pause!.resumesAt) - this.deps.clock.now();
-      while (!halt.signal.aborted && left() > 0) await this.deps.clock.sleep(left(), halt.signal);
-      going.waiting = undefined;
-      if (halt.signal.aborted) return;
-      delete record.pause;
-      await this.save(record);
-    })());
+  private async resumed(going: Going): Promise<void> {
+    // Asked again after each wait: a new pause may have begun while the end of the last one was being saved.
+    while (going.record.pause && !going.halt.signal.aborted)
+      // Cleared only once it has settled, which is after it is assigned: a wait that is over at once would otherwise
+      // be kept for good, and no later pause would be waited for.
+      await (going.waiting ??= this.waitOut(going).finally(() => (going.waiting = undefined)));
+  }
+
+  private async waitOut({ record, halt }: Going): Promise<void> {
+    const left = () => Date.parse(record.pause!.resumesAt) - this.deps.clock.now();
+    while (!halt.signal.aborted && left() > 0) await this.deps.clock.sleep(left(), halt.signal);
+    if (halt.signal.aborted) return;
+    delete record.pause;
+    await this.save(record);
   }
 
   private async drive(

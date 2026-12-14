@@ -107,6 +107,30 @@ it("pauses the whole Benchmark Run at a subscription limit and reruns the Trial 
   expect(run.trials[0]!.retried).toBeUndefined();
 });
 
+it("waits at a later limit when the first reset time had passed before anything was held back", async () => {
+  const later = "2026-07-31T13:00:00.000Z";
+  const limit = (resetsAt: string) => ({ limit: { reason: "5-hour limit reached", resetsAt } });
+  const made = await subscribed([limit(RESETS), limit(later), ...trialTurns(), ...trialTurns()]);
+  // The reset time passes while the pause is being saved.
+  const stop = made.engine.onBenchmarkRunsChange(([run]) => {
+    if (!run?.pause) return;
+    stop();
+    made.clock.advance(6 * HOUR);
+  });
+  const { done } = await started(made);
+
+  await until(made, (run) => run.pause?.resetsAt === later);
+  await new Promise((r) => setTimeout(r, 200));
+
+  expect(made.host.turns).toBe(2);
+  made.clock.advance(24 * HOUR);
+  const run = await done;
+  expect(run.trials.map((t) => [t.grade, t.interrupted?.length])).toEqual([
+    [1, 2],
+    [1, undefined],
+  ]);
+});
+
 it("tries again after 15 minutes, then twice as long, up to an hour, when no reset time is given", async () => {
   const limited = { limit: { reason: "Quota exhausted" } };
   const made = await subscribed([limited, limited, limited, limited, ...trialTurns(), limited, ...trialTurns()]);
