@@ -1101,6 +1101,12 @@ test("a Benchmark is created, gets a Case from a Run and one by hand, and they a
   await added.getByLabel("Grader type").selectOption({ label: "Judge" });
   await added.getByLabel("Rubric").fill("The answer is complete.");
   await added.getByRole("combobox", { name: "Judge", exact: true }).selectOption("haiku");
+  // A Judge Panel is three to five: two are refused with the reason.
+  await added.getByRole("button", { name: "Add a judge" }).click();
+  await added.getByRole("combobox", { name: "Judge 2", exact: true }).selectOption("slow");
+  await added.getByRole("button", { name: "Save Benchmark Case" }).click();
+  await expect(added.getByRole("alert")).toContainText("name one, or a Judge Panel of 3 to 5");
+  await added.getByRole("button", { name: "Remove judge 2" }).click();
   await added.getByRole("button", { name: "Save Benchmark Case" }).click();
   await expect(added.getByRole("form")).toHaveCount(0);
   await expect(added).not.toContainText("judge");

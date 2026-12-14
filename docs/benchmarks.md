@@ -58,7 +58,7 @@ grader:
   scale: pass-fail # the default, or: score, from 0 to 1
 ```
 
-The judge is named once, in `benchmark.yaml`, and grades every such Case of the Benchmark, so that both sides and every Benchmark Run are judged alike. It is a list of one [Model Profile](adr/0014-model-profiles.md) name:
+The judge is named once, in `benchmark.yaml`, and grades every such Case of the Benchmark, so that both sides and every Benchmark Run are judged alike. It is a list of [Model Profile](adr/0014-model-profiles.md) names: one, or three to five for a [Judge Panel](#judge-panels).
 
 ```yaml
 name: Release notes
@@ -92,7 +92,7 @@ Git has to take every Starting File. One that a `.gitignore` (the Workspace's, o
 
 ## Making them in Telemachus
 
-In Benchmark mode you create a Benchmark (its name and Run Inputs), and add, change and delete its Benchmark Cases. The Case form offers each kind of Grader; for a Judge Grader it also picks the Benchmark's judge, which writes `judges` in `benchmark.yaml`. **Make a Benchmark Case from this Run**, in the Run view, adds a Case with the commit the Run started from and its Run Inputs, which must be the ones the Benchmark declares. The Case has no `grader` until you give it one, and a Benchmark Run is refused until then. Uncommitted changes to the Workspace were not part of that Run, so they are not part of the Case.
+In Benchmark mode you create a Benchmark (its name and Run Inputs), and add, change and delete its Benchmark Cases. The Case form offers each kind of Grader; for a Judge Grader it also picks the Benchmark's judge or Judge Panel (**Add a judge**), which writes `judges` in `benchmark.yaml`. **Make a Benchmark Case from this Run**, in the Run view, adds a Case with the commit the Run started from and its Run Inputs, which must be the ones the Benchmark declares. The Case has no `grader` until you give it one, and a Benchmark Run is refused until then. Uncommitted changes to the Workspace were not part of that Run, so they are not part of the Case.
 
 In the Case form, **Starts from** chooses a commit or Starting Files. With Starting Files you add, replace and remove them one at a time: give each its path in the Trial repository, and take its content from a file or paste it. They are written when you save the Case, and a path can't lead outside the Case's folder. A reference is then a patch. Changing such a Case to start from a commit deletes its Starting Files when you save, and the form says so first. You can also put files in `cases/<case>.start/` yourself.
 
@@ -113,7 +113,7 @@ A Benchmark Run compares a baseline and a candidate Workflow Version, of the sam
 | Budget         | none    | above 0 USD                         |
 | Run unconfined | no      | see [below](#trial-confinement)     |
 
-With a Judge Grader, the judge must also be [calibrated](#calibration) well enough.
+With a Judge Grader, the judge or Judge Panel must also be [calibrated](#calibration) well enough.
 
 The Margin is the smallest gain worth having, as how many more pairs of Trials out of 100 the candidate must win than lose. In the engine and the record it is a share, so 10 is `0.1`.
 
@@ -125,7 +125,7 @@ The Margin is the smallest gain worth having, as how many more pairs of Trials o
 
 An `output-field` Grader is not tried: neither the untouched start nor a reference has an Output to read, so it fails on the one by its nature and could never pass on the other. A Judge Grader is not tried either: there is no Trial on an untouched start to judge. A reference on such a Case is not used, and the Case is not reported as lacking one.
 
-**Judges.** A judge from a Provider that only one side's Steps use is refused, naming the judge and the side, because its leaning toward that Provider could decide the verdict. One from a Provider both sides use, or neither, is allowed. A start is also refused when the judge can't be asked here (no key or login), or its Model Profile has uncommitted changes. The judge is the Model Profile as committed with the Benchmark.
+**Judges.** A judge from a Provider that only one side's Steps use is refused, naming the judge and the side, because its leaning toward that Provider could decide the verdict. One from a Provider both sides use, or neither, is allowed. The rule applies to every member of a Judge Panel. A start is also refused when the judge can't be asked here (no key or login), or its Model Profile has uncommitted changes. The judge is the Model Profile as committed with the Benchmark.
 
 ## Stopping, budget and limits
 
@@ -165,11 +165,33 @@ The record keeps what the judge was shown, its grade and its reasoning, and the 
 
 What judge calls spend is shown apart from the Trials' cost and is not in the guardrails' cost figures. It is not given for a model Telemachus has no price for. A failed call that ended in an error may have spent tokens that are not counted.
 
-Judge Graders are so far tried only with scripted models.
+Judge Graders and Judge Panels are so far tried only with scripted models.
+
+## Judge Panels
+
+Instead of one judge, name three to five, from at least three different Providers:
+
+```yaml
+name: Release notes
+judges: [Grading, Second opinion, Third opinion] # Model Profile names
+```
+
+A Benchmark is refused, with the reason, when it names two judges or more than five, fewer than three Providers, one Model Profile twice, or two Profiles for the same model of the same Provider (that would be one judge with two votes). Telemachus counts Providers, not model families: `anthropic` and `claude-code` are two Providers that both run Claude, and judges of one family tend to err together.
+
+Each member grades a Trial on its own, as above, one after another, and the Trial's grade is:
+
+- for pass/fail, the majority, and a tie (possible with four members) is a fail;
+- for a score, the mean of the members' scores.
+
+Every member's grade and reasoning are kept and shown beside the Trial. A member that could not be asked, after its retry, leaves the Trial with **no grade**, whatever the others said: a grade from the rest would be another panel's, and its calibration would not be this one's. What the others said is still kept.
+
+The report lists the **Trials the panel split on**, ready to label: those that some members passed and others failed. For scores, that is members on either side of 0.5; scores that only differ are not a split.
+
+A panel costs a judge call per member for every Trial. It is not reliably better than the best single judge, because models' mistakes are correlated ([research note](research/llm-judge-panels.md)), so compare each member's κ with the panel's.
 
 ## Calibration
 
-A judge is trusted as far as it agrees with you. In the report, **Label this result**, under Every Trial, shows what the judge was shown of a Trial, and takes your own grade of it: pass or fail, or a score from 0 to 1 for a judge that scores. Each label is one file in the Benchmark, for you to commit:
+A judge, or a panel, is trusted as far as it agrees with you. In the report, **Label this result**, under Every Trial, shows what the judge was shown of a Trial, and takes your own grade of it: pass or fail, or a score from 0 to 1 for a judge that scores. Each label is one file in the Benchmark, for you to commit:
 
 ```yaml
 case: notes
@@ -185,7 +207,9 @@ The file is named after the Case and the copy, so Trials with the same result sh
 
 Agreement is **Cohen's κ** between your labels and the judge's grades, both read as pass or fail (a score is a pass from 0.5): 1 is full agreement and 0 no better than chance. Each judge's κ rests on the labels that carry a grade of its own Provider and model, from any Benchmark Run of the Benchmark. It can't be measured while every label and grade is a pass, so label plenty of fails: only they show up a lenient judge.
 
-| The judge has                             | A Benchmark Run                                                   |
+For a Judge Panel, κ is given for each member and for the panel. The panel's compares your labels with the grade its **current** members come to (the majority, or the mean, read as pass or fail), over the labels that carry a grade from every one of them. The thresholds below apply to that κ and that count only: a member's own are shown, and refuse nothing.
+
+| The judge or panel has                    | A Benchmark Run                                                   |
 | ----------------------------------------- | ----------------------------------------------------------------- |
 | under 30 labels, or κ below 0.4 (or none) | is refused before anything is spent                               |
 | at least that                             | runs, and says _Judge not yet fully calibrated (n labels, κ = …)_ |
@@ -199,9 +223,11 @@ calibration: { minLabels: 40, minKappa: 0.5, trustedLabels: 150, trustedKappa: 0
 
 A Benchmark Run reads the labels as committed, and records the calibration it ran under. The report also shows the calibration as your working copy has it now.
 
+A report of a panel says _Judge Panel not yet fully calibrated (n labels, κ = …)_.
+
 **Getting the first labels.** A new judge has none, so tick **Only collect results to label** when you start (`collectLabels` in the engine). The Trials run and are judged however little the judge is calibrated, at the usual cost, and the Benchmark Run gives no verdict. Label its results, commit, and start again. Trials that give the same result count once, so 30 labels need 30 different results.
 
-**What a label measures.** The judge's grade is kept in the label when you write it. A judge changed to another Provider or model has graded none of them, and needs new labels. Changing a rubric does not drop the labels made under the old one: delete those files if they no longer say what you mean.
+**What a label measures.** The judge's grade is kept in the label when you write it. **A newly added judge, or one changed to another Provider or model, has graded none of the labels you already have, and starts at 0.** Telemachus does not ask it about old results. A panel counts only the labels all its members have graded, so adding one member puts the whole panel back at 0, and turning a single judge into a panel does too: collect results to label again. Labelling a result that a new run gave the new judge adds its grade to the label. A label written for a Trial on which a member could not be asked does not count for the panel. Removing a member keeps the labels. Changing a rubric does not drop the labels made under the old one: delete those files if they no longer say what you mean.
 
 ## The verdict
 

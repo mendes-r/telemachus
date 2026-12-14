@@ -9,10 +9,12 @@ import {
   judgingOf,
   marginOf,
   notesOf,
+  panelGradeOf,
   pauseOf,
   progressOf,
   reliabilityOf,
   SIDE_NAMES,
+  splitsOf,
   stripsOf,
 } from "./benchmark-report-model.js";
 import { CalibrationSummary, LabelTrial } from "./calibration.js";
@@ -173,6 +175,7 @@ function TrialRow({
         ))}
         {trial.retried && <p>Run again after an infrastructure failure: {trial.retried.error}</p>}
         {trial.diffError && <p>Its changes could not be kept: {trial.diffError}</p>}
+        {panelGradeOf(trial) && <p>{panelGradeOf(trial)}</p>}
         {judgementsOf(trial).map(({ said, reasoning }) => (
           <p key={said} className="judgement">
             {said}
@@ -195,6 +198,32 @@ function TrialRow({
         )}
       </td>
     </tr>
+  );
+}
+
+/** The Trials a Judge Panel split on, ready to label: its members' reasoning is under Every Trial. */
+function Splits({ run, calibration }: { run: BenchmarkRunRecord; calibration?: Calibration }) {
+  const splits = splitsOf(run);
+  if (!splits) return null;
+  return (
+    <section aria-label="Panel splits">
+      <h3>Trials the panel split on</h3>
+      {splits.length === 0 ? (
+        <p>None so far.</p>
+      ) : (
+        <ul>
+          {splits.map(({ trial, name, votes }) => (
+            <li key={name}>
+              <p>
+                {name}
+                <small> {votes}</small>
+              </p>
+              <LabelTrial runId={run.id} trial={trial} calibration={calibration} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -244,6 +273,7 @@ export function BenchmarkReport({ run, onOpenRun }: { run: BenchmarkRunRecord; o
       </p>
       {judgingOf(run) && <p>{judgingOf(run)}</p>}
       {run.judges && <CalibrationSummary calibration={calibration.value} error={calibration.error} />}
+      <Splits run={run} calibration={calibration.value} />
       <Reliability run={run} />
       <Guardrails run={run} />
       <Strips run={run} onOpenRun={onOpenRun} />

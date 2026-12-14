@@ -1,11 +1,13 @@
 /**
  * Judging one Trial of a Benchmark Run: each judge of its Benchmark is asked, once more after a failure, and again after
- * each subscription limit, and what it said and spent is kept with the Trial. The Trial is never run again for it.
+ * each subscription limit, and what it said and spent is kept with the Trial. The Trial is never run again for it. A
+ * Judge Panel grades only when every member did: a grade from the rest would be another panel's.
  */
 import { pause, resumed, type Clock, type Going } from "./benchmark-pauses.js";
 import type { BenchmarkRunRecord, Judgement, TrialRecord } from "./benchmark-run-record.js";
 import type { JudgeGrader } from "./benchmarks.js";
 import { askJudge } from "./judge-grader.js";
+import { panelGrade } from "./judge-panel.js";
 import type { ResolvedModel } from "./model-profile.js";
 import type { Cost, ProviderCatalog } from "./provider-catalog.js";
 
@@ -67,14 +69,17 @@ export async function judgeTrial(
   const judgements: Judgement[] = [];
   for (const judge of judges) judgements.push(await judgementOf(host, going, judge, grader, shown));
   trial.judgements = judgements;
-  // One judge for now; a panel combines its grades here.
-  const [{ grade, error }] = judgements as [Judgement];
-  if (grade === undefined) {
+  const failed = judgements.filter((j) => j.grade === undefined);
+  if (failed.length > 0) {
     trial.status = "ungraded";
     trial.errorKind = "judge";
-    trial.error = error;
+    trial.error =
+      judges.length === 1 ? failed[0]!.error : failed.map((j) => `Judge "${j.judge.profile}": ${j.error}`).join("; ");
   } else {
     trial.status = "graded";
-    trial.grade = grade;
+    trial.grade = panelGrade(
+      grader.scale,
+      judgements.map((j) => j.grade!),
+    );
   }
 }
