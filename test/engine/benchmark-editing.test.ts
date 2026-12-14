@@ -1,4 +1,14 @@
-import { existsSync, readFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -196,6 +206,170 @@ it("makes no Benchmark Case from a Trial, an unknown Run, or one whose Run Input
   // The same Run can be made a Case twice over.
   const first = await engine.addBenchmarkCaseFromRun("answers", run.id);
   expect((await engine.addBenchmarkCaseFromRun("answers", run.id)).id).toBe(`${first.id}-2`);
+});
+
+const base64 = (text: string) => Buffer.from(text).toString("base64");
+
+it("writes, replaces and removes a Case's Starting Files as it saves the Case, committing nothing", async () => {
+  const { ws, engine } = await workspace();
+  const head = git(ws.dir, "rev-parse", "HEAD");
+  const files = "answers/cases/portable.start";
+
+  const added = await engine.addBenchmarkCase("answers", {
+    id: "portable",
+    inputs: { text: "7" },
+    grader: ANSWER_GRADER,
+    startingFileChanges: {
+      write: [
+        { path: "notes.txt", content: base64("notes\n") },
+        { path: "src/a.js", content: base64("a\n") },
+      ],
+    },
+  });
+
+  expect(added).toMatchObject({ startingFiles: ["notes.txt", "src/a.js"], problems: [] });
+  expect(added.commit).toBeUndefined();
+  expect(read(ws.dir, `${files}/src/a.js`)).toBe("a\n");
+  expect(parse(read(ws.dir, "answers/cases/portable.yaml"))).toEqual({ inputs: { text: "7" }, grader: ANSWER_GRADER });
+
+  const saved = await engine.saveBenchmarkCase("answers", "portable", {
+    inputs: { text: "7" },
+    grader: ANSWER_GRADER,
+    // A folder can take the place of a file that is removed, and the other way round.
+    startingFileChanges: {
+      remove: ["src/a.js", "notes.txt"],
+      write: [
+        { path: "src", content: base64("now a file\n") },
+        { path: "notes.txt/inner.md", content: base64("now a folder\n") },
+      ],
+    },
+  });
+  expect(saved.startingFiles).toEqual(["notes.txt/inner.md", "src"]);
+
+  // A Case that starts from a commit instead keeps none of them.
+  const moved = await engine.saveBenchmarkCase("answers", "portable", {
+    commit: "HEAD",
+    inputs: { text: "7" },
+    grader: ANSWER_GRADER,
+    startingFileChanges: { remove: saved.startingFiles },
+  });
+  expect(moved).toMatchObject({ commit: head, startingFiles: [], problems: [] });
+  expect(existsSync(join(ws.dir, ".telemachus/benchmarks", files))).toBe(false);
+  expect(git(ws.dir, "rev-parse", "HEAD")).toBe(head);
+});
+
+it("keeps what is written and removed inside the Case's Starting Files folder, and changes nothing otherwise", async () => {
+  const { ws, engine } = await workspace();
+  const root = join(ws.dir, ".telemachus/benchmarks/answers");
+  const given = { inputs: { text: "7" }, grader: ANSWER_GRADER };
+  const save = (write: string[], remove: string[] = []) =>
+    engine.saveBenchmarkCase("answers", "portable", {
+      ...given,
+      startingFileChanges: { write: write.map((path) => ({ path, content: base64("x") })), remove },
+    });
+  await engine.addBenchmarkCase("answers", {
+    id: "portable",
+    ...given,
+    startingFileChanges: { write: [{ path: "keep.txt", content: base64("kept") }] },
+  });
+  const outside = join(ws.dir, "outside");
+  mkdirSync(outside);
+  writeFileSync(join(outside, "mine.txt"), "mine");
+  symlinkSync(outside, join(root, "cases/portable.start/linked"));
+  symlinkSync(join(outside, "mine.txt"), join(root, "cases/portable.start/link.txt"));
+
+  for (const path of [
+    "../escaped.txt",
+    "a/../../escaped.txt",
+    "/tmp/escaped.txt",
+    "C:/escaped.txt",
+    "a\\b",
+    "a//b",
+    "./a",
+    "",
+    ".git/config",
+    "sub/.GIT/hooks",
+    "linked/new.txt",
+    "keep.txt/under",
+  ])
+    await expect(save(["ok.txt", path]), path).rejects.toMatchObject({ code: "invalid-benchmark" });
+  await expect(save(["ok.txt"], ["../cases/portable.yaml"])).rejects.toMatchObject({ code: "invalid-benchmark" });
+  await expect(save([], ["linked/mine.txt"])).rejects.toMatchObject({ code: "invalid-benchmark" });
+  expect(existsSync(join(root, "cases/portable.start/ok.txt"))).toBe(false);
+
+  // Writing where a link is replaces the link, not what it points to.
+  await save(["link.txt"]);
+  expect(readFileSync(join(outside, "mine.txt"), "utf8")).toBe("mine");
+  expect(read(ws.dir, "answers/cases/portable.start/link.txt")).toBe("x");
+  // Removing a link leaves what it points to, and a removed one is no longer in the way.
+  expect((await save(["linked/new.txt"], ["linked"])).startingFiles).toEqual([
+    "keep.txt",
+    "link.txt",
+    "linked/new.txt",
+  ]);
+  expect(readdirSync(outside)).toEqual(["mine.txt"]);
+});
+
+it("copies the files a Run started from into a portable Case, after saying how many and how large", async () => {
+  const notes = "one\ntwo\n";
+  const { ws, engine, side } = await workspace({ files: { "docs/notes.txt": notes } });
+  const script = join(ws.dir, "tool.sh");
+  writeFileSync(script, "echo hi\n");
+  chmodSync(script, 0o755);
+  symlinkSync("docs", join(ws.dir, "shortcut"));
+  commit(ws, {}, "a script and a link");
+  const tracked = git(ws.dir, "ls-files").split("\n");
+  const carried = tracked.filter((path) => !path.startsWith(".telemachus/benchmarks/"));
+  const started = await engine.startRun("writer", { text: "7" });
+  await started.done;
+  // What the Run started from is copied, not what the Workspace holds now.
+  commit(ws, { "docs/notes.txt": "changed since\n", "later.txt": "later\n" }, "after the Run");
+
+  expect(await engine.startingFilesFromRun(started.id)).toEqual({
+    files: carried.length,
+    // hello\n, the Workflow file, the notes, the script and the link's target.
+    bytes: 6 + Buffer.byteLength(WRITER) + Buffer.byteLength(notes) + 8 + 4,
+  });
+  expect(git(ws.dir, "status", "--porcelain")).toBe("");
+
+  const made = await engine.addBenchmarkCaseFromRun("answers", started.id, { startingFiles: true });
+
+  expect(made).toMatchObject({ inputs: { text: "7" }, problems: ["it has no Grader yet"] });
+  expect(made.commit).toBeUndefined();
+  expect(made.startingFiles).toEqual(carried.sort());
+  const copy = join(ws.dir, `.telemachus/benchmarks/answers/cases/${made.id}.start`);
+  expect(readFileSync(join(copy, "docs/notes.txt"), "utf8")).toBe(notes);
+  expect(statSync(join(copy, "tool.sh")).mode & 0o111).not.toBe(0);
+  expect(readlinkSync(join(copy, "shortcut"))).toBe("docs");
+  expect(parse(read(ws.dir, `answers/cases/${made.id}.yaml`))).toEqual({ inputs: { text: "7" } });
+
+  // Saving the Case again leaves its Starting Files as they are, and the Benchmark runs on them once committed.
+  await engine.saveBenchmarkCase("answers", made.id, { inputs: { text: "7" }, grader: ANSWER_GRADER });
+  commit(ws, {}, "portable case");
+  const request = { benchmark: "answers", baseline: await side(), candidate: await side(), k: 1 };
+  const run = await (await engine.startBenchmarkRun(request)).done;
+  expect(run.trials.filter((t) => t.case === made.id).map((t) => t.grade)).toEqual([1, 1]);
+});
+
+it("refuses to copy Starting Files into a Case that can't take the Run, copying nothing", async () => {
+  const { ws, engine, side } = await workspace();
+  const request = { benchmark: "answers", baseline: await side(), candidate: await side(), k: 1 };
+  const trial = (await (await engine.startBenchmarkRun(request)).done).trials[0]!.runId!;
+  await expect(engine.startingFilesFromRun(trial)).rejects.toMatchObject({ code: "run-is-trial" });
+  await expect(engine.startingFilesFromRun("none")).rejects.toMatchObject({ code: "unknown-run" });
+
+  const run = await engine.startRun("writer", { text: "7" });
+  await run.done;
+  const other = await engine.createBenchmark({ name: "Other", inputs: [{ name: "issue", type: "string" }] });
+  await expect(engine.addBenchmarkCaseFromRun(other.id, run.id, { startingFiles: true })).rejects.toMatchObject({
+    code: "invalid-benchmark",
+  });
+  expect(existsSync(join(ws.dir, ".telemachus/benchmarks/other/cases"))).toBe(false);
+
+  // Files already in a folder of that name are not the new Case's: it takes another id.
+  const first = `run-${run.id.slice(0, 8)}`;
+  ws.write({ [`.telemachus/benchmarks/answers/cases/${first}.start/stray.txt`]: "stray" });
+  expect((await engine.addBenchmarkCaseFromRun("answers", run.id, { startingFiles: true })).id).toBe(`${first}-2`);
 });
 
 it("lists the newest commits of the Workspace", async () => {

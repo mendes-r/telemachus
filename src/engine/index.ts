@@ -26,6 +26,7 @@ import {
   readBenchmarkDraft,
   saveBenchmarkCase,
   setBenchmarkJudges,
+  startingFilesFromRun,
   type BenchmarkCaseDoc,
   type BenchmarkCaseDraft,
   type BenchmarkDraft,
@@ -119,6 +120,7 @@ export type { CaseCheck, GraderCheck } from "./grader-check.js";
 export type { Agreement, Calibration, CalibrationThresholds, JudgeCalibration, LabelGrade } from "./calibration.js";
 export type { TrialKey } from "./calibration-labels.js";
 export type { BenchmarkCaseDoc, BenchmarkCaseDraft, BenchmarkDraft, NewBenchmark } from "./benchmark-editing.js";
+export type { StartingFileChanges } from "./starting-files.js";
 export type { Commit } from "./workspace-git.js";
 export type { Clock } from "./benchmark-runs.js";
 export type {
@@ -323,12 +325,21 @@ export interface Engine {
   labelTrial(runId: string, trial: TrialKey, label: LabelGrade): Promise<Calibration>;
   /** Writes a new Benchmark Case. A commit is kept as its full id. Throws EngineError listing what is wrong. */
   addBenchmarkCase(benchmarkId: string, benchmarkCase: BenchmarkCaseDoc & { id: string }): Promise<BenchmarkCaseDraft>;
-  /** Rewrites a Benchmark Case's file, leaving its hidden files and Starting Files alone. */
+  /** Rewrites a Benchmark Case's file, and its Starting Files as `startingFileChanges` says. Hidden files stay. */
   saveBenchmarkCase(benchmarkId: string, caseId: string, doc: BenchmarkCaseDoc): Promise<BenchmarkCaseDraft>;
   /** Deletes a Benchmark Case, its hidden files and its Starting Files. */
   deleteBenchmarkCase(benchmarkId: string, caseId: string): Promise<void>;
-  /** Adds a Benchmark Case with a Run's base commit and Run Inputs, and no Grader yet. */
-  addBenchmarkCaseFromRun(benchmarkId: string, runId: string): Promise<BenchmarkCaseDraft>;
+  /**
+   * Adds a Benchmark Case with a Run's base commit and Run Inputs, and no Grader yet. With `startingFiles`, the tracked
+   * files of that commit are copied into the Case as its Starting Files, so that it is portable.
+   */
+  addBenchmarkCaseFromRun(
+    benchmarkId: string,
+    runId: string,
+    options?: { startingFiles?: boolean },
+  ): Promise<BenchmarkCaseDraft>;
+  /** How many files a Case made of this Run with Starting Files would copy, and their size in bytes. */
+  startingFilesFromRun(runId: string): Promise<{ files: number; bytes: number }>;
   /** The newest commits of the Workspace, for picking the one a Benchmark Case starts from. */
   recentCommits(): Promise<Commit[]>;
   /**
@@ -770,8 +781,9 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     addBenchmarkCase: (benchmarkId, benchmarkCase) => addBenchmarkCase(workspaceDir, git, benchmarkId, benchmarkCase),
     saveBenchmarkCase: (benchmarkId, caseId, doc) => saveBenchmarkCase(workspaceDir, git, benchmarkId, caseId, doc),
     deleteBenchmarkCase: (benchmarkId, caseId) => deleteBenchmarkCase(workspaceDir, benchmarkId, caseId),
-    addBenchmarkCaseFromRun: async (benchmarkId, runId) =>
-      caseFromRun(workspaceDir, git, benchmarkId, await runs.get(runId), runId),
+    addBenchmarkCaseFromRun: async (benchmarkId, runId, options) =>
+      caseFromRun(workspaceDir, git, benchmarkId, await runs.get(runId), runId, options),
+    startingFilesFromRun: async (runId) => startingFilesFromRun(git, await runs.get(runId), runId),
     recentCommits: () => git.commitsTouching(["."], 50),
     startBenchmarkRun: (request) => benchmarkRuns.start(request),
     stopBenchmarkRun: (id) => benchmarkRuns.stop(id),
