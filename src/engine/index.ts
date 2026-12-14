@@ -32,6 +32,8 @@ import {
 } from "./benchmark-editing.js";
 import {
   BenchmarkRuns,
+  systemClock,
+  type Clock,
   type BenchmarkRunHandle,
   type BenchmarkRunRecord,
   type BenchmarkRunRequest,
@@ -50,7 +52,13 @@ import {
   type WorkflowEntry,
 } from "./workflows.js";
 import { replacedProfiles, resolveModel, type ModelProfile } from "./model-profile.js";
-import { forgetChanges, loadModelProfiles, MODEL_PROFILES_FILE } from "./model-profiles-file.js";
+import {
+  forgetChanges,
+  loadModelProfiles,
+  MODEL_PROFILES_FILE,
+  parseModelProfiles,
+  stepsOf,
+} from "./model-profiles-file.js";
 import {
   addModelProfile,
   deleteModelProfile,
@@ -110,6 +118,7 @@ export type { BenchmarkSummary, CommandGrader, Grader } from "./benchmarks.js";
 export type { CaseCheck, GraderCheck } from "./grader-check.js";
 export type { BenchmarkCaseDoc, BenchmarkCaseDraft, BenchmarkDraft, NewBenchmark } from "./benchmark-editing.js";
 export type { Commit } from "./workspace-git.js";
+export type { Clock } from "./benchmark-runs.js";
 export type {
   BenchmarkRunHandle,
   BenchmarkRunRecord,
@@ -311,6 +320,11 @@ export interface Engine {
    * the Grader check.
    */
   startBenchmarkRun(request: BenchmarkRunRequest): Promise<BenchmarkRunHandle>;
+  /**
+   * Stops a Benchmark Run: no more Trials start, running ones finish, and the verdict covers the completed ones.
+   * Returns the record as it stands. Throws EngineError if it is not running here.
+   */
+  stopBenchmarkRun(id: string): Promise<BenchmarkRunRecord>;
   getBenchmarkRun(id: string): Promise<BenchmarkRunRecord | undefined>;
   /** Benchmark Run history, newest first. */
   listBenchmarkRuns(): Promise<BenchmarkRunRecord[]>;
@@ -341,6 +355,8 @@ export interface EngineOptions {
   findShell?: () => string | undefined;
   /** From 0 to 1, for the order of a Benchmark Run's Trials. Defaults to Math.random. */
   random?: () => number;
+  /** What a Benchmark Run waits by at a subscription limit. Defaults to the real time. */
+  clock?: Clock;
 }
 
 const SKIPPED_DIRS = new Set([".git", "node_modules", ".telemachus"]);
@@ -600,11 +616,21 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
   });
   const benchmarkListeners = new Set<(runs: BenchmarkRunRecord[]) => void>();
   const benchmarkRuns = new BenchmarkRuns({
+    clock: options.clock ?? systemClock,
     random: options.random ?? Math.random,
     workspaceDir,
     git,
     runs,
     findShell,
+    modelsAt: async (version, file) => {
+      const [workflow, profiles] = await Promise.all([
+        git.fileAt(version, file),
+        git.fileAt(version, MODEL_PROFILES_FILE),
+      ]);
+      const named = parseModelProfiles(profiles ?? "").profiles;
+      return Object.fromEntries(stepsOf(workflow ?? "").steps.map((s) => [s.id, resolveModel(named, s.model)]));
+    },
+    countsInUsd: (model) => catalog.countsInUsd(model),
     workflow: async (id) => (await listWorkflows(workspaceDir)).find((w) => w.id === id),
     changed: (list) => {
       for (const l of [...benchmarkListeners]) l(list);
@@ -733,6 +759,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       caseFromRun(workspaceDir, git, benchmarkId, await runs.get(runId), runId),
     recentCommits: () => git.commitsTouching(["."], 50),
     startBenchmarkRun: (request) => benchmarkRuns.start(request),
+    stopBenchmarkRun: (id) => benchmarkRuns.stop(id),
     getBenchmarkRun: (id) => benchmarkRuns.get(id),
     listBenchmarkRuns: () => benchmarkRuns.list(),
     onBenchmarkRunsChange(listener) {

@@ -83,6 +83,8 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
   /** In points: 5 is 0.05 of a grade. */
   const [margin, setMargin] = useState("5");
   const [concurrency, setConcurrency] = useState("2");
+  /** In USD; empty for none. */
+  const [budget, setBudget] = useState("");
   const [keep, setKeep] = useState(false);
   const [busy, setBusy] = useState<"checking" | "starting" | null>(null);
   const [check, setCheck] = useState<GraderCheck | null>(null);
@@ -112,6 +114,7 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
         k: Number(k),
         margin: Number(margin) / 100,
         concurrency: Number(concurrency),
+        ...(budget === "" ? {} : { budget: Number(budget) }),
         keepTrialRepositories: keep,
       });
       onStarted(id);
@@ -183,6 +186,14 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
               onChange={(e) => setConcurrency(e.target.value)}
             />
           </label>
+          <label>
+            Budget, in USD (optional)
+            <input type="number" min={0} step="any" value={budget} onChange={(e) => setBudget(e.target.value)} />
+          </label>
+          <p className="field-note">
+            Once more than this is spent, no more Trials start. It counts money and a subscription&apos;s API-equivalent
+            estimate. It is refused when a Step&apos;s cost can&apos;t be counted.
+          </p>
           <label>
             <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
             Keep Trial repositories

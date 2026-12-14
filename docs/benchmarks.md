@@ -47,10 +47,19 @@ A Benchmark Run compares a baseline and a candidate Workflow Version. It runs ea
 | K              | 5        | 1 or more                            |
 | Margin         | 5 points | 0 to 100; the smallest gain worth it |
 | Trials at once | 2        | 1 to 8                               |
+| Budget         | none     | above 0 USD                          |
 
 In the engine and the record the margin is on the grades' scale, so 5 points is `0.05`.
 
 **Grader check.** Before any Trial, each Grader is run on the untouched Case commit and must fail (a grade below 1), and on the reference, if there is one, and must pass (a grade of 1). A Case that fails this blocks the start. A Case without a reference only warns. The check spends no tokens, but it does run your Grader commands. It can also be run on its own (_Check Graders_).
+
+## Stopping, budget and limits
+
+**Stop** and an exceeded budget do the same: no more Trials start, running ones finish (with their infrastructure retry, if they need one), and the verdict covers the completed Trials. Trials that were left out are _not run_, and the report says why.
+
+**Budget.** It is compared, after each attempt ends, with everything the Trials have spent, retried and interrupted attempts included: money, plus the API-equivalent estimate a `claude-code` Step reports. Running Trials still finish, so the total can end above the budget. It is refused at the start when what a Step spends can't be counted in USD: a `copilot` Step (AI credits), or an API Provider's Step whose model has no price. The `telemachus` command gives no prices, so today only Workflows that run wholly on `claude-code` take a budget; a program that opens the engine can pass `pricing`.
+
+**Subscription limits.** When a Trial hits one, the whole Benchmark Run pauses: no Trial starts until the reset time. Then the interrupted Trial is run again, as an infrastructure retry that never counts against it. When the Provider gives no reset time (Copilot never does), Telemachus tries again after 15 minutes, then 30, then every hour, until a Trial gets through or you press **Stop**. A pause lasts only as long as Telemachus runs: close it, and the Benchmark Run is failed when it is next opened.
 
 ## Grading
 
@@ -60,7 +69,8 @@ A Trial that does not succeed:
 
 - A Step that ran out of attempts, or a Run that failed by the Workflow's doing (all its Turns used, the context window outgrown, a loop that never ended), is a grade of 0.
 - Any other failure, such as an error from the Provider or an MCP server that would not start, is taken to be the infrastructure's. The Trial is run once more, and if that fails too it gets no grade.
-- A Trial stopped by a subscription limit, or cancelled, gets no grade.
+- A Trial stopped by a subscription limit is run again (above).
+- A Trial that is cancelled gets no grade.
 
 ## The verdict
 

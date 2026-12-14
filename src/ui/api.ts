@@ -253,6 +253,8 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
     },
     benchmarkRuns: {
       start: (run: BenchmarkRunRequest) => request<{ id: string }>("POST", "/api/benchmark-runs", run),
+      /** Starts no more Trials; running ones finish. */
+      stop: (id: string) => request<BenchmarkRunRecord>("POST", `/api/benchmark-runs/${enc(id)}/stop`),
       /** Benchmark Run history, newest first. */
       list: () => request<BenchmarkRunRecord[]>("GET", "/api/benchmark-runs"),
       /** Calls `listener` with the history whenever a Benchmark Run changes. */

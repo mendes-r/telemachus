@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BenchmarkRunRecord, Comparison, TrialRecord } from "../../src/engine/index.js";
-import { chipOf, headlineOf, notesOf, progressOf, setupOf } from "../../src/ui/benchmark-report-model.js";
+import { chipOf, headlineOf, notesOf, pauseOf, progressOf, setupOf } from "../../src/ui/benchmark-report-model.js";
+import { when } from "../../src/ui/format.js";
 
 const trial = (more: Partial<TrialRecord> = {}): TrialRecord => ({
   case: "a",
@@ -136,4 +137,33 @@ it("always notes how Trials differ from Runs, and names what weakens the verdict
 it("says before the start how many Trials will run and the smallest effect they can detect", () => {
   expect(setupOf(16, 5)).toBe("160 Trials. The smallest effect this can likely detect is about 20 points.");
   expect(setupOf(1, 1)).toBe("2 Trials. One Benchmark Case can't give a verdict: add more.");
+});
+
+it("says that a Benchmark Run is paused, why, and when it goes on", () => {
+  const reason = "5-hour limit reached";
+  const at = "2026-12-14T15:00:00.000Z";
+  const paused = (resetsAt?: string) =>
+    run({ status: "running", pause: { reason, ...(resetsAt ? { resetsAt } : {}), resumesAt: at } });
+
+  expect(pauseOf(paused(at))).toBe(
+    `Paused at a subscription limit: 5-hour limit reached. It goes on at the reset time, ${when(at)}.`,
+  );
+  expect(pauseOf(paused())).toBe(
+    `Paused at a subscription limit: 5-hour limit reached. No reset time was given: it tries again at ${when(at)}.`,
+  );
+  expect(pauseOf(run())).toBeUndefined();
+  expect(chipOf(paused())).toEqual({ status: "paused", label: "Paused" });
+});
+
+it("says why a Benchmark Run stopped early, first among the validity notes", () => {
+  const trials = [trial(), trial({ status: "not-run", grade: undefined })];
+
+  expect(progressOf(run({ trials }))).toBe("1 of 2 Trials done · 1 not run");
+  expect(notesOf(run({ trials, stopped: "operator" }))[0]).toBe(
+    "You stopped it early: the verdict covers only the completed Trials.",
+  );
+  expect(notesOf(run({ trials, stopped: "budget", budget: 0.5, spentUsd: 0.8 }))[0]).toBe(
+    "It stopped early, having spent $0.80 of its $0.50 budget: the verdict covers only the completed Trials.",
+  );
+  expect(chipOf(run({ status: "running", stopped: "operator" }))).toEqual({ status: "running", label: "Stopping" });
 });
