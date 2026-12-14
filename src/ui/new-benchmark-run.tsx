@@ -80,7 +80,7 @@ function CheckResults({ check }: { check: BenchmarkCheck }) {
               </p>
             ))}
             {c.unchecked ? (
-              <p>Its Grader reads a Trial's Output, so nothing is tried before the Trials run.</p>
+              <p>Its Grader reads what a Trial leaves behind, so nothing is tried before the Trials run.</p>
             ) : (
               !c.referenced && <p>Warning: without a reference, nothing shows that it can be solved.</p>
             )}

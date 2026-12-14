@@ -47,4 +47,19 @@ describe("the Benchmark Case form", () => {
       grader: { type: "output-field", field: "ok", equals: "yes" },
     });
   });
+
+  it("gives back a Judge Grader, without the reference it has no use for", () => {
+    for (const scale of ["pass-fail", "score"] as const) {
+      const grader = { type: "judge" as const, rubric: "Names every change.", scale };
+      const form = caseForm({ commit: "abc", grader, reference: { commit: "def" } });
+      expect(caseDoc([], form)).toEqual({ commit: "abc", inputs: {}, grader });
+    }
+  });
+
+  it("starts a new Judge Grader on pass/fail, and leaves it out while nothing is typed", () => {
+    const form = caseForm({ commit: "abc" });
+    form.kind = "judge";
+    expect(form.graders.judge).toEqual({ rubric: "", scale: "pass-fail" });
+    expect(caseDoc([], form).grader).toBeUndefined();
+  });
 });

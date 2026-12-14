@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { checkBudget } from "./benchmark-budget.js";
 import { conclude } from "./benchmark-conclusion.js";
+import { checkJudges, judgeMismatches } from "./benchmark-judge-rules.js";
 import { halt, resumed, type Clock, type Going } from "./benchmark-pauses.js";
 import { planTrials } from "./benchmark-planning.js";
 import { recoverBenchmarkRuns } from "./benchmark-recovery.js";
@@ -21,7 +22,7 @@ import { messageOf, runTrial, type TrialHost } from "./benchmark-trials.js";
 import { checkSides, settingsOf, sideFile, sideMismatches, type SideEvidence } from "./benchmark-validation.js";
 import { readBenchmark, type Benchmark } from "./benchmarks.js";
 import { checkGraders } from "./grader-check.js";
-import type { ModelSpec } from "./providers.js";
+import type { ProviderCatalog } from "./provider-catalog.js";
 import { EngineError, type Runs } from "./runs.js";
 import { MISSING_SHELL_MESSAGE } from "./shell-tool.js";
 import { validityNotes } from "./validity-notes.js";
@@ -41,8 +42,8 @@ export class BenchmarkRuns {
       workspaceDir: string;
       runs: Runs;
       findShell(): string | undefined;
-      /** Whether what a model spends is known in USD. */
-      countsInUsd(model: ModelSpec): boolean;
+      /** What runs a judge, says whether it can, and counts what it and the Steps spend. */
+      catalog: ProviderCatalog;
       clock: Clock;
       /** From 0 to 1, for the order of the Trials. */
       random(): number;
@@ -65,21 +66,32 @@ export class BenchmarkRuns {
    */
   async check(id: string, sides: Partial<Record<Side, BenchmarkSide>> = {}): Promise<BenchmarkCheck> {
     const shell = this.shell();
-    const benchmark = await readBenchmark(this.deps.git, id);
+    const benchmark = await readBenchmark(this.deps.workspaceDir, this.deps.git, id);
     const mismatches = await sideMismatches(this.deps, benchmark, sides);
+    // The rule is about both sides, and is asked once each of them is a side the Benchmark can be run on.
+    const { baseline, candidate } = sides;
+    if (baseline && candidate && mismatches.length === 0) {
+      const files = {
+        baseline: await sideFile(this.deps, baseline),
+        candidate: await sideFile(this.deps, candidate),
+      };
+      mismatches.push(...(await judgeMismatches(this.deps, benchmark.judges, { baseline, candidate }, files)));
+    }
     return { ...(await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark)), mismatches };
   }
 
   async start(request: BenchmarkRunRequest): Promise<BenchmarkRunHandle> {
     const settings = settingsOf(request);
     const shell = this.shell();
-    const benchmark = await readBenchmark(this.deps.git, request.benchmark);
+    const benchmark = await readBenchmark(this.deps.workspaceDir, this.deps.git, request.benchmark);
     const files = {
       baseline: await sideFile(this.deps, request.baseline),
       candidate: await sideFile(this.deps, request.candidate),
     };
     await checkSides(this.deps, benchmark, request, files);
-    if (settings.budget !== undefined) await checkBudget(this.deps.git, this.deps.countsInUsd, request, files);
+    await checkJudges(this.deps, benchmark.judges, request, files);
+    if (settings.budget !== undefined)
+      await checkBudget(this.deps.git, (m) => this.deps.catalog.countsInUsd(m), request, files, benchmark.judges);
     const { cases } = await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark);
     const failures = cases.flatMap((c) => c.problems.map((problem) => `${c.case}: ${problem}`));
     if (failures.length > 0)
@@ -96,6 +108,7 @@ export class BenchmarkRuns {
       candidate: { workflowId: request.candidate.workflowId, version: request.candidate.version },
       ...settings,
       keepTrialRepositories: request.keepTrialRepositories === true,
+      ...(benchmark.judges.length ? { judges: benchmark.judges } : {}),
       unreferenced: cases.filter((c) => !c.referenced && !c.unchecked).map((c) => c.case),
       status: "running",
       startedAt: new Date().toISOString(),
@@ -131,6 +144,8 @@ export class BenchmarkRuns {
   ): Promise<BenchmarkRunRecord> {
     const { record } = going;
     const host: TrialHost = {
+      catalog: this.deps.catalog,
+      judges: benchmark.judges,
       workspaceDir: this.deps.workspaceDir,
       git: this.deps.git,
       runs: this.deps.runs,

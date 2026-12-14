@@ -51,6 +51,9 @@ export async function grade(grader: Grader, trial: Graded): Promise<GraderResult
       return gradeByCommand(grader, trial);
     case "output-field":
       return gradeByOutputField(grader, trial.events);
+    case "judge":
+      // A judge is a model call, with retries, limits and a cost of its own: benchmark-judging.ts asks it.
+      throw new Error("A Judge Grader is asked, not run");
   }
 }
 

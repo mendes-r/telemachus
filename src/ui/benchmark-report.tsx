@@ -5,6 +5,8 @@ import { api, errorMessage } from "./api.js";
 import {
   guardrailsOf,
   headlineOf,
+  judgementsOf,
+  judgingOf,
   notesOf,
   pauseOf,
   progressOf,
@@ -162,6 +164,12 @@ function TrialRow({ trial, onOpenRun }: { trial: TrialRecord; onOpenRun(id: stri
         ))}
         {trial.retried && <p>Run again after an infrastructure failure: {trial.retried.error}</p>}
         {trial.diffError && <p>Its changes could not be kept: {trial.diffError}</p>}
+        {judgementsOf(trial).map(({ said, reasoning }) => (
+          <p key={said} className="judgement">
+            {said}
+            {reasoning && <small>{reasoning}</small>}
+          </p>
+        ))}
         {trial.graderOutput && (
           <details>
             <summary>Grader output</summary>
@@ -219,6 +227,7 @@ export function BenchmarkReport({ run, onOpenRun }: { run: BenchmarkRunRecord; o
         <code>{run.candidate.workflowId}</code> at <code>{short(run.candidate.version)}</code>. K = {run.k}, margin{" "}
         {Number((run.margin * 100).toFixed(1))} points, {run.concurrency} at once.
       </p>
+      {judgingOf(run) && <p>{judgingOf(run)}</p>}
       <Reliability run={run} />
       <Guardrails run={run} />
       <Strips run={run} onOpenRun={onOpenRun} />

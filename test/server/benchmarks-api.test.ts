@@ -108,3 +108,29 @@ it("passes a budget to the Benchmark Run, and stops one", async () => {
   expect((await stop(id)).status).toBe(409);
   expect((await stop("none")).status).toBe(404);
 });
+
+it("names a Benchmark's judge, and answers one that is no Model Profile with the reason", async () => {
+  open = await benchmarkWorkspace({
+    files: {
+      ".telemachus/model-profiles.yaml": "profiles:\n  - { name: Grading, provider: anthropic, model: m }\n",
+    },
+  });
+  const app = createApp(open.engine);
+  const put = (judges: unknown) =>
+    app.request("/api/benchmarks/answers/judges", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ judges }),
+    });
+
+  const named = await put(["Grading"]);
+  expect(named.status).toBe(200);
+  expect(await named.json()).toMatchObject({ judges: ["Grading"] });
+  const refused = await put(["Nobody"]);
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toMatchObject({
+    code: "invalid-benchmark",
+    problems: ['there is no Model Profile "Nobody" for its judge'],
+  });
+  expect((await put("Grading")).status).toBe(400);
+});

@@ -6,7 +6,7 @@ import {
   type Side,
   type TrialRecord,
 } from "./benchmark-run-record.js";
-import { resolveModel } from "./model-profile.js";
+import { resolveModel, type ResolvedModel } from "./model-profile.js";
 import { stepsOf } from "./model-profiles-file.js";
 import type { ModelSpec } from "./providers.js";
 import { EngineError } from "./runs.js";
@@ -14,7 +14,11 @@ import { readAtVersion } from "./workflow-versions.js";
 import type { WorkspaceGit } from "./workspace-git.js";
 
 /** The model each Step of a Workflow Version runs on, by Step id. */
-async function modelsAt(git: WorkspaceGit, version: string, file: string): Promise<[string, ModelSpec | undefined][]> {
+export async function modelsAt(
+  git: WorkspaceGit,
+  version: string,
+  file: string,
+): Promise<[string, ModelSpec | undefined][]> {
   const { source, profiles } = await readAtVersion(git, version, file);
   return stepsOf(source ?? "").steps.map((s) => [String(s.id), resolveModel(profiles, s.model)]);
 }
@@ -26,8 +30,11 @@ export async function checkBudget(
   countsInUsd: (model: ModelSpec) => boolean,
   request: BenchmarkRunRequest,
   files: Record<Side, string>,
+  judges: ResolvedModel[],
 ): Promise<void> {
-  const problems: string[] = [];
+  const problems: string[] = judges
+    .filter((judge) => !countsInUsd(judge))
+    .map((j) => `judge "${j.profile}": the cost of ${j.model} on ${j.provider} is not known in USD`);
   for (const side of SIDES)
     for (const [step, model] of await modelsAt(git, request[side].version, files[side]))
       if (!model || !countsInUsd(model))
@@ -42,12 +49,12 @@ export async function checkBudget(
     );
 }
 
-/** What a Trial's ended Runs spent: money, and a subscription's API-equivalent estimate. */
-const spentUsd = ({ measurements, retried, interrupted = [] }: TrialRecord) =>
-  [measurements, retried?.measurements, ...interrupted.map((i) => i.measurements)].reduce(
-    (sum, m) => sum + (m ? m.total.costUsd + m.total.estimatedCostUsd : 0),
-    0,
-  );
+/** What a Trial's ended Runs and its judges spent: money, and a subscription's API-equivalent estimate. */
+const spentUsd = ({ measurements, retried, interrupted = [], judgements = [] }: TrialRecord) =>
+  [
+    ...[measurements, retried?.measurements, ...interrupted.map((i) => i.measurements)].map((m) => m?.total),
+    ...judgements.map((j) => j.cost),
+  ].reduce((sum, cost) => sum + (cost ? cost.costUsd + cost.estimatedCostUsd : 0), 0);
 
 /** Counts what has been spent into the record. True once that is more than its budget. */
 export function overBudget(record: BenchmarkRunRecord): boolean {

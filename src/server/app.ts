@@ -54,6 +54,7 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "incompatible-benchmark-run": 409,
   "unenforceable-budget": 400,
   "benchmark-run-not-active": 409,
+  "biased-judge": 409,
   "grader-check-failed": 409,
   "not-awaiting-approval": 409,
   "not-awaiting-answer": 409,
@@ -317,6 +318,11 @@ export function createApp(engine: Engine): Hono {
         201,
       ),
     );
+  });
+  app.put("/api/benchmarks/:id/judges", async (c) => {
+    const { judges } = await given(c);
+    // The engine refuses anything but a list of Model Profile names.
+    return guarded(c, async () => c.json(await engine.setBenchmarkJudges(c.req.param("id")!, judges as string[])));
   });
   app.put("/api/benchmarks/:id/cases/:case", async (c) => {
     const doc = (await given(c)) as BenchmarkCaseDoc;

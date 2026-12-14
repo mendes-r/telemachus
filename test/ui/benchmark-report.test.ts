@@ -6,6 +6,8 @@ import {
   estimateOf,
   guardrailsOf,
   headlineOf,
+  judgementsOf,
+  judgingOf,
   notesOf,
   pauseOf,
   progressOf,
@@ -394,4 +396,37 @@ it("says why a Benchmark Run stopped early, first among the validity notes", () 
     "It stopped early, having spent $0.80 of its $0.50 budget: the verdict covers only the completed Trials.",
   );
   expect(chipOf(run({ status: "running", stopped: "operator" }))).toEqual({ status: "running", label: "Stopping" });
+});
+
+describe("judging", () => {
+  const judge = { profile: "Grading", provider: "anthropic" as const, model: "m" };
+  const spent = (costUsd: number) => ({ costUsd, estimatedCostUsd: 0, credits: 0 });
+
+  it("says for each judge what it gave the Trial and why", () => {
+    const said = (judgement: object) => judgementsOf(trial({ judgements: [{ judge, ...judgement }] }))[0];
+    expect(said({ grade: 1, reasoning: "Complete." })).toEqual({ said: "Grading: pass", reasoning: "Complete." });
+    expect(said({ grade: 0, reasoning: "Missing." })).toEqual({ said: "Grading: fail", reasoning: "Missing." });
+    expect(said({ grade: 0.7, reasoning: "Close." })).toEqual({ said: "Grading: 0.7", reasoning: "Close." });
+    expect(said({ error: "503" })).toEqual({ said: "Grading: no grade" });
+    expect(judgementsOf(trial())).toEqual([]);
+  });
+
+  it("names the judge and counts what its calls cost, apart from the Trials", () => {
+    const judged = (...costs: (ReturnType<typeof spent> | undefined)[]) =>
+      run({
+        judges: [judge],
+        trials: costs.map((cost, i) =>
+          trial({ number: i + 1, judgements: [{ judge, grade: 1, ...(cost ? { cost } : {}) }] }),
+        ),
+      });
+
+    expect(judgingOf(judged(spent(0.25), spent(0.5)))).toBe(
+      "Judge: Grading (m on anthropic). Judge calls, not part of the Trials' cost: $0.75.",
+    );
+    expect(judgingOf(judged(spent(0.25), undefined))).toBe(
+      "Judge: Grading (m on anthropic). Judge calls, not part of the Trials' cost: not known.",
+    );
+    expect(judgingOf(judged())).toBe("Judge: Grading (m on anthropic).");
+    expect(judgingOf(run())).toBeUndefined();
+  });
 });

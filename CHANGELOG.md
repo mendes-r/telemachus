@@ -17,6 +17,7 @@ First release.
 - Steps never overlap, snap to the canvas grid, and are a whole number of grid cells high, so they can be lined up.
 - Benchmark mode, early: run two Workflow Versions K times each on every Benchmark Case of a committed Benchmark, each Trial in a repository with no history, grade it with a command or a check on an Output field, and get a verdict with a 95% interval. Graders are checked before anything is spent.
 - A Benchmark Run's report gives pass^k and pass@k, cost, Turns, duration and Visits with optional guardrail limits, a strip of every Trial per Benchmark Case, and, before the start, a cost estimate from past Runs.
+- A Judge Grader has a model, named in the Benchmark, grade what each Trial left behind against your rubric, pass/fail or a score, and the report shows its reasoning and what it cost. A judge from a Provider only one side uses is refused. Its grades are not yet calibrated.
 - A Benchmark Run can be stopped, or given a budget, and pauses at a subscription limit and goes on by itself.
 - Make Benchmarks and Benchmark Cases in Benchmark mode, or a Case from a Run in the Run view. They are written as plain YAML for you to commit.
 - Measurements per Workflow Version: cost, Turns, Visits and retries. A committed change to the Workflow, any file in the folder of a skill its Steps declare, or a Model Profile they name makes a new Workflow Version.

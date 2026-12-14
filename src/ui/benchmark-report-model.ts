@@ -26,6 +26,7 @@ export const VERDICT_LABELS: Record<Verdict, string> = {
 const points = (value: number) => Number((value * 100).toFixed(1));
 const signed = (value: number) => `${points(value) > 0 ? "+" : ""}${points(value)}`;
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+const gradeWords = (grade: number) => (grade === 1 ? "pass" : grade === 0 ? "fail" : String(Number(grade.toFixed(2))));
 
 export const SIDE_NAMES = { baseline: "Baseline", candidate: "Candidate" } as const;
 const SIDES = ["baseline", "candidate"] as const;
@@ -244,9 +245,7 @@ export interface Strip {
 function resultOf({ status, grade }: TrialRecord): Pick<StripTrial, "result" | "tone"> {
   if (status === "ungraded") return { result: "no grade", tone: "none" };
   if (status !== "graded") return { result: status === "not-run" ? "not run" : status, tone: "none" };
-  if (grade === 1) return { result: "pass", tone: "pass" };
-  if (grade === 0) return { result: "fail", tone: "fail" };
-  return { result: String(Number(grade!.toFixed(2))), tone: "part" };
+  return { result: gradeWords(grade!), tone: grade === 1 ? "pass" : grade === 0 ? "fail" : "part" };
 }
 
 /** A strip for each Benchmark Case: its Trials on both sides, in their order. */
@@ -300,4 +299,25 @@ export function estimateOf(
   });
   const sum = known === SIDES.length ? `, ${cost(total)} in all` : "";
   return `Estimated cost, from past Runs: ${parts.join(", ")}${sum}.`;
+}
+
+/** What each judge said of a Trial. */
+export function judgementsOf({ judgements = [] }: TrialRecord): { said: string; reasoning?: string }[] {
+  return judgements.map(({ judge, grade, reasoning }) => ({
+    said: `${judge.profile}: ${grade === undefined ? "no grade" : gradeWords(grade)}`,
+    ...(reasoning === undefined ? {} : { reasoning }),
+  }));
+}
+
+/** Who judged a Benchmark Run, and what asking them cost; nothing without a Judge Grader. */
+export function judgingOf({ judges, trials }: BenchmarkRunRecord): string | undefined {
+  if (!judges) return undefined;
+  const named = judges.map((j) => `${j.profile} (${j.model} on ${j.provider})`).join(", ");
+  const who = `${judges.length === 1 ? "Judge" : "Judges"}: ${named}.`;
+  const calls = trials.flatMap((t) => t.judgements ?? []);
+  if (calls.length === 0) return who;
+  const total = { costUsd: 0, estimatedCostUsd: 0, credits: 0 };
+  for (const call of calls) for (const unit of COST_UNITS) total[unit] += call.cost?.[unit] ?? 0;
+  const known = calls.every((call) => call.cost);
+  return `${who} Judge calls, not part of the Trials' cost: ${known ? cost(total) : "not known"}.`;
 }

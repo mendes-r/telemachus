@@ -25,6 +25,7 @@ import {
   deleteBenchmarkCase,
   readBenchmarkDraft,
   saveBenchmarkCase,
+  setBenchmarkJudges,
   type BenchmarkCaseDoc,
   type BenchmarkCaseDraft,
   type BenchmarkDraft,
@@ -111,7 +112,7 @@ export type { Measure, Measurements, ModelPrice, Pricing } from "./measurements.
 export type { Performance, RunPerformance, StepPerformance } from "./performance.js";
 export { questionsOf } from "./runs.js";
 export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunInputValue, RunRecord } from "./runs.js";
-export type { BenchmarkSummary, CommandGrader, Grader, OutputFieldGrader } from "./benchmarks.js";
+export type { BenchmarkSummary, CommandGrader, Grader, JudgeGrader, OutputFieldGrader } from "./benchmarks.js";
 export type { CaseCheck, GraderCheck } from "./grader-check.js";
 export type { BenchmarkCaseDoc, BenchmarkCaseDraft, BenchmarkDraft, NewBenchmark } from "./benchmark-editing.js";
 export type { Commit } from "./workspace-git.js";
@@ -123,6 +124,7 @@ export type {
   BenchmarkRunRequest,
   BenchmarkSide,
   Side,
+  Judgement,
   TrialErrorKind,
   TrialRecord,
 } from "./benchmark-runs.js";
@@ -306,6 +308,8 @@ export interface Engine {
   benchmark(id: string): Promise<BenchmarkDraft>;
   /** Writes a new Benchmark in a folder named after it. Nothing here commits: the Designer does. */
   createBenchmark(benchmark: NewBenchmark): Promise<BenchmarkDraft>;
+  /** Names the Model Profiles that grade a Benchmark's Judge Grader Cases, in its `benchmark.yaml`. */
+  setBenchmarkJudges(benchmarkId: string, judges: string[]): Promise<BenchmarkDraft>;
   /** Writes a new Benchmark Case. A commit is kept as its full id. Throws EngineError listing what is wrong. */
   addBenchmarkCase(benchmarkId: string, benchmarkCase: BenchmarkCaseDoc & { id: string }): Promise<BenchmarkCaseDraft>;
   /** Rewrites a Benchmark Case's file, leaving its hidden files alone. */
@@ -624,7 +628,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     git,
     runs,
     findShell,
-    countsInUsd: (model) => catalog.countsInUsd(model),
+    catalog,
     uncommitted: async (file) =>
       uncommittedParts({ git, skillResources: () => readSkills() }, file, await loadModelProfiles(workspaceDir)),
     workflow: async (id) => (await listWorkflows(workspaceDir)).find((w) => w.id === id),
@@ -748,6 +752,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     checkGraders: (id, sides) => benchmarkRuns.check(id, sides),
     benchmark: (id) => readBenchmarkDraft(workspaceDir, git, id),
     createBenchmark: (benchmark) => createBenchmark(workspaceDir, git, benchmark),
+    setBenchmarkJudges: (benchmarkId, judges) => setBenchmarkJudges(workspaceDir, git, benchmarkId, judges),
     addBenchmarkCase: (benchmarkId, benchmarkCase) => addBenchmarkCase(workspaceDir, git, benchmarkId, benchmarkCase),
     saveBenchmarkCase: (benchmarkId, caseId, doc) => saveBenchmarkCase(workspaceDir, git, benchmarkId, caseId, doc),
     deleteBenchmarkCase: (benchmarkId, caseId) => deleteBenchmarkCase(workspaceDir, benchmarkId, caseId),

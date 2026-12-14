@@ -2,7 +2,7 @@
  * Benchmarks, committed in the Workspace:
  *
  *     .telemachus/benchmarks/<benchmark>/
- *       benchmark.yaml        its name and Run Inputs
+ *       benchmark.yaml        its name and Run Inputs, and the judges of its Judge Grader Cases
  *       cases/<case>.yaml     one Benchmark Case
  *       cases/<case>/...      its hidden files, at the paths the Grader finds them in the Trial repository
  */
@@ -11,6 +11,8 @@ import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
 import { DEFAULT_GRADER_TIMEOUT_SECONDS } from "./grader-kinds.js";
+import { findModelProfile, type ModelProfile, type ResolvedModel } from "./model-profile.js";
+import { MODEL_PROFILES_FILE, parseModelProfiles } from "./model-profiles-file.js";
 import { EngineError, validateInputs, type RunInputValue } from "./runs.js";
 import { RunInputSchema, type RunInputDecl } from "./workflow-schema.js";
 import type { TreeFile, WorkspaceGit } from "./workspace-git.js";
@@ -18,7 +20,12 @@ import type { TreeFile, WorkspaceGit } from "./workspace-git.js";
 export const BENCHMARKS_DIR = ".telemachus/benchmarks";
 export const BENCHMARK_RUNS_DIR = ".telemachus/benchmark-runs";
 
-export const BenchmarkSchema = z.strictObject({ name: z.string().min(1), inputs: z.array(RunInputSchema).default([]) });
+export const BenchmarkSchema = z.strictObject({
+  name: z.string().min(1),
+  inputs: z.array(RunInputSchema).default([]),
+  /** The Model Profiles, by name, that grade every Case with a Judge Grader. */
+  judges: z.array(z.string().min(1)).min(1).max(1, "name one judge").optional(),
+});
 
 function isRegExp(source: string): boolean {
   try {
@@ -53,6 +60,12 @@ const GraderSchema = z.discriminatedUnion("type", [
       (g) => (g.equals === undefined) !== (g.pattern === undefined),
       "give `equals` or `pattern`, one of the two",
     ),
+  z.strictObject({
+    type: z.literal("judge"),
+    /** What the Benchmark's judge grades a Trial's result against. */
+    rubric: z.string().min(1),
+    scale: z.enum(["pass-fail", "score"]).default("pass-fail"),
+  }),
 ]);
 
 export const CaseSchema = z.strictObject({
@@ -68,6 +81,7 @@ export const CaseSchema = z.strictObject({
 export type Grader = z.infer<typeof GraderSchema>;
 export type CommandGrader = Extract<Grader, { type: "command" }>;
 export type OutputFieldGrader = Extract<Grader, { type: "output-field" }>;
+export type JudgeGrader = Extract<Grader, { type: "judge" }>;
 
 export interface BenchmarkCase {
   /** The Case file's name without extension. */
@@ -89,6 +103,8 @@ export interface Benchmark {
   /** The Workspace commit it was read at. */
   commit: string;
   cases: BenchmarkCase[];
+  /** The judges of its Judge Grader Cases, as their Model Profiles were at `commit`; empty when no Case has one. */
+  judges: ResolvedModel[];
 }
 
 /** A Benchmark as the working copy has it, for picking one. */
@@ -140,6 +156,50 @@ export function parseAs<T extends z.ZodType>(schema: T, source: string, file: st
   return result.data;
 }
 
+/** Why the judges a Benchmark names can't grade, by the Model Profiles given; empty when they can. */
+export function judgeProblems(judges: readonly string[] | undefined, profiles: readonly ModelProfile[]): string[] {
+  if (!judges) return ["its Benchmark names no judge"];
+  return judges.flatMap((name) =>
+    findModelProfile(profiles, name) ? [] : [`there is no Model Profile "${name}" for its judge`],
+  );
+}
+
+/**
+ * The judges as committed at `commit`. Refused while a judge's Model Profile differs in the working copy: the Designer
+ * would be judged by another model than the one they see.
+ */
+async function readJudges(
+  workspaceDir: string,
+  git: WorkspaceGit,
+  commit: string,
+  names: readonly string[] | undefined,
+): Promise<ResolvedModel[]> {
+  const committed = parseModelProfiles((await git.fileAt(commit, MODEL_PROFILES_FILE)) ?? "").profiles;
+  const current = parseModelProfiles(
+    await readFile(join(workspaceDir, MODEL_PROFILES_FILE), "utf8").catch(() => ""),
+  ).profiles;
+  const same = (name: string) => {
+    const [a, b] = [findModelProfile(committed, name), findModelProfile(current, name)];
+    return a?.provider === b?.provider && a?.model === b?.model;
+  };
+  const changed = (names ?? []).filter((name) => !same(name));
+  if (changed.length > 0) {
+    const problems = changed.map((name) => `the judge's Model Profile "${name}" has uncommitted changes`);
+    throw new EngineError(
+      "uncommitted-benchmark",
+      `Commit ${MODEL_PROFILES_FILE}, then start again: ${problems.join("; ")}`,
+      problems,
+    );
+  }
+  const problems = judgeProblems(names, committed);
+  if (problems.length > 0)
+    throw new EngineError("invalid-benchmark", `The Judge Grader can't be used: ${problems.join("; ")}`, problems);
+  return names!.map((name) => {
+    const { name: profile, provider, model } = findModelProfile(committed, name)!;
+    return { profile, provider, model };
+  });
+}
+
 /** Why a Benchmark Run would refuse a Case, given the commit its `commit` resolves to. */
 export function caseProblems(
   declared: RunInputDecl[],
@@ -154,7 +214,7 @@ export function caseProblems(
 }
 
 /** A Benchmark as committed at HEAD. Refused while any of its files is not committed, so a verdict can be repeated. */
-export async function readBenchmark(git: WorkspaceGit, id: string): Promise<Benchmark> {
+export async function readBenchmark(workspaceDir: string, git: WorkspaceGit, id: string): Promise<Benchmark> {
   const unknown = () => new EngineError("unknown-benchmark", `No Benchmark "${id}" in this Workspace`);
   if (!ID_PATTERN.test(id)) throw unknown();
   const root = `${BENCHMARKS_DIR}/${id}`;
@@ -173,7 +233,11 @@ export async function readBenchmark(git: WorkspaceGit, id: string): Promise<Benc
     if (!file) throw new EngineError("invalid-benchmark", `${root}/${path} is missing`);
     return git.blob(file.id);
   };
-  const { name, inputs } = parseAs(BenchmarkSchema, await text("benchmark.yaml"), `${root}/benchmark.yaml`);
+  const {
+    name,
+    inputs,
+    judges: named,
+  } = parseAs(BenchmarkSchema, await text("benchmark.yaml"), `${root}/benchmark.yaml`);
 
   const cases: BenchmarkCase[] = [];
   for (const path of [...files.keys()].sort()) {
@@ -207,5 +271,7 @@ export async function readBenchmark(git: WorkspaceGit, id: string): Promise<Benc
     });
   }
   if (cases.length === 0) throw new EngineError("invalid-benchmark", `Benchmark "${id}" has no Benchmark Cases`);
-  return { id, name, inputs, commit, cases };
+  const judged = cases.some((c) => c.grader.type === "judge");
+  const judges = judged ? await readJudges(workspaceDir, git, commit, named) : [];
+  return { id, name, inputs, commit, cases, judges };
 }

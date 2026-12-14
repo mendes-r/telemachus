@@ -114,7 +114,10 @@ function gitWithInput(
  * git on the Trial repository itself: never on an enclosing one, even when a Trial has removed its `.git`, or when
  * Telemachus's environment names a repository of its own.
  */
-async function inTrial(dir: string, args: string[], input?: string | Buffer): Promise<string> {
+const inTrial = async (dir: string, args: string[], input?: string | Buffer) =>
+  (await inTrialBytes(dir, args, input)).toString("utf8");
+
+function inTrialBytes(dir: string, args: string[], input?: string | Buffer): Promise<Buffer> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
   const config = [
     "user.name=Telemachus",
@@ -123,7 +126,7 @@ async function inTrial(dir: string, args: string[], input?: string | Buffer): Pr
     "commit.gpgSign=false",
   ];
   const all = [`--git-dir=${join(dir, ".git")}`, `--work-tree=${dir}`, ...config.flatMap((c) => ["-c", c]), ...args];
-  return (await gitWithInput(dir, all, input, env)).toString("utf8");
+  return gitWithInput(dir, all, input, env);
 }
 
 export async function createTrialRepository(
@@ -176,6 +179,50 @@ export async function trialDiff(workspaceDir: string, { path, baseCommit }: Tria
   const dir = join(workspaceDir, path);
   await inTrial(dir, ["add", "-A"]);
   return inTrial(dir, ["diff", "--cached", "--no-ext-diff", baseCommit]);
+}
+
+/** A file the Trial added, changed or deleted. */
+export interface TrialChange {
+  path: string;
+  status: "added" | "changed" | "deleted";
+  /** Its size in bytes and, unless it is too large to read, what it holds now: a symbolic link's is its target. */
+  size: number;
+  content?: Buffer;
+  link?: true;
+}
+
+const LARGEST_READ = 1_000_000;
+const SYMLINK = "120000";
+
+/** The files a Trial changed, read from git's copy of them, so that no link the Trial made is followed. */
+export async function trialChanges(
+  workspaceDir: string,
+  { path, baseCommit }: TrialRepository,
+): Promise<TrialChange[]> {
+  const dir = join(workspaceDir, path);
+  await inTrial(dir, ["add", "-A"]);
+  const raw = (
+    await inTrial(dir, ["diff", "--cached", "--raw", "-z", "--no-renames", "--abbrev=64", baseCommit])
+  ).split("\0");
+  const changes: TrialChange[] = [];
+  // Pairs of ":<old mode> <new mode> <old id> <new id> <status>" and a path.
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const [, mode, , id, letter] = raw[i]!.split(" ");
+    const file = raw[i + 1]!;
+    if (letter === "D" || mode === SUBMODULE) {
+      changes.push({ path: file, status: letter === "D" ? "deleted" : "changed", size: 0 });
+      continue;
+    }
+    const size = Number(await inTrial(dir, ["cat-file", "-s", id!]));
+    changes.push({
+      path: file,
+      status: letter === "A" ? "added" : "changed",
+      size,
+      ...(size > LARGEST_READ ? {} : { content: await inTrialBytes(dir, ["cat-file", "blob", id!]) }),
+      ...(mode === SYMLINK ? { link: true as const } : {}),
+    });
+  }
+  return changes;
 }
 
 /** Removes a Trial repository and the folder it has to itself. */
