@@ -14,7 +14,7 @@ import { parse } from "yaml";
 import { z } from "zod";
 import { parseHost } from "./confinement-proxy.js";
 import { DEFAULT_THRESHOLDS, type CalibrationThresholds } from "./calibration.js";
-import { DEFAULT_GRADER_TIMEOUT_SECONDS } from "./grader-kinds.js";
+import { DEFAULT_GRADER_TIMEOUT_SECONDS, DEFAULT_TIME_LIMIT_MINUTES } from "./grader-kinds.js";
 import { findModelProfile, type ModelProfile, type ResolvedModel } from "./model-profile.js";
 import { MODEL_PROFILES_FILE, parseModelProfiles } from "./model-profiles-file.js";
 import { EngineError, validateInputs, type RunInputValue } from "./runs.js";
@@ -67,7 +67,7 @@ export const BenchmarkSchema = z.strictObject({
     .array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "must be the name of an environment variable"))
     .default([]),
   /** How long a Trial's Run may take before it is cancelled and graded as the Workflow's failure. */
-  timeLimitMinutes: z.number().positive().default(60),
+  timeLimitMinutes: z.number().positive().default(DEFAULT_TIME_LIMIT_MINUTES),
   /** The Model Profiles, by name, that grade every Case with a Judge Grader. */
   judges: z.array(z.string().min(1)).min(1).max(1, "name one judge").optional(),
   /** How far its judges must agree with its Calibration Labels, when stricter than the defaults. */

@@ -23,7 +23,7 @@ allowedEnv: [NPM_TOKEN] # none by default
 timeLimitMinutes: 60 # the default
 ```
 
-The last three say what [Trial Confinement](#trial-confinement) lets a Trial reach, and for how long it may run.
+The last three say what [Trial Confinement](#trial-confinement) lets a Trial reach, and for how long it may run. Edit them by hand, or in Benchmark mode under **Trial Confinement** in the Benchmark, then commit.
 
 A Benchmark Case has what it starts from, its Run Inputs and its Grader. It starts from a commit of the Workspace, or from its own [Starting Files](#starting-files-and-portable-benchmarks):
 
@@ -121,7 +121,7 @@ The Margin is the smallest gain worth having, as how many more pairs of Trials o
 
 **Compatibility.** Nothing is run unless both sides can be given the same problem and graded on it. Each Workflow, as its Workflow Version has it, must be runnable, declare every Run Input of the Benchmark with the same type, and require no Run Input that a Case does not give. For an `output-field` Grader, every Step the Workflow can end on (one with no Transition leaving it) must declare the field, with a type and options that can give the expected value. Every mismatch is listed.
 
-**Grader check.** Before any Trial, each Grader is run on the untouched start of the Case (its commit or Starting Files) and must fail (a grade below 1), and on the reference, if there is one, and must pass (a grade of 1). A setup that fails, a timeout, or a command the shell can't run (exit code 126 or 127, with no printed score) is not a fail: the Grader never judged the start. A Case that fails this blocks the start. A Case without a reference only warns. The check spends no tokens, but it does run your Grader commands. It can also be run on its own (_Check Graders_), which also lists, for the sides picked, everything under _Committed_ and _Compatibility_ above that would refuse the start.
+**Grader check.** Before any Trial, each Grader is run on the untouched start of the Case (its commit or Starting Files) and must fail (a grade below 1), and on the reference, if there is one, and must pass (a grade of 1). A setup that fails, a timeout, or a command the shell can't run (exit code 126 or 127, with no printed score) is not a fail: the Grader never judged the start. A Case that fails this blocks the start. A Case without a reference only warns. The check spends no tokens, but it does run your Grader commands, [confined](#trial-confinement) as they are in a Trial (unconfined only with **Run unconfined**; where Trials can't be confined and that is not ticked, _Check Graders_ runs none and says so). It can also be run on its own (_Check Graders_), which also lists, for the sides picked, everything under _Committed_ and _Compatibility_ above that would refuse the start.
 
 An `output-field` Grader is not tried: neither the untouched start nor a reference has an Output to read, so it fails on the one by its nature and could never pass on the other. A Judge Grader is not tried either: there is no Trial on an untouched start to judge. A reference on such a Case is not used, and the Case is not reported as lacking one.
 
@@ -245,21 +245,22 @@ The Trial's own commits are not kept: after its diff is taken, the `.git` of a T
 
 ## Trial Confinement
 
-Every shell command of a Trial runs in the operating system's sandbox ([ADR 0017](adr/0017-trial-confinement-by-the-operating-system.md)): `sandbox-exec` on macOS, `bubblewrap` on Linux. It holds the command, and everything it starts, to:
+Every process a Trial starts runs in the operating system's sandbox ([ADR 0017](adr/0017-trial-confinement-by-the-operating-system.md)): `sandbox-exec` on macOS, `bubblewrap` on Linux. That is each shell command, each stdio MCP server and each command of its Grader, in the Grader check too. The sandbox holds the process, and everything it starts, to:
 
-- **Files.** Its Trial repository and a `HOME` and temporary folder of the Trial's own, to read and write; the system's executables and libraries, and the Node that runs Telemachus, to read. Not the rest of the Workspace, other Trials, Run records or your home folder. So a toolchain installed under your home folder (rustup, pyenv) is not there.
-- **Network.** The hosts in `allowedHosts`, each a name or address, optionally `:port`. No sandbox can filter by host name, so Telemachus runs a filtering proxy and the sandbox reaches nothing else: **only programs that use `HTTP_PROXY`/`HTTPS_PROXY` reach a listed host** (curl, npm, pip and most others do; `ssh` and raw sockets don't). There is no DNS inside. With no host listed there is no network at all.
-- **Environment.** `PATH`, `HOME`, `LANG`, `TMPDIR` and the variables in `allowedEnv`, taken from the environment Telemachus was started in (not the Workspace's `.env`). The proxy variables are added when a host is listed.
+- **Files.** The Trial repository and a `HOME` and temporary folder of its own, to read and write; the system's executables and libraries, and the Node that runs Telemachus, to read. Not the rest of the Workspace, other Trials, Run records or your home folder. So a toolchain or MCP server installed under your home folder (rustup, pyenv, pipx) is not there. A Grader also has the Case's hidden files, copied into the repository, and a new empty `HOME`: nothing the Trial put in its own reaches it.
+- **Network.** The hosts in `allowedHosts`, each a name or address, optionally `:port`. No sandbox can filter by host name, so Telemachus runs a filtering proxy and the sandbox reaches nothing else: **only programs that use `HTTP_PROXY`/`HTTPS_PROXY` reach a listed host** (curl, npm, pip and most others do; `ssh` and raw sockets don't; Node's own `fetch` only from Node 24). There is no DNS inside. With no host listed there is no network at all.
+- **Environment.** `PATH`, `HOME`, `LANG`, `TMPDIR` and the variables in `allowedEnv`, taken from the environment Telemachus was started in (not the Workspace's `.env`). The proxy variables are added when a host is listed. An MCP server also gets the `env` of its configuration.
+
+**MCP servers.** A `${NAME}` in the configuration of a Trial's server is filled in only for a variable in `allowedEnv` (here the `.env` counts too), or `PATH`, `HOME` or `LANG`. A remote (`http` or `sse`) server, which Telemachus asks itself, must be on a listed host, and no redirect is followed. A server that can't start under these rules leaves its Trials ungraded, as an infrastructure failure. One fetched with `npx` needs `registry.npmjs.org` listed, and is fetched again for every Trial.
 
 The model's own process is never confined, so a Subscription Provider's login works, and the file tools were already held to the Trial repository.
 
-**Before a start**, Telemachus runs the sandbox to see that it works. If it can't (Windows; Linux without `bubblewrap`), the start is refused. **Run unconfined** starts anyway: commands then see your whole machine and environment (less the variables that lead back to the Workspace), and the Benchmark Run is marked unconfined in its record, history and report. The time limit still applies.
+**Before a start**, Telemachus runs the sandbox to see that it works. If it can't (Windows; Linux without `bubblewrap`), the start is refused. **Run unconfined** starts anyway: commands, MCP servers and Graders then see your whole machine and environment (commands and Graders less the variables that lead back to the Workspace), and the Benchmark Run is marked unconfined in its record, history and report. The time limit still applies.
 
 **What it does not do yet, or at all:**
 
-- **Stdio MCP servers and Graders are not confined.** A Grader runs what the Trial wrote (its tests, its build scripts) with your access. Read a Benchmark's Graders, and think about its Workflows, before running ones you did not write.
+- On macOS a process that detaches itself (a daemon a command or an MCP server leaves behind) can outlive its Trial. It stays inside the sandbox, which lets it go on changing the Trial repository while that is graded, and read the hidden files copied there.
 - On macOS a command can't listen on, or connect to, a port of this machine, so a test that starts a local server fails. On Linux the sandbox has a loopback of its own.
-- On macOS a process that detaches itself can outlive its command and its Trial. It stays inside the sandbox.
 - A tool that searches parent folders for its configuration may report "operation not permitted" on macOS.
 - A tunnel to a listed host is not looked into: whatever that host forwards or serves can be reached through it.
 - CPU, memory and disk are not limited.

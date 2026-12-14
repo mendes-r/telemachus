@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { chmod, cp, lstat, mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { BENCHMARK_RUNS_DIR, BENCHMARKS_DIR, type CaseStart } from "./benchmarks.js";
+import type { Confinement } from "./confinement.js";
 import { MODEL_PROFILES_FILE } from "./model-profiles-file.js";
 import { KNOWN_SKILL_LOCATIONS } from "./skill-editing.js";
 import { declaredBy, skillFilesByName, skillFolder } from "./workflow-versions.js";
@@ -32,6 +33,19 @@ const LEADS_OUT = /^(GIT_|npm_package_|npm_config_local_prefix$|INIT_CWD$|OLDPWD
 /** The environment of a command run in a Trial repository: Telemachus's own, without what leads back to the Workspace. */
 export function sealedEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(env).filter(([name]) => !LEADS_OUT.test(name)));
+}
+
+/**
+ * How a process of a Trial or its Grader is launched: in its Trial Confinement, or, in an unconfined Benchmark Run, with
+ * the environment merely sealed off the Workspace.
+ */
+export function trialLaunch(confinement: Confinement | undefined): Confinement["wrap"] {
+  if (confinement) return confinement.wrap;
+  return (command, args, { env = {} }) => ({
+    command,
+    args,
+    env: { ...(sealedEnv(process.env) as Record<string, string>), ...env },
+  });
 }
 
 const under = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
@@ -264,5 +278,8 @@ export async function trialChanges(
 
 /** Removes a Trial repository and the folder it has to itself. */
 export async function removeTrialRepository(workspaceDir: string, path: string): Promise<void> {
-  await rm(join(workspaceDir, dirname(path)), { recursive: true, force: true });
+  const folder = join(workspaceDir, dirname(path));
+  // A Trial or a Grader can leave folders read-only, in its HOME too: Go's module cache is so.
+  await makeWritable(folder).catch(() => {});
+  await rm(folder, { recursive: true, force: true });
 }

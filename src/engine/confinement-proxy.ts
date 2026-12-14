@@ -40,11 +40,31 @@ export interface FilteringProxy {
   close(): Promise<void>;
 }
 
+/** Whether a host and port are among those a Benchmark lists. */
+export function permitted(hosts: string[]): (host: string, port: number) => boolean {
+  const allowed = hosts.map(parseHost).filter((h) => h !== undefined);
+  return (host, port) => {
+    const name = host.replace(/\.$/, "");
+    return allowed.some((a) => a.host === name && (a.port === undefined || a.port === port));
+  };
+}
+
+/**
+ * `fetch` held to the listed hosts, for what Telemachus itself asks for on a Trial's behalf, outside the sandbox: a
+ * remote MCP server. No redirect is followed, as it would not be checked.
+ */
+export function listedOnlyFetch(hosts: string[]): (url: string | URL, init?: RequestInit) => Promise<Response> {
+  const permits = permitted(hosts);
+  return async (url, init) => {
+    const { protocol, hostname, port } = new URL(url);
+    if (!permits(hostname, Number(port || (protocol === "https:" ? 443 : 80)))) throw new Error(REFUSED);
+    return fetch(url, { ...init, redirect: "error" });
+  };
+}
+
 /** Listens at `at` (a port of this machine, or a unix socket) and passes on only what is asked of a listed host. */
 export async function startProxy(hosts: string[], at: ListenOptions): Promise<FilteringProxy> {
-  const allowed = hosts.map(parseHost).filter((h) => h !== undefined);
-  const permits = (host: string, port: number) =>
-    allowed.some((a) => a.host === host && (a.port === undefined || a.port === port));
+  const permits = permitted(hosts);
   const open = new Set<Duplex>();
   const track = (socket: Duplex) => {
     open.add(socket);
@@ -60,8 +80,7 @@ export async function startProxy(hosts: string[], at: ListenOptions): Promise<Fi
     } catch {
       // Not a request to a proxy.
     }
-    const host = url?.hostname.replace(/\.$/, "");
-    if (!url || url.protocol !== "http:" || !permits(host!, Number(url.port || 80))) {
+    if (!url || url.protocol !== "http:" || !permits(url.hostname, Number(url.port || 80))) {
       answer.writeHead(403, { "content-type": "text/plain" }).end(REFUSED);
       return;
     }

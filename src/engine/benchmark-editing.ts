@@ -64,8 +64,17 @@ export interface BenchmarkDraft {
   inputs: RunInputDecl[];
   /** The Model Profiles that grade its Judge Grader Cases, as `benchmark.yaml` names them. */
   judges: string[];
+  /** What Trial Confinement holds its Trials to, each as its default where `benchmark.yaml` says nothing. */
+  allowedHosts: string[];
+  allowedEnv: string[];
+  timeLimitMinutes: number;
   cases: BenchmarkCaseDraft[];
 }
+
+const SettingsSchema = BenchmarkSchema.pick({ allowedHosts: true, allowedEnv: true, timeLimitMinutes: true });
+
+/** A Benchmark's Trial Confinement settings as they are given to be written: one left out is its default. */
+export type BenchmarkSettingsDoc = z.input<typeof SettingsSchema>;
 
 export interface NewBenchmark {
   name: string;
@@ -144,7 +153,33 @@ export async function readBenchmarkDraft(workspaceDir: string, git: WorkspaceGit
   const cases = await Promise.all(
     [...(await caseFiles(found.folder))].map(([caseId, path]) => readCase(git, workspaceDir, found, caseId, path)),
   );
-  return { id, name: found.name, inputs: found.inputs, judges: found.judges ?? [], cases };
+  const { name, inputs, judges = [], allowedHosts, allowedEnv, timeLimitMinutes } = found;
+  return { id, name, inputs, judges, allowedHosts, allowedEnv, timeLimitMinutes, cases };
+}
+
+/** Writes a Benchmark's Trial Confinement settings in its `benchmark.yaml`, leaving the rest of the file as it is. */
+export async function setBenchmarkSettings(
+  workspaceDir: string,
+  git: WorkspaceGit,
+  id: string,
+  settings: BenchmarkSettingsDoc,
+): Promise<BenchmarkDraft> {
+  const { folder } = await header(workspaceDir, id);
+  const parsed = SettingsSchema.safeParse(settings);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
+    throw new EngineError("invalid-benchmark", `The settings can't be saved: ${problems.join("; ")}`, problems);
+  }
+  const path = join(folder, "benchmark.yaml");
+  const doc = parseDocument(await readFile(path, "utf8"));
+  const defaults = SettingsSchema.parse({});
+  for (const [key, value] of Object.entries(parsed.data)) {
+    // What is only the default is left out of the file.
+    if (JSON.stringify(value) === JSON.stringify(defaults[key as keyof typeof defaults])) doc.delete(key);
+    else doc.set(key, doc.createNode(value));
+  }
+  await writeFile(path, doc.toString());
+  return readBenchmarkDraft(workspaceDir, git, id);
 }
 
 /** Names the judges of a Benchmark in its `benchmark.yaml`, leaving the rest of the file as it is. */

@@ -12,7 +12,7 @@ import {
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { parse } from "yaml";
-import { benchmarkWorkspace, commit, git, WRITER } from "../support/benchmark-fixture.js";
+import { BENCHMARK, benchmarkWorkspace, commit, git, WRITER } from "../support/benchmark-fixture.js";
 
 let open: Awaited<ReturnType<typeof benchmarkWorkspace>> | undefined;
 const workspace = async (...args: Parameters<typeof benchmarkWorkspace>) => (open = await benchmarkWorkspace(...args));
@@ -377,4 +377,41 @@ it("lists the newest commits of the Workspace", async () => {
   const commits = await engine.recentCommits();
   expect(commits.map((c) => c.commit)).toEqual([git(ws.dir, "rev-parse", "HEAD"), base]);
   expect(commits[0]!.message).toBe("benchmark");
+});
+
+it("sets a Benchmark's Trial Confinement settings in its file, keeping the rest, and leaves defaults out", async () => {
+  const { ws, engine } = await workspace({ benchmark: `# Ours.\n${BENCHMARK}` });
+  const settings = { allowedHosts: ["registry.npmjs.org", "localhost:3000"], allowedEnv: ["CI"], timeLimitMinutes: 5 };
+
+  expect(await engine.setBenchmarkSettings("answers", settings)).toMatchObject(settings);
+  expect(read(ws.dir, "answers/benchmark.yaml")).toContain("# Ours.");
+  expect(parse(read(ws.dir, "answers/benchmark.yaml"))).toEqual({
+    name: "Answers",
+    inputs: [{ name: "text", type: "string" }],
+    ...settings,
+  });
+
+  const none = { allowedHosts: [], allowedEnv: [], timeLimitMinutes: 60 };
+  expect(await engine.setBenchmarkSettings("answers", none)).toMatchObject(none);
+  expect(parse(read(ws.dir, "answers/benchmark.yaml"))).toEqual({
+    name: "Answers",
+    inputs: [{ name: "text", type: "string" }],
+  });
+});
+
+it("refuses Trial Confinement settings that can't be, naming each, and writes nothing", async () => {
+  const { ws, engine } = await workspace();
+  const before = read(ws.dir, "answers/benchmark.yaml");
+
+  await expect(
+    engine.setBenchmarkSettings("answers", {
+      allowedHosts: ["https://registry.npmjs.org"],
+      allowedEnv: ["A=b"],
+      timeLimitMinutes: 0,
+    }),
+  ).rejects.toMatchObject({
+    code: "invalid-benchmark",
+    message: expect.stringMatching(/allowedHosts.*allowedEnv.*timeLimitMinutes/),
+  });
+  expect(read(ws.dir, "answers/benchmark.yaml")).toBe(before);
 });

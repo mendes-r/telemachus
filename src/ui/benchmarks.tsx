@@ -4,6 +4,7 @@ import type { BenchmarkCaseDraft, BenchmarkDraft, BenchmarkSummary, Commit } fro
 import type { RunInputDecl } from "../engine/workflow-schema.js";
 import { api } from "./api.js";
 import { CaseEditor } from "./benchmark-case-editor.js";
+import { BenchmarkSettingsForm } from "./benchmark-settings.js";
 import { listed, when } from "./format.js";
 import { failureOf } from "./model-profile-refusal.js";
 import { benchmarksChanged, useFetched } from "./use-fetched.js";
@@ -176,6 +177,7 @@ function OpenBenchmark({ id, uncommitted }: { id: string; uncommitted: string[] 
       {uncommitted.length > 0 && (
         <p role="status">Commit this Benchmark's files yourself before a Benchmark Run: {listed(uncommitted)}</p>
       )}
+      <BenchmarkSettingsForm benchmark={draft} />
       <ul>
         {draft.cases.map((found) => (
           <CaseItem key={found.id} benchmark={draft} found={found} commits={commits} onChanged={benchmarksChanged} />

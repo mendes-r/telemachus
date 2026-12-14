@@ -23,7 +23,7 @@ import type { WorkflowEntry } from "./workflows.js";
 import { resolveModel, sameName, type ModelProfile, type ResolvedModel } from "./model-profile.js";
 import type { WorkspaceProfiles } from "./model-profiles-file.js";
 import type { Confinement } from "./confinement.js";
-import { sealedEnv } from "./trial-repository.js";
+import { trialLaunch } from "./trial-repository.js";
 import { versionOf } from "./draft-detection.js";
 import { unusableProfileText } from "./validation.js";
 
@@ -316,12 +316,6 @@ export class EngineError extends Error {
   }
 }
 
-/** How a Trial's processes are launched: confined, or else with the environment merely sealed off the Workspace. */
-function trialLaunch(confinement: Confinement | undefined): Confinement["wrap"] {
-  if (confinement) return confinement.wrap;
-  return (command, args) => ({ command, args, env: sealedEnv(process.env) as Record<string, string> });
-}
-
 /** Whether another process, still alive, is the one named. Signal 0 only asks; EPERM means it exists. */
 export function drivenElsewhere(pid: number | undefined): boolean {
   if (pid === undefined || pid === process.pid) return false;
@@ -514,7 +508,12 @@ export class Runs {
    */
   async startTrial(trial: TrialStart): Promise<RunHandle> {
     const source = this.deps.source(trial.repository);
-    const { entry, workflow, shellPath, profiles, host } = await this.prepare(source, trial.workflowId, trial.inputs);
+    const { entry, workflow, shellPath, profiles, host } = await this.prepare(
+      source,
+      trial.workflowId,
+      trial.inputs,
+      trial.confinement,
+    );
     return this.drive(
       {
         ...this.newRecord(trial.id, trial.workflowId, workflow, profiles, entry.file, trial.inputs),
@@ -531,7 +530,13 @@ export class Runs {
   }
 
   /** Checks a Workflow and its Run Inputs against where the Run reads from, and starts its MCP servers. */
-  private async prepare(source: RunSource, workflowId: string, inputs: Record<string, unknown>) {
+  private async prepare(
+    source: RunSource,
+    workflowId: string,
+    inputs: Record<string, unknown>,
+    /** A confined Trial's: its MCP servers start in it. */
+    confinement?: Confinement,
+  ) {
     const entry = await source.workflow(workflowId);
     if (!entry) throw new EngineError("unknown-workflow", `No Workflow "${workflowId}" in this Workspace`);
     if (!entry.valid || !entry.workflow) throw notRunnable(workflowId, entry);
@@ -542,7 +547,7 @@ export class Runs {
 
     const shellPath = this.preflight(workflow);
     const profiles = await source.modelProfiles();
-    const host = await this.startHost(workflow, source);
+    const host = await this.startHost(workflow, source, confinement);
     return { entry, workflow, shellPath, profiles, host };
   }
 
@@ -579,9 +584,9 @@ export class Runs {
     return shellPath;
   }
 
-  private async startHost(workflow: Workflow, { mcp }: RunSource): Promise<McpHost> {
+  private async startHost(workflow: Workflow, { mcp }: RunSource, confinement?: Confinement): Promise<McpHost> {
     try {
-      return await startMcpHost(mcp.dir, this.deps.env, workflow.steps, mcp.cwd);
+      return await startMcpHost(mcp.dir, this.deps.env, workflow.steps, mcp.cwd, confinement);
     } catch (e) {
       if (e instanceof McpUsageError) throw new EngineError(e.code, e.message, e.problems);
       throw e;

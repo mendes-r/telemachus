@@ -33,7 +33,13 @@ export const writesAnswer = (): ScriptItem[] => [
 export const UNCONFINING: Sandbox = {
   unavailable: async () => undefined,
   confine: async () => ({
-    wrap: (command, args) => ({ command, args, env: sealedEnv(process.env) as Record<string, string> }),
+    wrap: (command, args, { env }) => ({
+      command,
+      args,
+      env: { ...(sealedEnv(process.env) as Record<string, string>), ...env },
+    }),
+    allowed: (env) => env,
+    fetch,
     close: async () => {},
   }),
 };

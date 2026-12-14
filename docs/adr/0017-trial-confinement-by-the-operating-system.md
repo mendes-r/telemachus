@@ -14,6 +14,7 @@ Neither sandbox can filter the network by host name (`sandbox-exec` takes only `
 
 - Where no sandbox is available (Windows, or Linux without `bubblewrap`), a **Benchmark Run** is refused unless the **Designer** chooses to run unconfined, and an unconfined **Benchmark Run** is marked so in its record, history and report.
 - Only programs that use a proxy reach a listed host, and nothing resolves names inside the sandbox.
+- What a **Trial**'s configuration names is untrusted, the launch included: its command is never taken for an option of the sandbox's program, and the variables that steer `bubblewrap`'s own loader reach only the confined process. What Telemachus does on a **Trial**'s behalf outside the sandbox (filling `${NAME}` into an MCP configuration, asking a remote MCP server) is held to the same variables and hosts.
 - The macOS profile denies `process-info` and names each `sysctl` it allows. `deny default` leaves the first open, and an unfiltered `sysctl-read` brings it back: either lets a process read the environment of Telemachus, API keys included.
 - A **Trial** has no network by default. A **Benchmark** whose **Trials** need a package registry must list it, and a **Trial** whose install step needs an unlisted host fails as the **Workflow**'s failure would.
 - macOS's built-in sandbox is deprecated as a public interface though still present and used by other tools. If Apple removes it, macOS falls back to the refusal above until a replacement is chosen.

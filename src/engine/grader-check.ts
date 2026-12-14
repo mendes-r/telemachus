@@ -11,7 +11,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { Benchmark, BenchmarkCase, CaseStart } from "./benchmarks.js";
-import { grade, readHiddenFiles, type GraderResult } from "./grader.js";
+import { grade, readHiddenFiles, type Graded, type GraderResult } from "./grader.js";
 import { TRIABLE_ON_A_COMMIT } from "./grader-kinds.js";
 import { applyPatch, createTrialRepository, removeTrialRepository } from "./trial-repository.js";
 import type { WorkspaceGit } from "./workspace-git.js";
@@ -24,6 +24,8 @@ export interface CaseCheck {
   problems: string[];
   /** Its Grader reads what a Trial leaves behind, so there was nothing to try it on: a reference, if it has one, is not used. */
   unchecked?: true;
+  /** Its Grader's command was not run: it could only have run unconfined, which was not asked for. */
+  untried?: true;
 }
 
 export interface GraderCheck {
@@ -41,6 +43,11 @@ export async function checkGraders(
   git: WorkspaceGit,
   shell: string,
   benchmark: Benchmark,
+  /**
+   * Whether Grader commands are run at all, and what confines them, as a Trial's Grader is confined; nothing confines
+   * them in an unconfined Benchmark Run.
+   */
+  { run: runCommands, confine }: { run: boolean; confine?: Graded["confine"] },
 ): Promise<GraderCheck> {
   /** Grades a repository holding a start, with a patch applied to it if one is given. */
   const graded = async (of: BenchmarkCase, start: CaseStart, patch?: string): Promise<GraderResult> => {
@@ -52,6 +59,7 @@ export async function checkGraders(
         hidden: await readHiddenFiles(git, of),
         shell,
         events: [],
+        ...(confine ? { confine } : {}),
       });
     } finally {
       await removeTrialRepository(workspaceDir, repository.path);
@@ -93,7 +101,11 @@ export async function checkGraders(
     cases.push({
       case: c.id,
       referenced: !!c.reference,
-      ...(TRIABLE_ON_A_COMMIT[c.grader.type] ? { problems: await check(c) } : { problems: [], unchecked: true }),
+      ...(!TRIABLE_ON_A_COMMIT[c.grader.type]
+        ? { problems: [], unchecked: true }
+        : runCommands
+          ? { problems: await check(c) }
+          : { problems: [], untried: true }),
     });
   return { benchmark: benchmark.id, benchmarkCommit: benchmark.commit, cases };
 }

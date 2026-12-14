@@ -20,3 +20,6 @@ export function withoutDefaults<G extends { type: Grader["type"]; timeoutSeconds
   const { timeoutSeconds, ...rest } = grader;
   return timeoutSeconds === DEFAULT_GRADER_TIMEOUT_SECONDS ? rest : grader;
 }
+
+/** How long a Trial's Run may take, in minutes, when its Benchmark names no time limit. */
+export const DEFAULT_TIME_LIMIT_MINUTES = 60;

@@ -3,6 +3,7 @@ import { stream, streamSSE } from "hono/streaming";
 import {
   EngineError,
   type BenchmarkCaseDoc,
+  BenchmarkSettingsDoc,
   type BenchmarkRunRecord,
   type Engine,
   type EngineErrorCode,
@@ -347,6 +348,11 @@ export function createApp(engine: Engine): Hono {
     // The engine refuses anything but a list of Model Profile names.
     return guarded(c, async () => c.json(await engine.setBenchmarkJudges(c.req.param("id")!, judges as string[])));
   });
+  app.put("/api/benchmarks/:id/settings", async (c) => {
+    // The engine refuses a value of the wrong kind or out of range.
+    const settings = (await given(c)) as BenchmarkSettingsDoc;
+    return guarded(c, async () => c.json(await engine.setBenchmarkSettings(c.req.param("id")!, settings)));
+  });
   app.put("/api/benchmarks/:id/cases/:case", async (c) => {
     const doc = (await given(c)) as BenchmarkCaseDoc;
     return guarded(c, async () =>
@@ -367,13 +373,17 @@ export function createApp(engine: Engine): Hono {
   };
   // Runs the Grader check, and for the sides given that they match the Benchmark. It spends nothing.
   app.post("/api/benchmarks/:id/check", async (c) => {
-    const { baseline, candidate } = await given(c);
+    const { baseline, candidate, unconfined } = await given(c);
     return guarded(c, async () =>
       c.json(
-        await engine.checkGraders(c.req.param("id")!, {
-          ...(baseline === undefined ? {} : { baseline: side(baseline) }),
-          ...(candidate === undefined ? {} : { candidate: side(candidate) }),
-        }),
+        await engine.checkGraders(
+          c.req.param("id")!,
+          {
+            ...(baseline === undefined ? {} : { baseline: side(baseline) }),
+            ...(candidate === undefined ? {} : { candidate: side(candidate) }),
+          },
+          { unconfined: unconfined === true },
+        ),
       ),
     );
   });

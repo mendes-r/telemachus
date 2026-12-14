@@ -3,7 +3,7 @@
  * forwarder inside it. What the sandbox itself holds back is in benchmark-confinement.test.ts.
  */
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -109,6 +109,41 @@ it("says that there is no sandbox on a platform it has none for", async () => {
 
 it.skipIf(process.platform === "linux")("names bubblewrap where Linux lacks it", async () => {
   expect(await systemSandbox("linux").unavailable()).toContain("apt install bubblewrap");
+});
+
+// What an MCP server's configuration adds to its environment is the Trial's, so it must not steer the sandbox itself.
+describe.skipIf(process.platform === "win32")("launching what a Trial's configuration names", () => {
+  async function wrapped(platform: "darwin" | "linux", command: string, env: Record<string, string>) {
+    const workspaceDir = mkdtempSync("/tmp/telemachus-test-");
+    closing.push(() => rmSync(workspaceDir, { recursive: true, force: true }));
+    const repository = join(workspaceDir, "trial", "repository");
+    mkdirSync(repository, { recursive: true });
+    const sandbox = systemSandbox(platform);
+    const confinement = await sandbox.confine({ workspaceDir, repository, hosts: [], variables: [] });
+    closing.push(confinement.close);
+    return confinement.wrap(command, ["x"], { cwd: repository, env });
+  }
+
+  it("never takes the command for an option of sandbox-exec", async () => {
+    const { args } = await wrapped("darwin", "-D", {});
+
+    expect(args.slice(-3)).toEqual(["--", "-D", "x"]);
+  });
+
+  it("gives the dynamic loader's variables to the confined process, never to bwrap itself", async () => {
+    const hostile = { LD_PRELOAD: "./evil.so", LD_LIBRARY_PATH: ".", GLIBC_TUNABLES: "a=1", GCONV_PATH: "." };
+
+    const { args, env } = await wrapped("linux", "node", { ...hostile, TOKEN: "s3cret" });
+
+    for (const [name, value] of Object.entries(hostile)) {
+      expect(env).not.toHaveProperty(name);
+      expect(args.join(" ")).toContain(`--setenv ${name} ${value}`);
+      expect(args.indexOf(name)).toBeLessThan(args.indexOf("--"));
+    }
+    // What may be a secret stays out of the arguments, which every user of the machine can see.
+    expect(env.TOKEN).toBe("s3cret");
+    expect(args.join(" ")).not.toContain("s3cret");
+  });
 });
 
 const plan = {

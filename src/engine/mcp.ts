@@ -4,6 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { Confinement } from "./confinement.js";
 import type { InventoryConflict, InventoryProblem } from "./resources.js";
 import type { Env } from "./providers.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
@@ -111,24 +112,38 @@ export function resolveSecrets(
 export type ToolListCache = Map<string, { at: number; tools: Promise<McpToolInfo[]> }>;
 const TOOL_CACHE_MS = 10_000;
 
-/** `cwd` is where a stdio server starts: Telemachus's own directory when not given. */
-export function createTransport(definition: Definition, cwd?: string): Transport {
+/** What the MCP SDK passes on to a server of its own accord, which a confined one gets only if it is allowed. */
+const WITHOUT_DEFAULTS = Object.fromEntries(Object.keys(getDefaultEnvironment()).map((name) => [name, undefined]));
+
+/**
+ * `cwd` is where a stdio server starts: Telemachus's own directory when not given. A confined Trial's server is launched
+ * in its sandbox, and a remote one is asked only on a listed host.
+ */
+export function createTransport(definition: Definition, cwd?: string, confinement?: Confinement): Transport {
   const type = definition.type;
   if (
     (type === "http" || type === "sse" || (!definition.command && definition.url)) &&
     typeof definition.url === "string"
   ) {
-    const requestInit = { headers: (definition.headers ?? {}) as Record<string, string> };
+    const options = {
+      requestInit: { headers: (definition.headers ?? {}) as Record<string, string> },
+      ...(confinement ? { fetch: confinement.fetch } : {}),
+    };
     const url = new URL(definition.url);
-    return type === "sse"
-      ? new SSEClientTransport(url, { requestInit })
-      : new StreamableHTTPClientTransport(url, { requestInit });
+    return type === "sse" ? new SSEClientTransport(url, options) : new StreamableHTTPClientTransport(url, options);
   }
   if (typeof definition.command !== "string") throw new Error("server needs a `command` or a `url`");
+  const args = Array.isArray(definition.args) ? definition.args.map(String) : [];
+  const env = (definition.env ?? {}) as Record<string, string>;
+  const launch = confinement?.wrap(definition.command, args, { cwd: cwd ?? process.cwd(), env });
   return new StdioClientTransport({
-    command: definition.command,
-    args: Array.isArray(definition.args) ? definition.args.map(String) : [],
-    env: { ...getDefaultEnvironment(), ...((definition.env ?? {}) as Record<string, string>) },
+    command: launch?.command ?? definition.command,
+    args: launch?.args ?? args,
+    // A variable that is `undefined` is left out of the process's environment.
+    env: (launch ? { ...WITHOUT_DEFAULTS, ...launch.env } : { ...getDefaultEnvironment(), ...env }) as Record<
+      string,
+      string
+    >,
     stderr: "pipe",
     ...(cwd ? { cwd } : {}),
   });

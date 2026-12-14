@@ -2,6 +2,7 @@ import type {
   BenchmarkCaseDoc,
   BenchmarkCaseDraft,
   BenchmarkDraft,
+  BenchmarkSettingsDoc,
   BenchmarkRunRecord,
   BenchmarkRunRequest,
   Calibration,
@@ -238,9 +239,12 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
     },
     benchmarks: {
       list: () => request<BenchmarkSummary[]>("GET", "/api/benchmarks"),
-      /** Runs a committed Benchmark's Grader check, and checks that the sides given match it. */
-      check: (id: string, sides: Partial<Record<"baseline" | "candidate", BenchmarkSide>>) =>
-        request<BenchmarkCheck>("POST", `/api/benchmarks/${enc(id)}/check`, sides),
+      /**
+       * Runs a committed Benchmark's Grader check, confined unless `unconfined`, and checks that the sides given match
+       * it.
+       */
+      check: (id: string, sides: Partial<Record<"baseline" | "candidate", BenchmarkSide>>, unconfined = false) =>
+        request<BenchmarkCheck>("POST", `/api/benchmarks/${enc(id)}/check`, { ...sides, unconfined }),
       get: (id: string) => request<BenchmarkDraft>("GET", `/api/benchmarks/${enc(id)}`),
       /** Each change writes files of the Workspace, for the Designer to commit. */
       create: (benchmark: NewBenchmark) => request<BenchmarkDraft>("POST", "/api/benchmarks", benchmark),
@@ -249,6 +253,9 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Names the Model Profiles that grade its Judge Grader Cases. */
       setJudges: (id: string, judges: string[]) =>
         request<BenchmarkDraft>("PUT", `/api/benchmarks/${enc(id)}/judges`, { judges }),
+      /** Writes its Trial Confinement settings into `benchmark.yaml`. */
+      setSettings: (id: string, settings: BenchmarkSettingsDoc) =>
+        request<BenchmarkDraft>("PUT", `/api/benchmarks/${enc(id)}/settings`, settings),
       /** How far its judges can be trusted, by its Calibration Labels. */
       calibration: (id: string) => request<Calibration>("GET", `/api/benchmarks/${enc(id)}/calibration`),
       /**

@@ -196,6 +196,7 @@ async function runOnce(
         hidden: await readHiddenFiles(git, benchmarkCase),
         shell,
         events: run.events,
+        ...(host.confine ? { confine: host.confine } : {}),
       });
       trial.grade = result.grade;
       trial.graderOutput = result.output;

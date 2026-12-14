@@ -1182,3 +1182,29 @@ test("a portable Benchmark Case is built by hand and made from a Run", async ({ 
     ".telemachus/workflows/answer.yaml",
   );
 });
+
+test("a Benchmark's Trial Confinement settings are edited and kept in its file", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Benchmark", exact: true }).click();
+  await page.getByRole("button", { name: "Benchmarks", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Benchmarks", exact: true });
+  await panel.getByRole("textbox", { name: "New Benchmark name" }).fill("Confined");
+  await panel.getByRole("button", { name: "Create Benchmark" }).click();
+  const settings = panel.getByRole("form", { name: "Trial Confinement" });
+  await settings.getByRole("textbox", { name: "Allowed hosts" }).fill("https://example.com");
+  await settings.getByRole("button", { name: "Save settings" }).click();
+  await expect(settings.getByRole("alert")).toContainText("allowedHosts");
+
+  await settings.getByRole("textbox", { name: "Allowed hosts" }).fill("registry.npmjs.org");
+  await settings.getByRole("textbox", { name: "Allowed environment variables" }).fill("CI");
+  await settings.getByRole("spinbutton", { name: "Time limit per Trial, in minutes" }).fill("15");
+  await settings.getByRole("button", { name: "Save settings" }).click();
+  await expect(settings.getByRole("button", { name: "Save settings" })).toBeDisabled();
+
+  await page.reload();
+  await page.getByRole("button", { name: "Benchmark", exact: true }).click();
+  await page.getByRole("button", { name: "Benchmarks", exact: true }).click();
+  await panel.getByRole("button", { name: "Confined" }).click();
+  await expect(settings.getByRole("textbox", { name: "Allowed hosts" })).toHaveValue("registry.npmjs.org");
+  await expect(settings.getByRole("spinbutton", { name: "Time limit per Trial, in minutes" })).toHaveValue("15");
+});

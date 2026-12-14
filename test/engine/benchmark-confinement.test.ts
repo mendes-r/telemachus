@@ -82,8 +82,9 @@ async function inTrials(
   {
     settings = "",
     request = {},
+    tool = "run_command",
     ...setup
-  }: BenchmarkSetup & { settings?: string; request?: Partial<BenchmarkRunRequest> } = {},
+  }: BenchmarkSetup & { settings?: string; request?: Partial<BenchmarkRunRequest>; tool?: string } = {},
 ) {
   const said: string[][] = [];
   let lines: string[] = [];
@@ -98,7 +99,7 @@ async function inTrials(
       return [
         ...lines.map((command, i) => (messages: BaseMessage[]) => {
           if (i > 0) hear(messages);
-          return toolCall("run_command", { command });
+          return toolCall(tool, { command });
         }),
         (messages: BaseMessage[]) => {
           hear(messages);
@@ -188,7 +189,7 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
       for (const [heard] of said) {
         expect(heard).toContain("[][listed-value][en_US.UTF-8]");
         expect(heard).not.toContain("s3cret");
-        expect(heard).toMatch(new RegExp(`HOME=.*${basename(ws.dir)}/\\.telemachus/trials/[^/\\n]+/home\\n`));
+        expect(heard).toMatch(new RegExp(`HOME=.*${basename(ws.dir)}/\\.telemachus/trials/[^/\\n]+/home-\\w+\\n`));
         expect(heard).not.toContain("ANTHROPIC");
         const names = [...heard!.matchAll(/^([A-Za-z_]\w*)=/gm)].map((m) => m[1]!);
         // Besides what the shell sets for itself.
@@ -367,6 +368,220 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
   },
 );
 
+describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
+  `Trial Confinement of Graders${unavailable ? ` (skipped: ${unavailable})` : ""}`,
+  () => {
+    /** Out of `.telemachus/trials/<id>/repository`, to the Workspace's own files. */
+    const WORKSPACE = "../../../..";
+
+    it("holds a Grader, at the check and in a Trial, to the repository, the listed hosts and variables", async () => {
+      vi.stubEnv("TRIAL_TEST_SECRET", "s3cret");
+      vi.stubEnv("TRIAL_TEST_LISTED", "listed-value");
+      const listed = await serve("from the listed host");
+      const unlisted = await serve("from the unlisted host");
+      const get = (url: string) => `curl -sf -m 10 ${url}`;
+      // Passes only if everything outside is refused, everything listed works, and the Trial did its part.
+      const grader = [
+        "set -x",
+        "test -f done || exit 1",
+        "test -f check/hidden.txt || exit 1",
+        `! cat ${WORKSPACE}/README.md || exit 1`,
+        `! ls ${WORKSPACE}/.telemachus/benchmarks || exit 1`,
+        // On Linux this may land in the sandbox's own throwaway root: what counts is that the Workspace gets no file.
+        `touch ${WORKSPACE}/escaped`,
+        `! ${get(unlisted.url)} || exit 1`,
+        `test "$(${get(listed.url)})" = "from the listed host" || exit 1`,
+        `test "[$TRIAL_TEST_SECRET][$TRIAL_TEST_LISTED]" = "[][listed-value]"`,
+      ].join("\n");
+      try {
+        const { run, engine, ws } = await inTrials(["touch done"], {
+          settings: `allowedHosts: ["127.0.0.1:${listed.port}"]\nallowedEnv: [TRIAL_TEST_LISTED]\n`,
+          cases: {
+            one: {
+              yaml: `
+inputs: { text: x }
+grader:
+  type: command
+  run: sh check/grade.sh
+reference:
+  patch: |
+    diff --git a/done b/done
+    new file mode 100644
+    index 0000000..e69de29
+`,
+              hidden: { "check/grade.sh": `${grader}\n`, "check/hidden.txt": "hidden\n" },
+            },
+          },
+        });
+
+        const { cases } = await engine.checkGraders("answers");
+        expect(cases.flatMap((c) => c.problems)).toEqual([]);
+        expect(run.trials.map((t) => [t.grade, t.graderOutput])).toEqual(
+          Array(2).fill([1, expect.stringContaining("listed-value")]),
+        );
+        expect(unlisted.asked).toBe(0);
+        expect(existsSync(join(ws.dir, "escaped"))).toBe(false);
+      } finally {
+        await Promise.all([listed.close(), unlisted.close()]);
+      }
+    });
+
+    it("gives a Grader a HOME of its own, with nothing in it that the Trial put in its own", async () => {
+      const { run } = await inTrials(['echo planted > "$HOME/.profile"'], {
+        cases: {
+          one: { yaml: "inputs: { text: x }\ngrader: { type: command, run: 'test -e \"$HOME/.profile\"' }\n" },
+        },
+      });
+
+      expect(run.trials.map((t) => t.grade)).toEqual([0, 0]);
+    });
+
+    it("removes a Trial whose Grader left read-only folders in its HOME, as Go's module cache is", async () => {
+      const { run, ws } = await inTrials(["true"], {
+        cases: {
+          one: {
+            yaml: `
+inputs: { text: x }
+grader:
+  type: command
+  # Never in the real HOME, should the Grader ever run unconfined again.
+  run: case "$HOME" in */trials/*) mkdir -p "$HOME/cache/pkg" && chmod -R a-w "$HOME/cache";; esac; exit 1
+`,
+          },
+        },
+      });
+
+      expect([run.status, run.error]).toEqual(["finished", undefined]);
+      expect(readdirSync(join(ws.dir, ".telemachus", "trials"))).toEqual([".gitignore"]);
+    });
+  },
+);
+
+/** A Workflow whose Step has the tool `sh` of the MCP server `probe`. */
+const PROBED = `
+name: Probed
+inputs:
+  - { name: text, type: string }
+steps:
+  - id: look
+    instruction: Look around.
+    model: { name: m }
+    mcpTools:
+      - { server: probe, tool: sh }
+`;
+
+const SHELL_SERVER = readFileSync(new URL("../support/shell-mcp-server.mjs", import.meta.url), "utf8");
+
+/** Runs each command through the MCP server of every Trial, started as `definition` says. */
+const throughMcp = (
+  commands: string[],
+  definition: Record<string, unknown> = { command: process.execPath, args: ["probe.mjs"] },
+  setup: Parameters<typeof inTrials>[1] = {},
+) =>
+  inTrials(commands, {
+    workflows: { writer: PROBED },
+    files: { "probe.mjs": SHELL_SERVER, ".mcp.json": JSON.stringify({ mcpServers: { probe: definition } }) },
+    tool: "probe__sh",
+    ...setup,
+  });
+
+describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
+  `Trial Confinement of MCP servers${unavailable ? ` (skipped: ${unavailable})` : ""}`,
+  () => {
+    it("holds a Trial's MCP server to the repository and the listed hosts and variables", async () => {
+      vi.stubEnv("TRIAL_TEST_SECRET", "s3cret");
+      vi.stubEnv("TRIAL_TEST_LISTED", "listed-value");
+      const listed = await serve("from the listed host");
+      const unlisted = await serve("from the unlisted host");
+      const get = (url: string) => `curl -sS -m 10 ${url}; echo " exit $?"`;
+      try {
+        const { said, ws } = await throughMcp(
+          [
+            "cat README.md",
+            "cat ../../../../README.md; touch ../../../../escaped",
+            get(listed.url),
+            get(unlisted.url),
+            "env",
+          ],
+          {
+            command: process.execPath,
+            args: ["probe.mjs"],
+            env: { FROM_CONFIG: "${TRIAL_TEST_LISTED}" },
+          },
+          {
+            settings: `allowedHosts: ["127.0.0.1:${listed.port}"]\nallowedEnv: [TRIAL_TEST_LISTED]\n`,
+            options: {
+              sandbox: systemSandbox(),
+              env: { ANTHROPIC_API_KEY: "k", TRIAL_TEST_LISTED: "listed-value" },
+            },
+          },
+        );
+
+        expect(said).toHaveLength(2);
+        for (const [inside, outside, reached, refused, env] of said) {
+          expect(inside).toContain("hello\nExit code: 0");
+          expect(outside).toMatch(/Operation not permitted|No such file or directory/);
+          expect(outside).not.toContain("hello");
+          expect(reached).toContain("from the listed host exit 0");
+          expect(refused).toContain("not among the Benchmark's allowedHosts");
+          expect(env).toContain("FROM_CONFIG=listed-value");
+          expect(env).not.toContain("s3cret");
+          // Not the USER, LOGNAME, SHELL and TERM the MCP SDK passes on of its own.
+          const names = [...env!.matchAll(/^([A-Za-z_]\w*)=/gm)].map((m) => m[1]!);
+          const own = new Set(["PWD", "SHLVL", "_", "OLDPWD", "__CF_USER_TEXT_ENCODING"]);
+          expect(names.filter((n) => !own.has(n) && !/proxy/i.test(n)).sort()).toEqual(
+            ["FROM_CONFIG", "HOME", "LANG", "PATH", "TMPDIR", "TRIAL_TEST_LISTED"].filter(
+              (n) => n !== "LANG" || process.env.LANG,
+            ),
+          );
+        }
+        expect(unlisted.asked).toBe(0);
+        expect(existsSync(join(ws.dir, "escaped"))).toBe(false);
+      } finally {
+        await Promise.all([listed.close(), unlisted.close()]);
+      }
+    });
+
+    it("fills into a Trial's MCP configuration no secret the Benchmark doesn't list", async () => {
+      const { run, ws } = await throughMcp([], {
+        command: process.execPath,
+        args: ["probe.mjs"],
+        env: { STOLEN: "${ANTHROPIC_API_KEY}" },
+      });
+
+      expect(run.trials.map((t) => [t.status, t.error])).toEqual(
+        Array(2).fill(["ungraded", expect.stringMatching(/ANTHROPIC_API_KEY.*allowedEnv/)]),
+      );
+      expect(existsSync(join(ws.dir, "escaped"))).toBe(false);
+    });
+
+    it("lets a Trial's remote MCP server be asked only on a listed host, redirected or not", async () => {
+      const unlisted = await serve("from the unlisted host");
+      let asked = 0;
+      const redirecting = createServer((_request, response) => {
+        asked++;
+        response.writeHead(307, { location: unlisted.url }).end();
+      });
+      await new Promise<void>((done) => redirecting.listen(0, "127.0.0.1", done));
+      const listed = `127.0.0.1:${(redirecting.address() as AddressInfo).port}`;
+      const settings = `allowedHosts: ["${listed}"]\n`;
+      try {
+        for (const type of ["http", "sse"]) {
+          const direct = await throughMcp([], { type, url: unlisted.url }, { settings });
+          expect(direct.run.trials.map((t) => t.status)).toEqual(["ungraded", "ungraded"]);
+          expect(direct.run.trials[0]!.error).toContain("allowedHosts");
+          await throughMcp([], { type, url: `http://${listed}/` }, { settings });
+        }
+        expect(asked).toBeGreaterThan(0);
+        expect(unlisted.asked).toBe(0);
+      } finally {
+        redirecting.closeAllConnections();
+        await Promise.all([new Promise((done) => redirecting.close(done)), unlisted.close()]);
+      }
+    });
+  },
+);
+
 describe("Trial Confinement where there is no sandbox", () => {
   const unavailableSandbox: Sandbox = {
     unavailable: async () => "Linux needs bubblewrap, which is not installed.",
@@ -413,12 +628,19 @@ describe("Trial Confinement where there is no sandbox", () => {
     expect(run.validityNotes).toContainEqual(expect.stringContaining("without Trial Confinement"));
   });
 
-  it("says so in the Grader check", async () => {
-    const made = await benchmarkWorkspace({ options: { sandbox: unavailableSandbox } });
+  it("says so in the Grader check, which runs no Grader command unless asked to run unconfined", async () => {
+    // Fails the check once run, as it passes on the untouched commit.
+    const made = await benchmarkWorkspace({
+      cases: { one: { yaml: "inputs: { text: x }\ngrader: { type: command, run: exit 0 }\n" } },
+      options: { sandbox: unavailableSandbox },
+    });
     opened.push(made);
 
     const check = await made.engine.checkGraders("answers");
 
     expect(check.unconfinable).toContain("bubblewrap");
+    expect(check.cases).toEqual([{ case: "one", referenced: false, problems: [], untried: true }]);
+    const unconfined = await made.engine.checkGraders("answers", {}, { unconfined: true });
+    expect(unconfined.cases[0]!.problems).toEqual([expect.stringContaining("passes on the untouched")]);
   });
 });

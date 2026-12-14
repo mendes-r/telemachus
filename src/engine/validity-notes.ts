@@ -33,7 +33,7 @@ export function validityNotes(run: BenchmarkRunRecord): string[] {
   return [
     ...(run.unconfined
       ? [
-          "Run without Trial Confinement: Trials could read this machine, use the network and see Telemachus's environment.",
+          "Run without Trial Confinement: Trials and Graders could read this machine, use the network and see Telemachus's environment.",
         ]
       : []),
     ...(run.status === "finished" ? stoppedNote(run) : []),

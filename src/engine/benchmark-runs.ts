@@ -62,6 +62,17 @@ export class BenchmarkRuns {
     this.store = new BenchmarkRunStore(deps.workspaceDir);
   }
 
+  /** Confines a Trial repository of a Benchmark, for a Trial or its Grader. */
+  private confining({ allowedHosts, allowedEnv }: Benchmark) {
+    return (repository: string) =>
+      this.deps.sandbox.confine({
+        workspaceDir: this.deps.workspaceDir,
+        repository,
+        hosts: allowedHosts,
+        variables: allowedEnv,
+      });
+  }
+
   private shell(): string {
     const shell = this.deps.findShell();
     if (!shell) throw new EngineError("missing-shell", MISSING_SHELL_MESSAGE);
@@ -72,7 +83,11 @@ export class BenchmarkRuns {
    * Checks a committed Benchmark's Graders, and that the sides given could be compared on it: what a start checks
    * before it spends anything.
    */
-  async check(id: string, sides: Partial<Record<Side, BenchmarkSide>> = {}): Promise<BenchmarkCheck> {
+  async check(
+    id: string,
+    sides: Partial<Record<Side, BenchmarkSide>> = {},
+    { unconfined = false }: { unconfined?: boolean } = {},
+  ): Promise<BenchmarkCheck> {
     const shell = this.shell();
     const benchmark = await readBenchmark(this.deps.workspaceDir, this.deps.git, id);
     const mismatches = await sideMismatches(this.deps, benchmark, sides);
@@ -87,8 +102,13 @@ export class BenchmarkRuns {
     }
     const calibration = calibrationFor(benchmark);
     const unconfinable = await this.deps.sandbox.unavailable();
+    const commands = unconfined
+      ? { run: true }
+      : unconfinable === undefined
+        ? { run: true, confine: this.confining(benchmark) }
+        : { run: false };
     return {
-      ...(await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark)),
+      ...(await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark, commands)),
       mismatches,
       ...(calibration ? { calibration } : {}),
       ...(unconfinable === undefined ? {} : { unconfinable }),
@@ -123,7 +143,11 @@ export class BenchmarkRuns {
       );
     if (settings.budget !== undefined)
       await checkBudget(this.deps.git, (m) => this.deps.catalog.countsInUsd(m), request, files, benchmark.judges);
-    const { cases } = await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark);
+    const confine = unconfined ? undefined : this.confining(benchmark);
+    const { cases } = await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark, {
+      run: true,
+      ...(confine ? { confine } : {}),
+    });
     const failures = cases.flatMap((c) => c.problems.map((problem) => `${c.case}: ${problem}`));
     if (failures.length > 0)
       throw new EngineError(
@@ -189,17 +213,7 @@ export class BenchmarkRuns {
       shell,
       clock: this.deps.clock,
       timeLimitMinutes: benchmark.timeLimitMinutes,
-      ...(record.unconfined
-        ? {}
-        : {
-            confine: (repository: string) =>
-              this.deps.sandbox.confine({
-                workspaceDir: this.deps.workspaceDir,
-                repository,
-                hosts: benchmark.allowedHosts,
-                variables: benchmark.allowedEnv,
-              }),
-          }),
+      ...(record.unconfined ? {} : { confine: this.confining(benchmark) }),
       save: (changed) => this.save(changed),
       closed: () => this.closed,
     };

@@ -26,10 +26,12 @@ import {
   readBenchmarkDraft,
   saveBenchmarkCase,
   setBenchmarkJudges,
+  setBenchmarkSettings,
   startingFilesFromRun,
   type BenchmarkCaseDoc,
   type BenchmarkCaseDraft,
   type BenchmarkDraft,
+  type BenchmarkSettingsDoc,
   type NewBenchmark,
 } from "./benchmark-editing.js";
 import type { Calibration, LabelGrade } from "./calibration.js";
@@ -120,7 +122,13 @@ export type { BenchmarkSummary, CommandGrader, Grader, JudgeGrader, OutputFieldG
 export type { CaseCheck, GraderCheck } from "./grader-check.js";
 export type { Calibration, CalibrationThresholds, JudgeCalibration, LabelGrade } from "./calibration.js";
 export type { TrialKey } from "./calibration-labels.js";
-export type { BenchmarkCaseDoc, BenchmarkCaseDraft, BenchmarkDraft, NewBenchmark } from "./benchmark-editing.js";
+export type {
+  BenchmarkCaseDoc,
+  BenchmarkCaseDraft,
+  BenchmarkDraft,
+  BenchmarkSettingsDoc,
+  NewBenchmark,
+} from "./benchmark-editing.js";
 export type { StartingFileChanges } from "./starting-files.js";
 export type { Commit } from "./workspace-git.js";
 export type { Clock } from "./benchmark-runs.js";
@@ -309,15 +317,22 @@ export interface Engine {
   benchmarks(): Promise<BenchmarkSummary[]>;
   /**
    * Runs a committed Benchmark's Grader check and, for the sides given, the checks that they could be compared on it.
-   * It spends nothing. A Benchmark Run runs the same before it starts.
+   * It spends nothing. A Benchmark Run runs the same before it starts, its Graders confined the same way: where they
+   * can't be, no Grader command is run unless `unconfined`.
    */
-  checkGraders(benchmark: string, sides?: Partial<Record<Side, BenchmarkSide>>): Promise<BenchmarkCheck>;
+  checkGraders(
+    benchmark: string,
+    sides?: Partial<Record<Side, BenchmarkSide>>,
+    options?: { unconfined?: boolean },
+  ): Promise<BenchmarkCheck>;
   /** A Benchmark as the working copy has it, each Benchmark Case with why a Benchmark Run would refuse it. */
   benchmark(id: string): Promise<BenchmarkDraft>;
   /** Writes a new Benchmark in a folder named after it. Nothing here commits: the Designer does. */
   createBenchmark(benchmark: NewBenchmark): Promise<BenchmarkDraft>;
   /** Names the Model Profiles that grade a Benchmark's Judge Grader Cases, in its `benchmark.yaml`. */
   setBenchmarkJudges(benchmarkId: string, judges: string[]): Promise<BenchmarkDraft>;
+  /** Writes a Benchmark's allowed hosts, environment variable names and Trial time limit in its `benchmark.yaml`. */
+  setBenchmarkSettings(benchmarkId: string, settings: BenchmarkSettingsDoc): Promise<BenchmarkDraft>;
   /** How far a Benchmark's judges can be trusted, by the Calibration Labels of its working copy. */
   calibration(benchmarkId: string): Promise<Calibration>;
   /**
@@ -784,10 +799,11 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       await runs.idle();
     },
     benchmarks: () => listBenchmarks(workspaceDir, git),
-    checkGraders: (id, sides) => benchmarkRuns.check(id, sides),
+    checkGraders: (id, sides, options) => benchmarkRuns.check(id, sides, options),
     benchmark: (id) => readBenchmarkDraft(workspaceDir, git, id),
     createBenchmark: (benchmark) => createBenchmark(workspaceDir, git, benchmark),
     setBenchmarkJudges: (benchmarkId, judges) => setBenchmarkJudges(workspaceDir, git, benchmarkId, judges),
+    setBenchmarkSettings: (benchmarkId, settings) => setBenchmarkSettings(workspaceDir, git, benchmarkId, settings),
     calibration: (benchmarkId) => workingCalibration(workspaceDir, git, benchmarkId),
     labelTrial: async (runId, trial, label) =>
       labelTrial(workspaceDir, git, await benchmarkRuns.get(runId), runId, trial, label),

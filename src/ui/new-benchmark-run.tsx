@@ -78,13 +78,15 @@ function CheckResults({ check }: { check: BenchmarkCheck }) {
       <ul aria-label="Grader check" className="grader-check">
         {check.cases.map((c) => (
           <li key={c.case}>
-            <strong>{c.case}</strong>: {c.problems.length > 0 ? "can't be used" : "ready"}
+            <strong>{c.case}</strong>: {c.problems.length > 0 ? "can't be used" : c.untried ? "not checked" : "ready"}
             {c.problems.map((problem) => (
               <p key={problem} role="alert">
                 {problem}
               </p>
             ))}
-            {c.unchecked ? (
+            {c.untried ? (
+              <p>Its Grader was not run: it could only run unconfined. Tick Run unconfined to check it.</p>
+            ) : c.unchecked ? (
               <p>Its Grader reads what a Trial leaves behind, so nothing is tried before the Trials run.</p>
             ) : (
               !c.referenced && <p>Warning: without a reference, nothing shows that it can be solved.</p>
@@ -124,7 +126,7 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
   const [checked, setChecked] = useState<{ of: string; check: BenchmarkCheck } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
-  const picked = JSON.stringify([benchmark?.id, sideOf(baseline), sideOf(candidate)]);
+  const picked = JSON.stringify([benchmark?.id, sideOf(baseline), sideOf(candidate), unconfined]);
   const check = checked?.of === picked ? checked.check : null;
 
   /** A side is asked about once there is a version to pick, or once it is known that there is none. */
@@ -133,7 +135,7 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
 
   async function runCheck(id: string) {
     const sides = { baseline: asked(baseline), candidate: asked(candidate) };
-    setChecked({ of: picked, check: await api.benchmarks.check(id, sides) });
+    setChecked({ of: picked, check: await api.benchmarks.check(id, sides, unconfined) });
   }
 
   async function attempt(doing: "checking" | "starting", work: () => Promise<void>) {
@@ -269,9 +271,10 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
             Run unconfined
           </label>
           <p className="field-note">
-            Trials run in your operating system&apos;s sandbox, held to their Trial repository and to the hosts and
-            environment variables the Benchmark lists. Unconfined, their shells can read this machine, use the network
-            and see Telemachus&apos;s environment, and the Benchmark Run is marked so.
+            Trials and their Graders run in your operating system&apos;s sandbox, held to their Trial repository and to
+            the hosts and environment variables the Benchmark lists. Unconfined, their shells, MCP servers and Graders
+            can read this machine, use the network and see Telemachus&apos;s environment, and the Benchmark Run is
+            marked so.
           </p>
           {calibration.error && <p role="alert">{calibration.error}</p>}
           {judged && (

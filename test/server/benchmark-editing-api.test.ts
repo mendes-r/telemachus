@@ -92,3 +92,17 @@ it("copies a Run's files into a portable Case after giving their size, and chang
     expect(refused.status).toBe(400);
   }
 });
+
+it("saves a Benchmark's Trial Confinement settings, and answers a refusal with what is wrong", async () => {
+  open = await benchmarkWorkspace();
+  const app = createApp(open.engine);
+  const settings = { allowedHosts: ["registry.npmjs.org"], allowedEnv: ["CI"], timeLimitMinutes: 5 };
+
+  const saved = await send(app, "PUT", "/api/benchmarks/answers/settings", settings);
+  expect(saved.status).toBe(200);
+  expect(await (await app.request("/api/benchmarks/answers")).json()).toMatchObject(settings);
+
+  const refused = await send(app, "PUT", "/api/benchmarks/answers/settings", { ...settings, allowedHosts: ["*"] });
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toMatchObject({ error: expect.stringContaining("allowedHosts") });
+});

@@ -11,7 +11,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { startProxy, type FilteringProxy } from "./confinement-proxy.js";
+import { listedOnlyFetch, startProxy, type FilteringProxy } from "./confinement-proxy.js";
 
 /** A process as it is to be started: what `spawn`, or an MCP server's stdio transport, is given. */
 export interface Launch {
@@ -24,6 +24,10 @@ export interface Launch {
 export interface Confinement {
   /** The launch of `command` inside the sandbox. `env` is added to the allowed environment, over it. */
   wrap(command: string, args: string[], options: { cwd: string; env?: Record<string, string> }): Launch;
+  /** What of `env` Telemachus may fill into what it launches: what the sandbox itself would show of it. */
+  allowed(env: Record<string, string | undefined>): Record<string, string | undefined>;
+  /** For what Telemachus itself asks over the network on the Trial's behalf: only of a listed host. */
+  fetch(url: string | URL, init?: RequestInit): Promise<Response>;
   /** Ends what the confinement itself keeps going. What it launched must have ended. */
   close(): Promise<void>;
 }
@@ -240,6 +244,23 @@ export function bubblewrapArgs(plan: Plan, cwd: string, command: string, args: s
   ];
 }
 
+/**
+ * What steers the loader and C library of `bwrap`, which itself runs outside the sandbox: a variable of these names goes
+ * to the confined process only, or a Trial's configuration could have its own code loaded into `bwrap`. (macOS ignores
+ * the loader's variables for `sandbox-exec`, a system binary.)
+ */
+const STEERS_BWRAP = /^(LD_|GLIBC_|MALLOC_|GCONV_PATH$|LOCPATH$|NLSPATH$)/;
+
+/** The launch in `bwrap`. A variable that may be a secret stays in the environment, not among the visible arguments. */
+function bubblewrapLaunch(bwrap: string, args: string[], env: Record<string, string>): Launch {
+  const inside = Object.entries(env).filter(([name]) => STEERS_BWRAP.test(name));
+  return {
+    command: bwrap,
+    args: [...inside.flatMap(([name, value]) => ["--setenv", name, value]), ...args],
+    env: Object.fromEntries(Object.entries(env).filter(([name]) => !STEERS_BWRAP.test(name))),
+  };
+}
+
 // Both
 
 /** The allowed environment: nothing of Telemachus's own but what is named. */
@@ -272,8 +293,8 @@ async function confine(platform: "darwin" | "linux", trial: ConfinedTrial): Prom
   const workspace = await realpath(trial.workspaceDir);
   const repository = await realpath(trial.repository);
   const folder = dirname(repository);
-  const home = join(folder, "home");
-  await mkdir(home, { recursive: true });
+  // Made anew for each confinement, so that a Grader finds nothing its Trial left in its HOME.
+  const home = await mkdtemp(join(folder, "home-"));
   await writeFile(join(folder, "package.json"), "{}\n");
   // Short, so that a unix socket's path fits in it: under the Workspace it would not.
   const scratch = await realpath(await mkdtemp("/tmp/telemachus-"));
@@ -297,11 +318,17 @@ async function confine(platform: "darwin" | "linux", trial: ConfinedTrial): Prom
   const profile = platform === "darwin" ? macProfile(plan) : "";
   const bwrap = platform === "linux" ? (onPath("bwrap") ?? "bwrap") : "";
   return {
+    allowed: (env) => ({
+      ...Object.fromEntries(["PATH", "LANG", ...trial.variables].map((name) => [name, env[name]])),
+      HOME: home,
+    }),
+    fetch: listedOnlyFetch(trial.hosts),
     wrap: (command, args, { cwd, env = {} }) => {
       const whole = { ...environment(plan, trial.variables, port), ...env };
+      // After `--`, a command is not taken for an option of `sandbox-exec`, however it is spelled.
       return platform === "darwin"
-        ? { command: SANDBOX_EXEC, args: ["-p", profile, command, ...args], env: whole }
-        : { command: bwrap, args: bubblewrapArgs(plan, cwd, command, args), env: whole };
+        ? { command: SANDBOX_EXEC, args: ["-p", profile, "--", command, ...args], env: whole }
+        : bubblewrapLaunch(bwrap, bubblewrapArgs(plan, cwd, command, args), whole);
     },
     close: async () => {
       await plan.proxy?.close();

@@ -1,5 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { DynamicStructuredTool } from "@langchain/core/tools";
+import type { Confinement } from "./confinement.js";
 import { canonical, createTransport, readConfigs, resolveSecrets, START_TIMEOUT_MS, type Definition } from "./mcp.js";
 import type { Env } from "./providers.js";
 import type { Step } from "./workflow-schema.js";
@@ -45,7 +46,14 @@ const resultText = (result: unknown): string => {
  * Starts only the servers the given Steps reference. Everything fixable (unknown or conflicting servers,
  * missing secrets, undeclared tools) is checked first, so a bad Run starts no processes at all where possible.
  */
-export async function startMcpHost(root: string, env: Env, steps: Step[], cwd?: string): Promise<McpHost> {
+export async function startMcpHost(
+  root: string,
+  env: Env,
+  steps: Step[],
+  cwd?: string,
+  /** A confined Trial's: its servers run in its sandbox, and get no secret it doesn't allow. */
+  confinement?: Confinement,
+): Promise<McpHost> {
   const refs = steps.flatMap((s) => s.mcpTools);
   if (refs.length === 0) return NO_HOST;
   const wanted = [...new Set(refs.map((r) => r.server))];
@@ -54,6 +62,10 @@ export async function startMcpHost(root: string, env: Env, steps: Step[], cwd?: 
   const resolved = new Map<string, Definition>();
   const problems: string[] = [];
   let firstCode: McpUsageErrorCode | undefined;
+  const secrets = confinement ? confinement.allowed(env) : env;
+  const unset = confinement
+    ? "which is not set, or not in the Benchmark's allowedEnv."
+    : "which is not set. Add it to your environment or the Workspace .env file.";
   const fail = (code: McpUsageErrorCode, message: string) => {
     firstCode ??= code;
     problems.push(message);
@@ -68,17 +80,14 @@ export async function startMcpHost(root: string, env: Env, steps: Step[], cwd?: 
         `MCP server "${name}" is defined differently in ${defs.map((d) => d.path).join(" and ")}`,
       );
     } else {
-      const r = resolveSecrets(defs[0]!.definition, env);
+      const r = resolveSecrets(defs[0]!.definition, secrets);
       if (r.unsupported.length > 0)
         fail(
           "mcp-needs-setup",
           `MCP server "${name}" uses syntax Telemachus can't resolve: ${r.unsupported.join(", ")}`,
         );
       else if (r.missing.length > 0)
-        fail(
-          "missing-secret",
-          `MCP server "${name}" needs ${r.missing.join(", ")}, which is not set. Add it to your environment or the Workspace .env file.`,
-        );
+        fail("missing-secret", `MCP server "${name}" needs ${r.missing.join(", ")}, ${unset}`);
       else resolved.set(name, r.definition);
     }
   }
@@ -97,7 +106,7 @@ export async function startMcpHost(root: string, env: Env, steps: Step[], cwd?: 
       const client = new Client({ name: "telemachus", version: "0.0.0" });
       clients.set(name, client);
       try {
-        await client.connect(createTransport(definition, cwd), { timeout: START_TIMEOUT_MS });
+        await client.connect(createTransport(definition, cwd, confinement), { timeout: START_TIMEOUT_MS });
         const names = new Set<string>();
         let cursor: string | undefined;
         do {
