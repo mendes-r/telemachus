@@ -127,7 +127,7 @@ export type {
   TrialRecord,
 } from "./benchmark-runs.js";
 export type { Guardrail, GuardrailLimits, GuardrailMeasure, GuardrailName, Reliability } from "./verdict.js";
-export type { CaseGrades, Comparison, Verdict } from "./verdict.js";
+export type { CaseGrades, Comparison, Verdict, Wins } from "./verdict.js";
 export type { PendingApproval, RunPause, RunState } from "./run-state.js";
 export type { WorkflowEntry } from "./workflows.js";
 export type { WorkflowChange, WorkflowVersion } from "./workflow-versions.js";

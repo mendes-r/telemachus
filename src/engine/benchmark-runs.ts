@@ -95,6 +95,7 @@ export class BenchmarkRuns {
       baseline: { workflowId: request.baseline.workflowId, version: request.baseline.version },
       candidate: { workflowId: request.candidate.workflowId, version: request.candidate.version },
       ...settings,
+      verdictBy: "wins",
       keepTrialRepositories: request.keepTrialRepositories === true,
       unreferenced: cases.filter((c) => !c.referenced && !c.unchecked).map((c) => c.case),
       status: "running",

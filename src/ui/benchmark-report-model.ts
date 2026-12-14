@@ -8,6 +8,7 @@ import type {
   Performance,
   TrialRecord,
   Verdict,
+  Wins,
 } from "../engine/index.js";
 import { COST_UNITS, costUncounted, type Measure } from "../engine/measurements.js";
 import { validityNotes } from "../engine/validity-notes.js";
@@ -69,16 +70,46 @@ export interface Headline {
   verdict: Verdict;
   label: string;
   detail: string;
-  /** Each side's mean grade. Absent, with the difference, when nothing could be compared. */
-  baseline?: string;
-  candidate?: string;
-  difference?: string;
-  interval?: string;
+  /** The large figures: who won the pairs of Trials, or each side's mean grade in an older Benchmark Run. */
+  figures: { name: string; value: string }[];
+  /** What goes with them, one line each. */
+  notes: string[];
+}
+
+/** The margin in the words of what the verdict rests on. */
+const marginWords = ({ verdictBy, margin }: BenchmarkRunRecord) =>
+  verdictBy === "wins" ? `Margin of ${points(margin)} pairs in 100` : `${points(margin)}-point margin`;
+
+/** The margin among the settings fixed at the start. */
+export const marginOf = ({ verdictBy, margin }: BenchmarkRunRecord) =>
+  verdictBy === "wins" ? `Margin ${points(margin)} pairs in 100` : `margin ${points(margin)} points`;
+
+const pOf = (p: number) => (p < 0.001 ? "p < 0.001" : `p = ${Number(p.toFixed(3))}`);
+/** The level the 95% intervals go by. */
+const SIGNIFICANT = 0.05;
+/** With fewer Cases, even all of them going one way gives a sign-flip p above the level: 2 / 2^5 = 0.0625. */
+const CONFIRMABLE_CASES = 6;
+
+/** What to say when the permutation test and the interval don't agree on whether the sides differ. */
+function disagreement({ verdict, cases, wins }: NonNullable<BenchmarkRunRecord["comparison"]>): string[] {
+  const p = wins?.pValue;
+  if (p === undefined) return [];
+  const differs = isBetter(verdict) || verdict === "worse";
+  if (differs && p > SIGNIFICANT)
+    return [
+      `The sign-flip permutation test does not confirm it (${pOf(p)}): treat this verdict with caution.`,
+      ...(cases < CONFIRMABLE_CASES
+        ? [`It takes at least ${CONFIRMABLE_CASES} Benchmark Cases to confirm a difference.`]
+        : []),
+    ];
+  if (!differs && p <= SIGNIFICANT)
+    return [`The sign-flip permutation test does find a difference (${pOf(p)}), though the interval does not.`];
+  return [];
 }
 
 function verdictDetail(run: BenchmarkRunRecord): string {
   const { verdict, cases, casesNeeded } = run.comparison!;
-  const margin = `${points(run.margin)}-point margin`;
+  const margin = marginWords(run);
   switch (verdict) {
     case "better":
       return `The candidate is better than the baseline by more than the ${margin}.`;
@@ -96,24 +127,59 @@ function verdictDetail(run: BenchmarkRunRecord): string {
   }
 }
 
-const detailOf = (run: BenchmarkRunRecord) => [verdictDetail(run), ...brokenOf(run).map(breachOf)].join(" ");
+const detailOf = (run: BenchmarkRunRecord) =>
+  [verdictDetail(run), ...disagreement(run.comparison!), ...brokenOf(run).map(breachOf)].join(" ");
+
+const range = ([low, high]: [number, number]) => `${signed(low)} to ${signed(high)}`;
+
+function winFigures({ won, lost, tied, score }: Wins): Headline["figures"] {
+  return [
+    { name: "Candidate wins", value: `${points(won)}%` },
+    { name: "Baseline wins", value: `${points(lost)}%` },
+    { name: "Ties", value: `${points(tied)}%` },
+    { name: "Net, in pairs out of 100", value: signed(score) },
+  ];
+}
+
+function winNotes({ pairs, interval, pValue }: Wins): string[] {
+  if (!interval) return [];
+  return [
+    `95% interval of the net: ${range(interval)} pairs out of 100, from ${count(pairs, "pair")} of Trials on the same Benchmark Case.`,
+    `Sign-flip permutation test: ${pOf(pValue!)}.`,
+  ];
+}
+
+/** The mean grades beside the win score, in one line. */
+function gradeNote({ baseline, candidate, difference, interval }: NonNullable<BenchmarkRunRecord["comparison"]>) {
+  if (difference === undefined) return [];
+  const within = interval ? ` (95% interval ${range(interval)} points)` : "";
+  return [
+    `Mean grade: baseline ${points(baseline!)}%, candidate ${points(candidate!)}%, paired difference ${signed(difference)} points${within}.`,
+  ];
+}
 
 export function headlineOf(run: BenchmarkRunRecord): Headline | undefined {
   const comparison = run.comparison;
   if (!comparison) return undefined;
-  const { verdict, baseline, candidate, difference, interval } = comparison;
+  const { verdict, wins, baseline, candidate, difference, interval } = comparison;
+  const said = { verdict, label: labelOf(run), detail: detailOf(run) };
+  if (run.verdictBy === "wins")
+    return {
+      ...said,
+      figures: wins ? winFigures(wins) : [],
+      notes: [...(wins ? winNotes(wins) : []), ...gradeNote(comparison)],
+    };
   return {
-    verdict,
-    label: labelOf(run),
-    detail: detailOf(run),
-    ...(difference === undefined
-      ? {}
-      : {
-          baseline: `${points(baseline!)}%`,
-          candidate: `${points(candidate!)}%`,
-          difference: `${signed(difference)} points`,
-        }),
-    ...(interval ? { interval: `95% interval ${signed(interval[0])} to ${signed(interval[1])} points` } : {}),
+    ...said,
+    figures:
+      difference === undefined
+        ? []
+        : [
+            { name: "Baseline mean grade", value: `${points(baseline!)}%` },
+            { name: "Candidate mean grade", value: `${points(candidate!)}%` },
+            { name: "Paired difference", value: `${signed(difference)} points` },
+          ],
+    notes: interval ? [`95% interval ${range(interval)} points`] : [],
   };
 }
 
@@ -143,7 +209,10 @@ export function chipOf(run: BenchmarkRunRecord): { status: string; label: string
   const { status, comparison, pause, stopped } = run;
   if (status === "running" && pause) return { status: "paused", label: "Paused" };
   if (status === "running" && stopped) return { status, label: "Stopping" };
-  if (comparison) return { status: comparison.verdict, label: labelOf(run) };
+  if (comparison) {
+    const net = comparison.wins ? ` (${signed(comparison.wins.score)} pairs in 100)` : "";
+    return { status: comparison.verdict, label: `${labelOf(run)}${net}` };
+  }
   return { status, label: { running: "Running", failed: "Failed", finished: "Finished" }[status] };
 }
 
@@ -154,7 +223,10 @@ export const notesOf = (run: BenchmarkRunRecord): string[] => run.validityNotes 
 export function setupOf(cases: number, k: number): string {
   const trials = `${count(cases * 2 * k, "Trial")}.`;
   if (cases < 2) return `${trials} One Benchmark Case can't give a verdict: add more.`;
-  return `${trials} The smallest effect this can likely detect is about ${Math.round(detectableEffect(cases, k) * 100)} points.`;
+  const smallest = detectableEffect(cases, k);
+  if (smallest >= 1)
+    return `${trials} That is too few to likely detect even a candidate that wins every pair: add Benchmark Cases or Trials.`;
+  return `${trials} The smallest gain this can likely detect is about ${Math.round(smallest * 100)} more pairs won than lost out of 100.`;
 }
 
 /** A figure per side, in words. */
