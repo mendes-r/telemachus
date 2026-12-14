@@ -1,6 +1,8 @@
 /** One Benchmark Run: its verdict, how far it has got, and each Trial. */
+import { useState } from "react";
 import type { BenchmarkRunRecord, TrialRecord } from "../engine/index.js";
-import { headlineOf, notesOf, progressOf } from "./benchmark-report-model.js";
+import { api, errorMessage } from "./api.js";
+import { headlineOf, notesOf, pauseOf, progressOf } from "./benchmark-report-model.js";
 import { when } from "./format.js";
 import { short } from "./new-benchmark-run.js";
 
@@ -44,8 +46,11 @@ function TrialRow({ trial, onOpenRun }: { trial: TrialRecord; onOpenRun(id: stri
       <td>{trial.number}</td>
       <td>{SIDE_NAMES[trial.side]}</td>
       <td>
-        {trial.status === "graded" ? trial.grade : trial.status}
+        {trial.status === "graded" ? trial.grade : trial.status === "not-run" ? "not run" : trial.status}
         {trial.error && <p>{trial.error}</p>}
+        {trial.interrupted?.map((cut, i) => (
+          <p key={i}>Infrastructure retry after a subscription limit: {cut.error}</p>
+        ))}
         {trial.retried && <p>Run again after an infrastructure failure: {trial.retried.error}</p>}
         {trial.graderOutput && (
           <details>
@@ -65,6 +70,24 @@ function TrialRow({ trial, onOpenRun }: { trial: TrialRecord; onOpenRun(id: stri
   );
 }
 
+/** Ends a running Benchmark Run early. */
+function Stop({ run }: { run: BenchmarkRunRecord }) {
+  const [failure, setFailure] = useState<string | null>(null);
+  if (run.status !== "running") return null;
+  if (run.stopped) return <p>Stopping: the running Trials will finish first.</p>;
+  return (
+    <p>
+      <button
+        type="button"
+        onClick={() => void api.benchmarkRuns.stop(run.id).catch((e) => setFailure(errorMessage(e)))}
+      >
+        Stop
+      </button>
+      {failure && <span role="alert"> {failure}</span>}
+    </p>
+  );
+}
+
 export function BenchmarkReport({ run, onOpenRun }: { run: BenchmarkRunRecord; onOpenRun(id: string): void }) {
   return (
     <article className="benchmark-report" aria-label={`Benchmark Run of ${run.benchmark}`}>
@@ -72,6 +95,13 @@ export function BenchmarkReport({ run, onOpenRun }: { run: BenchmarkRunRecord; o
         {run.benchmark} · {when(run.startedAt)} · {run.status}
       </h2>
       <p role="status">{progressOf(run)}</p>
+      {pauseOf(run) && <p role="status">{pauseOf(run)}</p>}
+      {run.budget !== undefined && (
+        <p>
+          Spent ${(run.spentUsd ?? 0).toFixed(2)} of the ${run.budget.toFixed(2)} budget.
+        </p>
+      )}
+      <Stop run={run} />
       {run.error && <p role="alert">{run.error}</p>}
       <Headline run={run} />
       <p>

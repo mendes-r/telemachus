@@ -269,6 +269,8 @@ export type EngineErrorCode =
   | "unknown-benchmark-run"
   | "invalid-benchmark-run"
   | "incompatible-benchmark-run"
+  | "unenforceable-budget"
+  | "benchmark-run-not-active"
   | "grader-check-failed"
   | "missing-shell"
   | "not-awaiting-approval"
