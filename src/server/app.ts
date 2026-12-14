@@ -51,6 +51,8 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "unknown-benchmark-run": 404,
   "invalid-benchmark-run": 400,
   "incompatible-benchmark-run": 409,
+  "unenforceable-budget": 400,
+  "benchmark-run-not-active": 409,
   "grader-check-failed": 409,
   "not-awaiting-approval": 409,
   "not-awaiting-answer": 409,
@@ -349,6 +351,7 @@ export function createApp(engine: Engine): Hono {
         ...(body.margin === undefined ? {} : { margin: body.margin as number }),
         ...(body.concurrency === undefined ? {} : { concurrency: body.concurrency as number }),
         ...(body.guardrails === undefined ? {} : { guardrails: body.guardrails as object }),
+        ...(body.budget === undefined ? {} : { budget: body.budget as number }),
         keepTrialRepositories: body.keepTrialRepositories === true,
       });
       return c.json({ id: run.id }, 202);
@@ -363,6 +366,10 @@ export function createApp(engine: Engine): Hono {
     const run = await engine.getBenchmarkRun(c.req.param("id"));
     return run ? c.json(run) : c.json({ error: "No such Benchmark Run" }, 404);
   });
+  // No more Trials start; running ones finish, and the verdict covers the completed ones.
+  app.post("/api/benchmark-runs/:id/stop", (c) =>
+    guarded(c, async () => c.json(await engine.stopBenchmarkRun(c.req.param("id")))),
+  );
   app.get("/api/performance", async (c) => c.json(await engine.performance()));
   app.get("/api/approvals", async (c) => c.json(await engine.pendingApprovals()));
   app.post("/api/runs/:id/approve", (c) =>

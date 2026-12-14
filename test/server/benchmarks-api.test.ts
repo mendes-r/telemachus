@@ -79,3 +79,24 @@ it("checks a Benchmark's Graders, and refuses settings out of range", async () =
   expect(refused.status).toBe(400);
   expect(await refused.json()).toMatchObject({ code: "invalid-benchmark-run" });
 });
+
+it("passes a budget to the Benchmark Run, and stops one", async () => {
+  open = await benchmarkWorkspace();
+  const app = createApp(open.engine);
+  const side = await open.side();
+  const stop = (id: string) => app.request(`/api/benchmark-runs/${id}/stop`, { method: "POST" });
+
+  const refused = await post(app, { benchmark: "answers", baseline: side, candidate: side, budget: 1 });
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toMatchObject({ code: "unenforceable-budget" });
+
+  const res = await post(app, { benchmark: "answers", baseline: side, candidate: side, concurrency: 1 });
+  const { id } = (await res.json()) as { id: string };
+  const stopped = await stop(id);
+  expect(stopped.status).toBe(200);
+  expect(await stopped.json()).toMatchObject({ id, stopped: "operator" });
+  await open.engine.idle();
+
+  expect((await stop(id)).status).toBe(409);
+  expect((await stop("none")).status).toBe(404);
+});

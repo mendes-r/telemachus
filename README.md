@@ -105,7 +105,9 @@ Early. It tells you whether a changed Workflow is really better. A **Benchmark**
 
 - Benchmarks are kept in `.telemachus/benchmarks/`, to commit with the Workspace. Telemachus writes the files and never commits them.
 - Results (`.telemachus/benchmark-runs/`) and Trial repositories (`.telemachus/trials/`, deleted once graded unless you keep them) stay on this machine, git-ignored.
-- Each Trial is a Run that spends like any other. There is no budget limit or Stop button yet. The form first says how many Trials there will be, what past Runs suggest they cost, and how small a difference they could detect.
+- Each Trial is a Run that spends like any other, so a Benchmark Run costs Cases × 2 × K Runs. The form first says how many Trials there will be, what past Runs suggest they cost, and how small a difference they could detect.
+- **Stop** ends it early, with a verdict over the completed Trials. A budget in USD does the same once it is exceeded, but only when every Step runs on `claude-code` (whose figure is an estimate, not a charge): Telemachus has no prices for API Providers and Copilot counts credits, so it refuses a budget it could not enforce.
+- At a subscription limit the Benchmark Run pauses and goes on by itself, as long as Telemachus keeps running.
 - It needs a POSIX shell. A Step granted a shell can still reach the rest of your machine by path.
 
 [Benchmarks](docs/benchmarks.md) has the file format, the rules of the verdict and what a Trial sees.

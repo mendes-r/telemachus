@@ -11,7 +11,7 @@ import type {
 } from "../engine/index.js";
 import type { Measure } from "../engine/measurements.js";
 import { detectableEffect } from "../engine/verdict.js";
-import { cost, duration, num } from "./format.js";
+import { cost, duration, num, when } from "./format.js";
 
 export const VERDICT_LABELS: Record<Verdict, string> = {
   better: "Better",
@@ -118,23 +118,47 @@ export function headlineOf(run: BenchmarkRunRecord): Headline | undefined {
 
 export function progressOf({ trials }: BenchmarkRunRecord): string {
   const of = (status: string) => trials.filter((t) => t.status === status).length;
-  const [running, waiting] = [of("running"), of("waiting")];
+  const [running, waiting, notRun] = [of("running"), of("waiting"), of("not-run")];
   return [
-    `${trials.length - running - waiting} of ${count(trials.length, "Trial")} done`,
+    `${trials.length - running - waiting - notRun} of ${count(trials.length, "Trial")} done`,
     ...(running ? [`${running} running`] : []),
     ...(waiting ? [`${waiting} waiting`] : []),
+    ...(notRun ? [`${notRun} not run`] : []),
   ].join(" · ");
+}
+
+/** What holds a Benchmark Run back, and until when. */
+export function pauseOf({ pause }: BenchmarkRunRecord): string | undefined {
+  if (!pause) return undefined;
+  const { reason, resetsAt, resumesAt } = pause;
+  const next = resetsAt
+    ? `It goes on at the reset time, ${when(resumesAt)}.`
+    : `No reset time was given: it tries again at ${when(resumesAt)}.`;
+  return `Paused at a subscription limit: ${reason.replace(/\.$/, "")}. ${next}`;
+}
+
+/** Why Trials were left out, once the Benchmark Run is over. */
+function stoppedNote({ stopped, budget = 0, spentUsd = 0 }: BenchmarkRunRecord): string[] {
+  if (!stopped) return [];
+  const why =
+    stopped === "operator"
+      ? "You stopped it early"
+      : `It stopped early, having spent $${spentUsd.toFixed(2)} of its $${budget.toFixed(2)} budget`;
+  return [`${why}: the verdict covers only the completed Trials.`];
 }
 
 /** How a Benchmark Run is marked in history: by its verdict once it has one, else by where it stands. */
 export function chipOf(run: BenchmarkRunRecord): { status: string; label: string } {
-  const { status, comparison } = run;
+  const { status, comparison, pause, stopped } = run;
+  if (status === "running" && pause) return { status: "paused", label: "Paused" };
+  if (status === "running" && stopped) return { status, label: "Stopping" };
   if (comparison) return { status: comparison.verdict, label: labelOf(run) };
   return { status, label: { running: "Running", failed: "Failed", finished: "Finished" }[status] };
 }
 
 /** What to have in mind when reading the verdict: what weakens it first, then how every Trial differs from a Run. */
-export function notesOf({ suspect = [], unreferenced = [], trials }: BenchmarkRunRecord): string[] {
+export function notesOf(run: BenchmarkRunRecord): string[] {
+  const { suspect = [], unreferenced = [], trials } = run;
   const retried = trials.filter((t) => t.retried).length;
   const saturated = [...new Set(trials.map((t) => t.case))].sort().filter((id) => {
     const graded = trials.filter((t) => t.case === id && t.grade !== undefined);
@@ -142,6 +166,7 @@ export function notesOf({ suspect = [], unreferenced = [], trials }: BenchmarkRu
   });
   const broken = trials.filter((t) => t.status === "ungraded" && t.errorKind === "infrastructure").length;
   return [
+    ...(run.status === "finished" ? stoppedNote(run) : []),
     ...(suspect.length
       ? [
           `Suspect Benchmark Cases, failed by every Trial on both sides: ${suspect.join(", ")}. Check them before blaming a Workflow.`,
@@ -260,7 +285,7 @@ export interface Strip {
 
 function resultOf({ status, grade }: TrialRecord): Pick<StripTrial, "result" | "tone"> {
   if (status === "ungraded") return { result: "no grade", tone: "none" };
-  if (status !== "graded") return { result: status, tone: "none" };
+  if (status !== "graded") return { result: status === "not-run" ? "not run" : status, tone: "none" };
   if (grade === 1) return { result: "pass", tone: "pass" };
   if (grade === 0) return { result: "fail", tone: "fail" };
   return { result: String(Number(grade!.toFixed(2))), tone: "part" };
