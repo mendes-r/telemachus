@@ -1,6 +1,7 @@
 /**
- * The Grader check, before anything is spent: each Benchmark Case's Grader must judge the untouched Case commit and fail
- * it, and pass on the Case's reference when it has one, so that a broken or already solved Case is caught.
+ * The Grader check, before anything is spent: each Benchmark Case's Grader must judge the untouched start of the Case
+ * (its commit or Starting Files) and fail it, and pass on the Case's reference when it has one, so that a broken or
+ * already solved Case is caught.
  *
  * An Output Field Grader reads the Output of the Step a Trial ended on, and neither commit has one: it fails on the
  * untouched commit by its nature and could never pass on a reference, so nothing is tried. That its field can hold the
@@ -9,7 +10,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import type { Benchmark, BenchmarkCase } from "./benchmarks.js";
+import type { Benchmark, BenchmarkCase, CaseStart } from "./benchmarks.js";
 import { grade, readHiddenFiles, type GraderResult } from "./grader.js";
 import { TRIABLE_ON_A_COMMIT } from "./grader-kinds.js";
 import { applyPatch, createTrialRepository, removeTrialRepository } from "./trial-repository.js";
@@ -41,9 +42,9 @@ export async function checkGraders(
   shell: string,
   benchmark: Benchmark,
 ): Promise<GraderCheck> {
-  /** Grades a repository holding a commit, with a patch applied to it if one is given. */
-  const graded = async (of: BenchmarkCase, commit: string, patch?: string): Promise<GraderResult> => {
-    const repository = await createTrialRepository(workspaceDir, git, { id: `check-${randomUUID()}`, commit });
+  /** Grades a repository holding a start, with a patch applied to it if one is given. */
+  const graded = async (of: BenchmarkCase, start: CaseStart, patch?: string): Promise<GraderResult> => {
+    const repository = await createTrialRepository(workspaceDir, git, { id: `check-${randomUUID()}`, start });
     try {
       if (patch !== undefined) await applyPatch(workspaceDir, repository, patch);
       return await grade(of.grader, {
@@ -67,20 +68,21 @@ export async function checkGraders(
         problems.push(`the Grader could not be checked on ${what}: ${(e as Error).message}`);
       }
     };
-    await tryOn("the untouched Case commit", async () => {
-      const result = await graded(of, of.commit);
-      // A Grader that never judged has not failed the commit: it would fail every Trial in the same way.
-      if (result.unjudged) return `on the untouched Case commit, ${result.unjudged}${said(result)}`;
+    const untouched = "commit" in of.start ? "the untouched Case commit" : "the untouched Starting Files";
+    await tryOn(untouched, async () => {
+      const result = await graded(of, of.start);
+      // A Grader that never judged has not failed the start: it would fail every Trial in the same way.
+      if (result.unjudged) return `on ${untouched}, ${result.unjudged}${said(result)}`;
       return result.grade < 1
         ? undefined
-        : `the Grader passes on the untouched Case commit, so the Case is solved already or the Grader tests nothing`;
+        : `the Grader passes on ${untouched}, so the Case is solved already or the Grader tests nothing`;
     });
     const { reference } = of;
     if (reference)
       await tryOn("the reference", async () => {
         const result = await ("commit" in reference
-          ? graded(of, reference.commit)
-          : graded(of, of.commit, reference.patch));
+          ? graded(of, { commit: reference.commit })
+          : graded(of, of.start, reference.patch));
         return result.grade === 1 ? undefined : `the Grader does not pass on the reference${said(result)}`;
       });
     return problems;

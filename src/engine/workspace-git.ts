@@ -127,6 +127,21 @@ export class WorkspaceGit {
     return [...new Set(`${changed}${untracked}`.split("\0").filter(Boolean))].sort();
   }
 
+  /** The files at or under `path` that git ignores, so that committing the folder leaves them out. */
+  async ignored(path: string): Promise<string[]> {
+    const out = await git(
+      this.workspaceDir,
+      "ls-files",
+      "-z",
+      "--others",
+      "--ignored",
+      "--exclude-standard",
+      "--",
+      path,
+    );
+    return out.split("\0").filter(Boolean);
+  }
+
   /** The content with this id, byte for byte. */
   async blobBytes(id: string): Promise<Buffer> {
     const { stdout } = await run("git", ["cat-file", "blob", id], {

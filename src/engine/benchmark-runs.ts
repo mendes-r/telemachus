@@ -118,6 +118,7 @@ export class BenchmarkRuns {
         `Nothing was run. The Grader check failed: ${failures.join("; ")}`,
         failures,
       );
+    const fromStartingFiles = benchmark.cases.filter((c) => "files" in c.start).map((c) => c.id);
     const record: BenchmarkRunRecord = {
       id: randomUUID(),
       benchmark: benchmark.id,
@@ -127,6 +128,7 @@ export class BenchmarkRuns {
       ...settings,
       verdictBy: "wins",
       keepTrialRepositories: request.keepTrialRepositories === true,
+      ...(fromStartingFiles.length ? { fromStartingFiles } : {}),
       ...(benchmark.judges.length ? { judges: benchmark.judges } : {}),
       ...(calibration ? { calibration } : {}),
       ...(calibration && request.collectLabels ? { collectingLabels: true } : {}),

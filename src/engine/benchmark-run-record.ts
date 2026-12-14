@@ -95,7 +95,7 @@ export interface TrialRecord {
   interrupted?: { runId?: string; error: string; measurements?: Measurements }[];
   /** The Run an infrastructure failure ended, which this one replaces. */
   retried?: { runId?: string; error: string; measurements?: Measurements };
-  /** What it changed against the Case commit. */
+  /** What it changed against what the Case starts from. */
   diff?: string;
   /** Why there is no diff: the Trial left a repository git can't read. It has no bearing on the grade. */
   diffError?: string;
@@ -159,6 +159,8 @@ export interface BenchmarkRunRecord {
   trials: TrialRecord[];
   /** What the grades say, once no more Trials are to run. */
   comparison?: Comparison;
+  /** The Benchmark Cases that started from Starting Files instead of a Workspace commit. */
+  fromStartingFiles?: string[];
   /** The Benchmark Cases without a reference: nothing shows that they can be solved. */
   unreferenced?: string[];
   /** The Benchmark Cases every graded Trial of both sides failed: check them before blaming a Workflow. */

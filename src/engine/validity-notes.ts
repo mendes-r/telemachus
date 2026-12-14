@@ -20,7 +20,7 @@ function stoppedNote({ stopped, budget = 0, spentUsd = 0 }: BenchmarkRunRecord):
 
 /** What to have in mind when reading the verdict: what weakens it first, then how every Trial differs from a Run. */
 export function validityNotes(run: BenchmarkRunRecord): string[] {
-  const { suspect = [], unreferenced = [], trials } = run;
+  const { suspect = [], unreferenced = [], fromStartingFiles = [], trials } = run;
   const retried = trials.filter((t) => t.retried).length;
   const saturated = [...new Set(trials.map((t) => t.case))].sort().filter((id) => {
     const graded = trials.filter((t) => t.case === id && t.grade !== undefined);
@@ -62,6 +62,9 @@ export function validityNotes(run: BenchmarkRunRecord): string[] {
       : []),
     ...(unreferenced.length
       ? [`Without a reference, so nothing shows they can be solved: ${unreferenced.join(", ")}.`]
+      : []),
+    ...(fromStartingFiles.length
+      ? [`Started from Starting Files, not a Workspace commit: ${fromStartingFiles.join(", ")}.`]
       : []),
     "Operator Questions in Trials went unanswered.",
     "Approval Guards were approved automatically.",
