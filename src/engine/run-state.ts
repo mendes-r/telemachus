@@ -44,6 +44,8 @@ export interface RunState {
   status: RunStatus;
   /** Why the Run failed, or why it is paused at a limit or out of attempts. */
   error?: string;
+  /** Set when a Trial's Run failed through no doing of its Workflow: its Benchmark Run retries it. */
+  infrastructureFailure?: true;
   /** The pause the Run waits in. Never set unless `status` is "paused". */
   pause?: RunPause;
   outputs: Record<string, string>;
@@ -86,6 +88,7 @@ const resets = (r: string | undefined) => (r !== undefined ? { resetsAt: r } : {
 export function runState(events: readonly RunEvent[]): RunState {
   let status: RunStatus = "running";
   let error: string | undefined;
+  let infrastructureFailure: true | undefined;
   let pause: RunPause | undefined;
   let answering = ANSWERING_BY_DEFAULT;
   const outputs: Record<string, string> = {};
@@ -142,6 +145,7 @@ export function runState(events: readonly RunEvent[]): RunState {
         finishedStatus = e.status;
         pause = undefined;
         error = e.error;
+        infrastructureFailure = e.infrastructureFailure;
         break;
       case "step-output": {
         outputs[e.step] = e.output;
@@ -188,6 +192,7 @@ export function runState(events: readonly RunEvent[]): RunState {
   return {
     status,
     ...(error !== undefined ? { error } : {}),
+    ...(infrastructureFailure ? { infrastructureFailure } : {}),
     ...(pause ? { pause } : {}),
     outputs,
     measurements: measurementsOf(events),

@@ -117,7 +117,13 @@ export type RunEvent =
       /** The Step failed the Run, or the Run was cancelled during it: it is never measured again. */
       failed?: boolean;
     }
-  | { type: "run-finished"; status: "succeeded" | "failed" | "cancelled"; error?: string };
+  | {
+      type: "run-finished";
+      status: "succeeded" | "failed" | "cancelled";
+      error?: string;
+      /** Set when a Trial's Run failed through no doing of its Workflow. */
+      infrastructureFailure?: true;
+    };
 
 export type QuestionOutcome = "answered" | "no-operator" | "cancelled" | "refused";
 
@@ -396,6 +402,10 @@ export function keepState(record: RunRecord): RunState {
     if (value === undefined) delete record[key as keyof typeof optional];
     else Object.assign(record, { [key]: value });
   }
+  if (record.trial) {
+    const { infrastructureFailure: _, ...trial } = record.trial;
+    record.trial = { ...trial, ...(state.infrastructureFailure ? { infrastructureFailure: true as const } : {}) };
+  }
   return state;
 }
 
@@ -615,7 +625,7 @@ export class Runs {
       // A new Run started with answering off says so as its second event; its record holds the setting until then.
       const startsNotAnswering = !resume && record.answering === false;
       // How the Run ends, when it ends by failing or being cancelled; and the pause the graph stopped in, if any.
-      let ending: { status: "failed" | "cancelled"; error?: string } | undefined;
+      let ending: { status: "failed" | "cancelled"; error?: string; infrastructureFailure?: true } | undefined;
       let paused: PauseRequest | undefined;
       try {
         emit(resume?.event ?? { type: "run-started" });
@@ -674,7 +684,7 @@ export class Runs {
           ending = { status: "failed", error: e instanceof Error ? e.message : String(e) };
           // A loop that never ends is stopped by the graph's own limit, and is the Workflow's doing too.
           if (record.trial && !(e instanceof WorkflowFailure || e instanceof GraphRecursionError))
-            record.trial.infrastructureFailure = true;
+            ending.infrastructureFailure = true;
           fail(runSpan, e);
         }
       } finally {
@@ -700,6 +710,7 @@ export class Runs {
         type: "run-finished",
         status: ending?.status ?? "succeeded",
         ...(ending?.error ? { error: ending.error } : {}),
+        ...(ending?.infrastructureFailure ? { infrastructureFailure: true } : {}),
       };
       keepEvent(record, finished);
       await this.deps.store.save(record);

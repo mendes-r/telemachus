@@ -291,6 +291,10 @@ it("retries a Trial that fails for an infrastructure reason, once", async () => 
   const [first] = run.trials;
   expect(first!.retried).toMatchObject({ error: expect.stringContaining("529 overloaded") });
   expect(first!.retried!.runId).not.toBe(first!.runId);
+  // Whose doing the failure was is an event of the Run, and its record only the fold of it (ADR 0012).
+  const failed = (await opened.engine.getRun(first!.retried!.runId!))!;
+  expect(failed.events.at(-1)).toMatchObject({ type: "run-finished", status: "failed", infrastructureFailure: true });
+  expect(failed.trial).toMatchObject({ infrastructureFailure: true });
   expect(first!.error).toBeUndefined();
   expect(run.trials[1]!.retried).toBeUndefined();
 });
