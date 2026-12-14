@@ -63,10 +63,12 @@ export interface BenchmarkRunRequest {
 /**
  * `failed` (the Run failed), `exhausted` (a Step ran out of attempts) and `timeout` (the Trial ran over its time limit)
  * are the Workflow's doing and grade 0. The others leave the Trial ungraded: `infrastructure` (the Provider or the
- * machine failed, twice), `cancelled` (the Operator ended its Run) and `judge` (the judge could not be asked). A
- * subscription limit is neither: the Trial is run again, or, when the judge hit it, the judge is asked again.
+ * machine failed, twice), `cancelled` (the Operator ended its Run), `judge` (the judge could not be asked) and
+ * `unreadable` (its changes could not be read, so no judge was asked). A subscription limit is neither: the Trial is run
+ * again, or, when the judge hit it, the judge is asked again.
  */
-export type TrialErrorKind = "failed" | "exhausted" | "timeout" | "infrastructure" | "cancelled" | "judge";
+export type TrialErrorKind =
+  "failed" | "exhausted" | "timeout" | "infrastructure" | "cancelled" | "judge" | "unreadable";
 
 /** What one judge said of one Trial. */
 export interface Judgement {
@@ -104,7 +106,10 @@ export interface TrialRecord {
   retried?: { runId?: string; error: string; measurements?: Measurements };
   /** What it changed against what the Case starts from. */
   diff?: string;
-  /** Why there is no diff: the Trial left a repository git can't read. It has no bearing on the grade. */
+  /**
+   * Why there is no diff: the Trial left a repository git can't read. It has no bearing on the grade of a Grader that
+   * doesn't read the diff; a Judge Grader's Trial has none.
+   */
   diffError?: string;
   graderOutput?: string;
   /** What a Judge Grader's judges were shown of the Trial, exactly. */

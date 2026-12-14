@@ -69,8 +69,7 @@ function shownFiles(changes: TrialChange[]): string {
 export function judgeShown(
   { rubric }: JudgeGrader,
   trial: {
-    /** Absent when git can't read what the Trial left. */
-    diff?: string;
+    diff: string;
     changes: TrialChange[];
     /** Of the Step the Trial ended on. */
     output?: string;
@@ -79,8 +78,8 @@ export function judgeShown(
   const { diff, changes, output } = trial;
   return [
     `# Rubric\n\n${rubric}`,
-    `# Changes, as a diff\n\n${diff === undefined ? "The changes could not be read." : cut(diff, LIMITS.diff, "the diff") || "No file was changed."}`,
-    `# Changed files\n\n${diff === undefined ? "The changed files could not be read." : shownFiles(changes)}`,
+    `# Changes, as a diff\n\n${cut(diff, LIMITS.diff, "the diff") || "No file was changed."}`,
+    `# Changed files\n\n${shownFiles(changes)}`,
     `# Final Output\n\n${output === undefined ? "There is none." : cut(output, LIMITS.output, "the Output")}`,
   ].join("\n\n");
 }

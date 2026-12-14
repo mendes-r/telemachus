@@ -86,6 +86,18 @@ it("goes by a Benchmark's raised thresholds", () => {
   expect(trust(table(50, 0, 0, 50))).toBe("partial");
 });
 
+it("holds full trust to a raised threshold that is above the one for it", () => {
+  // κ = 0.6, which the default full trust takes, on 100 labels.
+  const labels = table(40, 10, 10, 40);
+
+  const stricter = of(labels, { ...DEFAULT_THRESHOLDS, minKappa: 0.8 });
+  const larger = of(labels, { ...DEFAULT_THRESHOLDS, minLabels: 120 });
+
+  expect(stricter.judges[0]!.trust).toBe("refused");
+  expect(larger.judges[0]!.trust).toBe("refused");
+  expect(calibrationProblems(stricter)).toEqual(['judge "Grading" agrees with your labels at κ = 0.60, below 0.8']);
+});
+
 it("says why a judge is refused, and that it is not yet fully calibrated", () => {
   expect(calibrationProblems(of(table(6, 0, 0, 6)))).toEqual([
     'judge "Grading" rests on 12 Calibration Labels, and needs at least 30',

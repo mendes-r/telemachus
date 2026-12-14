@@ -391,3 +391,36 @@ it("cuts what is too long for the judge and says so, and follows no link the Tri
   expect(shown).toContain("File blob.bin (added):\n[Not shown: a binary file of 1 bytes.]");
   expect(shown).not.toContain("SECRET");
 });
+
+it("doesn't ask the judge of a Trial whose changes can't be read, and leaves it without a grade", async () => {
+  const BREAKER = `${WRITER.trimEnd()}\n    shell: true\n`;
+  const made = await judged([passes(), passes()], {
+    workflows: { writer: BREAKER },
+    options: {
+      chatModelFactory: (spec) => {
+        if (spec.model === "m-judge") throw new Error("the judge was asked");
+        // Leaves a file git can't read.
+        const breaks = toolCall("run_command", { command: "echo x > locked && chmod 000 locked" });
+        const writes = toolCall("write_file", { path: "answer.txt", content: "42" });
+        return new ScriptedChatModel([breaks, writes, new AIMessage("done")]);
+      },
+    },
+  });
+
+  const run = await benchmarked(made);
+
+  expect(run.status).toBe("finished");
+  for (const trial of run.trials) {
+    expect(trial).toMatchObject({ status: "ungraded", errorKind: "unreadable" });
+    expect(trial.error).toContain("its changes could not be read");
+    expect(trial.error).toContain("Permission denied");
+    expect(trial.grade).toBeUndefined();
+    expect(trial.judgements).toBeUndefined();
+    expect(trial.judgeShown).toBeUndefined();
+    // It is not the infrastructure's doing: the Trial is not run again.
+    expect(trial.retried).toBeUndefined();
+  }
+  expect(run.validityNotes).toContain(
+    "2 Trials have no grade: their changes could not be read, so no judge was asked.",
+  );
+});

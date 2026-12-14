@@ -85,7 +85,11 @@ function agreement(
   });
   const kappa = kappaOf(pairs);
   const enough = (count: number, least: number) => pairs.length >= count && reaches(kappa, least);
-  const trust = enough(Math.max(thresholds.trustedLabels, thresholds.minLabels), thresholds.trustedKappa)
+  // Full trust asks for no less than a Benchmark Run does, whichever of the two a Benchmark raised.
+  const trust = enough(
+    Math.max(thresholds.trustedLabels, thresholds.minLabels),
+    Math.max(thresholds.trustedKappa, thresholds.minKappa),
+  )
     ? "full"
     : enough(thresholds.minLabels, thresholds.minKappa)
       ? "partial"

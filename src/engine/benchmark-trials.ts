@@ -201,9 +201,12 @@ async function runOnce(
     else if (run.status === "cancelled" && timedOut)
       failed("timeout", `The Trial ran over its time limit of ${host.timeLimitMinutes} minutes`);
     else if (run.status !== "succeeded") ungraded("cancelled", "The Run was cancelled");
-    else if (benchmarkCase.grader.type === "judge")
-      await judge(host, going, trial, benchmarkCase.grader, repository, run);
-    else {
+    else if (benchmarkCase.grader.type === "judge") {
+      // A judge shown the final Output alone would grade what the Trial claims, not what it left.
+      if (trial.diff === undefined)
+        ungraded("unreadable", `The judge was not asked: its changes could not be read: ${trial.diffError}`);
+      else await judge(host, going, trial, benchmarkCase.grader, repository, run);
+    } else {
       const result = await grade(benchmarkCase.grader, {
         directory: join(workspaceDir, repository.path),
         hidden: await readHiddenFiles(git, benchmarkCase),
@@ -244,8 +247,8 @@ async function judge(
   run: RunRecord,
 ) {
   const shown = judgeShown(grader, {
-    diff: trial.diff,
-    changes: trial.diff === undefined ? [] : await trialChanges(host.workspaceDir, repository),
+    diff: trial.diff!,
+    changes: await trialChanges(host.workspaceDir, repository),
     output: run.events.findLast((e) => e.type === "step-output")?.output,
   });
   await judgeTrial(host, going, trial, host.judges, grader, shown);

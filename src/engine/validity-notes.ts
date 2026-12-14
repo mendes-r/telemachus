@@ -28,6 +28,7 @@ export function validityNotes(run: BenchmarkRunRecord): string[] {
   });
   const broken = trials.filter((t) => t.status === "ungraded" && t.errorKind === "infrastructure").length;
   const unjudged = trials.filter((t) => t.status === "ungraded" && t.errorKind === "judge").length;
+  const unread = trials.filter((t) => t.status === "ungraded" && t.errorKind === "unreadable").length;
   // A Benchmark Run that failed left Trials unfinished, not failed twice.
   const twice = run.status !== "failed";
   return [
@@ -59,6 +60,11 @@ export function validityNotes(run: BenchmarkRunRecord): string[] {
     ...(unjudged
       ? [
           `${count(unjudged, "Trial")} ${unjudged === 1 ? "has" : "have"} no grade: ${(run.judges?.length ?? 1) > 1 ? "a member of the Judge Panel" : "the judge"} could not be asked.`,
+        ]
+      : []),
+    ...(unread
+      ? [
+          `${count(unread, "Trial")} ${unread === 1 ? "has" : "have"} no grade: ${unread === 1 ? "its" : "their"} changes could not be read, so no judge was asked.`,
         ]
       : []),
     ...(retried

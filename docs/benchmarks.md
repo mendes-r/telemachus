@@ -146,9 +146,9 @@ A Trial that does not succeed:
 - A Trial stopped by a subscription limit is run again (above).
 - A Trial that runs over the Benchmark's `timeLimitMinutes` is cancelled and graded 0. The limit is for one Run of the Trial, not for the time spent paused.
 - A Trial that is cancelled gets no grade.
-- A Trial whose judge could not be asked gets no grade (see [Judge Graders](#judge-graders)).
+- A Trial whose judge could not be asked gets no grade (see [Judge Graders](#judge-graders)), as does a judged Trial whose changes can't be read (below).
 
-The grade follows the Run alone. The diff is taken with a git directory that Telemachus keeps for itself, out of the Trial's reach, so a Trial that damaged or removed its `.git` still has one. When it can't be taken (a file git can't read, say), the Trial is graded as above, without its diff.
+The grade follows the Run alone. The diff is taken with a git directory that Telemachus keeps for itself, out of the Trial's reach, so a Trial that damaged or removed its `.git` still has one. When it can't be taken (a file git can't read, say), the Trial is graded as above, without its diff, except by a Judge Grader: a judge shown the final Output alone would grade what the Trial claims, so it is not asked, and the Trial gets no grade, with the reason shown.
 
 ## Judge Graders
 
