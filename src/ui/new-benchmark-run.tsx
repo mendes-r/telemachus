@@ -122,9 +122,7 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
     <section aria-label="New Benchmark Run">
       {benchmarks.error && <p role="alert">{benchmarks.error}</p>}
       {benchmarks.value?.length === 0 ? (
-        <p>
-          No Benchmarks yet. Add one under <code>.telemachus/benchmarks/</code> and commit it.
-        </p>
+        <p>No Benchmarks yet. Create one under Benchmarks, then commit it.</p>
       ) : (
         <form onSubmit={start}>
           <label>

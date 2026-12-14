@@ -32,6 +32,12 @@ grader:
 
 A Case may also give a `reference`, a known solution: `{ commit: <id> }`, or `{ patch: <text> }` to apply to the Case commit.
 
+## Making them in Telemachus
+
+In Benchmark mode you create a Benchmark (its name and Run Inputs), and add, change and delete its Benchmark Cases. **Make a Benchmark Case from this Run**, in the Run view, adds a Case with the commit the Run started from and its Run Inputs, which must be the ones the Benchmark declares. The Case has no `grader` until you give it one, and a Benchmark Run is refused until then. Uncommitted changes to the Workspace were not part of that Run, so they are not part of the Case.
+
+Telemachus writes the files above and never commits them. What you give as a commit, such as `HEAD` or a branch, is written as its full id. Saving rewrites the file, so comments in it are lost. Hidden files are not uploaded: put them in `cases/<case>/` yourself. Deleting a Case deletes them too.
+
 ## A Benchmark Run
 
 A Benchmark Run compares a baseline and a candidate Workflow Version. It runs each K times on every Case (the Trials), in random order, each next to the other side's Trial of the same Case. These are fixed once it starts:

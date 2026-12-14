@@ -263,6 +263,8 @@ export type EngineErrorCode =
   | "unknown-benchmark"
   | "invalid-benchmark"
   | "uncommitted-benchmark"
+  | "unknown-benchmark-case"
+  | "benchmark-case-exists"
   | "unknown-workflow-version"
   | "unknown-benchmark-run"
   | "invalid-benchmark-run"
@@ -343,7 +345,11 @@ function resolveModels(
   );
 }
 
-export function validateInputs(decls: RunInputDecl[], inputs: Record<string, unknown>): string[] {
+export function validateInputs(
+  decls: RunInputDecl[],
+  inputs: Record<string, unknown>,
+  declarer: "Workflow" | "Benchmark" = "Workflow",
+): string[] {
   const problems: string[] = [];
   for (const d of decls) {
     const v = inputs[d.name];
@@ -355,7 +361,7 @@ export function validateInputs(decls: RunInputDecl[], inputs: Record<string, unk
   }
   const declared = new Set(decls.map((d) => d.name));
   for (const k of Object.keys(inputs))
-    if (!declared.has(k)) problems.push(`Input "${k}" is not declared by the Workflow`);
+    if (!declared.has(k)) problems.push(`Input "${k}" is not declared by the ${declarer}`);
   return problems;
 }
 

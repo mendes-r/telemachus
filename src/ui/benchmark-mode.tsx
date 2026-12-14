@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { BenchmarkHistory } from "./benchmark-history.js";
 import { BenchmarkReport } from "./benchmark-report.js";
-import { BenchmarksBand } from "./benchmarks-band.js";
+import { Benchmarks } from "./benchmarks.js";
 import { Dock } from "./dock.js";
 import { NewBenchmarkRun } from "./new-benchmark-run.js";
 import { useBenchmarkRuns } from "./use-live-data.js";
@@ -33,7 +33,7 @@ export function BenchmarkMode({ onOpenRun }: { onOpenRun(runId: string): void })
     <div className="dock-layout">
       <Dock
         bands={[
-          { id: "benchmarks", label: "Benchmarks", icon: BenchmarksIcon, panel: <BenchmarksBand /> },
+          { id: "benchmarks", label: "Benchmarks", icon: BenchmarksIcon, panel: <Benchmarks /> },
           {
             id: "benchmark-runs",
             label: "Benchmark Runs",

@@ -19,7 +19,7 @@ export const BENCHMARK_RUNS_DIR = ".telemachus/benchmark-runs";
 
 const DEFAULT_GRADER_TIMEOUT_SECONDS = 600;
 
-const BenchmarkSchema = z.strictObject({ name: z.string().min(1), inputs: z.array(RunInputSchema).default([]) });
+export const BenchmarkSchema = z.strictObject({ name: z.string().min(1), inputs: z.array(RunInputSchema).default([]) });
 
 /** One kind of Grader. Another kind is another member of this union, told apart by `type`. */
 const GraderSchema = z.discriminatedUnion("type", [
@@ -33,11 +33,12 @@ const GraderSchema = z.discriminatedUnion("type", [
   }),
 ]);
 
-const CaseSchema = z.strictObject({
+export const CaseSchema = z.strictObject({
   // A commit id, never a branch or HEAD: the Case is one fixed problem.
   commit: z.string().regex(/^[0-9a-f]{7,64}$/i, "must be a commit id"),
   inputs: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}),
-  grader: GraderSchema,
+  /** A Case made from a Run has none until the Designer writes it: a Benchmark Run is refused until then. */
+  grader: GraderSchema.optional(),
   /** A known solution of the Case: a commit, or a patch against the Case commit. */
   reference: z.union([z.strictObject({ commit: z.string() }), z.strictObject({ patch: z.string() })]).optional(),
 });
@@ -76,8 +77,8 @@ export interface BenchmarkSummary {
   uncommitted: string[];
 }
 
-const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
-const CASE_FILE = /^cases\/([A-Za-z0-9][A-Za-z0-9_-]*)\.ya?ml$/;
+export const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+export const CASE_FILE = /^cases\/([A-Za-z0-9][A-Za-z0-9_-]*)\.ya?ml$/;
 
 export async function listBenchmarks(workspaceDir: string, git: WorkspaceGit): Promise<BenchmarkSummary[]> {
   const names = async (path: string) =>
@@ -102,7 +103,7 @@ export async function listBenchmarks(workspaceDir: string, git: WorkspaceGit): P
 }
 
 /** A file of a Benchmark, parsed and checked against its schema. */
-function parseAs<T extends z.ZodType>(schema: T, source: string, file: string): z.infer<T> {
+export function parseAs<T extends z.ZodType>(schema: T, source: string, file: string): z.infer<T> {
   const invalid = (why: string[]) =>
     new EngineError("invalid-benchmark", `${file} can't be read: ${why.join("; ")}`, why);
   let raw: unknown;
@@ -114,6 +115,19 @@ function parseAs<T extends z.ZodType>(schema: T, source: string, file: string): 
   const result = schema.safeParse(raw);
   if (!result.success) throw invalid(result.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`));
   return result.data;
+}
+
+/** Why a Benchmark Run would refuse a Case, given the commit its `commit` resolves to. */
+export function caseProblems(
+  declared: RunInputDecl[],
+  { commit, inputs, grader }: z.infer<typeof CaseSchema>,
+  from: string | undefined,
+): string[] {
+  return [
+    ...(from ? [] : [`there is no commit "${commit}" in this Workspace`]),
+    ...validateInputs(declared, inputs, "Benchmark"),
+    ...(grader ? [] : ["it has no Grader yet"]),
+  ];
 }
 
 /** A Benchmark as committed at HEAD. Refused while any of its files is not committed, so a verdict can be repeated. */
@@ -147,20 +161,27 @@ export async function readBenchmark(git: WorkspaceGit, id: string): Promise<Benc
     const from = await git.resolveCommit(parsed.commit);
     const { reference } = parsed;
     const solved = reference && "commit" in reference ? await git.resolveCommit(reference.commit) : undefined;
-    const missing = [
-      ...(from ? [] : [parsed.commit]),
-      ...(reference && "commit" in reference && !solved ? [reference.commit] : []),
-    ];
+    const { grader } = parsed;
     const problems = [
-      ...missing.map((commit) => `there is no commit "${commit}" in this Workspace`),
-      ...validateInputs(inputs, parsed.inputs),
+      ...caseProblems(inputs, parsed, from),
+      ...(reference && "commit" in reference && !solved
+        ? [`there is no commit "${reference.commit}" in this Workspace`]
+        : []),
     ];
-    if (problems.length > 0) throw new EngineError("invalid-benchmark", `${file}: ${problems.join("; ")}`, problems);
+    if (problems.length > 0 || !grader)
+      throw new EngineError("invalid-benchmark", `${file}: ${problems.join("; ")}`, problems);
     const folder = `cases/${caseId}/`;
     const hidden = [...files].flatMap(([p, f]) =>
       p.startsWith(folder) ? [{ ...f, path: p.slice(folder.length) }] : [],
     );
-    cases.push({ ...parsed, id: caseId, commit: from!, ...(solved ? { reference: { commit: solved } } : {}), hidden });
+    cases.push({
+      ...parsed,
+      grader,
+      id: caseId,
+      commit: from!,
+      ...(solved ? { reference: { commit: solved } } : {}),
+      hidden,
+    });
   }
   if (cases.length === 0) throw new EngineError("invalid-benchmark", `Benchmark "${id}" has no Benchmark Cases`);
   return { id, name, inputs, commit, cases };
