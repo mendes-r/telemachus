@@ -21,6 +21,7 @@ import { BenchmarkRunStore } from "./benchmark-run-store.js";
 import { messageOf, runTrial, type TrialHost } from "./benchmark-trials.js";
 import { checkSides, settingsOf, sideFile, sideMismatches, type SideEvidence } from "./benchmark-validation.js";
 import { readBenchmark, type Benchmark } from "./benchmarks.js";
+import type { Sandbox } from "./confinement.js";
 import { calibrationOf, calibrationProblems, type Calibration } from "./calibration.js";
 import { checkGraders } from "./grader-check.js";
 import type { ProviderCatalog } from "./provider-catalog.js";
@@ -47,6 +48,8 @@ export class BenchmarkRuns {
       workspaceDir: string;
       runs: Runs;
       findShell(): string | undefined;
+      /** What confines the Trials. */
+      sandbox: Sandbox;
       /** What runs a judge, says whether it can, and counts what it and the Steps spend. */
       catalog: ProviderCatalog;
       clock: Clock;
@@ -83,16 +86,26 @@ export class BenchmarkRuns {
       mismatches.push(...(await judgeMismatches(this.deps, benchmark.judges, { baseline, candidate }, files)));
     }
     const calibration = calibrationFor(benchmark);
+    const unconfinable = await this.deps.sandbox.unavailable();
     return {
       ...(await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark)),
       mismatches,
       ...(calibration ? { calibration } : {}),
+      ...(unconfinable === undefined ? {} : { unconfinable }),
     };
   }
 
   async start(request: BenchmarkRunRequest): Promise<BenchmarkRunHandle> {
     const settings = settingsOf(request);
     const shell = this.shell();
+    const unconfined = request.unconfined === true;
+    const unconfinable = unconfined ? undefined : await this.deps.sandbox.unavailable();
+    if (unconfinable !== undefined)
+      throw new EngineError(
+        "confinement-unavailable",
+        `Nothing was run. Trials can't be confined on this machine. ${unconfinable} Or choose to run unconfined.`,
+        [unconfinable],
+      );
     const benchmark = await readBenchmark(this.deps.workspaceDir, this.deps.git, request.benchmark);
     const files = {
       baseline: await sideFile(this.deps, request.baseline),
@@ -128,6 +141,7 @@ export class BenchmarkRuns {
       ...settings,
       verdictBy: "wins",
       keepTrialRepositories: request.keepTrialRepositories === true,
+      ...(unconfined ? { unconfined: true as const } : {}),
       ...(fromStartingFiles.length ? { fromStartingFiles } : {}),
       ...(benchmark.judges.length ? { judges: benchmark.judges } : {}),
       ...(calibration ? { calibration } : {}),
@@ -174,6 +188,18 @@ export class BenchmarkRuns {
       runs: this.deps.runs,
       shell,
       clock: this.deps.clock,
+      timeLimitMinutes: benchmark.timeLimitMinutes,
+      ...(record.unconfined
+        ? {}
+        : {
+            confine: (repository: string) =>
+              this.deps.sandbox.confine({
+                workspaceDir: this.deps.workspaceDir,
+                repository,
+                hosts: benchmark.allowedHosts,
+                variables: benchmark.allowedEnv,
+              }),
+          }),
       save: (changed) => this.save(changed),
       closed: () => this.closed,
     };

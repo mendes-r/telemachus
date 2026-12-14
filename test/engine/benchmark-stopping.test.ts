@@ -138,13 +138,16 @@ it("tries again after 15 minutes, then twice as long, up to an hour, when no res
   const { done } = await started(made);
   const waits: number[] = [];
   let last = "";
+  let paused = false;
   made.engine.onBenchmarkRunsChange(([run]) => {
+    paused = !!run?.pause;
     if (!run?.pause || run.pause.resumesAt === last) return;
     last = run.pause.resumesAt;
     expect(run.pause.resetsAt).toBeUndefined();
     waits.push((Date.parse(last) - made.clock.now()) / 60_000);
   });
-  const ticking = setInterval(() => made.clock.sleeping > 0 && made.clock.advance(60_000), 2);
+  // Only through the pauses: a running Trial sleeps against its time limit, which the minutes would use up.
+  const ticking = setInterval(() => paused && made.clock.advance(60_000), 2);
 
   const run = await done.finally(() => clearInterval(ticking));
 

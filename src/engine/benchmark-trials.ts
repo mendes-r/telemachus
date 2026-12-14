@@ -8,6 +8,7 @@ import { judgeTrial, type JudgingHost } from "./benchmark-judging.js";
 import { halt, pause, resumed, type Clock, type Going } from "./benchmark-pauses.js";
 import type { TrialErrorKind, TrialRecord } from "./benchmark-run-record.js";
 import type { BenchmarkCase, JudgeGrader } from "./benchmarks.js";
+import type { Confinement } from "./confinement.js";
 import { grade, readHiddenFiles } from "./grader.js";
 import { judgeShown } from "./judge-grader.js";
 import type { ResolvedModel } from "./model-profile.js";
@@ -32,6 +33,10 @@ export interface TrialHost extends JudgingHost {
   /** A POSIX shell, for the Grader. */
   shell: string;
   clock: Clock;
+  /** How long a Trial's Run may take. */
+  timeLimitMinutes: number;
+  /** Confines a Trial to its Trial repository, at an absolute path. Absent in an unconfined Benchmark Run. */
+  confine?(repository: string): Promise<Confinement>;
 }
 
 export const messageOf = (e: unknown) =>
@@ -98,6 +103,17 @@ export async function runTrial(
   }
 }
 
+/** Calls `end` once a Trial's Run has taken its time limit, unless `ended` is aborted first. */
+async function overTimeLimit(
+  { clock, timeLimitMinutes }: TrialHost,
+  ended: AbortSignal,
+  end: () => Promise<void>,
+): Promise<void> {
+  const until = clock.now() + timeLimitMinutes * 60_000;
+  while (!ended.aborted && clock.now() < until) await clock.sleep(until - clock.now(), ended);
+  if (!ended.aborted) await end();
+}
+
 /** One Run of a Trial, in a Trial repository made for it. */
 async function runOnce(
   host: TrialHost,
@@ -123,6 +139,7 @@ async function runOnce(
   };
   let repository: TrialRepository | undefined;
   let limit: { reason: string; resetsAt?: string } | undefined;
+  let confinement: Confinement | undefined;
   try {
     repository = await createTrialRepository(workspaceDir, git, {
       id: runId,
@@ -130,6 +147,7 @@ async function runOnce(
       overlay: { version, workflowFile },
     });
     trial.repository = repository.path;
+    confinement = await host.confine?.(join(workspaceDir, repository.path));
     const handle = await runs.startTrial({
       id: runId,
       workflowId,
@@ -137,11 +155,21 @@ async function runOnce(
       inputs: benchmarkCase.inputs,
       benchmarkRunId: record.id,
       repository: repository.path,
+      ...(confinement ? { confinement } : {}),
     });
     trial.runId = runId;
     (record.models ??= {})[trial.side] ??= (await runs.get(runId))!.models;
+    let timedOut = false;
+    const ended = new AbortController();
+    const timing = overTimeLimit(host, ended.signal, async () => {
+      timedOut = true;
+      // It may have ended on its own in this same instant.
+      await runs.cancel(runId).catch(() => {});
+    });
     await host.save(record);
     let run: RunRecord = await handle.done;
+    ended.abort();
+    await timing;
     const pause = run.status === "paused" ? runState(run.events).pause : undefined;
     // Nothing will ever resume a Trial.
     if (run.status === "paused") run = await runs.cancel(runId);
@@ -157,6 +185,8 @@ async function runOnce(
     else if (pause?.kind === "limit") limit = { reason: pause.reason, resetsAt: pause.resetsAt };
     else if (run.status === "failed" && run.trial?.infrastructureFailure) ungraded("infrastructure", run.error!);
     else if (run.status === "failed") failed("failed", run.error!);
+    else if (run.status === "cancelled" && timedOut)
+      failed("timeout", `The Trial ran over its time limit of ${host.timeLimitMinutes} minutes`);
     else if (run.status !== "succeeded") ungraded("cancelled", "The Run was cancelled");
     else if (benchmarkCase.grader.type === "judge")
       await judge(host, going, trial, benchmarkCase.grader, repository, run);
@@ -173,6 +203,8 @@ async function runOnce(
     }
   } catch (e) {
     ungraded("infrastructure", messageOf(e));
+  } finally {
+    await confinement?.close();
   }
   // A Run a limit cut short is run again, so there is nothing in it to look at.
   if (repository && (!record.keepTrialRepositories || limit)) {

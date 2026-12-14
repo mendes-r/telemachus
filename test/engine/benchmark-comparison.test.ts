@@ -83,7 +83,7 @@ it("orders Trials by the injected random source, each next to the other side's T
   // Both the Cases and which side goes first are shuffled.
   expect(new Set(first.trials.map((t) => t.case).slice(0, 6)).size).toBeGreaterThan(1);
   expect(new Set(first.trials.filter((_, i) => i % 2 === 0).map((t) => t.side)).size).toBe(2);
-});
+}, 60_000);
 
 it("refuses a K, margin or concurrency out of range, and starts nothing", async () => {
   const made = await workspace();

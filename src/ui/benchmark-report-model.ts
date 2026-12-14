@@ -209,6 +209,11 @@ export function pauseOf({ pause }: BenchmarkRunRecord): string | undefined {
 
 /** How a Benchmark Run is marked in history: by its verdict once it has one, else by where it stands. */
 export function chipOf(run: BenchmarkRunRecord): { status: string; label: string } {
+  const { status, label } = standingOf(run);
+  return { status, label: run.unconfined ? `${label} · unconfined` : label };
+}
+
+function standingOf(run: BenchmarkRunRecord): { status: string; label: string } {
   const { status, comparison, pause, stopped } = run;
   if (status === "running" && pause) return { status: "paused", label: "Paused" };
   if (status === "running" && stopped) return { status, label: "Stopping" };

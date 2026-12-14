@@ -20,6 +20,8 @@ export interface BenchmarkSide {
 export interface BenchmarkCheck extends GraderCheck {
   /** Why a Benchmark Run of these sides would be refused, one mismatch each; empty without sides. */
   mismatches: string[];
+  /** Why Trials can't be confined on this machine: a Benchmark Run is refused unless it is run unconfined. */
+  unconfinable?: string;
   /** How far the judges can be trusted, by the Calibration Labels, when a Case has a Judge Grader. */
   calibration?: Calibration;
 }
@@ -47,6 +49,11 @@ export interface BenchmarkRunRequest {
   /** Keeps each Trial repository after its Trial is graded, to look at. */
   keepTrialRepositories?: boolean;
   /**
+   * Runs the Trials without Trial Confinement (ADR 0017): their shells reach whatever Telemachus can. Where there is no
+   * sandbox, a start is refused without it.
+   */
+  unconfined?: boolean;
+  /**
    * Runs the Trials of a Benchmark with a Judge Grader to have results to label, however little its judge is calibrated.
    * It gives no verdict.
    */
@@ -54,12 +61,12 @@ export interface BenchmarkRunRequest {
 }
 
 /**
- * `failed` (the Run failed) and `exhausted` (a Step ran out of attempts) are the Workflow's doing and grade 0. The others
- * leave the Trial ungraded: `infrastructure` (the Provider or the machine failed, twice), `cancelled` (the Operator
- * ended its Run) and `judge` (the judge could not be asked). A subscription limit is neither: the Trial is run again,
- * or, when the judge hit it, the judge is asked again.
+ * `failed` (the Run failed), `exhausted` (a Step ran out of attempts) and `timeout` (the Trial ran over its time limit)
+ * are the Workflow's doing and grade 0. The others leave the Trial ungraded: `infrastructure` (the Provider or the
+ * machine failed, twice), `cancelled` (the Operator ended its Run) and `judge` (the judge could not be asked). A
+ * subscription limit is neither: the Trial is run again, or, when the judge hit it, the judge is asked again.
  */
-export type TrialErrorKind = "failed" | "exhausted" | "infrastructure" | "cancelled" | "judge";
+export type TrialErrorKind = "failed" | "exhausted" | "timeout" | "infrastructure" | "cancelled" | "judge";
 
 /** What one judge said of one Trial. */
 export interface Judgement {
@@ -132,6 +139,8 @@ export interface BenchmarkRunRecord {
   /** What each side's Steps resolved to, by Step id, once a Trial of the side has started. */
   models?: Partial<Record<Side, Record<string, ResolvedModel>>>;
   keepTrialRepositories: boolean;
+  /** Its Trials ran without Trial Confinement: their verdict may rest on what they should not have reached. */
+  unconfined?: true;
   /** The judges of the Benchmark's Judge Grader Cases, when it has any. */
   judges?: ResolvedModel[];
   /** How far the judges could be trusted when it started, which it ran under. */

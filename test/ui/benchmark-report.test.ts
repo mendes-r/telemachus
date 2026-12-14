@@ -477,6 +477,14 @@ it("says why a Benchmark Run stopped early, first among the validity notes", () 
   expect(chipOf(run({ status: "running", stopped: "operator" }))).toEqual({ status: "running", label: "Stopping" });
 });
 
+it("marks an unconfined Benchmark Run in history and in its validity notes", () => {
+  const unconfined = run({ unconfined: true, comparison: comparison() });
+
+  expect(chipOf(unconfined)).toEqual({ status: "better", label: "Better (+20 pairs in 100) · unconfined" });
+  expect(chipOf(run({ unconfined: true, status: "running" })).label).toBe("Running · unconfined");
+  expect(notesOf(unconfined)[0]).toContain("without Trial Confinement");
+});
+
 describe("judging", () => {
   const judge = { profile: "Grading", provider: "anthropic" as const, model: "m" };
   const spent = (costUsd: number) => ({ costUsd, estimatedCostUsd: 0, credits: 0 });

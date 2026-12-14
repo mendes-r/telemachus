@@ -17,9 +17,18 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
+      # Trial Confinement on Linux is bubblewrap, and Ubuntu 24.04 keeps it from making user namespaces.
+      - name: Install bubblewrap
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: npm ci
       - run: npx prettier --check .
       - run: npm run check
+        env:
+          # A sandbox that is missing fails the confinement tests instead of skipping them.
+          TELEMACHUS_REQUIRE_CONFINEMENT: "1"
       - run: npm audit --omit=dev --audit-level=high
 
   e2e:
@@ -30,6 +39,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # Trial Confinement on Linux is bubblewrap, and Ubuntu 24.04 keeps it from making user namespaces.
+      - name: Install bubblewrap
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e

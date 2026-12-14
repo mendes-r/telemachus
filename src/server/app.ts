@@ -33,6 +33,7 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "workflow-unreadable": 409,
   "model-profile-unusable": 400,
   "missing-shell": 400,
+  "confinement-unavailable": 409,
   "comment-required": 400,
   "answer-required": 400,
   "answering-required": 400,
@@ -390,6 +391,7 @@ export function createApp(engine: Engine): Hono {
         ...(body.guardrails === undefined ? {} : { guardrails: body.guardrails as object }),
         ...(body.budget === undefined ? {} : { budget: body.budget as number }),
         keepTrialRepositories: body.keepTrialRepositories === true,
+        unconfined: body.unconfined === true,
         collectLabels: body.collectLabels === true,
       });
       return c.json({ id: run.id }, 202);

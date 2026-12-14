@@ -1,6 +1,6 @@
 import { watch, type FSWatcher } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readdir, readFile, realpath } from "node:fs/promises";
+import { join, sep } from "node:path";
 import { fixedEnvironment, type Connections, type Environment } from "./connections.js";
 import { createProviderCatalog, usabilityText, type ProviderInfo } from "./provider-catalog.js";
 import { readMcpServers, type McpServerResource, type ToolListCache } from "./mcp.js";
@@ -45,6 +45,7 @@ import {
   type BenchmarkSide,
   type Side,
 } from "./benchmark-runs.js";
+import { systemSandbox, type Sandbox } from "./confinement.js";
 import { EngineError, Runs, type RunEvent, type RunHandle, type RunRecord } from "./runs.js";
 import { pendingApprovals, type PendingApproval } from "./run-state.js";
 import { problemText, validateWorkflow, type ValidationResult } from "./validation.js";
@@ -123,6 +124,7 @@ export type { BenchmarkCaseDoc, BenchmarkCaseDraft, BenchmarkDraft, NewBenchmark
 export type { StartingFileChanges } from "./starting-files.js";
 export type { Commit } from "./workspace-git.js";
 export type { Clock } from "./benchmark-runs.js";
+export { systemSandbox, type ConfinedTrial, type Confinement, type Launch, type Sandbox } from "./confinement.js";
 export type {
   BenchmarkCheck,
   BenchmarkRunHandle,
@@ -383,8 +385,10 @@ export interface EngineOptions {
   findShell?: () => string | undefined;
   /** From 0 to 1, for the order of a Benchmark Run's Trials. Defaults to Math.random. */
   random?: () => number;
-  /** What a Benchmark Run waits by at a subscription limit. Defaults to the real time. */
+  /** What a Benchmark Run waits by, at a subscription limit and for a Trial's time limit. Defaults to the real time. */
   clock?: Clock;
+  /** What confines a Benchmark Run's Trials. Defaults to the operating system's sandbox. */
+  sandbox?: Sandbox;
 }
 
 const SKIPPED_DIRS = new Set([".git", "node_modules", ".telemachus"]);
@@ -401,6 +405,13 @@ async function findAgentsMd(root: string, rel = ""): Promise<string[]> {
     }
   }
   return found;
+}
+
+/** The skills whose files are in `root`, and not merely linked from it. */
+async function skillsWithin(root: string, skills: SkillResource[]): Promise<SkillResource[]> {
+  const base = await realpath(root);
+  const real = await Promise.all(skills.map((s) => realpath(join(root, s.path)).catch(() => "")));
+  return skills.filter((_, i) => real[i]!.startsWith(`${base}${sep}`));
 }
 
 export async function openEngine(options: EngineOptions): Promise<Engine> {
@@ -633,7 +644,8 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
         modelProfiles: () => loadModelProfiles(dir),
         // Not inventory(): that would start every MCP server, and a Run starts only the ones its Steps use.
         workspaceContext: () => readAgentsMd(dir),
-        skills: () => readSkills(dir),
+        // A Trial can point a skill file anywhere: one that leads out of its Trial repository is not its skill.
+        skills: async () => (repository === undefined ? readSkills() : skillsWithin(dir, await readSkills(dir))),
         // In a Trial, a server's relative paths are the Trial repository's, not the Workspace's.
         mcp: { dir, ...(repository === undefined ? {} : { cwd: dir }) },
       };
@@ -650,6 +662,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     git,
     runs,
     findShell,
+    sandbox: options.sandbox ?? systemSandbox(),
     catalog,
     uncommitted: async (file) =>
       uncommittedParts({ git, skillResources: () => readSkills() }, file, await loadModelProfiles(workspaceDir)),

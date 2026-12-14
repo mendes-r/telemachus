@@ -12,6 +12,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
+import { parseHost } from "./confinement-proxy.js";
 import { DEFAULT_THRESHOLDS, type CalibrationThresholds } from "./calibration.js";
 import { DEFAULT_GRADER_TIMEOUT_SECONDS } from "./grader-kinds.js";
 import { findModelProfile, type ModelProfile, type ResolvedModel } from "./model-profile.js";
@@ -57,6 +58,16 @@ export const thresholdsOf = (raisedTo: z.infer<typeof ThresholdsSchema> | undefi
 export const BenchmarkSchema = z.strictObject({
   name: z.string().min(1),
   inputs: z.array(RunInputSchema).default([]),
+  /** The hosts a confined Trial can reach, `name` or `name:port`. None by default. */
+  allowedHosts: z
+    .array(z.string().refine((h) => !!parseHost(h), "must be a host name or address, `name` or `name:port`"))
+    .default([]),
+  /** The environment variables a confined Trial sees, besides `PATH`, `HOME` and `LANG`. */
+  allowedEnv: z
+    .array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "must be the name of an environment variable"))
+    .default([]),
+  /** How long a Trial's Run may take before it is cancelled and graded as the Workflow's failure. */
+  timeLimitMinutes: z.number().positive().default(60),
   /** The Model Profiles, by name, that grade every Case with a Judge Grader. */
   judges: z.array(z.string().min(1)).min(1).max(1, "name one judge").optional(),
   /** How far its judges must agree with its Calibration Labels, when stricter than the defaults. */
@@ -142,6 +153,9 @@ export interface Benchmark {
   id: string;
   name: string;
   inputs: RunInputDecl[];
+  allowedHosts: string[];
+  allowedEnv: string[];
+  timeLimitMinutes: number;
   /** The Workspace commit it was read at. */
   commit: string;
   cases: BenchmarkCase[];
@@ -315,11 +329,11 @@ export async function readBenchmark(workspaceDir: string, git: WorkspaceGit, id:
     return git.blob(file.id);
   };
   const {
-    name,
-    inputs,
     judges: named,
     calibration,
+    ...settings
   } = parseAs(BenchmarkSchema, await text("benchmark.yaml"), `${root}/benchmark.yaml`);
+  const { inputs } = settings;
 
   const cases: BenchmarkCase[] = [];
   for (const path of [...files.keys()].sort()) {
@@ -357,5 +371,5 @@ export async function readBenchmark(workspaceDir: string, git: WorkspaceGit, id:
   const labels: CalibrationLabelFile[] = [];
   for (const path of judged ? [...files.keys()].filter((p) => LABEL_FILE.test(p)).sort() : [])
     labels.push(parseAs(LabelSchema, await text(path), `${root}/${path}`));
-  return { id, name, inputs, commit, cases, judges, labels, thresholds: thresholdsOf(calibration) };
+  return { id, ...settings, commit, cases, judges, labels, thresholds: thresholdsOf(calibration) };
 }

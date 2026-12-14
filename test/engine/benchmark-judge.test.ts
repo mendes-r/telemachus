@@ -261,9 +261,19 @@ it("waits out a judge's subscription limit and asks the judge again, without run
   });
 
   const side = await made.side();
-  const handle = await made.engine.startBenchmarkRun({ benchmark: "answers", baseline: side, candidate: side, k: 1 });
-  await vi.waitFor(() => expect(clock.sleeping).toBe(1), { timeout: 15_000 });
-  expect((await made.engine.getBenchmarkRun(handle.id))!.pause).toMatchObject({ reason: "Five-hour limit" });
+  // One Trial at once: none is running, against its time limit, while the clock is moved.
+  const handle = await made.engine.startBenchmarkRun({
+    benchmark: "answers",
+    baseline: side,
+    candidate: side,
+    k: 1,
+    concurrency: 1,
+  });
+  await vi.waitFor(
+    async () =>
+      expect((await made.engine.getBenchmarkRun(handle.id))!.pause).toMatchObject({ reason: "Five-hour limit" }),
+    { timeout: 15_000 },
+  );
   clock.advance(3_600_000);
   const run = await handle.done;
 
@@ -289,7 +299,9 @@ it("keeps what a Trial did when stopped while its judge waits for a limit, witho
     k: 1,
     concurrency: 1,
   });
-  await vi.waitFor(() => expect(clock.sleeping).toBe(1), { timeout: 15_000 });
+  await vi.waitFor(async () => expect((await made.engine.getBenchmarkRun(handle.id))!.pause).toBeDefined(), {
+    timeout: 15_000,
+  });
   await made.engine.stopBenchmarkRun(handle.id);
   const run = await handle.done;
 

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
-import { openEngine, type EngineOptions } from "../../src/engine/index.js";
+import { openEngine, type EngineOptions, type Sandbox } from "../../src/engine/index.js";
+import { sealedEnv } from "../../src/engine/trial-repository.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "./fixture-workspace.js";
 import { ScriptedChatModel, type ScriptItem } from "./scripted-chat-model.js";
 
@@ -27,6 +28,15 @@ export const writesAnswer = (): ScriptItem[] => [
     toolCall("write_file", { path: "answer.txt", content: /text: (.*)/.exec(String(messages.at(-1)!.content))![1] }),
   new AIMessage("done"),
 ];
+
+/** A sandbox that says it is there and holds nothing back. */
+export const UNCONFINING: Sandbox = {
+  unavailable: async () => undefined,
+  confine: async () => ({
+    wrap: (command, args) => ({ command, args, env: sealedEnv(process.env) as Record<string, string> }),
+    close: async () => {},
+  }),
+};
 
 export interface CaseFiles {
   /** The Case's YAML, without its `commit`, which is the Workspace's first commit unless it has Starting Files. */
@@ -135,6 +145,8 @@ export async function benchmarkWorkspace({
     },
     // Keeps the Trials in the order they are planned: by Case, the baseline first.
     random: () => 0.999999,
+    // Nothing is confined, so these tests run wherever there is a shell; benchmark-confinement.test.ts confines.
+    sandbox: UNCONFINING,
     ...options,
   });
   /** The newest Workflow Version of a Workflow, as one side of a Benchmark Run. */
