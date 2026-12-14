@@ -64,10 +64,11 @@ export class BenchmarkRuns {
 
   /** Confines a Trial repository of a Benchmark, for a Trial or its Grader. */
   private confining({ allowedHosts, allowedEnv }: Benchmark) {
-    return (repository: string) =>
+    return (repository: string, alias?: string) =>
       this.deps.sandbox.confine({
         workspaceDir: this.deps.workspaceDir,
         repository,
+        ...(alias === undefined ? {} : { alias }),
         hosts: allowedHosts,
         variables: allowedEnv,
       });

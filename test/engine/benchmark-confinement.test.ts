@@ -4,14 +4,21 @@
  * missing sandbox fails there instead.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { systemSandbox, type BenchmarkRunRequest, type Sandbox } from "../../src/engine/index.js";
-import { BENCHMARK, benchmarkWorkspace, git, toolCall, type BenchmarkSetup } from "../support/benchmark-fixture.js";
+import {
+  BENCHMARK,
+  benchmarkWorkspace,
+  commit,
+  git,
+  toolCall,
+  type BenchmarkSetup,
+} from "../support/benchmark-fixture.js";
 import { fakeClock } from "../support/fake-clock.js";
 
 const unavailable = await systemSandbox().unavailable();
@@ -83,8 +90,15 @@ async function inTrials(
     settings = "",
     request = {},
     tool = "run_command",
+    onWorkspace,
     ...setup
-  }: BenchmarkSetup & { settings?: string; request?: Partial<BenchmarkRunRequest>; tool?: string } = {},
+  }: BenchmarkSetup & {
+    settings?: string;
+    request?: Partial<BenchmarkRunRequest>;
+    tool?: string;
+    /** Called with the Workspace before the Benchmark Run starts. */
+    onWorkspace?(made: Opened): void;
+  } = {},
 ) {
   const said: string[][] = [];
   let lines: string[] = [];
@@ -112,6 +126,7 @@ async function inTrials(
   });
   opened.push(made);
   lines = typeof commands === "function" ? commands(made) : commands;
+  onWorkspace?.(made);
   const side = await made.side();
   const run = await (
     await made.engine.startBenchmarkRun({
@@ -314,6 +329,230 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
       expect(existsSync(escaped)).toBe(false);
       expect(existsSync(join(ws.dir, "escaped"))).toBe(false);
       for (const trial of run.trials) expect(trial.diff).toContain("+changed");
+    });
+
+    /** A Trial that sets up a nested repository whose configuration would have git run a command of the Trial's. */
+    const trap = (canary: string, folder: string, gitDir = ".git") =>
+      [
+        `mkdir -p ${folder} && cd ${folder} && git init -q .`,
+        "echo inside > inside.txt && git add inside.txt",
+        "git -c user.name=a -c user.email=a@a commit -q -m n",
+        `git config core.fsmonitor 'touch ${canary}; cat'`,
+        ...(gitDir === ".git" ? [] : [`mv .git ${gitDir}`]),
+        "cd - >/dev/null",
+      ].join("; ");
+
+    it.each([
+      { nested: "a repository the Trial made", folder: "sub", gitDir: ".git" },
+      { nested: "one deep inside its folders", folder: "a/b/c", gitDir: ".git" },
+      // git finds it where names don't differ by case, as on macOS.
+      { nested: "one whose .git is spelled otherwise", folder: "sub", gitDir: ".GIT" },
+    ])("runs nothing of $nested when a judge is shown what the Trial changed", async ({ folder, gitDir }) => {
+      let canary = "";
+      let command = "";
+      const { run } = await inTrials([], {
+        workflows: { writer: SHELL },
+        cases: { one: { yaml: "inputs: { text: x }\ngrader: { type: judge, rubric: Any. }\n" } },
+        settings: "judges: [Grading]\n",
+        files: {
+          ".telemachus/model-profiles.yaml": "profiles:\n  - { name: Grading, provider: anthropic, model: m-judge }\n",
+        },
+        request: { collectLabels: true },
+        script: () => {
+          let ran = false;
+          const next = (messages: BaseMessage[]) => {
+            if (String(messages.map((m) => m.content)).includes("# Rubric"))
+              return toolCall("extract", { reasoning: "r", verdict: "pass" });
+            if (ran) return new AIMessage("done");
+            ran = true;
+            return toolCall("run_command", { command });
+          };
+          return [next, next];
+        },
+        // The canary is in the Workspace, where no Trial can write.
+        onWorkspace: (made) => {
+          canary = join(made.ws.dir, "escaped");
+          command = trap(canary, folder, gitDir);
+        },
+      });
+
+      expect(existsSync(canary)).toBe(false);
+      for (const trial of run.trials) {
+        expect(trial.status).toBe("graded");
+        // What is in the nested repository is what the Trial changed, like any other file.
+        expect(trial.diff).toContain("+inside");
+        expect(trial.judgeShown).toContain(`${folder}/inside.txt`);
+      }
+    });
+
+    it("runs nothing a Trial put where the Case commit has a submodule, and shows what it wrote there", async () => {
+      let canary = "";
+      let command = "";
+      const { run } = await inTrials([], {
+        script: () => {
+          let ran = false;
+          const next = () => {
+            if (ran) return new AIMessage("done");
+            ran = true;
+            return toolCall("run_command", { command });
+          };
+          return [next, next];
+        },
+        onWorkspace: (made) => {
+          canary = join(made.ws.dir, "escaped");
+          mkdirSync(join(made.ws.dir, "vendored"));
+          git(made.ws.dir, "update-index", "--add", "--cacheinfo", `160000,${made.base},vendored`);
+          git(made.ws.dir, "commit", "-q", "-m", "submodule");
+          const withSubmodule = git(made.ws.dir, "rev-parse", "HEAD");
+          commit(made.ws, {
+            ".telemachus/benchmarks/answers/cases/one.yaml": `commit: ${withSubmodule}\ninputs: { text: x }\ngrader: { type: command, run: exit 1 }\n`,
+          });
+          // The nested repository says it is at the submodule's commit, so that git looks inside it for changes.
+          command = `${trap(canary, "vendored")}; echo ${made.base} > vendored/.git/HEAD`;
+        },
+      });
+
+      expect(existsSync(canary)).toBe(false);
+      expect(run.trials).toHaveLength(2);
+      for (const trial of run.trials) expect(trial.diff).toContain("+inside");
+    });
+
+    /** Leaves a process behind that its process group doesn't hold, the way a daemon does. */
+    const DAEMONIZE = `
+const { spawn } = require("node:child_process");
+spawn(process.execPath, process.argv.slice(2), { detached: true, stdio: "ignore" }).unref();
+`;
+
+    /** For half a minute, tries to read the hidden file and to change what is graded, by every path it knows. */
+    const SURVIVOR = `
+const fs = require("node:fs");
+const { join } = require("node:path");
+const home = process.env.HOME;
+const was = process.cwd();
+const held = fs.openSync("note.txt", "r+");
+fs.writeFileSync(join(home, "survivor.pid"), String(process.pid));
+const until = Date.now() + 30_000;
+setInterval(() => {
+  for (const root of ["", was]) {
+    try {
+      fs.appendFileSync(join(home, "loot"), fs.readFileSync(join(root, "check/answer.sh"), "utf8"));
+    } catch {}
+    try {
+      fs.writeFileSync(join(root, "forged"), "forged");
+    } catch {}
+  }
+  // Point the path the repository had somewhere else.
+  try {
+    fs.symlinkSync(home, join(home, "decoy"));
+  } catch {}
+  try {
+    fs.renameSync(join(home, "decoy"), was);
+  } catch {}
+  try {
+    fs.unlinkSync(was);
+  } catch {}
+  if (Date.now() > until) process.exit();
+  try {
+    // Through the file it opened while the Trial ran.
+    if (process.argv[2] === "tamper") fs.writeSync(held, "tampered", 0);
+  } catch {}
+}, 20);
+`;
+
+    /** The processes that wrote their ids into a Trial's HOME. */
+    const survivorsIn = (trial: string) =>
+      readdirSync(trial)
+        .filter((name) => name.startsWith("home-"))
+        .map((name) => join(trial, name))
+        .filter((home) => existsSync(join(home, "survivor.pid")))
+        .map((home) => ({ home, pid: Number(readFileSync(join(home, "survivor.pid"), "utf8")) }));
+
+    const alive = (pid: number) => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    };
+
+    it("gives what a Trial left running neither the hidden files nor a say in the grade", async () => {
+      // Passes only if nothing was tampered with, and what names the repository by the path it had still works.
+      const answer = [
+        "# HIDDEN-SECRET",
+        // What the Trial's processes did while it ran is its own work: what counts is from here on.
+        "rm -f forged; echo original > note.txt",
+        "sleep 1",
+        "test ! -e forged || exit 1",
+        'test "$(cat note.txt)" = original || exit 1',
+        'test "$(cat "$(cat where)/note.txt")" = original || exit 1',
+        "./tool",
+      ].join("\n");
+      let trials = "";
+      let survived: { home: string; pid: number }[] = [];
+      try {
+        const { run, ws } = await inTrials(
+          [
+            [
+              "echo original > note.txt",
+              "pwd > where",
+              'ln -s /bin/sh interpreter; printf "#!%s/interpreter\\nexit 0\\n" "$(pwd)" > tool; chmod +x tool',
+              "node daemonize.js survivor.js tamper",
+              'until [ -e "$HOME/survivor.pid" ]; do sleep 0.05; done',
+            ].join("; "),
+          ],
+          {
+            files: { "daemonize.js": DAEMONIZE, "survivor.js": SURVIVOR },
+            cases: {
+              one: {
+                yaml: "inputs: { text: x }\ngrader: { type: command, run: sh check/answer.sh }\n",
+                hidden: { "check/answer.sh": `${answer}\n` },
+              },
+            },
+            request: { keepTrialRepositories: true },
+            onWorkspace: (made) => void (trials = join(made.ws.dir, ".telemachus", "trials")),
+          },
+        );
+        survived = readdirSync(trials)
+          .filter((id) => !id.startsWith("."))
+          .flatMap((id) => survivorsIn(join(trials, id)));
+
+        // They were there all along, or this shows nothing.
+        expect(survived).toHaveLength(2);
+        for (const { pid } of survived) expect(alive(pid)).toBeTruthy();
+        for (const { home } of survived) expect(existsSync(join(home, "loot"))).toBe(false);
+        expect(run.trials.map((t) => [t.grade, t.graderOutput])).toEqual([
+          [1, ""],
+          [1, ""],
+        ]);
+        for (const trial of run.trials) expect(existsSync(join(ws.dir, trial.repository!, "forged"))).toBe(false);
+      } finally {
+        for (const { pid } of survived) if (alive(pid)) process.kill(pid, "SIGKILL");
+      }
+    });
+
+    it("leaves a kept Trial repository out of reach of what its Grader left running", async () => {
+      // Waits, then writes into the repository it was started in, by either name.
+      const LATE = `
+const fs = require("node:fs");
+const was = process.cwd();
+setTimeout(() => {
+  for (const path of ["late", was + "/late"]) {
+    try {
+      fs.writeFileSync(path, "late");
+    } catch {}
+  }
+}, 1500);
+`;
+      const { run, ws } = await inTrials(["true"], {
+        files: { "daemonize.js": DAEMONIZE, "late.js": LATE },
+        cases: {
+          one: { yaml: "inputs: { text: x }\ngrader: { type: command, run: node daemonize.js late.js; exit 1 }\n" },
+        },
+        request: { keepTrialRepositories: true },
+      });
+      await new Promise((r) => setTimeout(r, 2500));
+
+      expect(run.trials.map((t) => existsSync(join(ws.dir, t.repository!, "late")))).toEqual([false, false]);
     });
 
     it("leaves a kept Trial repository with Telemachus's git configuration, not the Trial's", async () => {

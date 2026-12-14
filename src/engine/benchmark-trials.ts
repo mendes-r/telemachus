@@ -16,6 +16,7 @@ import { runState } from "./run-state.js";
 import { EngineError, type RunRecord, type Runs } from "./runs.js";
 import {
   createTrialRepository,
+  moveOutOfReach,
   removeTrialRepository,
   trialChanges,
   trialDiff,
@@ -35,8 +36,11 @@ export interface TrialHost extends JudgingHost {
   clock: Clock;
   /** How long a Trial's Run may take. */
   timeLimitMinutes: number;
-  /** Confines a Trial to its Trial repository, at an absolute path. Absent in an unconfined Benchmark Run. */
-  confine?(repository: string): Promise<Confinement>;
+  /**
+   * Confines a Trial to its Trial repository, at an absolute path, with the path it was moved from, if it was. Absent
+   * in an unconfined Benchmark Run.
+   */
+  confine?(repository: string, alias?: string): Promise<Confinement>;
 }
 
 export const messageOf = (e: unknown) =>
@@ -174,6 +178,15 @@ async function runOnce(
     // Nothing will ever resume a Trial.
     if (run.status === "paused") run = await runs.cancel(runId);
     trial.measurements = run.measurements;
+    /** Where the Trial's commands knew the repository to be. */
+    let alias: string | undefined;
+    if (confinement) {
+      await confinement.close();
+      confinement = undefined;
+      alias = join(workspaceDir, repository.path);
+      repository = await moveOutOfReach(workspaceDir, repository);
+      trial.repository = repository.path;
+    }
     // A Trial can damage its own repository: that loses the diff, and says nothing about how its Run ended.
     try {
       trial.diff = await trialDiff(workspaceDir, repository);
@@ -196,7 +209,7 @@ async function runOnce(
         hidden: await readHiddenFiles(git, benchmarkCase),
         shell,
         events: run.events,
-        ...(host.confine ? { confine: host.confine } : {}),
+        ...(host.confine ? { confine: (directory: string) => host.confine!(directory, alias) } : {}),
       });
       trial.grade = result.grade;
       trial.graderOutput = result.output;
@@ -211,6 +224,12 @@ async function runOnce(
   if (repository && (!record.keepTrialRepositories || limit)) {
     await removeTrialRepository(workspaceDir, repository.path);
     delete trial.repository;
+  } else if (repository && host.confine) {
+    // Out of reach of what its Grader left running, too. If it can't be moved, it stays where the record says it is.
+    await moveOutOfReach(workspaceDir, repository).then(
+      (moved) => (trial.repository = moved.path),
+      () => {},
+    );
   }
   return limit;
 }

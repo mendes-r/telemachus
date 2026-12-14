@@ -267,7 +267,7 @@ The form states the number of Trials, the smallest effect they can likely detect
 
 A Trial repository holds one commit: the tree of the Case commit, or the Case's Starting Files, with the Workflow Version's Workflow file, declared skills and Model Profiles laid over it, and without the Benchmarks and Run records. `AGENTS.md` and the MCP configuration are the Case's: its commit's, or its Starting Files'. It has no dependencies installed beyond what is committed. See [ADR 0015](adr/0015-trials-run-in-sealed-history-free-repositories.md).
 
-The Trial's own commits are not kept: after its diff is taken, the `.git` of a Trial repository is replaced by Telemachus's, so that a kept repository runs nothing the Trial configured. Its changes show as staged.
+The Trial's own commits are not kept: after its diff is taken, the `.git` of a Trial repository is replaced by Telemachus's, so that a kept repository runs nothing the Trial configured. Its changes show as staged. A repository the Trial made inside it loses its `.git` before the diff is taken and before the Grader runs: its files are in the diff like any other. A submodule of the Case commit is an empty folder.
 
 ## Trial Confinement
 
@@ -277,6 +277,8 @@ Every process a Trial starts runs in the operating system's sandbox ([ADR 0017](
 - **Network.** The hosts in `allowedHosts`, each a name or address, optionally `:port`. No sandbox can filter by host name, so Telemachus runs a filtering proxy and the sandbox reaches nothing else: **only programs that use `HTTP_PROXY`/`HTTPS_PROXY` reach a listed host** (curl, npm, pip and most others do; `ssh` and raw sockets don't; Node's own `fetch` only from Node 24). There is no DNS inside. With no host listed there is no network at all.
 - **Environment.** `PATH`, `HOME`, `LANG`, `TMPDIR` and the variables in `allowedEnv`, taken from the environment Telemachus was started in (not the Workspace's `.env`). The proxy variables are added when a host is listed. An MCP server also gets the `env` of its configuration.
 
+**After the Trial's Run**, a confined Trial repository is moved to a new path, which no sandbox of the Trial allows, before Telemachus reads it or the Grader runs, so that nothing the Trial left running can read the hidden files or change what is graded. A kept repository is moved once more after grading, out of reach of what the Grader left running. The path the repository had is left as a link to the new one, so that what names it (the scripts of a virtual environment, say) still works for the Grader. A tool that compares the path it recorded with where it now is, such as a CMake build folder, sees a moved project.
+
 **MCP servers.** A `${NAME}` in the configuration of a Trial's server is filled in only for a variable in `allowedEnv` (here the `.env` counts too), or `PATH`, `HOME` or `LANG`. A remote (`http` or `sse`) server, which Telemachus asks itself, must be on a listed host, and no redirect is followed. A server that can't start under these rules leaves its Trials ungraded, as an infrastructure failure. One fetched with `npx` needs `registry.npmjs.org` listed, and is fetched again for every Trial.
 
 The model's own process is never confined, so a Subscription Provider's login works, and the file tools were already held to the Trial repository.
@@ -285,7 +287,8 @@ The model's own process is never confined, so a Subscription Provider's login wo
 
 **What it does not do yet, or at all:**
 
-- On macOS a process that detaches itself (a daemon a command or an MCP server leaves behind) can outlive its Trial. It stays inside the sandbox, which lets it go on changing the Trial repository while that is graded, and read the hidden files copied there.
+- On macOS a process that detaches itself (a daemon a command or an MCP server leaves behind) is not ended with its Trial. It stays inside its sandbox, without the Trial repository once the Trial's Run has ended, and goes on using the machine until it ends by itself.
+- While a Trial runs, the file tools work outside the sandbox. They refuse a path that leads out of the Trial repository, but a command or MCP server still running could swap a link between that check and the use of the file.
 - On macOS a command can't listen on, or connect to, a port of this machine, so a test that starts a local server fails. On Linux the sandbox has a loopback of its own.
 - A tool that searches parent folders for its configuration may report "operation not permitted" on macOS.
 - A tunnel to a listed host is not looked into: whatever that host forwards or serves can be reached through it.

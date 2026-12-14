@@ -179,6 +179,18 @@ describe("what bwrap is asked for", () => {
     expect(mounted(args, "--tmpfs")).toEqual(["/opt/project", "/tmp"]);
   });
 
+  it("names a moved repository by the path it had too, as a link", () => {
+    const alias = plan.repository;
+    const moved = { ...plan, repository: `${plan.repository}-moved`, alias };
+
+    const args = bubblewrapArgs(moved, moved.repository, "/bin/sh", []);
+
+    expect(mounted(args, "--bind")).toEqual([plan.tmp, plan.home, moved.repository]);
+    const link = args.indexOf("--symlink");
+    expect(args.slice(link, link + 3)).toEqual(["--symlink", moved.repository, alias]);
+    expect(link).toBeGreaterThan(args.lastIndexOf("--bind"));
+  });
+
   it("runs the command behind the forwarder when there is a proxy", () => {
     const args = bubblewrapArgs({ ...plan, proxy: { port: 0, close: async () => {} } }, plan.repository, "npm", ["ci"]);
 

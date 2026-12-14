@@ -8,9 +8,9 @@
  */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { listedOnlyFetch, startProxy, type FilteringProxy } from "./confinement-proxy.js";
 
 /** A process as it is to be started: what `spawn`, or an MCP server's stdio transport, is given. */
@@ -38,6 +38,8 @@ export interface ConfinedTrial {
   workspaceDir: string;
   /** The Trial repository, which is read and written. It has a folder to itself, where its `HOME` is made. */
   repository: string;
+  /** A path the repository was moved from, left as a link to it, by which it can still be named. */
+  alias?: string;
   /** The hosts that can be reached, each a name, held to one port by `name:port`. */
   hosts: string[];
   /** The environment variables passed on, besides `PATH`, `HOME` and `LANG`. */
@@ -70,6 +72,7 @@ function ancestors(paths: string[]): string[] {
 interface Plan {
   workspace: string;
   repository: string;
+  alias?: string;
   home: string;
   tmp: string;
   /** Where the proxy's unix socket is, on Linux. */
@@ -142,7 +145,7 @@ const literals = (paths: string[]) => paths.map((p) => `(literal ${quoted(p)})`)
 const subpaths = (paths: string[]) => paths.map((p) => `(subpath ${quoted(p)})`).join(" ");
 
 /** The sandbox profile of a Trial. A later rule takes precedence over an earlier one. */
-function macProfile({ workspace, repository, home, tmp, nodeFolders, proxy }: Plan): string {
+function macProfile({ workspace, repository, alias, home, tmp, nodeFolders, proxy }: Plan): string {
   const own = [repository, home, tmp];
   // Node looks for a package.json above the file it runs, and fails on one it may not read: this one stops it.
   const marker = join(dirname(repository), "package.json");
@@ -170,7 +173,8 @@ function macProfile({ workspace, repository, home, tmp, nodeFolders, proxy }: Pl
     `(allow file-read* (literal "/") ${subpaths(readable)} ${literals(MAC_DEVICES)} (subpath "/dev/fd"))`,
     `(deny file-read* ${subpaths([...MAC_SYSTEM_DATA, "/Library/Keychains", workspace])})`,
     `(allow file-read-metadata ${literals(ancestors(own).filter((a) => under(a, workspace)))})`,
-    `(allow file-read* ${literals([marker])})`,
+    // The link alone: where it leads is allowed or not by its own path.
+    `(allow file-read* ${literals([marker, ...(alias ? [alias] : [])])})`,
     `(allow file-read* file-write* ${subpaths(own)})`,
     // The repository itself stays where and what it is: not to be replaced by a link to somewhere else.
     `(deny file-write-unlink file-write-create ${literals([repository])})`,
@@ -217,7 +221,7 @@ server.listen(Number(port), "127.0.0.1", () => {
 
 /** The arguments of `bwrap` that confine a process started in `cwd`. Later mounts go over earlier ones. */
 export function bubblewrapArgs(plan: Plan, cwd: string, command: string, args: string[]): string[] {
-  const { workspace, repository, home, tmp, socket, nodeFolders, proxy } = plan;
+  const { workspace, repository, alias, home, tmp, socket, nodeFolders, proxy } = plan;
   const system = [...LINUX_SYSTEM, ...nodeFolders.filter((f) => !under(workspace, f))];
   const bind = (kind: string, path: string) => [kind, path, path];
   return [
@@ -235,6 +239,7 @@ export function bubblewrapArgs(plan: Plan, cwd: string, command: string, args: s
     "--tmpfs",
     "/tmp",
     ...[tmp, home, repository].flatMap((path) => bind("--bind", path)),
+    ...(alias ? ["--symlink", repository, alias] : []),
     ...(proxy ? bind("--ro-bind", dirname(socket)) : []),
     "--chdir",
     cwd,
@@ -301,7 +306,16 @@ async function confine(platform: "darwin" | "linux", trial: ConfinedTrial): Prom
   const tmp = join(scratch, "tmp");
   await mkdir(tmp);
   const socket = join(scratch, "proxy", "socket");
-  const plan: Plan = { workspace, repository, home, tmp, socket, nodeFolders: await nodeFolders() };
+  const alias = trial.alias && join(await realpath(dirname(trial.alias)), basename(trial.alias));
+  const plan: Plan = {
+    workspace,
+    repository,
+    home,
+    tmp,
+    socket,
+    nodeFolders: await nodeFolders(),
+    ...(alias ? { alias } : {}),
+  };
   try {
     if (trial.hosts.length > 0) {
       if (platform === "linux") await mkdir(dirname(socket));
@@ -332,7 +346,10 @@ async function confine(platform: "darwin" | "linux", trial: ConfinedTrial): Prom
     },
     close: async () => {
       await plan.proxy?.close();
-      await rm(scratch, { recursive: true, force: true });
+      // Moved first: what was left running could go on writing into it, so that it is never empty.
+      const doomed = `${scratch}-removing`;
+      await rename(scratch, doomed);
+      await rm(doomed, { recursive: true, force: true });
     },
   };
 }

@@ -3,7 +3,22 @@
  * that nothing of the Workspace's history, its Benchmarks or other Runs can be read from it.
  */
 import { spawn } from "node:child_process";
-import { chmod, cp, lstat, mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { constants } from "node:fs";
+import {
+  chmod,
+  copyFile,
+  cp,
+  lstat,
+  mkdir,
+  readdir,
+  readlink,
+  rename,
+  rm,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { BENCHMARK_RUNS_DIR, BENCHMARKS_DIR, type CaseStart } from "./benchmarks.js";
 import type { Confinement } from "./confinement.js";
@@ -141,8 +156,18 @@ function inTrialBytes(
   input?: string | Buffer,
   gitDir = join(dir, ".git"),
 ): Promise<Buffer> {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
+  // Nobody's configuration but the repository's: a filter or monitor named there by a relative path would be a file
+  // of the Trial's.
+  const env = {
+    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))),
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_SYSTEM: "/dev/null",
+    GIT_ATTR_NOSYSTEM: "1",
+  };
   const config = [
+    "core.attributesFile=/dev/null",
+    "core.excludesFile=/dev/null",
+    "core.fsmonitor=false",
     "user.name=Telemachus",
     "user.email=telemachus@localhost",
     "core.hooksPath=/dev/null",
@@ -171,7 +196,11 @@ export async function createTrialRepository(
   return { path, baseCommit: (await inTrial(dir, ["rev-parse", "HEAD"])).trim() };
 }
 
-/** Makes `dir` a repository whose one commit holds `files` of the Workspace's repository, and checks them out. */
+/**
+ * Makes `dir` a repository whose one commit holds `files` of the Workspace's repository, and checks them out. A
+ * submodule is left as an empty folder, and no entry of the repository: git looks inside one for changes, and runs
+ * what it finds configured there.
+ */
 async function build(workspaceDir: string, dir: string, files: TreeFile[]) {
   await mkdir(dir, { recursive: true });
   // The Workspace must not pick up the repositories nested in it.
@@ -182,17 +211,19 @@ async function build(workspaceDir: string, dir: string, files: TreeFile[]) {
   await inTrial(dir, ["config", "user.name", "Telemachus"]);
   await inTrial(dir, ["config", "user.email", "telemachus@localhost"]);
   // Only the content of these files is copied: no commit, tree or other blob of the Workspace.
-  const blobs = [...new Set(files.filter((f) => f.mode !== SUBMODULE).map((f) => f.id))];
+  const held = files.filter((f) => f.mode !== SUBMODULE);
+  const blobs = [...new Set(held.map((f) => f.id))];
   const pack = await gitWithInput(
     workspaceDir,
     ["pack-objects", "-q", "--stdout"],
     blobs.map((b) => `${b}\n`).join(""),
   );
   await inTrial(dir, ["unpack-objects", "-q"], pack);
-  const index = files.map((f) => `${f.mode} ${f.id}\t${f.path}\0`).join("");
+  const index = held.map((f) => `${f.mode} ${f.id}\t${f.path}\0`).join("");
   await inTrial(dir, ["update-index", "-z", "--index-info"], index);
   await inTrial(dir, ["commit", "-q", "--allow-empty", "--no-verify", "-m", "Initial commit"]);
   await inTrial(dir, ["checkout-index", "-a", "-f"]);
+  for (const { path } of files.filter((f) => f.mode === SUBMODULE)) await mkdir(join(dir, path), { recursive: true });
 }
 
 /** Applies a patch to a Trial repository's files. */
@@ -215,6 +246,31 @@ async function makeWritable(folder: string): Promise<void> {
 }
 
 /**
+ * Removes every `.git` under `folder` but `kept`, at any depth and however its letters are cased, without following a
+ * link. git takes a folder that holds one for a repository of its own, reads its configuration and runs what that names.
+ */
+async function removeGitDirs(folder: string, kept: string): Promise<void> {
+  for (const entry of await readdir(folder, { withFileTypes: true })) {
+    const path = join(folder, entry.name);
+    if (path === kept) continue;
+    // HFS+ finds `.git` in a name with characters it ignores among its letters.
+    if (entry.name.replace(/\p{Default_Ignorable_Code_Point}/gu, "").toLowerCase() === ".git")
+      await rm(path, { recursive: true, force: true });
+    else if (entry.isDirectory()) await removeGitDirs(path, kept);
+  }
+}
+
+/**
+ * Stages everything the Trial left, with Telemachus's git directory. A repository the Trial made inside its own is
+ * first made a folder of files like any other: nothing of its configuration is run, and its files are in the diff.
+ */
+async function stageAll(dir: string, gitDir = join(dir, ".git")) {
+  await makeWritable(dir);
+  await removeGitDirs(dir, gitDir);
+  await inTrial(dir, ["add", "-A"], undefined, gitDir);
+}
+
+/**
  * Everything the Trial changed since its repository was made, committed by the Trial or not, as a unified diff. The
  * repository's `.git` is left as Telemachus's own, so that nobody who looks into it afterwards runs the Trial's either.
  */
@@ -222,9 +278,8 @@ export async function trialDiff(workspaceDir: string, { path, baseCommit }: Tria
   const dir = join(workspaceDir, path);
   const own = ownGitDir(dir);
   if (!(await lstat(dir)).isDirectory()) throw new Error("The Trial repository is no longer a directory");
-  await makeWritable(dir);
   try {
-    await inTrial(dir, ["add", "-A"], undefined, own);
+    await stageAll(dir, own);
     return await inTrial(dir, ["diff", "--cached", "--no-ext-diff", "--no-textconv", baseCommit], undefined, own);
   } finally {
     await rm(join(dir, ".git"), { recursive: true, force: true });
@@ -251,7 +306,7 @@ export async function trialChanges(
   { path, baseCommit }: TrialRepository,
 ): Promise<TrialChange[]> {
   const dir = join(workspaceDir, path);
-  await inTrial(dir, ["add", "-A"]);
+  await stageAll(dir);
   const raw = (
     await inTrial(dir, ["diff", "--cached", "--raw", "-z", "--no-renames", "--abbrev=64", baseCommit])
   ).split("\0");
@@ -276,9 +331,63 @@ export async function trialChanges(
   return changes;
 }
 
+const fresh = (path: string) => `${path}-${randomBytes(16).toString("hex")}`;
+
+/**
+ * Copies a tree as new files: every one is a new inode, so that whoever holds one of the old ones open holds nothing of
+ * the copy's. No link is followed, and pipes and sockets are left behind.
+ */
+async function copyAnew(from: string, to: string): Promise<void> {
+  const found = await lstat(from);
+  if (found.isSymbolicLink()) return symlink(await readlink(from), to);
+  const mode = found.mode & 0o7777;
+  if (found.isDirectory()) {
+    await mkdir(to);
+    // A folder or file the Trial made unreadable is copied as such.
+    await chmod(from, mode | 0o700);
+    for (const name of await readdir(from)) await copyAnew(join(from, name), join(to, name));
+  } else if (found.isFile()) {
+    if (!(mode & 0o400)) await chmod(from, mode | 0o400);
+    await copyFile(from, to, constants.COPYFILE_FICLONE);
+  } else return;
+  await chmod(to, mode);
+  await utimes(to, found.atime, found.mtime);
+}
+
+/**
+ * Moves a confined Trial repository to where nothing still running can reach it, before Telemachus reads or grades what
+ * is in it. A Trial can leave a process behind that no group kill reaches, and on macOS nothing else ends it either;
+ * its sandbox allows the path the repository had, and no other. The path is left as a link to the new one, so that
+ * what names it (a virtual environment's scripts, say) still works for a Grader: the old sandbox is judged by where the
+ * link leads.
+ *
+ * `from` and the path returned are relative to the Workspace root.
+ */
+export async function moveOutOfReach(workspaceDir: string, repository: TrialRepository): Promise<TrialRepository> {
+  const from = join(workspaceDir, repository.path);
+  const path = fresh(`${dirname(repository.path)}/repository`);
+  const to = join(workspaceDir, path);
+  const aside = fresh(`${from}-aside`);
+  // From here on nothing in it can be moved or replaced by path, so the copy follows no link slipped in under it.
+  await rename(from, aside);
+  await copyAnew(aside, to);
+  await rm(aside, { recursive: true, force: true });
+  await symlink(to, from).catch(() => {});
+  return { ...repository, path };
+}
+
 /** Removes a Trial repository and the folder it has to itself. */
 export async function removeTrialRepository(workspaceDir: string, path: string): Promise<void> {
-  const folder = join(workspaceDir, dirname(path));
+  let folder = join(workspaceDir, dirname(path));
+  // What a Trial or its Grader left running could go on writing into it, so that it is never empty.
+  const doomed = fresh(join(dirname(folder), ".removing"));
+  if (
+    await rename(folder, doomed).then(
+      () => true,
+      () => false,
+    )
+  )
+    folder = doomed;
   // A Trial or a Grader can leave folders read-only, in its HOME too: Go's module cache is so.
   await makeWritable(folder).catch(() => {});
   await rm(folder, { recursive: true, force: true });
