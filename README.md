@@ -10,7 +10,7 @@ The graph decides, the model works.
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 [![Node ≥ 22.12](https://img.shields.io/badge/node-%E2%89%A5%2022.12-339933.svg)](package.json)
 
-[Try the demo](#try-the-demo) · [Use it on a Workspace](#use-it-on-a-real-workspace) · [The Guide](#the-guide) · [Glossary](GLOSSARY.md) · [Spec](docs/specs)
+[Try the demo](#try-the-demo) · [Use it on a Workspace](#use-it-on-a-real-workspace) · [Benchmark mode](#benchmark-mode) · [The Guide](#the-guide) · [Glossary](GLOSSARY.md) · [Spec](docs/specs)
 
 </div>
 
@@ -95,9 +95,20 @@ A Step starts from your `AGENTS.md`, its own instruction and skills, and the Out
 
 **6. Run it** in Run mode: press the green triangle beside the Workflow's name and fill in any Run Inputs. The panel on the right follows each Step; answer its questions and approve Outputs there. The Run works on `telemachus/run-<id>` in its own worktree under `.telemachus/worktrees`. When it finishes, review the diff under _Changes_ and merge the branch yourself.
 
-**7. Compare two versions** (early) in Benchmark mode. A Benchmark is a set of fixed problems, committed under `.telemachus/benchmarks/`, each with the commit it starts from, its Run Inputs and a command that grades the result. Create one and edit its Benchmark Cases in Benchmark mode, or write the YAML by hand; **Make a Benchmark Case from this Run** in the Run view takes a Run's starting commit and Run Inputs, and you add the command. Commit the files yourself: Telemachus never does. Then pick a Benchmark and two Workflow Versions: each runs K times (5 by default) on every Benchmark Case, unattended, and you get a verdict on whether the candidate is better, with a 95% interval. Each such Run (a Trial) spends tokens like any other, so a Benchmark Run costs Cases × 2 × K Runs; there is no budget limit or Stop button yet. A Trial works in a repository of its own under `.telemachus/trials/` (deleted once graded, unless you keep it) and needs a POSIX shell. A Step granted a shell can still reach the rest of your machine by path. Results stay in `.telemachus/benchmark-runs/`, git-ignored. [Benchmarks](docs/benchmarks.md) has the file format and the rules of the verdict.
+**7. Compare two versions** (early) in [Benchmark mode](#benchmark-mode).
 
 To send traces to Langfuse over OpenTelemetry, set `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`.
+
+## Benchmark mode
+
+Early. It tells you whether a changed Workflow is really better. A **Benchmark** is a set of fixed problems, each with the commit it starts from, its Run Inputs and a command that grades the result. Pick one and two Workflow Versions: each runs K times (5 by default) on every problem, unattended, and you get a verdict with a 95% interval, pass^k and pass@k, cost, Turns, duration and Visits, and every Trial's result, each opening in the Run view.
+
+- Benchmarks are kept in `.telemachus/benchmarks/`, to commit with the Workspace. Telemachus writes the files and never commits them.
+- Results (`.telemachus/benchmark-runs/`) and Trial repositories (`.telemachus/trials/`, deleted once graded unless you keep them) stay on this machine, git-ignored.
+- Each Trial is a Run that spends like any other. There is no budget limit or Stop button yet. The form first says how many Trials there will be, what past Runs suggest they cost, and how small a difference they could detect.
+- It needs a POSIX shell. A Step granted a shell can still reach the rest of your machine by path.
+
+[Benchmarks](docs/benchmarks.md) has the file format, the rules of the verdict and what a Trial sees.
 
 ## The Guide
 

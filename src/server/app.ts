@@ -347,6 +347,7 @@ export function createApp(engine: Engine): Hono {
         ...(body.k === undefined ? {} : { k: body.k as number }),
         ...(body.margin === undefined ? {} : { margin: body.margin as number }),
         ...(body.concurrency === undefined ? {} : { concurrency: body.concurrency as number }),
+        ...(body.guardrails === undefined ? {} : { guardrails: body.guardrails as object }),
         keepTrialRepositories: body.keepTrialRepositories === true,
       });
       return c.json({ id: run.id }, 202);

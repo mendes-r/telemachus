@@ -141,6 +141,10 @@ _Avoid_: Winner, result
 The smallest gain in mean **Grader** grade that is worth having, in points, fixed when a **Benchmark Run** starts.
 _Avoid_: Threshold, minimum effect
 
+**Guardrail**:
+A limit the Designer may set when a **Benchmark Run** starts on how much more the candidate may cost or take than the baseline: cost, **Turns**, duration or **Visits**. It never changes the statistics of the **Verdict**, which says when a better candidate breaks one. It is not a **Guard**.
+_Avoid_: Constraint, cap
+
 **Trial repository**:
 The repository made for one **Trial**, holding a single commit with no history: the **Benchmark Case**'s commit with the **Workflow Version** laid over it. A **Trial** works in it instead of a worktree and branch of the **Workspace**.
 _Avoid_: Sandbox, clone

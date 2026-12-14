@@ -16,6 +16,7 @@ First release.
 - A Step can be folded to its title and model, one by one or all at once; folded Steps are all the same height.
 - Steps never overlap, snap to the canvas grid, and are a whole number of grid cells high, so they can be lined up.
 - Benchmark mode, early: run two Workflow Versions K times each on every Benchmark Case of a committed Benchmark, each Trial in a repository with no history, grade it with a command, and get a verdict with a 95% interval. Graders are checked before anything is spent.
+- A Benchmark Run's report gives pass^k and pass@k, cost, Turns, duration and Visits with optional guardrail limits, a strip of every Trial per Benchmark Case, and, before the start, a cost estimate from past Runs.
 - Make Benchmarks and Benchmark Cases in Benchmark mode, or a Case from a Run in the Run view. They are written as plain YAML for you to commit.
 - Measurements per Workflow Version: cost, Turns, Visits and retries. A committed change to the Workflow, a skill its Steps declare or a Model Profile they name makes a new Workflow Version.
 - `telemachus [workspace]`, with `--help` and `--version`. It refuses to start on a folder that is not a git repository with a commit.

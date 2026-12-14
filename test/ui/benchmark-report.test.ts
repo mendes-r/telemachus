@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
-import type { BenchmarkRunRecord, Comparison, TrialRecord } from "../../src/engine/index.js";
-import { chipOf, headlineOf, notesOf, progressOf, setupOf } from "../../src/ui/benchmark-report-model.js";
+import type { BenchmarkRunRecord, Comparison, Guardrail, Performance, TrialRecord } from "../../src/engine/index.js";
+import { emptyMeasure, type Measure } from "../../src/engine/measurements.js";
+import {
+  chipOf,
+  estimateOf,
+  guardrailsOf,
+  headlineOf,
+  notesOf,
+  progressOf,
+  reliabilityOf,
+  setupOf,
+  stripsOf,
+} from "../../src/ui/benchmark-report-model.js";
 
 const trial = (more: Partial<TrialRecord> = {}): TrialRecord => ({
   case: "a",
@@ -116,7 +127,7 @@ it("always notes how Trials differ from Runs, and names what weakens the verdict
     "Approval Guards were approved automatically.",
     "Trials had no git history.",
   ];
-  expect(notesOf(run())).toEqual(unattended);
+  expect(notesOf(run({ trials: [trial({ grade: 0 }), trial({ side: "candidate" })] }))).toEqual(unattended);
 
   const notes = notesOf(
     run({
@@ -136,4 +147,218 @@ it("always notes how Trials differ from Runs, and names what weakens the verdict
 it("says before the start how many Trials will run and the smallest effect they can detect", () => {
   expect(setupOf(16, 5)).toBe("160 Trials. The smallest effect this can likely detect is about 20 points.");
   expect(setupOf(1, 1)).toBe("2 Trials. One Benchmark Case can't give a verdict: add more.");
+});
+
+const slower: Guardrail = {
+  measure: "turns",
+  baseline: 4,
+  candidate: 6,
+  difference: 2,
+  interval: [1, 3],
+  limit: 0.2,
+  broken: true,
+};
+
+it("says both when the candidate is better but breaks a guardrail", () => {
+  const better = run({ guardrails: { turns: 0.2 }, comparison: comparison({ guardrails: [slower] }) });
+
+  expect(headlineOf(better)).toMatchObject({
+    verdict: "better",
+    label: "Better, but over the Turns guardrail",
+    detail:
+      "The candidate is better than the baseline by more than the 5-point margin. " +
+      "Its Turns per Run is 50% above the baseline's, over the limit of 20%.",
+  });
+  expect(chipOf(better)).toEqual({ status: "better", label: "Better, but over the Turns guardrail" });
+  expect(
+    headlineOf(run({ comparison: comparison({ verdict: "better-within-margin", guardrails: [slower] }) }))!.label,
+  ).toBe("Better, but not by the margin, and over the Turns guardrail");
+  // Only a gain is weighed against what it costs, but a broken limit is always said.
+  const worse = headlineOf(run({ comparison: comparison({ verdict: "worse", guardrails: [slower] }) }))!;
+  expect(worse.label).toBe("Worse");
+  expect(worse.detail).toContain("over the limit of 20%");
+});
+
+it("lists each guardrail for both sides, with the paired difference, its interval and the limit", () => {
+  const { rows, notes } = guardrailsOf(
+    run({
+      guardrails: { cost: 0.5, turns: 0.2 },
+      comparison: comparison({
+        guardrails: [
+          {
+            measure: "estimatedCostUsd",
+            baseline: 0.2,
+            candidate: 0.1,
+            difference: -0.1,
+            interval: [-0.15, -0.05],
+            limit: 0.5,
+            broken: false,
+          },
+          slower,
+          { measure: "latencyMs", baseline: 90_000, candidate: 90_000, difference: 0 },
+        ],
+      }),
+    }),
+  );
+
+  expect(rows).toEqual([
+    {
+      name: "Estimated cost per Run",
+      baseline: "~$0.20 est.",
+      candidate: "~$0.10 est.",
+      difference: "-~$0.10 est.",
+      interval: "-~$0.15 est. to -~$0.05 est.",
+      limit: "At most 50% more: within",
+    },
+    {
+      name: "Turns per Run",
+      baseline: "4",
+      candidate: "6",
+      difference: "+2",
+      interval: "+1 to +3",
+      limit: "At most 20% more: over",
+    },
+    { name: "Duration per Run", baseline: "1 min 30 s", candidate: "1 min 30 s", difference: "none" },
+  ]);
+  expect(notes).toEqual([]);
+});
+
+it("shows no cost figure it doesn't have, and says when a cost limit couldn't be checked", () => {
+  const unknown = guardrailsOf(
+    run({ guardrails: { cost: 0.1 }, comparison: comparison({ guardrails: [], costUnknown: true }) }),
+  );
+  expect(unknown.rows).toEqual([]);
+  expect(unknown.notes).toEqual([
+    "No cost is given: some Trials used a model that Telemachus has no price for, and 0 would not be a real figure.",
+    "The cost guardrail could not be checked.",
+  ]);
+
+  const apart = guardrailsOf(
+    run({
+      guardrails: { cost: 0.1 },
+      comparison: comparison({
+        guardrails: [
+          { measure: "costUsd", baseline: 1, limit: 0.1 },
+          { measure: "credits", candidate: 2, limit: 0.1 },
+        ],
+      }),
+    }),
+  );
+  expect(apart.rows.map((r) => [r.baseline, r.candidate, r.difference])).toEqual([
+    ["$1.00", "-", "-"],
+    ["-", "2 credits", "-"],
+  ]);
+  expect(apart.notes).toEqual([
+    "The two sides are not billed in the same units, so their costs are not set against each other.",
+    "The cost guardrail could not be checked.",
+  ]);
+});
+
+it("gives pass^k and pass@k of both sides", () => {
+  const reliability = {
+    k: 3,
+    baseline: { everyTime: 0.2083, atLeastOnce: 0.875 },
+    candidate: { everyTime: 0.425, atLeastOnce: 0.95 },
+  };
+
+  expect(reliabilityOf(run({ comparison: comparison({ reliability }) }))).toEqual([
+    { name: "pass^3: all of 3 Trials pass", baseline: "20.8%", candidate: "42.5%" },
+    { name: "pass@3: at least 1 of 3 Trials passes", baseline: "87.5%", candidate: "95%" },
+  ]);
+  expect(reliabilityOf(run({ comparison: comparison() }))).toEqual([]);
+});
+
+it("makes a strip of each Benchmark Case: every Trial's result on both sides, with its Run", () => {
+  const strips = stripsOf(
+    run({
+      suspect: ["b"],
+      trials: [
+        trial({ case: "b", number: 1, grade: 0, runId: "r1" }),
+        trial({ case: "a", number: 2, side: "candidate", grade: 0.5, runId: "r2" }),
+        trial({ case: "a", number: 1, side: "candidate", status: "running", grade: undefined }),
+        trial({ case: "a", number: 1, runId: "r3" }),
+        trial({ case: "a", number: 2, status: "ungraded", grade: undefined, errorKind: "infrastructure" }),
+        trial({ case: "b", number: 1, side: "candidate", status: "waiting", grade: undefined }),
+      ],
+    }),
+  );
+
+  expect(strips.map((s) => [s.case, s.suspect])).toEqual([
+    ["a", false],
+    ["b", true],
+  ]);
+  expect(strips[0]!.sides.map((s) => [s.name, s.trials.map((t) => t.result)])).toEqual([
+    ["Baseline", ["pass", "no grade"]],
+    ["Candidate", ["running", "0.5"]],
+  ]);
+  expect(strips[0]!.sides[0]!.trials[0]).toEqual({
+    number: 1,
+    result: "pass",
+    tone: "pass",
+    name: "Baseline Trial 1 of a: pass",
+    runId: "r3",
+  });
+  expect(strips[1]!.sides[0]!.trials[0]).toMatchObject({ result: "fail", tone: "fail" });
+});
+
+it("notes the Cases that pass everywhere, and the Trials run again", () => {
+  const notes = notesOf(
+    run({
+      trials: [
+        trial({ case: "easy" }),
+        trial({ case: "easy", side: "candidate", retried: { error: "529" } }),
+        // One side only, so nothing is said of it.
+        trial({ case: "half" }),
+        trial({ case: "mixed", grade: 0 }),
+        trial({ case: "mixed", side: "candidate" }),
+      ],
+    }),
+  );
+
+  expect(notes.slice(0, 2)).toEqual([
+    "1 Trial was run again after an infrastructure failure.",
+    "Passed by every Trial on both sides, so they can show no difference: easy.",
+  ]);
+});
+
+const versionOf = (version: string, mean: Partial<Measure>, runCount = 2) => {
+  const measure = { ...emptyMeasure(), inputTokens: 10, ...mean };
+  return { version, runCount, firstRunAt: "", lastRunAt: "", mean: measure, steps: { write: measure } };
+};
+const performance = (...versions: ReturnType<typeof versionOf>[]): Performance => ({
+  runs: [],
+  guards: [],
+  workflows: [{ workflowId: "writer", workflowName: "Writer", versions }],
+});
+const side = (version: string) => ({ workflowId: "writer", version });
+const sides = { baseline: side("v1"), candidate: side("v2") };
+
+describe("the cost estimate before a start", () => {
+  it("is each Workflow Version's mean past Run, times the Trials of its side", () => {
+    const past = performance(versionOf("v1", { costUsd: 0.1 }, 3), versionOf("v2", { costUsd: 0.2 }, 1));
+
+    expect(estimateOf(past, sides, 10)).toBe(
+      "Estimated cost, from past Runs: baseline $1.00 (3 Runs), candidate $2.00 (1 Run), $3.00 in all.",
+    );
+  });
+
+  it("keeps the units apart in the total", () => {
+    const past = performance(versionOf("v1", { estimatedCostUsd: 0.1 }), versionOf("v2", { credits: 1 }));
+
+    expect(estimateOf(past, sides, 10)).toContain("~$1.00 est. · 10 credits in all.");
+  });
+
+  it("says 'no estimate' for a Version with no past Run, and has no total", () => {
+    const past = performance(versionOf("v1", { costUsd: 0.1 }));
+
+    expect(estimateOf(past, sides, 10)).toBe(
+      "Estimated cost, from past Runs: baseline $1.00 (2 Runs), candidate no estimate.",
+    );
+  });
+
+  it("says 'no estimate' rather than 0 when the past Runs have no price", () => {
+    expect(estimateOf(performance(versionOf("v1", {}), versionOf("v2", {})), sides, 10)).toBe(
+      "Estimated cost, from past Runs: baseline no estimate, candidate no estimate.",
+    );
+  });
 });

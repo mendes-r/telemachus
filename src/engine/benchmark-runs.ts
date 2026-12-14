@@ -13,7 +13,7 @@ import { MISSING_SHELL_MESSAGE } from "./shell-tool.js";
 import { createTrialRepository, removeTrialRepository, trialDiff, type TrialRepository } from "./trial-repository.js";
 import { listWorkflowVersions } from "./workflow-versions.js";
 import type { WorkflowEntry } from "./workflows.js";
-import { compare, type Comparison } from "./verdict.js";
+import { compare, type Comparison, type GuardrailLimits, type GuardrailName } from "./verdict.js";
 import type { WorkspaceGit } from "./workspace-git.js";
 
 export type Side = "baseline" | "candidate";
@@ -23,6 +23,7 @@ const DEFAULT_K = 5;
 const DEFAULT_MARGIN = 0.05;
 const DEFAULT_CONCURRENCY = 2;
 const MAX_CONCURRENCY = 8;
+const GUARDRAIL_NAMES: readonly GuardrailName[] = ["cost", "turns", "duration", "visits"];
 
 /** One side of a comparison: a Workflow Version. */
 export interface BenchmarkSide {
@@ -41,6 +42,8 @@ export interface BenchmarkRunRequest {
   margin?: number;
   /** How many Trials run at once, 1 to 8; 2 by default. */
   concurrency?: number;
+  /** The most the candidate may cost or take above the baseline, as a share of it. None by default. */
+  guardrails?: GuardrailLimits;
   /** Keeps each Trial repository after its Trial is graded, to look at. */
   keepTrialRepositories?: boolean;
 }
@@ -87,6 +90,8 @@ export interface BenchmarkRunRecord {
   k: number;
   margin: number;
   concurrency: number;
+  /** The guardrail limits set at the start, if any. */
+  guardrails?: GuardrailLimits;
   /** What each side's Steps resolved to, by Step id, once a Trial of the side has started. */
   models?: Partial<Record<Side, Record<string, ResolvedModel>>>;
   keepTrialRepositories: boolean;
@@ -119,17 +124,31 @@ function settingsOf(request: BenchmarkRunRequest) {
     ...(Number.isInteger(concurrency) && concurrency >= 1 && concurrency <= MAX_CONCURRENCY
       ? []
       : [`Trials at once must be a whole number from 1 to ${MAX_CONCURRENCY}`]),
+    ...Object.entries(request.guardrails ?? {}).flatMap(([name, limit]) =>
+      GUARDRAIL_NAMES.includes(name as GuardrailName) && Number.isFinite(limit) && limit >= 0
+        ? []
+        : [`A guardrail limit is 0 or more, on ${GUARDRAIL_NAMES.join(", ")}: not ${name} = ${String(limit)}`],
+    ),
   ];
   if (problems.length > 0) throw new EngineError("invalid-benchmark-run", problems.join("; "), problems);
-  return { k, margin, concurrency };
+  const { guardrails } = request;
+  return { k, margin, concurrency, ...(guardrails && Object.keys(guardrails).length > 0 ? { guardrails } : {}) };
 }
 
 /** Gives the Benchmark Run its comparison and its suspect Cases, from the grades it has. */
 function conclude(record: BenchmarkRunRecord, benchmark: Benchmark) {
   const grades = benchmark.cases.map((c) => {
-    const of = (side: Side) =>
-      record.trials.flatMap((t) => (t.case === c.id && t.side === side && t.grade !== undefined ? [t.grade] : []));
-    return { case: c.id, baseline: of("baseline"), candidate: of("candidate") };
+    const graded = (side: Side) =>
+      record.trials.filter((t) => t.case === c.id && t.side === side && t.grade !== undefined);
+    const of = (side: Side) => graded(side).map((t) => t.grade!);
+    // A Trial graded 0 because its Run failed is measured like any other; one with no grade is not.
+    const measured = (side: Side) => graded(side).flatMap((t) => (t.measurements ? [t.measurements] : []));
+    return {
+      case: c.id,
+      baseline: of("baseline"),
+      candidate: of("candidate"),
+      measured: { baseline: measured("baseline"), candidate: measured("candidate") },
+    };
   });
   record.comparison = compare(grades, record);
   record.suspect = grades

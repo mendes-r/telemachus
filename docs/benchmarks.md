@@ -47,6 +47,7 @@ A Benchmark Run compares a baseline and a candidate Workflow Version. It runs ea
 | K              | 5        | 1 or more                            |
 | Margin         | 5 points | 0 to 100; the smallest gain worth it |
 | Trials at once | 2        | 1 to 8                               |
+| Guardrails     | none     | 0 or more, see [below](#guardrails)  |
 
 In the engine and the record the margin is on the grades' scale, so 5 points is `0.05`.
 
@@ -74,7 +75,21 @@ Each Case's grades are averaged per side, and the verdict rests on the paired di
 | No meaningful difference      | it lies within the margin either side of 0   |
 | Can't tell                    | otherwise, or with fewer than 2 graded Cases |
 
+When every grade is a pass or a fail, the report also gives **pass^k** (how often k Trials of a Case all pass) and **pass@k** (how often at least one does), averaged over the Cases. k is 3, or the fewest graded Trials a compared Case has on a side, if that is fewer.
+
 A Case that every graded Trial of both sides fails is marked suspect: check the Case before blaming the Workflow. A small Benchmark detects only large effects (10 to 30 Cases: about 15 to 20 points); the form states the figure before you start.
+
+## Guardrails
+
+The report sets cost, Turns, duration and Visits per Run beside each other, each with the paired difference of the per-Case means and its 95% interval. Every graded Trial counts, the failed ones too; a Trial with no grade does not, and nor does the attempt an infrastructure retry replaced.
+
+Money charged, a subscription's estimate and Copilot AI credits are kept apart. Sides billed in different units are not set against each other. If a Step of any Trial called a model and no cost was counted, because Telemachus has no price for it, no cost is given at all. The command-line `telemachus` sets no prices, so the API Providers (`anthropic`, `openai`, `azure-openai`, `ollama`) have no cost figure.
+
+You may put a limit on each: the most, in percent, the candidate's mean may be above the baseline's (`guardrails` in the engine and record, as shares: `{ turns: 0.2 }`). A limit does not change the verdict's statistics. A better candidate that breaks one is reported as both, such as _Better, but over the Turns guardrail_.
+
+## Before you start
+
+The form states the number of Trials, the smallest effect they can likely detect, and a cost estimate: the mean cost of past Runs of each Workflow Version (those Performance counts: succeeded, not Draft Runs, not Trials) times its Trials. A Version with no past Run, or no known price, has no estimate. Graders' own costs are not included.
 
 ## What a Trial sees
 

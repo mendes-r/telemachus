@@ -298,3 +298,25 @@ it("saves and announces the record after every Trial, with no verdict until the 
   expect(seen.filter((s) => s.verdict).every((s) => s.graded === 4)).toBe(true);
   expect(seen.at(-1)).toEqual({ graded: 4, verdict: true });
 });
+
+it("measures the guardrails over the graded Trials, against the limits fixed at the start", async () => {
+  const made = await workspace({ cases: TWO });
+  const plain = await workspace({ cases: TWO });
+
+  const run = await benchmarked(made, { k: 1, guardrails: { turns: 0.2 } });
+  const unlimited = await benchmarked(plain, { k: 1 });
+
+  expect(run.guardrails).toEqual({ turns: 0.2 });
+  const turns = run.comparison!.guardrails!.find((g) => g.measure === "turns")!;
+  expect(turns).toMatchObject({ baseline: 2, candidate: 2, difference: 0, limit: 0.2, broken: false });
+  expect(run.comparison!.guardrails!.map((g) => g.measure)).toEqual(["turns", "latencyMs", "visits"]);
+  expect(unlimited.guardrails).toBeUndefined();
+});
+
+it("refuses a guardrail limit below 0 or of no known measurement", async () => {
+  const made = await workspace();
+
+  for (const guardrails of [{ cost: -0.1 }, { turns: Number.NaN }, { tokens: 1 } as object])
+    await expect(benchmarked(made, { guardrails })).rejects.toMatchObject({ code: "invalid-benchmark-run" });
+  expect(await made.engine.listBenchmarkRuns()).toEqual([]);
+});

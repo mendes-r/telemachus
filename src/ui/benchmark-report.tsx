@@ -1,10 +1,16 @@
 /** One Benchmark Run: its verdict, how far it has got, and each Trial. */
 import type { BenchmarkRunRecord, TrialRecord } from "../engine/index.js";
-import { headlineOf, notesOf, progressOf } from "./benchmark-report-model.js";
+import {
+  guardrailsOf,
+  headlineOf,
+  notesOf,
+  progressOf,
+  reliabilityOf,
+  SIDE_NAMES,
+  stripsOf,
+} from "./benchmark-report-model.js";
 import { when } from "./format.js";
 import { short } from "./new-benchmark-run.js";
-
-const SIDE_NAMES = { baseline: "Baseline", candidate: "Candidate" } as const;
 
 function Headline({ run }: { run: BenchmarkRunRecord }) {
   const headline = headlineOf(run);
@@ -33,6 +39,108 @@ function Headline({ run }: { run: BenchmarkRunRecord }) {
         </dl>
       )}
       {interval && <p>{interval}</p>}
+    </section>
+  );
+}
+
+function Reliability({ run }: { run: BenchmarkRunRecord }) {
+  const rows = reliabilityOf(run);
+  if (rows.length === 0) return null;
+  return (
+    <table aria-label="Reliability">
+      <caption>Reliability</caption>
+      <thead>
+        <tr>
+          <th>Figure</th>
+          <th>Baseline</th>
+          <th>Candidate</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.name}>
+            <th scope="row">{row.name}</th>
+            <td>{row.baseline}</td>
+            <td>{row.candidate}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function Guardrails({ run }: { run: BenchmarkRunRecord }) {
+  const { rows, notes } = guardrailsOf(run);
+  if (rows.length === 0 && notes.length === 0) return null;
+  return (
+    <section aria-label="Guardrails">
+      {rows.length > 0 && (
+        <table>
+          <caption>Guardrails, failed Trials included</caption>
+          <thead>
+            <tr>
+              <th>Figure</th>
+              <th>Baseline</th>
+              <th>Candidate</th>
+              <th>Paired difference</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.name}>
+                <th scope="row">{row.name}</th>
+                <td>{row.baseline}</td>
+                <td>{row.candidate}</td>
+                <td>
+                  {row.difference}
+                  {row.interval && <small>95% interval {row.interval}</small>}
+                  {row.limit && <small>{row.limit}</small>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {notes.map((note) => (
+        <p key={note}>{note}</p>
+      ))}
+    </section>
+  );
+}
+
+/** Each Benchmark Case's Trials, side under side, each opening in the Run view. */
+function Strips({ run, onOpenRun }: { run: BenchmarkRunRecord; onOpenRun(id: string): void }) {
+  return (
+    <section aria-label="Benchmark Cases">
+      {stripsOf(run).map((strip) => (
+        <section key={strip.case} className="strip" aria-label={`Strip of ${strip.case}`}>
+          <h3>
+            {strip.case}
+            {strip.suspect && <small> suspect</small>}
+          </h3>
+          {strip.sides.map((side) => (
+            <div key={side.name} className="strip-side">
+              <span>{side.name}</span>
+              <ol>
+                {side.trials.map((t) => (
+                  <li key={t.number}>
+                    <button
+                      type="button"
+                      data-tone={t.tone}
+                      aria-label={t.name}
+                      title={t.name}
+                      disabled={!t.runId}
+                      onClick={() => onOpenRun(t.runId!)}
+                    >
+                      {t.result}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ))}
+        </section>
+      ))}
     </section>
   );
 }
@@ -79,27 +187,33 @@ export function BenchmarkReport({ run, onOpenRun }: { run: BenchmarkRunRecord; o
         <code>{run.candidate.workflowId}</code> at <code>{short(run.candidate.version)}</code>. K = {run.k}, margin{" "}
         {Number((run.margin * 100).toFixed(1))} points, {run.concurrency} at once.
       </p>
+      <Reliability run={run} />
+      <Guardrails run={run} />
+      <Strips run={run} onOpenRun={onOpenRun} />
       <ul aria-label="Validity notes">
         {notesOf(run).map((note) => (
           <li key={note}>{note}</li>
         ))}
       </ul>
-      <table>
-        <thead>
-          <tr>
-            <th>Benchmark Case</th>
-            <th>Trial</th>
-            <th>Side</th>
-            <th>Grade</th>
-            <th>Run</th>
-          </tr>
-        </thead>
-        <tbody>
-          {run.trials.map((trial) => (
-            <TrialRow key={`${trial.case} ${trial.side} ${trial.number}`} trial={trial} onOpenRun={onOpenRun} />
-          ))}
-        </tbody>
-      </table>
+      <details>
+        <summary>Every Trial, with its Grader output</summary>
+        <table>
+          <thead>
+            <tr>
+              <th>Benchmark Case</th>
+              <th>Trial</th>
+              <th>Side</th>
+              <th>Grade</th>
+              <th>Run</th>
+            </tr>
+          </thead>
+          <tbody>
+            {run.trials.map((trial) => (
+              <TrialRow key={`${trial.case} ${trial.side} ${trial.number}`} trial={trial} onOpenRun={onOpenRun} />
+            ))}
+          </tbody>
+        </table>
+      </details>
     </article>
   );
 }

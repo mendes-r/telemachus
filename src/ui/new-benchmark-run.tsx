@@ -1,11 +1,13 @@
 /** The New Benchmark Run band: what to compare, how often, and the Grader check. */
 import { useState, type FormEvent } from "react";
-import type { BenchmarkSide, GraderCheck, WorkflowVersion } from "../engine/index.js";
+import type { BenchmarkSide, GraderCheck, GuardrailName, WorkflowVersion } from "../engine/index.js";
 import { api, errorMessage } from "./api.js";
-import { setupOf } from "./benchmark-report-model.js";
+import { estimateOf, LIMIT_NAMES, setupOf } from "./benchmark-report-model.js";
 import { when } from "./format.js";
 import { useFetched } from "./use-fetched.js";
 import { useWorkflows } from "./use-live-data.js";
+
+const sideOf = ({ workflowId, version }: BenchmarkSide) => ({ workflowId, version });
 
 export const short = (commit: string) => commit.slice(0, 7);
 
@@ -84,6 +86,9 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
   const [margin, setMargin] = useState("5");
   const [concurrency, setConcurrency] = useState("2");
   const [keep, setKeep] = useState(false);
+  /** Guardrail limits in percent, by name; an empty one is none. */
+  const [limits, setLimits] = useState<Partial<Record<GuardrailName, string>>>({});
+  const past = useFetched("performance", api.performance.get);
   const [busy, setBusy] = useState<"checking" | "starting" | null>(null);
   const [check, setCheck] = useState<GraderCheck | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -100,10 +105,13 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
     }
   }
 
+  /** The guardrail limits as shares, without the ones left empty. */
+  const guardrails = () =>
+    Object.fromEntries(Object.entries(limits).flatMap(([name, v]) => (v ? [[name, Number(v) / 100]] : [])));
+
   function start(event: FormEvent) {
     event.preventDefault();
     if (!benchmark) return;
-    const sideOf = ({ workflowId, version }: BenchmarkSide) => ({ workflowId, version });
     void attempt("starting", async () => {
       const { id } = await api.benchmarkRuns.start({
         benchmark: benchmark.id,
@@ -113,6 +121,7 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
         margin: Number(margin) / 100,
         concurrency: Number(concurrency),
         keepTrialRepositories: keep,
+        guardrails: guardrails(),
       });
       onStarted(id);
     });
@@ -183,11 +192,41 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
               onChange={(e) => setConcurrency(e.target.value)}
             />
           </label>
+          <fieldset>
+            <legend>Guardrails (optional)</legend>
+            <p className="field-note">The most the candidate may cost or take above the baseline, in percent.</p>
+            {(Object.keys(LIMIT_NAMES) as GuardrailName[]).map((name) => (
+              <label key={name}>
+                At most % more {LIMIT_NAMES[name]}
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={limits[name] ?? ""}
+                  onChange={(e) => setLimits({ ...limits, [name]: e.target.value })}
+                />
+              </label>
+            ))}
+          </fieldset>
           <label>
             <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
             Keep Trial repositories
           </label>
-          {benchmark && Number(k) >= 1 && <p className="field-note">{setupOf(benchmark.cases.length, Number(k))}</p>}
+          {benchmark && Number(k) >= 1 && (
+            <>
+              <p className="field-note">{setupOf(benchmark.cases.length, Number(k))}</p>
+              {past.value && baseline.version && candidate.version && (
+                <p className="field-note">
+                  {estimateOf(
+                    past.value,
+                    { baseline: sideOf(baseline), candidate: sideOf(candidate) },
+                    benchmark.cases.length * Number(k),
+                  )}
+                </p>
+              )}
+              {past.error && <p role="alert">{past.error}</p>}
+            </>
+          )}
           <button
             type="button"
             disabled={!!busy || !benchmark}

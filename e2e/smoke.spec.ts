@@ -955,23 +955,30 @@ test("Benchmark mode runs K Trials per side, shows a verdict and opens a Trial i
   await form.getByRole("combobox", { name: "Candidate Workflow", exact: true }).selectOption({ label: "Answer" });
   await form.getByRole("spinbutton", { name: "Trials per side per Benchmark Case (K)" }).fill("2");
   await expect(form.getByText("4 Trials.", { exact: false })).toBeVisible();
+  await expect(form.getByText("Estimated cost, from past Runs:", { exact: false })).toBeVisible();
+  await form.getByRole("spinbutton", { name: "At most % more Turns" }).fill("20");
   await form.getByRole("button", { name: "Check Graders" }).click();
   await expect(form.getByRole("list", { name: "Grader check" })).toContainText("forty-two: ready");
   await form.getByRole("button", { name: "Start Benchmark Run" }).click();
 
   const run = page.getByRole("article", { name: "Benchmark Run of answers" });
-  await expect(run.getByRole("heading")).toContainText("finished", { timeout: 15_000 });
+  await expect(run.getByRole("heading", { level: 2 })).toContainText("finished", { timeout: 15_000 });
   await expect(run.getByText("4 of 4 Trials done")).toBeVisible();
   // One Benchmark Case has no spread to judge by.
   await expect(run.getByRole("region", { name: "Verdict" })).toContainText("Can't tell");
   await expect(run.getByRole("region", { name: "Verdict" })).toContainText("100%");
+  await expect(run.getByRole("table", { name: "Reliability" })).toContainText("pass^2");
+  await expect(run.getByRole("row", { name: /^Turns per Run/ })).toContainText("At most 20% more: within");
+  const strip = run.getByRole("region", { name: "Strip of forty-two" });
+  await expect(strip.getByRole("button", { name: /Trial \d of forty-two: pass/ })).toHaveCount(4);
+  await run.getByText("Every Trial, with its Grader output").click();
   await expect(run.getByRole("row", { name: /forty-two 1 Baseline 1/ })).toBeVisible();
   await expect(run.getByRole("row", { name: /forty-two 2 Candidate 1/ })).toBeVisible();
   await expect(run.getByRole("list", { name: "Validity notes" })).toContainText("no git history");
   await page.getByRole("button", { name: "Benchmark Runs" }).click();
   await expect(page.getByRole("region", { name: "Benchmark Run history" })).toContainText("Can't tell");
 
-  await run.getByRole("button", { name: "Open in Run view" }).first().click();
+  await strip.getByRole("button", { name: "Baseline Trial 1 of forty-two: pass" }).click();
   const view = page.getByRole("region", { name: "Run view" });
   await expect(view.getByText("succeeded", { exact: true })).toBeVisible();
   await expect(page.getByText("Its changes are kept with the Benchmark Run.", { exact: false })).toBeVisible();
