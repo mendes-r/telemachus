@@ -18,6 +18,10 @@ function evidence(committed: string[], committedProfiles?: string, skills: strin
     git: {
       fileVersion: async (file) => (committed.includes(file) ? { draft: false, version: "abc123" } : { draft: true }),
       fileAt: async (_commit, file) => (file === PROFILES ? committedProfiles : undefined),
+      // One commit, which wrote the Workflow.
+      commitsTouching: async () => [{ commit: "abc123", parents: [], date: "2026-01-01T00:00:00Z", message: "add" }],
+      blobsAt: async () => new Map([[FILE, "blob"]]),
+      blob: async () => yaml("fast"),
     },
     skillResources: async () => skills.map((name) => ({ name, path: SKILL }) as SkillResource),
   };

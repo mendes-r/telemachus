@@ -6,11 +6,12 @@ import { findModelProfile, inlineModel, profileNamedBy, samePair } from "./model
 import { MODEL_PROFILES_FILE, parseModelProfiles, stepsOf, type WorkspaceProfiles } from "./model-profiles-file.js";
 import type { SkillResource } from "./resources.js";
 import type { Workflow } from "./workflow-schema.js";
+import { workflowVersions, type VersionHistory } from "./workflow-versions.js";
 import type { WorkspaceGit } from "./workspace-git.js";
 
 /** What detection asks of the Workspace: what git says of a file, and where the skills are. */
 export interface DraftEvidence {
-  git: Pick<WorkspaceGit, "fileVersion" | "fileAt">;
+  git: Pick<WorkspaceGit, "fileVersion" | "fileAt"> & VersionHistory;
   /** Every skill in the Inventory, with its path, to find a Step's declared skills on disk. */
   skillResources(): Promise<SkillResource[]>;
 }
@@ -40,7 +41,13 @@ export async function versionOf(
   const draftModelProfile = await firstUncommittedModelProfile(evidence, file!, profiles);
   if (draftModelProfile !== undefined)
     return { draft: true, draftWorkflow: workflow, draftReason: "model-profile", draftModelProfile };
-  return { draft: false, workflowVersion: version.version };
+  return { draft: false, workflowVersion: (await latestVersion(evidence, file!)) ?? version.version };
+}
+
+/** The newest commit that made a Workflow Version of this Workflow, which may not have touched its file. */
+async function latestVersion(evidence: DraftEvidence, file: string): Promise<string | undefined> {
+  for await (const { commit } of workflowVersions(evidence.git, file)) return commit;
+  return undefined;
 }
 
 /**

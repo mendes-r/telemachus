@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { AIMessage } from "@langchain/core/messages";
 import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { afterEach, expect, it } from "vitest";
@@ -102,33 +102,76 @@ it("compares Workflow Versions of a Workflow with mean figures, leaving Draft Ru
   expect(b.mean).toMatchObject({ inputTokens: 100, outputTokens: 20 });
 });
 
-it("keeps Runs of one Version apart when their Model Profile stood for different models", async () => {
-  const profiles = (model: string) => `profiles:\n  - { name: fast, provider: anthropic, model: ${model} }\n`;
-  const repoint = (model: string) => {
-    writeFileSync(join(ws.dir, ".telemachus/model-profiles.yaml"), profiles(model));
-    git("add", "-A");
-    git("commit", "-m", model);
-  };
+const profiles = (model: string) => `profiles:\n  - { name: fast, provider: anthropic, model: ${model} }\n`;
+const WITH_PROFILE = "name: Summarise\nsteps:\n  - { id: write, instruction: Write., model: fast }\n";
+const commit = (message: string, file: string, content: string) => {
+  mkdirSync(dirname(join(ws.dir, file)), { recursive: true });
+  writeFileSync(join(ws.dir, file), content);
+  git("add", "-A");
+  git("commit", "-m", message);
+  return git("rev-parse", "HEAD");
+};
+
+it("keeps Runs before and after a committed skill change apart", async () => {
+  const SKILL = ".claude/skills/house/SKILL.md";
+  const skill = (body: string) => `---\nname: house\ndescription: House style\n---\n${body}\n`;
   ws = createFixtureWorkspace({
-    [FILE]: "name: Summarise\nsteps:\n  - { id: write, instruction: Write., model: fast }\n",
-    ".telemachus/model-profiles.yaml": profiles("writer"),
+    [FILE]:
+      "name: Summarise\nsteps:\n  - { id: write, instruction: W., model: { name: writer }, skills: { required: [house] } }\n",
+    [SKILL]: skill("Be brief."),
   });
+  const before = git("rev-parse", "HEAD");
   const engine = await engineWith([reply("a", 100, 10), reply("a", 300, 10), reply("a", 7000, 10)]);
   const run = async () => (await engine.startRun("summarise", {})).done;
-  const first = await run();
   await run();
-  repoint("bigger");
-  const third = await run();
-  expect(third.workflowVersion).toBe(first.workflowVersion);
+  await run();
+  const after = commit("be thorough", SKILL, skill("Be thorough."));
+  await run();
 
   const [wf] = (await engine.performance()).workflows;
-  expect(wf.versions.map((v) => [v.version, v.models?.write.model, v.runCount, v.mean.inputTokens])).toEqual([
-    [first.workflowVersion, "bigger", 1, 7000],
-    [first.workflowVersion, "writer", 2, 200],
+  expect(wf.versions.map((v) => [v.version, v.runCount, v.mean.inputTokens])).toEqual([
+    [after, 1, 7000],
+    [before, 2, 200],
+  ]);
+});
+
+it("keeps Runs before and after a committed Model Profile repoint apart", async () => {
+  ws = createFixtureWorkspace({ [FILE]: WITH_PROFILE, ".telemachus/model-profiles.yaml": profiles("writer") });
+  const before = git("rev-parse", "HEAD");
+  const engine = await engineWith([reply("a", 100, 10), reply("a", 7000, 10)]);
+  const run = async () => (await engine.startRun("summarise", {})).done;
+  await run();
+  const after = commit("bigger", ".telemachus/model-profiles.yaml", profiles("bigger"));
+  await run();
+
+  const [wf] = (await engine.performance()).workflows;
+  expect(wf.versions.map((v) => [v.version, v.models?.write.model, v.runCount])).toEqual([
+    [after, "bigger", 1],
+    [before, "writer", 1],
   ]);
   expect((await engine.performance()).runs[0].models).toEqual({
     write: { profile: "fast", provider: "anthropic", model: "bigger" },
   });
+});
+
+// Before ADR 0016 only the Workflow file's commits made a new Version, so a repoint left it as it was.
+it("leaves a Run recorded under the file's commit alone, keeping its models apart", async () => {
+  ws = createFixtureWorkspace({ [FILE]: WITH_PROFILE, ".telemachus/model-profiles.yaml": profiles("writer") });
+  const fileCommit = git("rev-parse", "HEAD");
+  const engine = await engineWith([reply("a", 100, 10), reply("a", 7000, 10)]);
+  const run = async () => (await engine.startRun("summarise", {})).done;
+  await run();
+  commit("bigger", ".telemachus/model-profiles.yaml", profiles("bigger"));
+  const second = await run();
+  const stored = join(ws.dir, `.telemachus/runs/${second.id}.json`);
+  writeFileSync(stored, JSON.stringify({ ...JSON.parse(readFileSync(stored, "utf8")), workflowVersion: fileCommit }));
+
+  expect((await engine.getRun(second.id))?.workflowVersion).toBe(fileCommit);
+  const [wf] = (await engine.performance()).workflows;
+  expect(wf.versions.map((v) => [v.version, v.models?.write.model, v.runCount])).toEqual([
+    [fileCommit, "bigger", 1],
+    [fileCommit, "writer", 1],
+  ]);
 });
 
 it("shows how often each approval Guard was rejected", async () => {

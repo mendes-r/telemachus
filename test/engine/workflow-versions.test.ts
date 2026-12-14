@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { AIMessage } from "@langchain/core/messages";
 import { afterEach, describe, expect, it } from "vitest";
 import { openEngine } from "../../src/engine/index.js";
@@ -159,6 +159,18 @@ describe("a Run's Workflow as it was when the Run used it", () => {
     });
   });
 
+  it("says the file is unchanged when the Run's Workflow Version is a commit to one of its skills", async () => {
+    ws = createFixtureWorkspace({ [FILE]: WORKFLOW_WITH_SKILL, ".claude/skills/house/SKILL.md": skillMd("house") });
+    writeFileSync(join(ws.dir, ".claude/skills/house/SKILL.md"), skillMd("house", "A skill", "Edited.\n"));
+    git(ws.dir, "commit", "-am", "sharpen");
+    const engine = await engineFor();
+    const record = await (await engine.startRun("work", {})).done;
+    expect(await engine.runWorkflow(record.id)).toMatchObject({
+      workflow: { steps: [{ id: "work" }] },
+      changedSince: false,
+    });
+  });
+
   it("draws the Workflow the Run used after the file is committed over, and says it changed", async () => {
     ws = createFixtureWorkspace({ [FILE]: WORKFLOW });
     const engine = await engineFor();
@@ -199,5 +211,136 @@ describe("a Run's Workflow as it was when the Run used it", () => {
   it("is undefined for a Run that does not exist", async () => {
     ws = createFixtureWorkspace({ [FILE]: WORKFLOW });
     expect(await (await engineFor()).runWorkflow("no-such-run")).toBeUndefined();
+  });
+});
+
+const SKILL = ".claude/skills/house/SKILL.md";
+const PROFILES = ".telemachus/model-profiles.yaml";
+
+/** Writes the files and commits them; returns the commit. */
+const commit = (message: string, files: Record<string, string>) => {
+  for (const [file, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(ws.dir, file)), { recursive: true });
+    writeFileSync(join(ws.dir, file), content);
+  }
+  git(ws.dir, "add", "-A");
+  git(ws.dir, "commit", "-m", message);
+  return git(ws.dir, "rev-parse", "HEAD");
+};
+const runVersion = async () => (await (await (await engineFor()).startRun("work", {})).done).workflowVersion;
+
+describe("a Workflow Version covers the skills its Steps declare and the Model Profiles they name", () => {
+  it("is the commit that changed a declared skill, when that is newest", async () => {
+    ws = createFixtureWorkspace({ [FILE]: WORKFLOW_WITH_SKILL, [SKILL]: skillMd("house") });
+    const changed = commit("sharpen the house skill", { [SKILL]: skillMd("house", "A skill", "Edited.\n") });
+    commit("unrelated", { "other.txt": "x" });
+    expect(await runVersion()).toBe(changed);
+  });
+
+  const WORKFLOW_WITH_PROFILE = `
+name: Work
+steps:
+  - { id: work, instruction: Do the work., model: fast }
+`;
+  const profiles = (fast: string, spare = "a") =>
+    `profiles:\n  - { name: Fast, provider: anthropic, model: ${fast} }\n  - { name: spare, provider: anthropic, model: ${spare} }\n`;
+
+  it("is the commit that repointed a named Model Profile, not one that changed another profile", async () => {
+    ws = createFixtureWorkspace({ [FILE]: WORKFLOW_WITH_PROFILE, [PROFILES]: profiles("small") });
+    const repointed = commit("fast is bigger now", { [PROFILES]: profiles("bigger") });
+    commit("repoint the spare", { [PROFILES]: profiles("bigger", "b") });
+    commit("make spare the default", { [PROFILES]: "default: spare\n# a comment\n" + profiles("bigger", "b") });
+    expect(await runVersion()).toBe(repointed);
+  });
+
+  it("is not moved by a commit that touches nothing the Workflow uses", async () => {
+    ws = createFixtureWorkspace({
+      [FILE]: WORKFLOW_WITH_SKILL,
+      [SKILL]: skillMd("house"),
+      ".claude/skills/other/SKILL.md": skillMd("other"),
+    });
+    const first = git(ws.dir, "rev-parse", "HEAD");
+    commit("edit another skill", { ".claude/skills/other/SKILL.md": skillMd("other", "A skill", "Edited.\n") });
+    commit("add a reference file", { ".claude/skills/house/reference.md": "notes", "other.txt": "x" });
+    expect(await runVersion()).toBe(first);
+  });
+});
+
+const skillFile = (body: string) => skillMd("house", "A skill", body);
+
+describe("listing a Workflow's Workflow Versions", () => {
+  it("lists them newest first, each saying what its commit changed", async () => {
+    ws = createFixtureWorkspace({ "README.md": "x" });
+    const written = commit("add the work Workflow", {
+      [FILE]: WORKFLOW_WITH_SKILL.replace("{ name: m }", "fast"),
+      [SKILL]: skillFile("One.\n"),
+      [PROFILES]: "profiles:\n  - { name: fast, provider: anthropic, model: small }\n",
+    });
+    const skilled = commit("sharpen the house skill", { [SKILL]: skillFile("Two.\n") });
+    commit("unrelated", { "other.txt": "x" });
+    const repointed = commit("fast is bigger now", {
+      [PROFILES]: "profiles:\n  - { name: fast, provider: anthropic, model: bigger }\n",
+    });
+
+    const engine = await engineFor();
+    const versions = await engine.workflowVersions("work");
+
+    expect(versions.map((v) => [v.commit, v.message, v.changed])).toEqual([
+      [repointed, "fast is bigger now", ["model-profiles"]],
+      [skilled, "sharpen the house skill", ["skills"]],
+      [written, "add the work Workflow", ["workflow", "skills", "model-profiles"]],
+    ]);
+    expect(versions[0]!.date).toBe(git(ws.dir, "log", "-1", "--format=%cI"));
+    expect((await (await engine.startRun("work", {})).done).workflowVersion).toBe(repointed);
+  });
+
+  it("names only the Workflow for a first commit with no skills or Model Profiles", async () => {
+    ws = createFixtureWorkspace({ [FILE]: WORKFLOW });
+    expect((await (await engineFor()).workflowVersions("work")).map((v) => v.changed)).toEqual([["workflow"]]);
+  });
+
+  it("lists nothing for a Workflow that was never committed", async () => {
+    ws = createFixtureWorkspace({ "README.md": "x" });
+    mkdirSync(join(ws.dir, ".telemachus/workflows"), { recursive: true });
+    writeFileSync(join(ws.dir, FILE), WORKFLOW);
+    expect(await (await engineFor()).workflowVersions("work")).toEqual([]);
+  });
+
+  it("fails for a Workflow that does not exist", async () => {
+    ws = createFixtureWorkspace({ [FILE]: WORKFLOW });
+    await expect((await engineFor()).workflowVersions("nope")).rejects.toMatchObject({ code: "unknown-workflow" });
+  });
+
+  it("lists one version for branches that changed different things and were merged, and both once they combine", async () => {
+    ws = createFixtureWorkspace({ [FILE]: WORKFLOW_WITH_SKILL, [SKILL]: skillFile("One.\n") });
+    const first = git(ws.dir, "rev-parse", "HEAD");
+    git(ws.dir, "switch", "-q", "-c", "side");
+    const reworded = commit("reword", { [FILE]: WORKFLOW_WITH_SKILL.replace("Do the work.", "Work hard.") });
+    git(ws.dir, "switch", "-q", "main");
+    commit("edit another skill", { ".claude/skills/other/SKILL.md": skillMd("other") });
+    git(ws.dir, "merge", "-q", "--no-ff", "-m", "bring in the rewording", "side");
+    const engine = await engineFor();
+    // The merge only brought the rewording in, so it is not a version of its own.
+    expect((await engine.workflowVersions("work")).map((v) => v.commit)).toEqual([reworded, first]);
+
+    git(ws.dir, "switch", "-q", "side");
+    commit("reword again", { [FILE]: WORKFLOW_WITH_SKILL.replace("Do the work.", "Work harder.") });
+    git(ws.dir, "switch", "-q", "main");
+    commit("sharpen", { [SKILL]: skillFile("Two.\n") });
+    git(ws.dir, "merge", "-q", "--no-ff", "-m", "combine both", "side");
+    const merged = git(ws.dir, "rev-parse", "HEAD");
+    expect((await engine.workflowVersions("work"))[0]!.commit).toBe(merged);
+    expect(await runVersion()).toBe(merged);
+  });
+
+  it("works in a Workspace that is a folder of its repository", async () => {
+    ws = createFixtureWorkspace({ [`app/${FILE}`]: WORKFLOW_WITH_SKILL, [`app/${SKILL}`]: skillFile("One.\n") });
+    const changed = commit("sharpen", { [`app/${SKILL}`]: skillFile("Two.\n") });
+    const engine = await openEngine({
+      workspaceDir: join(ws.dir, "app"),
+      env: { ANTHROPIC_API_KEY: "k" },
+      chatModelFactory: () => new ScriptedChatModel([new AIMessage("done")]),
+    });
+    expect((await engine.workflowVersions("work"))[0]!.commit).toBe(changed);
   });
 });

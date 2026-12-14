@@ -15,6 +15,16 @@ export interface RunWorktree {
   baseCommit: string;
 }
 
+export interface Commit {
+  commit: string;
+  /** Empty for the first commit. */
+  parents: string[];
+  /** The committer date, ISO 8601. */
+  date: string;
+  /** The subject line of the commit message. */
+  message: string;
+}
+
 const git = async (cwd: string, ...args: string[]) =>
   (
     await run("git", ["-c", "user.name=Telemachus", "-c", "user.email=telemachus@localhost", ...args], {
@@ -56,6 +66,38 @@ export class WorkspaceGit {
     } catch {
       return undefined;
     }
+  }
+
+  /** The commits that touched any of `paths`, no commit before its children. */
+  async commitsTouching(paths: readonly string[]): Promise<Commit[]> {
+    const out = await git(
+      this.workspaceDir,
+      "log",
+      "--topo-order",
+      "-z",
+      "--format=%H%x00%P%x00%cI%x00%s",
+      "--",
+      ...paths,
+    );
+    const fields = out.split("\0");
+    const commits: Commit[] = [];
+    for (let i = 0; i + 3 < fields.length; i += 4) {
+      const [commit, parents, date, message] = fields.slice(i, i + 4) as [string, string, string, string];
+      commits.push({ commit, parents: parents.split(" ").filter(Boolean), date, message });
+    }
+    return commits;
+  }
+
+  /** The id of the content of every file at or under `paths` at a commit, by path relative to the Workspace. */
+  async blobsAt(commit: string, paths: readonly string[]): Promise<Map<string, string>> {
+    const out = await git(this.workspaceDir, "ls-tree", "-r", "-z", commit, "--", ...paths);
+    const entries = out.split("\0").filter(Boolean);
+    return new Map(entries.map((e) => [e.slice(e.indexOf("\t") + 1), e.slice(0, e.indexOf("\t")).split(" ")[2]!]));
+  }
+
+  /** The text of the content with this id. */
+  async blob(id: string): Promise<string> {
+    return git(this.workspaceDir, "cat-file", "blob", id);
   }
 
   async createWorktree(runId: string): Promise<RunWorktree> {

@@ -15,6 +15,7 @@ import { openCheckpointer } from "./checkpoints.js";
 import { aggregatePerformance, type Performance } from "./performance.js";
 import { listWorkflowTemplates, type WorkflowTemplate } from "./workflow-templates.js";
 import { WorkspaceGit } from "./workspace-git.js";
+import { listWorkflowVersions, type WorkflowVersion } from "./workflow-versions.js";
 import { EngineError, Runs, type RunEvent, type RunHandle, type RunRecord } from "./runs.js";
 import { pendingApprovals, type PendingApproval } from "./run-state.js";
 import { problemText, validateWorkflow, type ValidationResult } from "./validation.js";
@@ -87,6 +88,7 @@ export { questionsOf } from "./runs.js";
 export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunRecord } from "./runs.js";
 export type { PendingApproval, RunPause, RunState } from "./run-state.js";
 export type { WorkflowEntry } from "./workflows.js";
+export type { WorkflowChange, WorkflowVersion } from "./workflow-versions.js";
 export type { ProblemRule, ValidationResult, WorkflowProblem } from "./validation.js";
 
 import {
@@ -209,6 +211,11 @@ export interface Engine {
   /** Validates Inputs and provider keys, then starts a Run in the background. Throws EngineError for fixable problems. */
   startRun(workflowId: string, inputs: Record<string, unknown>, options?: { answering?: boolean }): Promise<RunHandle>;
   getRun(id: string): Promise<RunRecord | undefined>;
+  /**
+   * The Workflow Versions of a Workflow, newest first: every commit that changed its file, a skill its Steps declare or
+   * a Model Profile they name. Empty if it was never committed. Throws EngineError if there is no such Workflow.
+   */
+  workflowVersions(workflowId: string): Promise<WorkflowVersion[]>;
   /** The Workflow a Run used, for drawing its graph. Undefined if there is no such Run. */
   runWorkflow(id: string): Promise<RunWorkflow | undefined>;
   /** Run history, newest first. */
@@ -577,6 +584,11 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       validationOf(await withInventory(draftEntry(id, doc, (await loadModelProfiles(workspaceDir)).profiles))),
     startRun: (id, inputs, options) => runs.start(id, inputs, options),
     getRun: (id) => runs.get(id),
+    workflowVersions: async (id) => {
+      const entry = (await listWorkflows(workspaceDir)).find((w) => w.id === id);
+      if (!entry?.file) throw new EngineError("unknown-workflow", `No Workflow "${id}" in this Workspace`);
+      return listWorkflowVersions(git, entry.file);
+    },
     runWorkflow: async (id) => {
       const record = await runs.get(id);
       if (!record) return undefined;
@@ -590,9 +602,9 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       for (const file of candidates) {
         const source = await git.fileAt(record.workflowVersion, file);
         if (source === undefined) continue;
-        // Deleted, edited or committed over since: the graph still shows what the Run used, and says so.
-        const now = await git.fileVersion(file);
-        const changedSince = now.draft || now.version !== record.workflowVersion;
+        // Deleted, edited or committed over since: the graph still shows what the Run used, and says so. By its text, as
+        // the Run's Workflow Version may be a commit that never touched the file.
+        const changedSince = (await git.fileVersion(file)).draft || (await git.fileAt("HEAD", file)) !== source;
         const { profiles } = await loadModelProfiles(workspaceDir);
         return { workflow: parseWorkflow(record.workflowId, source, profiles).workflow ?? null, changedSince };
       }

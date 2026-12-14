@@ -176,6 +176,10 @@ export function createApp(engine: Engine): Hono {
       return c.json(await engine.createWorkflow(String(body.name ?? ""), options), 201);
     }),
   );
+  // The commits a Workflow can be compared at, newest first.
+  app.get("/api/workflows/:id/versions", (c) =>
+    guarded(c, async () => c.json(await engine.workflowVersions(c.req.param("id")))),
+  );
   app.put("/api/workflows/:id", (c) =>
     guarded(c, async () => c.json(await engine.saveWorkflow(c.req.param("id"), await c.req.json().catch(() => ({}))))),
   );

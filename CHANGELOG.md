@@ -15,6 +15,6 @@ First release.
 - Transitions are drawn as smooth curves, in rounded bends when a Step is in the way; they keep to their own lanes and hop where they cross.
 - A Step can be folded to its title and model, one by one or all at once; folded Steps are all the same height.
 - Steps never overlap, snap to the canvas grid, and are a whole number of grid cells high, so they can be lined up.
-- Measurements per Workflow Version: cost, Turns, Visits and retries.
+- Measurements per Workflow Version: cost, Turns, Visits and retries. A committed change to the Workflow, a skill its Steps declare or a Model Profile they name makes a new Workflow Version.
 - `telemachus [workspace]`, with `--help` and `--version`. It refuses to start on a folder that is not a git repository with a commit.
 - The local server only answers its own page: it refuses other hostnames and changes sent by other sites.
