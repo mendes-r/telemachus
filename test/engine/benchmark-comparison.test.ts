@@ -117,7 +117,8 @@ it("runs as many Trials at once as the concurrency allows, 2 by default", async 
   expect(await most({})).toBe(2);
   expect(await most({ concurrency: 1 })).toBe(1);
   expect(await most({ concurrency: 4 })).toBe(4);
-});
+  // 24 Trial repositories: too slow for the default limit when the whole suite is running.
+}, 60_000);
 
 const checked = (run: string, reference = ""): CaseFiles => ({
   yaml: `
