@@ -988,6 +988,24 @@ test("Benchmark mode runs K Trials per side, shows a verdict and opens a Trial i
   await expect(page.getByRole("region", { name: "Runs panel" }).getByText("Answer", { exact: false })).toHaveCount(0);
 });
 
+test("a Benchmark Run can be run unconfined, and is marked so in its report and history", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Benchmark", exact: true }).click();
+  await page.getByRole("button", { name: "New Benchmark Run" }).click();
+  const form = page.getByRole("region", { name: "New Benchmark Run panel" });
+  await form.getByRole("combobox", { name: "Baseline Workflow", exact: true }).selectOption({ label: "Answer" });
+  await form.getByRole("combobox", { name: "Candidate Workflow", exact: true }).selectOption({ label: "Answer" });
+  await form.getByRole("spinbutton", { name: "Trials per side per Benchmark Case (K)" }).fill("1");
+  await form.getByRole("checkbox", { name: "Run unconfined" }).check();
+  await form.getByRole("button", { name: "Start Benchmark Run" }).click();
+
+  const run = page.getByRole("article", { name: "Benchmark Run of answers" });
+  await expect(run.getByRole("heading", { level: 2 })).toContainText("finished · unconfined", { timeout: 15_000 });
+  await expect(run.getByRole("list", { name: "Validity notes" })).toContainText("without Trial Confinement");
+  await page.getByRole("button", { name: "Benchmark Runs" }).click();
+  await expect(page.getByRole("region", { name: "Benchmark Run history" })).toContainText("unconfined");
+});
+
 test("a Benchmark is created, gets a Case from a Run and one by hand, and they are edited and deleted", async ({
   page,
 }) => {

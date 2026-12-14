@@ -1,0 +1,362 @@
+/**
+ * Trial Confinement (ADR 0017): the operating system's own sandbox, as a wrapper around the launch of a process. It
+ * holds the process, and everything it starts, to the Trial repository, the system's executables and libraries (read
+ * only), the hosts the Benchmark lists (through the proxy of confinement-proxy.ts) and an environment of `PATH`,
+ * `HOME` inside the Trial, `LANG` and the variables the Benchmark lists.
+ *
+ * On macOS that is `sandbox-exec` with a profile written here, and on Linux `bubblewrap`.
+ */
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
+import { startProxy, type FilteringProxy } from "./confinement-proxy.js";
+
+/** A process as it is to be started: what `spawn`, or an MCP server's stdio transport, is given. */
+export interface Launch {
+  command: string;
+  args: string[];
+  /** The whole environment of the process. */
+  env: Record<string, string>;
+}
+
+export interface Confinement {
+  /** The launch of `command` inside the sandbox. `env` is added to the allowed environment, over it. */
+  wrap(command: string, args: string[], options: { cwd: string; env?: Record<string, string> }): Launch;
+  /** Ends what the confinement itself keeps going. What it launched must have ended. */
+  close(): Promise<void>;
+}
+
+/** What one Trial is held to. */
+export interface ConfinedTrial {
+  /** The Workspace, of which nothing but the Trial repository can be read. */
+  workspaceDir: string;
+  /** The Trial repository, which is read and written. It has a folder to itself, where its `HOME` is made. */
+  repository: string;
+  /** The hosts that can be reached, each a name, held to one port by `name:port`. */
+  hosts: string[];
+  /** The environment variables passed on, besides `PATH`, `HOME` and `LANG`. */
+  variables: string[];
+}
+
+export interface Sandbox {
+  /** Why Trials can't be confined on this machine, if they can't. It is found out by running the sandbox. */
+  unavailable(): Promise<string | undefined>;
+  confine(trial: ConfinedTrial): Promise<Confinement>;
+}
+
+/** The folders of the Telemachus process's own Node, which may be installed outside the system's: nvm, Volta. */
+async function nodeFolders(): Promise<string[]> {
+  const node = await realpath(process.execPath);
+  const prefix = dirname(dirname(node));
+  return [node, ...["bin", "lib", "include"].map((folder) => join(prefix, folder))];
+}
+
+const under = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
+
+/** Every folder above the paths, up to and including the root. */
+function ancestors(paths: string[]): string[] {
+  const found = new Set<string>();
+  for (let path of paths) while (path !== dirname(path)) found.add((path = dirname(path)));
+  return [...found];
+}
+
+/** What the rules of one platform are made of, all as real paths. */
+interface Plan {
+  workspace: string;
+  repository: string;
+  home: string;
+  tmp: string;
+  /** Where the proxy's unix socket is, on Linux. */
+  socket: string;
+  nodeFolders: string[];
+  proxy?: FilteringProxy;
+}
+
+// macOS
+
+const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
+
+/**
+ * The system's executables and libraries. Not all of /Library, /private/var or /opt, which hold other programs' data.
+ */
+const MAC_SYSTEM = [
+  "/bin",
+  "/sbin",
+  "/usr",
+  "/System",
+  "/Library/Apple",
+  "/Library/Developer",
+  "/Library/Frameworks",
+  "/Library/Java",
+  "/Library/Python",
+  "/Library/Ruby",
+  "/Library/Preferences/com.apple.dt.Xcode.plist",
+  "/Applications/Xcode.app",
+  "/opt/homebrew",
+  "/opt/local",
+  "/private/etc",
+  "/private/var/db/dyld",
+  "/private/var/db/timezone",
+  "/private/var/db/xcode_select_link",
+  "/private/var/select",
+];
+/** Inside those, where services keep their data. */
+const MAC_SYSTEM_DATA = ["/opt/homebrew/var", "/usr/local/var"];
+/** Not all of /dev, which holds the terminals of everything else this user runs. */
+const MAC_DEVICES = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/dtracehelper"];
+const MAC_SYMLINKS = ["/tmp", "/var", "/etc"];
+
+/**
+ * What a program asks the kernel about the machine. Named one by one: an unfiltered `sysctl-read` would give back,
+ * through `KERN_PROCARGS2`, the environment of any process of this user, `deny process-info*` notwithstanding.
+ */
+const MAC_SYSCTL_PREFIXES = ["hw.", "vm.", "machdep.", "sysctl."];
+const MAC_SYSCTLS = [
+  "kern.argmax",
+  "kern.boottime",
+  "kern.hostname",
+  "kern.maxfilesperproc",
+  "kern.maxproc",
+  "kern.ngroups",
+  "kern.osproductversion",
+  "kern.osrelease",
+  "kern.ostype",
+  "kern.osvariant_status",
+  "kern.osversion",
+  "kern.usrstack64",
+  "kern.version",
+];
+const MAC_SYSCTL_RULE = `(allow sysctl-read ${[
+  ...MAC_SYSCTL_PREFIXES.map((name) => `(sysctl-name-prefix "${name}")`),
+  ...MAC_SYSCTLS.map((name) => `(sysctl-name "${name}")`),
+].join(" ")})`;
+
+const quoted = (path: string) => JSON.stringify(path);
+const literals = (paths: string[]) => paths.map((p) => `(literal ${quoted(p)})`).join(" ");
+const subpaths = (paths: string[]) => paths.map((p) => `(subpath ${quoted(p)})`).join(" ");
+
+/** The sandbox profile of a Trial. A later rule takes precedence over an earlier one. */
+function macProfile({ workspace, repository, home, tmp, nodeFolders, proxy }: Plan): string {
+  const own = [repository, home, tmp];
+  // Node looks for a package.json above the file it runs, and fails on one it may not read: this one stops it.
+  const marker = join(dirname(repository), "package.json");
+  const readable = [...MAC_SYSTEM, ...nodeFolders.filter((f) => !under(workspace, f))];
+  const sockets = `(remote unix-socket (subpath ${quoted(tmp)}))`;
+  const bound = `(local unix-socket (subpath ${quoted(tmp)}))`;
+  const services = [
+    "com.apple.system.opendirectoryd.libinfo",
+    // Certificates are checked by these, which only a Trial with a host to reach needs.
+    ...(proxy ? ["com.apple.trustd", "com.apple.trustd.agent"] : []),
+  ];
+  return [
+    "(version 1)",
+    "(deny default)",
+    "(allow process-exec*)",
+    "(allow process-fork)",
+    "(allow signal (target same-sandbox))",
+    // Denied by name: `deny default` leaves it open, and through it a process reads another's environment.
+    "(deny process-info*)",
+    "(allow process-info* (target same-sandbox))",
+    MAC_SYSCTL_RULE,
+    "(allow ipc-posix-sem)",
+    `(allow mach-lookup ${services.map((s) => `(global-name ${quoted(s)})`).join(" ")})`,
+    `(allow file-read-metadata ${literals([...ancestors([...readable, ...own]), ...MAC_SYMLINKS])})`,
+    `(allow file-read* (literal "/") ${subpaths(readable)} ${literals(MAC_DEVICES)} (subpath "/dev/fd"))`,
+    `(deny file-read* ${subpaths([...MAC_SYSTEM_DATA, "/Library/Keychains", workspace])})`,
+    `(allow file-read-metadata ${literals(ancestors(own).filter((a) => under(a, workspace)))})`,
+    `(allow file-read* ${literals([marker])})`,
+    `(allow file-read* file-write* ${subpaths(own)})`,
+    // The repository itself stays where and what it is: not to be replaced by a link to somewhere else.
+    `(deny file-write-unlink file-write-create ${literals([repository])})`,
+    `(allow file-write-data file-ioctl ${literals(MAC_DEVICES)} (subpath "/dev/fd"))`,
+    // Test runners and build tools talk to themselves over unix sockets.
+    "(allow system-socket)",
+    `(allow network-bind ${bound})`,
+    `(allow network-inbound ${bound})`,
+    `(allow network-outbound ${sockets})`,
+    ...(proxy ? [`(allow network-outbound (remote ip "localhost:${proxy.port}"))`] : []),
+  ].join("\n");
+}
+
+// Linux
+
+const LINUX_SYSTEM = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc", "/opt", "/nix/store"];
+
+/** The port of the proxy inside the sandbox, whose network is its own. */
+const INSIDE_PORT = 3128;
+
+/**
+ * Run by Node inside the sandbox, whose network is cut: it listens where `HTTP_PROXY` points, passes each connection on
+ * to the proxy's unix socket, and runs the command. Arguments: the socket, the port, the command and its arguments.
+ */
+export const FORWARDER = `
+const [socket, port, command, ...args] = process.argv.slice(1);
+const net = require("node:net");
+const server = net.createServer((client) => {
+  const proxy = net.connect(socket);
+  client.on("error", () => proxy.destroy());
+  proxy.on("error", () => client.destroy());
+  client.pipe(proxy);
+  proxy.pipe(client);
+});
+server.listen(Number(port), "127.0.0.1", () => {
+  const child = require("node:child_process").spawn(command, args, { stdio: "inherit" });
+  child.on("error", (e) => {
+    console.error(e.message);
+    process.exit(127);
+  });
+  child.on("exit", (code, signal) => process.exit(code ?? 128 + require("node:os").constants.signals[signal]));
+});
+`;
+
+/** The arguments of `bwrap` that confine a process started in `cwd`. Later mounts go over earlier ones. */
+export function bubblewrapArgs(plan: Plan, cwd: string, command: string, args: string[]): string[] {
+  const { workspace, repository, home, tmp, socket, nodeFolders, proxy } = plan;
+  const system = [...LINUX_SYSTEM, ...nodeFolders.filter((f) => !under(workspace, f))];
+  const bind = (kind: string, path: string) => [kind, path, path];
+  return [
+    "--die-with-parent",
+    "--new-session",
+    // Its own network, processes and IPC: nothing outside can be reached or seen.
+    "--unshare-all",
+    "--proc",
+    "/proc",
+    "--dev",
+    "/dev",
+    ...system.flatMap((path) => bind("--ro-bind-try", path)),
+    // A Workspace inside a system folder is hidden again.
+    ...(system.some((folder) => under(workspace, folder)) ? ["--tmpfs", workspace] : []),
+    "--tmpfs",
+    "/tmp",
+    ...[tmp, home, repository].flatMap((path) => bind("--bind", path)),
+    ...(proxy ? bind("--ro-bind", dirname(socket)) : []),
+    "--chdir",
+    cwd,
+    "--",
+    ...(proxy ? [process.execPath, "-e", FORWARDER, "--", socket, String(INSIDE_PORT), command] : [command]),
+    ...args,
+  ];
+}
+
+// Both
+
+/** The allowed environment: nothing of Telemachus's own but what is named. */
+function environment(plan: Plan, variables: string[], port: number | undefined): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const name of ["PATH", "LANG", ...variables]) {
+    const value = process.env[name];
+    if (value !== undefined) env[name] = value;
+  }
+  env.HOME = plan.home;
+  env.TMPDIR = plan.tmp;
+  if (port !== undefined) {
+    const url = `http://127.0.0.1:${port}`;
+    for (const name of ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"]) env[name] = url;
+    // Node's own requests go through a proxy only when told to.
+    env.NODE_USE_ENV_PROXY = "1";
+  }
+  return env;
+}
+
+/** The first file of this name on the `PATH`, so that a Trial's `PATH` can't name another. */
+const onPath = (name: string) =>
+  (process.env.PATH ?? "")
+    .split(delimiter)
+    .filter((folder) => folder.startsWith("/"))
+    .map((folder) => join(folder, name))
+    .find((path) => existsSync(path));
+
+async function confine(platform: "darwin" | "linux", trial: ConfinedTrial): Promise<Confinement> {
+  const workspace = await realpath(trial.workspaceDir);
+  const repository = await realpath(trial.repository);
+  const folder = dirname(repository);
+  const home = join(folder, "home");
+  await mkdir(home, { recursive: true });
+  await writeFile(join(folder, "package.json"), "{}\n");
+  // Short, so that a unix socket's path fits in it: under the Workspace it would not.
+  const scratch = await realpath(await mkdtemp("/tmp/telemachus-"));
+  const tmp = join(scratch, "tmp");
+  await mkdir(tmp);
+  const socket = join(scratch, "proxy", "socket");
+  const plan: Plan = { workspace, repository, home, tmp, socket, nodeFolders: await nodeFolders() };
+  try {
+    if (trial.hosts.length > 0) {
+      if (platform === "linux") await mkdir(dirname(socket));
+      plan.proxy = await startProxy(
+        trial.hosts,
+        platform === "linux" ? { path: socket } : { host: "127.0.0.1", port: 0 },
+      );
+    }
+  } catch (e) {
+    await rm(scratch, { recursive: true, force: true });
+    throw e;
+  }
+  const port = plan.proxy && (platform === "linux" ? INSIDE_PORT : plan.proxy.port);
+  const profile = platform === "darwin" ? macProfile(plan) : "";
+  const bwrap = platform === "linux" ? (onPath("bwrap") ?? "bwrap") : "";
+  return {
+    wrap: (command, args, { cwd, env = {} }) => {
+      const whole = { ...environment(plan, trial.variables, port), ...env };
+      return platform === "darwin"
+        ? { command: SANDBOX_EXEC, args: ["-p", profile, command, ...args], env: whole }
+        : { command: bwrap, args: bubblewrapArgs(plan, cwd, command, args), env: whole };
+    },
+    close: async () => {
+      await plan.proxy?.close();
+      await rm(scratch, { recursive: true, force: true });
+    },
+  };
+}
+
+/** Runs a launch and says what went wrong, if anything did. */
+function failureOf({ command, args, env }: Launch, cwd: string): Promise<string | undefined> {
+  return new Promise((done) => {
+    const child = spawn(command, args, { cwd, env, stdio: ["ignore", "ignore", "pipe"], timeout: 30_000 });
+    let said = "";
+    child.stderr!.on("data", (b: Buffer) => (said = (said + b.toString("utf8")).slice(-500)));
+    child.on("error", (e) => done(e.message));
+    child.on("close", (code, signal) =>
+      done(code === 0 ? undefined : said.trim() || `it ended with ${signal ?? code}`),
+    );
+  });
+}
+
+/** Confines an empty Trial and runs `true` in it: finding the program is not enough to know that it works. */
+async function probe(platform: "darwin" | "linux"): Promise<string | undefined> {
+  const workspaceDir = await mkdtemp(join(tmpdir(), "telemachus-probe-"));
+  try {
+    const repository = join(workspaceDir, "trial", "repository");
+    await mkdir(repository, { recursive: true });
+    const confinement = await confine(platform, { workspaceDir, repository, hosts: [], variables: [] });
+    try {
+      return await failureOf(confinement.wrap("/bin/sh", ["-c", "true"], { cwd: repository }), repository);
+    } finally {
+      await confinement.close();
+    }
+  } finally {
+    await rm(workspaceDir, { recursive: true, force: true });
+  }
+}
+
+/** The sandbox of this operating system. */
+export function systemSandbox(platform: NodeJS.Platform = process.platform): Sandbox {
+  return {
+    async unavailable() {
+      if (platform !== "darwin" && platform !== "linux")
+        return "Trial Confinement uses the operating system's sandbox, which Telemachus has for macOS and Linux only.";
+      if (platform === "linux" && !onPath("bwrap"))
+        return "Linux needs bubblewrap, which is not installed. Install it, for example with `apt install bubblewrap`.";
+      const failure = await probe(platform).catch((e: Error) => e.message);
+      if (failure === undefined) return undefined;
+      return platform === "darwin"
+        ? `${SANDBOX_EXEC} can't sandbox here: ${failure}`
+        : `bubblewrap is installed but can't sandbox here: ${failure}. Ubuntu 23.10 and later need \`sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0\`.`;
+    },
+    confine(trial) {
+      if (platform !== "darwin" && platform !== "linux") throw new Error(`No Trial Confinement on ${platform}`);
+      return confine(platform, trial);
+    },
+  };
+}

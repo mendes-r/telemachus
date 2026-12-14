@@ -22,6 +22,7 @@ import { ANSWERING_BY_DEFAULT, type RunInputDecl, type Workflow } from "./workfl
 import type { WorkflowEntry } from "./workflows.js";
 import { resolveModel, sameName, type ModelProfile, type ResolvedModel } from "./model-profile.js";
 import type { WorkspaceProfiles } from "./model-profiles-file.js";
+import type { Confinement } from "./confinement.js";
 import { sealedEnv } from "./trial-repository.js";
 import { versionOf } from "./draft-detection.js";
 import { unusableProfileText } from "./validation.js";
@@ -242,6 +243,8 @@ export interface TrialStart {
   benchmarkRunId: string;
   /** The Trial repository, relative to the Workspace root. */
   repository: string;
+  /** What its processes are launched through. Absent in an unconfined Benchmark Run. */
+  confinement?: Confinement;
 }
 
 export interface RunHandle {
@@ -280,6 +283,7 @@ export type EngineErrorCode =
   | "benchmark-run-not-active"
   | "grader-check-failed"
   | "missing-shell"
+  | "confinement-unavailable"
   | "not-awaiting-approval"
   | "not-awaiting-answer"
   | "answer-required"
@@ -307,6 +311,12 @@ export class EngineError extends Error {
   ) {
     super(message);
   }
+}
+
+/** How a Trial's processes are launched: confined, or else with the environment merely sealed off the Workspace. */
+function trialLaunch(confinement: Confinement | undefined): Confinement["wrap"] {
+  if (confinement) return confinement.wrap;
+  return (command, args) => ({ command, args, env: sealedEnv(process.env) as Record<string, string> });
 }
 
 /** Whether another process, still alive, is the one named. Signal 0 only asks; EPERM means it exists. */
@@ -512,6 +522,8 @@ export class Runs {
       workflow,
       host,
       shellPath,
+      undefined,
+      trial.confinement,
     );
   }
 
@@ -588,6 +600,8 @@ export class Runs {
     shellPath: string | undefined,
     /** The event announcing what the Operator did, and the value the paused graph resumes with. */
     resume?: { event: RunEvent; value: unknown },
+    /** A confined Trial's. */
+    confinement?: Confinement,
   ): RunHandle {
     const listeners = new Set<Listener>();
     const abort = new AbortController();
@@ -651,7 +665,7 @@ export class Runs {
           worktreeDir: record.trial
             ? join(this.deps.workspaceDir, record.trial.repository)
             : this.deps.git.absolute(wt!.worktree),
-          ...(record.trial ? { shellEnv: sealedEnv(process.env) } : {}),
+          ...(record.trial ? { launch: trialLaunch(confinement) } : {}),
           shellPath,
           checkpointer: this.checkpointer(),
           signal: abort.signal,

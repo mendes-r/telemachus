@@ -106,8 +106,10 @@ Early. It tells you whether a changed Workflow is really better. A **Benchmark**
 - Benchmarks are kept in `.telemachus/benchmarks/`, to commit with the Workspace. Telemachus never commits them.
 - Results (`.telemachus/benchmark-runs/`) and Trial repositories (`.telemachus/trials/`) stay on this machine, git-ignored.
 - Every Trial is a Run that spends like any other: Cases × 2 × K of them. It needs a POSIX shell.
+- A Trial's shell commands are confined by the operating system's sandbox to their Trial repository, the network hosts and environment variables the Benchmark lists, and a time limit ([Trial Confinement](docs/benchmarks.md#trial-confinement)). macOS needs nothing installed. Linux needs `bubblewrap` (`apt install bubblewrap`; Ubuntu 23.10 and later also need `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`). Windows has no sandbox here. Without one, a Benchmark Run is refused unless you choose **Run unconfined**, which marks it.
+- MCP servers and Graders are **not** confined yet, so don't run a Benchmark you did not write without reading its Graders. Confinement on Linux, and confined Benchmark Runs against real Providers, are not yet tried.
 
-[Benchmarks](docs/benchmarks.md) has the file format, the verdict's rules, guardrails, budgets, limit pauses and what a Trial sees.
+[Benchmarks](docs/benchmarks.md) has the file format, the verdict's rules, guardrails, budgets, limit pauses, what a Trial sees and how it is confined.
 
 ## The Guide
 

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
-import { openEngine, type EngineOptions } from "../../src/engine/index.js";
+import { openEngine, type EngineOptions, type Sandbox } from "../../src/engine/index.js";
+import { sealedEnv } from "../../src/engine/trial-repository.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "./fixture-workspace.js";
 import { ScriptedChatModel, type ScriptItem } from "./scripted-chat-model.js";
 
@@ -28,6 +29,15 @@ export const writesAnswer = (): ScriptItem[] => [
   new AIMessage("done"),
 ];
 
+/** A sandbox that says it is there and holds nothing back. */
+export const UNCONFINING: Sandbox = {
+  unavailable: async () => undefined,
+  confine: async () => ({
+    wrap: (command, args) => ({ command, args, env: sealedEnv(process.env) as Record<string, string> }),
+    close: async () => {},
+  }),
+};
+
 export interface CaseFiles {
   /** The Case's YAML, without its `commit`, which is the Workspace's first commit. */
   yaml: string;
@@ -48,9 +58,9 @@ grader:
 export const BENCHMARK = "name: Answers\ninputs:\n  - { name: text, type: string }\n";
 
 /** The files of a Benchmark whose Cases all start at `commit`. */
-export function benchmarkFiles(commit: string, cases: Record<string, CaseFiles>, name = "answers") {
+export function benchmarkFiles(commit: string, cases: Record<string, CaseFiles>, name = "answers", settings = "") {
   const root = `.telemachus/benchmarks/${name}`;
-  const files: Record<string, string> = { [`${root}/benchmark.yaml`]: BENCHMARK };
+  const files: Record<string, string> = { [`${root}/benchmark.yaml`]: BENCHMARK + settings };
   for (const [id, { yaml, hidden = {} }] of Object.entries(cases)) {
     files[`${root}/cases/${id}.yaml`] = `commit: ${commit}\n${yaml}`;
     for (const [path, content] of Object.entries(hidden)) files[`${root}/cases/${id}/${path}`] = content;
@@ -73,6 +83,8 @@ export interface BenchmarkSetup {
   /** A new script for every model the engine makes. */
   script?: () => ScriptItem[];
   options?: Partial<EngineOptions>;
+  /** More of `benchmark.yaml`. */
+  settings?: string;
 }
 
 /** A Workspace with Workflows and, committed after them, a Benchmark named "answers", and an engine opened on it. */
@@ -82,6 +94,7 @@ export async function benchmarkWorkspace({
   cases = { "forty-two": ANSWER_CASE },
   script = writesAnswer,
   options = {},
+  settings = "",
 }: BenchmarkSetup = {}) {
   const ws = createFixtureWorkspace({
     "README.md": "hello\n",
@@ -89,7 +102,7 @@ export async function benchmarkWorkspace({
     ...files,
   });
   const base = git(ws.dir, "rev-parse", "HEAD");
-  commit(ws, benchmarkFiles(base, cases), "benchmark");
+  commit(ws, benchmarkFiles(base, cases, "answers", settings), "benchmark");
   const models: ScriptedChatModel[] = [];
   const engine = await openEngine({
     workspaceDir: ws.dir,
@@ -101,6 +114,8 @@ export async function benchmarkWorkspace({
     },
     // Keeps the Trials in the order they are planned: by Case, the baseline first.
     random: () => 0.999999,
+    // Nothing is confined, so these tests run wherever there is a shell; benchmark-confinement.test.ts confines.
+    sandbox: UNCONFINING,
     ...options,
   });
   /** The newest Workflow Version of a Workflow, as one side of a Benchmark Run. */

@@ -60,6 +60,11 @@ function SidePicker({ label, side }: { label: string; side: ReturnType<typeof us
 function CheckResults({ check }: { check: BenchmarkCheck }) {
   return (
     <>
+      {check.unconfinable && (
+        <div role="alert">
+          <p>Trials can&apos;t be confined on this machine, so a start needs Run unconfined. {check.unconfinable}</p>
+        </div>
+      )}
       {check.mismatches.length > 0 && (
         <div role="alert">
           <p>A Benchmark Run of these sides would be refused:</p>
@@ -104,6 +109,7 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
   /** In USD; empty for none. */
   const [budget, setBudget] = useState("");
   const [keep, setKeep] = useState(false);
+  const [unconfined, setUnconfined] = useState(false);
   /** Guardrail limits in percent, by name; an empty one is none. */
   const [limits, setLimits] = useState<Partial<Record<GuardrailName, string>>>({});
   const past = useFetched("performance", api.performance.get);
@@ -153,6 +159,7 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
         concurrency: Number(concurrency),
         ...(budget === "" ? {} : { budget: Number(budget) }),
         keepTrialRepositories: keep,
+        unconfined,
         guardrails: guardrails(),
       });
       onStarted(id);
@@ -246,6 +253,15 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
             <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
             Keep Trial repositories
           </label>
+          <label>
+            <input type="checkbox" checked={unconfined} onChange={(e) => setUnconfined(e.target.checked)} />
+            Run unconfined
+          </label>
+          <p className="field-note">
+            Trials run in your operating system&apos;s sandbox, held to their Trial repository and to the hosts and
+            environment variables the Benchmark lists. Unconfined, their shells can read this machine, use the network
+            and see Telemachus&apos;s environment, and the Benchmark Run is marked so.
+          </p>
           {benchmark && Number(k) >= 1 && (
             <>
               <p className="field-note">{setupOf(benchmark.cases.length, Number(k))}</p>

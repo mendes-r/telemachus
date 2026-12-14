@@ -15,7 +15,12 @@ A Benchmark is a folder under `.telemachus/benchmarks/`, committed with the Work
 name: Parser fixes
 inputs:
   - { name: issue, type: string }
+allowedHosts: [registry.npmjs.org] # none by default
+allowedEnv: [NPM_TOKEN] # none by default
+timeLimitMinutes: 60 # the default
 ```
+
+The last three say what [Trial Confinement](#trial-confinement) lets a Trial reach, and for how long it may run.
 
 A Benchmark Case names the commit it starts from, its Run Inputs and its Grader:
 
@@ -60,6 +65,7 @@ A Benchmark Run compares a baseline and a candidate Workflow Version, of the sam
 | Trials at once | 2        | 1 to 8                               |
 | Guardrails     | none     | 0 or more, see [below](#guardrails)  |
 | Budget         | none     | above 0 USD                          |
+| Run unconfined | no       | see [below](#trial-confinement)      |
 
 In the engine and the record the margin is on the grades' scale, so 5 points is `0.05`.
 
@@ -88,9 +94,10 @@ A Trial that does not succeed:
 - A Step that ran out of attempts, or a Run that failed by the Workflow's doing (all its Turns used, the context window outgrown, a loop that never ended), is a grade of 0.
 - Any other failure, such as an error from the Provider or an MCP server that would not start, is taken to be the infrastructure's. The Trial is run once more, and if that fails too it gets no grade.
 - A Trial stopped by a subscription limit is run again (above).
+- A Trial that runs over the Benchmark's `timeLimitMinutes` is cancelled and graded 0. The limit is for one Run of the Trial, not for the time spent paused.
 - A Trial that is cancelled gets no grade.
 
-The grade follows the Run alone. A Trial that damaged its Trial repository so that git can't read it is graded as above, without its diff.
+The grade follows the Run alone. The diff is taken with a git directory that Telemachus keeps for itself, out of the Trial's reach, so a Trial that damaged or removed its `.git` still has one. When it can't be taken (a file git can't read, say), the Trial is graded as above, without its diff.
 
 ## The verdict
 
@@ -124,6 +131,28 @@ The form states the number of Trials, the smallest effect they can likely detect
 
 A Trial repository holds one commit: the Case commit's tree, with the Workflow Version's Workflow file, declared skills and Model Profiles laid over it, and without the Benchmarks and Run records. `AGENTS.md` and the MCP configuration are the Case commit's. It has no dependencies installed beyond what is committed. See [ADR 0015](adr/0015-trials-run-in-sealed-history-free-repositories.md).
 
-This seals git history and the Trial repository's files, not the machine. A Step granted a shell can still leave the repository by path, and read the Workspace. So can anything a Grader runs.
+The Trial's own commits are not kept: after its diff is taken, the `.git` of a Trial repository is replaced by Telemachus's, so that a kept repository runs nothing the Trial configured. Its changes show as staged.
+
+## Trial Confinement
+
+Every shell command of a Trial runs in the operating system's sandbox ([ADR 0017](adr/0017-trial-confinement-by-the-operating-system.md)): `sandbox-exec` on macOS, `bubblewrap` on Linux. It holds the command, and everything it starts, to:
+
+- **Files.** Its Trial repository and a `HOME` and temporary folder of the Trial's own, to read and write; the system's executables and libraries, and the Node that runs Telemachus, to read. Not the rest of the Workspace, other Trials, Run records or your home folder. So a toolchain installed under your home folder (rustup, pyenv) is not there.
+- **Network.** The hosts in `allowedHosts`, each a name or address, optionally `:port`. No sandbox can filter by host name, so Telemachus runs a filtering proxy and the sandbox reaches nothing else: **only programs that use `HTTP_PROXY`/`HTTPS_PROXY` reach a listed host** (curl, npm, pip and most others do; `ssh` and raw sockets don't). There is no DNS inside. With no host listed there is no network at all.
+- **Environment.** `PATH`, `HOME`, `LANG`, `TMPDIR` and the variables in `allowedEnv`, taken from the environment Telemachus was started in (not the Workspace's `.env`). The proxy variables are added when a host is listed.
+
+The model's own process is never confined, so a Subscription Provider's login works, and the file tools were already held to the Trial repository.
+
+**Before a start**, Telemachus runs the sandbox to see that it works. If it can't (Windows; Linux without `bubblewrap`), the start is refused. **Run unconfined** starts anyway: commands then see your whole machine and environment (less the variables that lead back to the Workspace), and the Benchmark Run is marked unconfined in its record, history and report. The time limit still applies.
+
+**What it does not do yet, or at all:**
+
+- **Stdio MCP servers and Graders are not confined.** A Grader runs what the Trial wrote (its tests, its build scripts) with your access. Read a Benchmark's Graders, and think about its Workflows, before running ones you did not write.
+- On macOS a command can't listen on, or connect to, a port of this machine, so a test that starts a local server fails. On Linux the sandbox has a loopback of its own.
+- On macOS a process that detaches itself can outlive its command and its Trial. It stays inside the sandbox.
+- A tool that searches parent folders for its configuration may report "operation not permitted" on macOS.
+- A tunnel to a listed host is not looked into: whatever that host forwards or serves can be reached through it.
+- CPU, memory and disk are not limited.
+- The Linux sandbox is not yet tried on a real machine.
 
 Results are kept in `.telemachus/benchmark-runs/` and Trial repositories in `.telemachus/trials/`, both git-ignored. Each record keeps the report's validity notes: infrastructure errors, suspect Cases, Cases every Trial passed, and Cases without a reference.

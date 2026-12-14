@@ -203,6 +203,7 @@ export function BenchmarkReport({ run, onOpenRun }: { run: BenchmarkRunRecord; o
     <article className="benchmark-report" aria-label={`Benchmark Run of ${run.benchmark}`}>
       <h2>
         {run.benchmark} · {when(run.startedAt)} · {run.status}
+        {run.unconfined && " · unconfined"}
       </h2>
       <p role="status">{progressOf(run)}</p>
       {pauseOf(run) && <p role="status">{pauseOf(run)}</p>}

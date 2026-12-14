@@ -10,6 +10,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
+import { parseHost } from "./confinement-proxy.js";
 import { DEFAULT_GRADER_TIMEOUT_SECONDS } from "./grader-kinds.js";
 import { EngineError, validateInputs, type RunInputValue } from "./runs.js";
 import { RunInputSchema, type RunInputDecl } from "./workflow-schema.js";
@@ -18,7 +19,20 @@ import type { TreeFile, WorkspaceGit } from "./workspace-git.js";
 export const BENCHMARKS_DIR = ".telemachus/benchmarks";
 export const BENCHMARK_RUNS_DIR = ".telemachus/benchmark-runs";
 
-export const BenchmarkSchema = z.strictObject({ name: z.string().min(1), inputs: z.array(RunInputSchema).default([]) });
+export const BenchmarkSchema = z.strictObject({
+  name: z.string().min(1),
+  inputs: z.array(RunInputSchema).default([]),
+  /** The hosts a confined Trial can reach, `name` or `name:port`. None by default. */
+  allowedHosts: z
+    .array(z.string().refine((h) => !!parseHost(h), "must be a host name or address, `name` or `name:port`"))
+    .default([]),
+  /** The environment variables a confined Trial sees, besides `PATH`, `HOME` and `LANG`. */
+  allowedEnv: z
+    .array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "must be the name of an environment variable"))
+    .default([]),
+  /** How long a Trial's Run may take before it is cancelled and graded as the Workflow's failure. */
+  timeLimitMinutes: z.number().positive().default(60),
+});
 
 function isRegExp(source: string): boolean {
   try {
@@ -86,6 +100,9 @@ export interface Benchmark {
   id: string;
   name: string;
   inputs: RunInputDecl[];
+  allowedHosts: string[];
+  allowedEnv: string[];
+  timeLimitMinutes: number;
   /** The Workspace commit it was read at. */
   commit: string;
   cases: BenchmarkCase[];
@@ -173,7 +190,8 @@ export async function readBenchmark(git: WorkspaceGit, id: string): Promise<Benc
     if (!file) throw new EngineError("invalid-benchmark", `${root}/${path} is missing`);
     return git.blob(file.id);
   };
-  const { name, inputs } = parseAs(BenchmarkSchema, await text("benchmark.yaml"), `${root}/benchmark.yaml`);
+  const settings = parseAs(BenchmarkSchema, await text("benchmark.yaml"), `${root}/benchmark.yaml`);
+  const { inputs } = settings;
 
   const cases: BenchmarkCase[] = [];
   for (const path of [...files.keys()].sort()) {
@@ -207,5 +225,5 @@ export async function readBenchmark(git: WorkspaceGit, id: string): Promise<Benc
     });
   }
   if (cases.length === 0) throw new EngineError("invalid-benchmark", `Benchmark "${id}" has no Benchmark Cases`);
-  return { id, name, inputs, commit, cases };
+  return { id, ...settings, commit, cases };
 }

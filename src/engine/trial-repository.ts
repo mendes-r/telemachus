@@ -3,7 +3,7 @@
  * that nothing of the Workspace's history, its Benchmarks or other Runs can be read from it.
  */
 import { spawn } from "node:child_process";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { BENCHMARK_RUNS_DIR, BENCHMARKS_DIR } from "./benchmarks.js";
 import { MODEL_PROFILES_FILE } from "./model-profiles-file.js";
@@ -114,7 +114,12 @@ function gitWithInput(
  * git on the Trial repository itself: never on an enclosing one, even when a Trial has removed its `.git`, or when
  * Telemachus's environment names a repository of its own.
  */
-async function inTrial(dir: string, args: string[], input?: string | Buffer): Promise<string> {
+async function inTrial(
+  dir: string,
+  args: string[],
+  input?: string | Buffer,
+  gitDir = join(dir, ".git"),
+): Promise<string> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
   const config = [
     "user.name=Telemachus",
@@ -122,7 +127,7 @@ async function inTrial(dir: string, args: string[], input?: string | Buffer): Pr
     "core.hooksPath=/dev/null",
     "commit.gpgSign=false",
   ];
-  const all = [`--git-dir=${join(dir, ".git")}`, `--work-tree=${dir}`, ...config.flatMap((c) => ["-c", c]), ...args];
+  const all = [`--git-dir=${gitDir}`, `--work-tree=${dir}`, ...config.flatMap((c) => ["-c", c]), ...args];
   return (await gitWithInput(dir, all, input, env)).toString("utf8");
 }
 
@@ -137,6 +142,7 @@ export async function createTrialRepository(
   const dir = join(workspaceDir, path);
   try {
     await build(workspaceDir, dir, files);
+    await cp(join(dir, ".git"), ownGitDir(dir), { recursive: true });
   } catch (e) {
     await removeTrialRepository(workspaceDir, path);
     throw e;
@@ -151,6 +157,9 @@ async function build(workspaceDir: string, dir: string, files: TreeFile[]) {
   await writeFile(join(workspaceDir, TRIALS_DIR, ".gitignore"), "*\n");
   const format = (await git(workspaceDir, "rev-parse", "--show-object-format")).trim();
   await inTrial(dir, ["init", "-q", ...(format === "sha1" ? [] : [`--object-format=${format}`])]);
+  // A confined Trial has a HOME of its own, so the Operator's name is not there to commit with.
+  await inTrial(dir, ["config", "user.name", "Telemachus"]);
+  await inTrial(dir, ["config", "user.email", "telemachus@localhost"]);
   // Only the content of these files is copied: no commit, tree or other blob of the Workspace.
   const blobs = [...new Set(files.filter((f) => f.mode !== SUBMODULE).map((f) => f.id))];
   const pack = await gitWithInput(
@@ -171,11 +180,27 @@ export async function applyPatch(workspaceDir: string, { path }: TrialRepository
   await inTrial(join(workspaceDir, path), ["apply", "--whitespace=nowarn"], ended);
 }
 
-/** Everything the Trial changed since its repository was made, committed by the Trial or not, as a unified diff. */
+/**
+ * The git directory Telemachus keeps for itself, beside the repository and out of the Trial's reach: what a Trial writes
+ * into its own `.git/config` would otherwise be run by Telemachus's git, outside the sandbox.
+ */
+const ownGitDir = (repository: string) => join(dirname(repository), "git");
+
+/**
+ * Everything the Trial changed since its repository was made, committed by the Trial or not, as a unified diff. The
+ * repository's `.git` is left as Telemachus's own, so that nobody who looks into it afterwards runs the Trial's either.
+ */
 export async function trialDiff(workspaceDir: string, { path, baseCommit }: TrialRepository): Promise<string> {
   const dir = join(workspaceDir, path);
-  await inTrial(dir, ["add", "-A"]);
-  return inTrial(dir, ["diff", "--cached", "--no-ext-diff", baseCommit]);
+  const own = ownGitDir(dir);
+  if (!(await lstat(dir)).isDirectory()) throw new Error("The Trial repository is no longer a directory");
+  try {
+    await inTrial(dir, ["add", "-A"], undefined, own);
+    return await inTrial(dir, ["diff", "--cached", "--no-ext-diff", "--no-textconv", baseCommit], undefined, own);
+  } finally {
+    await rm(join(dir, ".git"), { recursive: true, force: true });
+    await rename(own, join(dir, ".git"));
+  }
 }
 
 /** Removes a Trial repository and the folder it has to itself. */

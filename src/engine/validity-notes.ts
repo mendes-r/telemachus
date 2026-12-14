@@ -29,6 +29,11 @@ export function validityNotes(run: BenchmarkRunRecord): string[] {
   // A Benchmark Run that failed left Trials unfinished, not failed twice.
   const twice = run.status !== "failed";
   return [
+    ...(run.unconfined
+      ? [
+          "Run without Trial Confinement: Trials could read this machine, use the network and see Telemachus's environment.",
+        ]
+      : []),
     ...(run.status === "finished" ? stoppedNote(run) : []),
     ...(suspect.length
       ? [

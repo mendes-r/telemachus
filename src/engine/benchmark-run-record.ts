@@ -18,6 +18,8 @@ export interface BenchmarkSide {
 export interface BenchmarkCheck extends GraderCheck {
   /** Why a Benchmark Run of these sides would be refused, one mismatch each; empty without sides. */
   mismatches: string[];
+  /** Why Trials can't be confined on this machine: a Benchmark Run is refused unless it is run unconfined. */
+  unconfinable?: string;
 }
 
 export interface BenchmarkRunRequest {
@@ -39,14 +41,20 @@ export interface BenchmarkRunRequest {
   budget?: number;
   /** Keeps each Trial repository after its Trial is graded, to look at. */
   keepTrialRepositories?: boolean;
+  /**
+   * Runs the Trials without Trial Confinement (ADR 0017): their shells reach whatever Telemachus can. Where there is no
+   * sandbox, a start is refused without it.
+   */
+  unconfined?: boolean;
 }
 
 /**
- * `failed` (the Run failed) and `exhausted` (a Step ran out of attempts) are the Workflow's doing and grade 0. The others
+ * `failed` (the Run failed), `exhausted` (a Step ran out of attempts) and `timeout` (the Trial ran over its time limit)
+ * are the Workflow's doing and grade 0. The others
  * leave the Trial ungraded: `infrastructure` (the Provider or the machine failed, twice) and `cancelled` (the Operator
  * ended its Run). A subscription limit is neither: the Trial is run again.
  */
-export type TrialErrorKind = "failed" | "exhausted" | "infrastructure" | "cancelled";
+export type TrialErrorKind = "failed" | "exhausted" | "timeout" | "infrastructure" | "cancelled";
 
 export interface TrialRecord {
   case: string;
@@ -95,6 +103,8 @@ export interface BenchmarkRunRecord {
   /** What each side's Steps resolved to, by Step id, once a Trial of the side has started. */
   models?: Partial<Record<Side, Record<string, ResolvedModel>>>;
   keepTrialRepositories: boolean;
+  /** Its Trials ran without Trial Confinement: their verdict may rest on what they should not have reached. */
+  unconfined?: true;
   status: "running" | "finished" | "failed";
   /**
    * Set while a subscription limit holds every Trial back. `resetsAt` is the Provider's reset time, when it gives one;
