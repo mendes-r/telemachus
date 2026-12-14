@@ -5,7 +5,7 @@
  * Grades, means, differences and the margin are all on the grades' own scale, from 0 to 1: 0.05 is 5 points.
  */
 
-import type { Measure, Measurements } from "./measurements.js";
+import { COST_UNITS, costUncounted, type Measure, type Measurements } from "./measurements.js";
 
 export type Verdict = "better" | "better-within-margin" | "worse" | "no-meaningful-difference" | "cant-tell";
 
@@ -23,7 +23,6 @@ export type GuardrailName = "cost" | "turns" | "duration" | "visits";
 /** The most the candidate may be above the baseline, as a share of the baseline: 0.2 is 20% more. */
 export type GuardrailLimits = Partial<Record<GuardrailName, number>>;
 
-const COST_UNITS = ["costUsd", "estimatedCostUsd", "credits"] as const;
 export type GuardrailMeasure = (typeof COST_UNITS)[number] | "turns" | "latencyMs" | "visits";
 
 /** One measurement of both sides' Runs, failed Trials included. */
@@ -153,8 +152,7 @@ const limitName = (measure: GuardrailMeasure): GuardrailName =>
   measure === "turns" || measure === "visits" ? measure : measure === "latencyMs" ? "duration" : "cost";
 
 /** Whether any Step of a Run used a model that no cost was counted for. */
-const unpriced = ({ steps }: Measurements) =>
-  Object.values(steps).some((m) => m.inputTokens + m.outputTokens > 0 && COST_UNITS.every((unit) => !(m[unit] > 0)));
+const unpriced = ({ steps }: Measurements) => Object.values(steps).some(costUncounted);
 
 function guardrailsOf(paired: CaseGrades[], limits: GuardrailLimits) {
   const cases = paired.flatMap(({ measured }) =>

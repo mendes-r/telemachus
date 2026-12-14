@@ -15,6 +15,7 @@ import {
   ID_PATTERN,
   parseAs,
 } from "./benchmarks.js";
+import { withoutDefaults } from "./grader-kinds.js";
 import { EngineError, validateInputs, type RunInputValue, type RunRecord } from "./runs.js";
 import type { RunInputDecl } from "./workflow-schema.js";
 import type { WorkspaceGit } from "./workspace-git.js";
@@ -49,8 +50,6 @@ export interface NewBenchmark {
   inputs?: z.input<typeof BenchmarkSchema>["inputs"];
 }
 
-const DEFAULT_TIMEOUT_SECONDS = 600;
-
 const exists = (path: string) =>
   stat(path).then(
     () => true,
@@ -83,7 +82,7 @@ async function caseFiles(folder: string): Promise<Map<string, string>> {
   return new Map(found.sort(([a], [b]) => a.localeCompare(b)));
 }
 
-async function hiddenFiles(folder: string, caseId: string): Promise<string[]> {
+async function hiddenPaths(folder: string, caseId: string): Promise<string[]> {
   const root = join(folder, "cases", caseId);
   const found = await readdir(root, { withFileTypes: true, recursive: true }).catch(() => []);
   return found
@@ -98,7 +97,7 @@ async function readCase(
   id: string,
   path: string,
 ): Promise<BenchmarkCaseDraft> {
-  const hidden = await hiddenFiles(folder, id);
+  const hidden = await hiddenPaths(folder, id);
   let parsed;
   try {
     parsed = parseAs(CaseSchema, await readFile(path, "utf8"), relative(folder, path).split(sep).join("/"));
@@ -148,12 +147,6 @@ export async function createBenchmark(
   };
   await writeFile(join(folder, "benchmark.yaml"), stringify(form));
   return readBenchmarkDraft(workspaceDir, git, id);
-}
-
-function withoutDefaults(grader: NonNullable<z.infer<typeof CaseSchema>["grader"]>) {
-  if (grader.type !== "command") return grader;
-  const { timeoutSeconds, ...rest } = grader;
-  return timeoutSeconds === DEFAULT_TIMEOUT_SECONDS ? rest : grader;
 }
 
 /** Checks a Case and writes it to `path`, readable and without what is only the default. */

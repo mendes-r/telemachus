@@ -9,7 +9,7 @@ import type {
   TrialRecord,
   Verdict,
 } from "../engine/index.js";
-import type { Measure } from "../engine/measurements.js";
+import { COST_UNITS, costUncounted, type Measure } from "../engine/measurements.js";
 import { validityNotes } from "../engine/validity-notes.js";
 import { detectableEffect } from "../engine/verdict.js";
 import { cost, duration, num, when } from "./format.js";
@@ -268,8 +268,6 @@ export function stripsOf({ trials, suspect = [] }: BenchmarkRunRecord): Strip[] 
   }));
 }
 
-const UNITS = ["costUsd", "estimatedCostUsd", "credits"] as const;
-
 /** A Workflow Version's mean past Run, if it has one whose whole cost is known. */
 function pastRun(performance: Performance, { workflowId, version }: BenchmarkSide) {
   // Newest first, so the first is how the Version ran last.
@@ -277,10 +275,7 @@ function pastRun(performance: Performance, { workflowId, version }: BenchmarkSid
     .find((w) => w.workflowId === workflowId)
     ?.versions.find((v) => v.version === version);
   if (!found) return undefined;
-  // A Step that called a model and counted no cost has a model Telemachus has no price for.
-  const unpriced = Object.values(found.steps).some(
-    (m) => m.inputTokens + m.outputTokens > 0 && UNITS.every((unit) => !(m[unit] > 0)),
-  );
+  const unpriced = Object.values(found.steps).some(costUncounted);
   return unpriced || cost(found.mean) === "-" ? undefined : found;
 }
 
@@ -290,14 +285,14 @@ export function estimateOf(
   sides: Record<(typeof SIDES)[number], BenchmarkSide>,
   trialsPerSide: number,
 ): string {
-  const total: Pick<Measure, (typeof UNITS)[number]> = { costUsd: 0, estimatedCostUsd: 0, credits: 0 };
+  const total: Pick<Measure, (typeof COST_UNITS)[number]> = { costUsd: 0, estimatedCostUsd: 0, credits: 0 };
   let known = 0;
   const parts = SIDES.map((side) => {
     const past = pastRun(performance, sides[side]);
     if (!past) return `${side} no estimate`;
     known++;
     const estimate = { ...total };
-    for (const unit of UNITS) {
+    for (const unit of COST_UNITS) {
       estimate[unit] = past.mean[unit] * trialsPerSide;
       total[unit] += estimate[unit];
     }

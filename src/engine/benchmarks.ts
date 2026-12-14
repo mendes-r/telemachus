@@ -10,14 +10,13 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
+import { DEFAULT_GRADER_TIMEOUT_SECONDS } from "./grader-kinds.js";
 import { EngineError, validateInputs, type RunInputValue } from "./runs.js";
 import { RunInputSchema, type RunInputDecl } from "./workflow-schema.js";
 import type { TreeFile, WorkspaceGit } from "./workspace-git.js";
 
 export const BENCHMARKS_DIR = ".telemachus/benchmarks";
 export const BENCHMARK_RUNS_DIR = ".telemachus/benchmark-runs";
-
-const DEFAULT_GRADER_TIMEOUT_SECONDS = 600;
 
 export const BenchmarkSchema = z.strictObject({ name: z.string().min(1), inputs: z.array(RunInputSchema).default([]) });
 

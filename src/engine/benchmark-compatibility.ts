@@ -4,10 +4,10 @@
  * that no Trial fails for a reason that has nothing to do with quality.
  */
 import type { Benchmark, BenchmarkCase, OutputFieldGrader } from "./benchmarks.js";
-import { MODEL_PROFILES_FILE, parseModelProfiles } from "./model-profiles-file.js";
 import { expectedValue } from "./output-field-grader.js";
 import { transitionsFrom } from "./output-fields.js";
 import type { Step, Workflow } from "./workflow-schema.js";
+import { readAtVersion } from "./workflow-versions.js";
 import { parseWorkflow } from "./workflows.js";
 import type { WorkspaceGit } from "./workspace-git.js";
 
@@ -18,9 +18,8 @@ export async function incompatibilities(
   { workflowId, version }: { workflowId: string; version: string },
   file: string,
 ): Promise<string[]> {
-  const source = await git.fileAt(version, file);
+  const { source, profiles } = await readAtVersion(git, version, file);
   if (source === undefined) return [`its Workflow Version has no ${file}`];
-  const { profiles } = parseModelProfiles((await git.fileAt(version, MODEL_PROFILES_FILE)) ?? "");
   const { valid, workflow, problems = [] } = parseWorkflow(workflowId, source, profiles);
   if (!valid || !workflow) return problems.map((problem) => `it can't be run: ${problem}`);
   return [...inputMismatches(benchmark, workflow), ...fieldMismatches(benchmark.cases, workflow)];

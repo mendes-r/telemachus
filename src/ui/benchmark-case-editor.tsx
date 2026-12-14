@@ -1,6 +1,7 @@
 /** The form of one Benchmark Case: the commit it starts from, its Run Inputs, its Grader and its reference. */
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { BenchmarkCaseDraft, BenchmarkDraft, Commit } from "../engine/index.js";
+import { DEFAULT_GRADER_TIMEOUT_SECONDS } from "../engine/grader-kinds.js";
 import { api } from "./api.js";
 import {
   caseDoc,
@@ -46,7 +47,7 @@ const GRADER_FIELDS: {
           type="number"
           min="1"
           step="any"
-          placeholder="600"
+          placeholder={String(DEFAULT_GRADER_TIMEOUT_SECONDS)}
           value={value.timeoutSeconds}
           onChange={(e) => onChange({ ...value, timeoutSeconds: e.target.value })}
         />
@@ -144,7 +145,7 @@ export function CaseEditor({
   }
 
   return (
-    <form aria-label={stored ? `Edit Case ${stored.id}` : "New Benchmark Case"} onSubmit={save}>
+    <form aria-label={stored ? `Edit Benchmark Case ${stored.id}` : "New Benchmark Case"} onSubmit={save}>
       <datalist id={COMMITS}>
         {commits.map((c) => (
           <option key={c.commit} value={c.commit}>
@@ -154,7 +155,7 @@ export function CaseEditor({
       </datalist>
       {!stored && (
         <label>
-          Case name
+          Benchmark Case name
           <input type="text" required value={id} onChange={(e) => setId(e.target.value)} />
         </label>
       )}
@@ -219,7 +220,7 @@ export function CaseEditor({
         </p>
       )}
       <button type="submit" disabled={saving}>
-        Save Case
+        Save Benchmark Case
       </button>
       {onCancel && (
         <button type="button" onClick={onCancel}>

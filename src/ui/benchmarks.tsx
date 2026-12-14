@@ -121,7 +121,7 @@ function CaseItem({
         </p>
       ) : (
         <button type="button" onClick={() => setEditing(!editing)}>
-          {editing ? "Close" : "Edit Case"}
+          {editing ? "Close" : "Edit Benchmark Case"}
         </button>
       )}
       {confirming ? (
@@ -136,7 +136,7 @@ function CaseItem({
         </span>
       ) : (
         <button type="button" onClick={() => setConfirming(true)}>
-          Delete Case
+          Delete Benchmark Case
         </button>
       )}
       {error && <p role="alert">{error}</p>}

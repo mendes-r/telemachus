@@ -1024,27 +1024,27 @@ test("a Benchmark is created, gets a Case from a Run and one by hand, and they a
   await benchmarks.getByRole("button", { name: "Real problems" }).click();
   const made = open.getByRole("listitem", { name: /^Benchmark Case run-/ });
   await expect(made).toContainText("it has no Grader yet");
-  await made.getByRole("button", { name: "Edit Case" }).click();
+  await made.getByRole("button", { name: "Edit Benchmark Case" }).click();
   await made.getByLabel("Grader command").fill("sh check.sh");
-  await made.getByRole("button", { name: "Save Case" }).click();
+  await made.getByRole("button", { name: "Save Benchmark Case" }).click();
   await expect(made).not.toContainText("it has no Grader yet");
   const name = (await made.getByRole("heading").textContent())!;
   expect(readFileSync(benchmarkFile(`cases/${name}`), "utf8")).toContain("run: sh check.sh");
 
   await open.getByRole("button", { name: "Add Benchmark Case" }).click();
   const byHand = open.getByRole("form", { name: "New Benchmark Case" });
-  await byHand.getByLabel("Case name").fill("by-hand");
+  await byHand.getByLabel("Benchmark Case name").fill("by-hand");
   await byHand.getByLabel("Commit", { exact: true }).fill("HEAD");
   await byHand.getByLabel("text *").fill("7");
   await byHand.getByLabel("Grader command").fill("true");
   await byHand.getByRole("combobox", { name: "Reference", exact: true }).selectOption("commit");
   await byHand.getByLabel("Reference commit").fill("HEAD");
-  await byHand.getByRole("button", { name: "Save Case" }).click();
+  await byHand.getByRole("button", { name: "Save Benchmark Case" }).click();
   const added = open.getByRole("listitem", { name: "Benchmark Case by-hand" });
   await expect(added).toBeVisible();
   expect(readFileSync(benchmarkFile("cases/by-hand"), "utf8")).toMatch(/commit: [0-9a-f]{40}/);
 
-  await added.getByRole("button", { name: "Delete Case" }).click();
+  await added.getByRole("button", { name: "Delete Benchmark Case" }).click();
   await added.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(added).toHaveCount(0);
 });

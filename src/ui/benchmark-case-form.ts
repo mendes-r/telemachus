@@ -1,9 +1,8 @@
 /** The Benchmark Case form: what it holds as typed, and the Case it makes of that. */
 import type { BenchmarkCaseDoc, Grader } from "../engine/index.js";
+import { DEFAULT_GRADER_TIMEOUT_SECONDS, TRIABLE_ON_A_COMMIT } from "../engine/grader-kinds.js";
 import type { RunInputDecl } from "../engine/workflow-schema.js";
 import { typedInputs, type TypedValues } from "./run-inputs.js";
-
-const DEFAULT_TIMEOUT_SECONDS = 600;
 
 type GraderDoc = NonNullable<BenchmarkCaseDoc["grader"]>;
 type Kind = Grader["type"];
@@ -29,7 +28,9 @@ export const GRADER_KINDS: {
       setup: g?.setup ?? "",
       run: g?.run ?? "",
       timeoutSeconds:
-        g?.timeoutSeconds === undefined || g.timeoutSeconds === DEFAULT_TIMEOUT_SECONDS ? "" : `${g.timeoutSeconds}`,
+        g?.timeoutSeconds === undefined || g.timeoutSeconds === DEFAULT_GRADER_TIMEOUT_SECONDS
+          ? ""
+          : `${g.timeoutSeconds}`,
     }),
     grader: ({ setup, run, timeoutSeconds }) =>
       setup || run || timeoutSeconds
@@ -56,8 +57,8 @@ export const GRADER_KINDS: {
   },
 };
 
-/** Only a command Grader can be tried on a reference; an Output Field Grader reads a Trial's Output. */
-export const usesReference = (kind: Kind) => kind === "command";
+/** Whether a Case of this kind of Grader can have a reference. */
+export const usesReference = (kind: Kind) => TRIABLE_ON_A_COMMIT[kind];
 
 export type ReferenceKind = "none" | "commit" | "patch";
 

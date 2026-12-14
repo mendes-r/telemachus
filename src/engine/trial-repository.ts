@@ -4,7 +4,7 @@
  */
 import { spawn } from "node:child_process";
 import { mkdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { BENCHMARK_RUNS_DIR, BENCHMARKS_DIR } from "./benchmarks.js";
 import { MODEL_PROFILES_FILE } from "./model-profiles-file.js";
 import { KNOWN_SKILL_LOCATIONS } from "./skill-editing.js";
@@ -178,9 +178,7 @@ export async function trialDiff(workspaceDir: string, { path, baseCommit }: Tria
   return inTrial(dir, ["diff", "--cached", "--no-ext-diff", baseCommit]);
 }
 
+/** Removes a Trial repository and the folder it has to itself. */
 export async function removeTrialRepository(workspaceDir: string, path: string): Promise<void> {
-  const parent = path.slice(0, path.lastIndexOf("/"));
-  // The folder it has to itself goes with it. A Trial repository of an earlier Telemachus has none.
-  const own = under(parent, TRIALS_DIR) && parent !== TRIALS_DIR;
-  await rm(join(workspaceDir, own ? parent : path), { recursive: true, force: true });
+  await rm(join(workspaceDir, dirname(path)), { recursive: true, force: true });
 }

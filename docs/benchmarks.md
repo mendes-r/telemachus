@@ -75,7 +75,7 @@ An `output-field` Grader is not tried: neither the untouched commit nor a refere
 
 **Stop** and an exceeded budget do the same: no more Trials start, running ones finish (with their infrastructure retry, if they need one), and the verdict covers the completed Trials. Trials that were left out are _not run_, and the report says why.
 
-**Budget.** It is compared, after each attempt ends, with everything the Trials have spent, retried and interrupted attempts included: money, plus the API-equivalent estimate a `claude-code` Step reports. Running Trials still finish, so the total can end above the budget. It is refused at the start when what a Step spends can't be counted in USD: a `copilot` Step (AI credits), or an API Provider's Step whose model has no price. The `telemachus` command gives no prices, so today only Workflows that run wholly on `claude-code` take a budget; a program that opens the engine can pass `pricing`.
+**Budget.** It is compared, after each Run of a Trial ends, with everything the Trials have spent, retried and interrupted Runs included: money, plus the API-equivalent estimate a `claude-code` Step reports. Running Trials still finish, so the total can end above the budget. It is refused at the start when what a Step spends can't be counted in USD: a `copilot` Step (AI credits), or an API Provider's Step whose model has no price. The `telemachus` command gives no prices, so today only Workflows that run wholly on `claude-code` take a budget; a program that opens the engine can pass `pricing`.
 
 **Subscription limits.** When a Trial hits one, the whole Benchmark Run pauses: no Trial starts until the reset time. Then the interrupted Trial is run again, as an infrastructure retry that never counts against it. When the Provider gives no reset time (Copilot never does), Telemachus tries again after 15 minutes, then 30, then every hour, until a Trial gets through or you press **Stop**. A pause lasts only as long as Telemachus runs: close it, and the Benchmark Run is failed when it is next opened.
 
@@ -110,7 +110,7 @@ A Case that every graded Trial of both sides fails is marked suspect: check the 
 
 ## Guardrails
 
-The report sets cost, Turns, duration and Visits per Run beside each other, each with the paired difference of the per-Case means and its 95% interval. Every graded Trial counts, the failed ones too; a Trial with no grade does not, and nor does an attempt that a retry replaced, after an infrastructure failure or a subscription limit.
+The report sets cost, Turns, duration and Visits per Run beside each other, each with the paired difference of the per-Case means and its 95% interval. Every graded Trial counts, the failed ones too; a Trial with no grade does not, and nor does a Run that a retry replaced, after an infrastructure failure or a subscription limit.
 
 Money charged, a subscription's estimate and Copilot AI credits are kept apart. Sides billed in different units are not set against each other. If a Step of any Trial called a model and no cost was counted, because Telemachus has no price for it, no cost is given at all. The command-line `telemachus` sets no prices, so the API Providers (`anthropic`, `openai`, `azure-openai`, `ollama`) have no cost figure.
 

@@ -27,7 +27,7 @@ export interface HiddenFile {
 }
 
 /** A Benchmark Case's hidden files, read from the Workspace's repository. */
-export const hiddenFiles = (git: WorkspaceGit, benchmarkCase: BenchmarkCase): Promise<HiddenFile[]> =>
+export const readHiddenFiles = (git: WorkspaceGit, benchmarkCase: BenchmarkCase): Promise<HiddenFile[]> =>
   Promise.all(
     benchmarkCase.hidden.map(async (f) => ({ path: f.path, mode: f.mode, content: await git.blobBytes(f.id) })),
   );

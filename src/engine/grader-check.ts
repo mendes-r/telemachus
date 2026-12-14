@@ -9,7 +9,8 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { Benchmark, BenchmarkCase } from "./benchmarks.js";
-import { grade, hiddenFiles, type GraderResult } from "./grader.js";
+import { grade, readHiddenFiles, type GraderResult } from "./grader.js";
+import { TRIABLE_ON_A_COMMIT } from "./grader-kinds.js";
 import { applyPatch, createTrialRepository, removeTrialRepository } from "./trial-repository.js";
 import type { WorkspaceGit } from "./workspace-git.js";
 
@@ -46,7 +47,7 @@ export async function checkGraders(
       if (patch !== undefined) await applyPatch(workspaceDir, repository, patch);
       return await grade(of.grader, {
         directory: join(workspaceDir, repository.path),
-        hidden: await hiddenFiles(git, of),
+        hidden: await readHiddenFiles(git, of),
         shell,
         events: [],
       });
@@ -89,7 +90,7 @@ export async function checkGraders(
     cases.push({
       case: c.id,
       referenced: !!c.reference,
-      ...(c.grader.type === "output-field" ? { problems: [], unchecked: true } : { problems: await check(c) }),
+      ...(TRIABLE_ON_A_COMMIT[c.grader.type] ? { problems: await check(c) } : { problems: [], unchecked: true }),
     });
   return { benchmark: benchmark.id, benchmarkCommit: benchmark.commit, cases };
 }

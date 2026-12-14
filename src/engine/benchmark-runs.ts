@@ -5,7 +5,7 @@ import { incompatibilities } from "./benchmark-compatibility.js";
 import { BenchmarkRunStore } from "./benchmark-run-store.js";
 import { readBenchmark, type Benchmark, type BenchmarkCase } from "./benchmarks.js";
 import { checkGraders, type GraderCheck } from "./grader-check.js";
-import { grade, hiddenFiles } from "./grader.js";
+import { grade, readHiddenFiles } from "./grader.js";
 import type { ResolvedModel } from "./model-profile.js";
 import type { ModelSpec } from "./providers.js";
 import { runState } from "./run-state.js";
@@ -676,7 +676,7 @@ export class BenchmarkRuns {
       else {
         const result = await grade(benchmarkCase.grader, {
           directory: join(workspaceDir, repository.path),
-          hidden: await hiddenFiles(git, benchmarkCase),
+          hidden: await readHiddenFiles(git, benchmarkCase),
           shell,
           events: run.events,
         });
