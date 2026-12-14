@@ -88,6 +88,7 @@ export class BenchmarkRuns {
         `Nothing was run. The Grader check failed: ${failures.join("; ")}`,
         failures,
       );
+    const fromStartingFiles = benchmark.cases.filter((c) => "files" in c.start).map((c) => c.id);
     const record: BenchmarkRunRecord = {
       id: randomUUID(),
       benchmark: benchmark.id,
@@ -96,6 +97,7 @@ export class BenchmarkRuns {
       candidate: { workflowId: request.candidate.workflowId, version: request.candidate.version },
       ...settings,
       keepTrialRepositories: request.keepTrialRepositories === true,
+      ...(fromStartingFiles.length ? { fromStartingFiles } : {}),
       unreferenced: cases.filter((c) => !c.referenced && !c.unchecked).map((c) => c.case),
       status: "running",
       startedAt: new Date().toISOString(),

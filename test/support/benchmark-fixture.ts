@@ -29,10 +29,12 @@ export const writesAnswer = (): ScriptItem[] => [
 ];
 
 export interface CaseFiles {
-  /** The Case's YAML, without its `commit`, which is the Workspace's first commit. */
+  /** The Case's YAML, without its `commit`, which is the Workspace's first commit unless it has Starting Files. */
   yaml: string;
   /** The Case's hidden files, by path inside the Trial repository. */
   hidden?: Record<string, string>;
+  /** The Case's Starting Files, by path inside the Trial repository. */
+  start?: Record<string, string>;
 }
 
 export const ANSWER_CASE: CaseFiles = {
@@ -47,12 +49,13 @@ grader:
 
 export const BENCHMARK = "name: Answers\ninputs:\n  - { name: text, type: string }\n";
 
-/** The files of a Benchmark whose Cases all start at `commit`. */
+/** The files of a Benchmark whose Cases start at `commit`, or from their own Starting Files. */
 export function benchmarkFiles(commit: string, cases: Record<string, CaseFiles>, name = "answers") {
   const root = `.telemachus/benchmarks/${name}`;
   const files: Record<string, string> = { [`${root}/benchmark.yaml`]: BENCHMARK };
-  for (const [id, { yaml, hidden = {} }] of Object.entries(cases)) {
-    files[`${root}/cases/${id}.yaml`] = `commit: ${commit}\n${yaml}`;
+  for (const [id, { yaml, hidden = {}, start }] of Object.entries(cases)) {
+    files[`${root}/cases/${id}.yaml`] = start ? yaml : `commit: ${commit}\n${yaml}`;
+    for (const [path, content] of Object.entries(start ?? {})) files[`${root}/cases/${id}.start/${path}`] = content;
     for (const [path, content] of Object.entries(hidden)) files[`${root}/cases/${id}/${path}`] = content;
   }
   return files;

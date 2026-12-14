@@ -7,6 +7,8 @@ A Benchmark is a folder under `.telemachus/benchmarks/`, committed with the Work
   benchmark.yaml        name and Run Inputs
   cases/quoting.yaml    one Benchmark Case
   cases/quoting/...     its hidden files
+  cases/flags.yaml      a Case that has no commit, but
+  cases/flags.start/... its Starting Files
 ```
 
 `benchmark.yaml` declares Run Inputs the way a Workflow does:
@@ -17,7 +19,7 @@ inputs:
   - { name: issue, type: string }
 ```
 
-A Benchmark Case names the commit it starts from, its Run Inputs and its Grader:
+A Benchmark Case has what it starts from, its Run Inputs and its Grader. It starts from a commit of the Workspace, or from its own [Starting Files](#starting-files-and-portable-benchmarks):
 
 ```yaml
 commit: 4f2a91c0d7e6b5a4938271605f4e3d2c1b0a9f8e # a commit id, not a branch or HEAD
@@ -41,13 +43,36 @@ grader:
 
 Give `equals` or `pattern`, one of the two. A choice, yes/no (`yes` or `no`) or number field matches by exact value, and a text field by exact value or by a JavaScript regular expression found anywhere in it (anchor it with `^` and `$` to match the whole text). A list can't be compared. A field the Output left out is a grade of 0.
 
-A command Grader's Case may also give a `reference`, a known solution: `{ commit: <id> }`, or `{ patch: <text> }` to apply to the Case commit.
+A command Grader's Case may also give a `reference`, a known solution: `{ commit: <id> }`, or `{ patch: <text> }` to apply to what the Case starts from. A Case with Starting Files takes a patch only.
+
+## Starting Files and portable Benchmarks
+
+Instead of naming a commit, a Case can carry the files it starts from, in `cases/<case>.start/`, at the paths they have in the Trial repository:
+
+```
+cases/flags.yaml            no commit
+cases/flags.start/AGENTS.md
+cases/flags.start/cli.py
+cases/flags/hidden/test_flags.py
+```
+
+The folder is what declares them: a Case whose YAML has a `commit` and that has the folder too is refused, and so is a Case with neither. Hidden files stay in `cases/<case>/`, and hidden files and grading work as for a Case with a commit. A Trial starts from the Starting Files alone, with the Workflow Version laid over them: its `AGENTS.md` and MCP configuration are theirs, and the Workspace's are not used.
+
+A Benchmark whose Cases all have Starting Files is portable. To make one:
+
+1. In a Benchmark's folder, write each Case's YAML without `commit`, and put its files in `cases/<case>.start/`. A reference, if you give one, is a `patch`.
+2. Commit the folder. Then **Check Graders** tries each Grader on the untouched Starting Files, where it has to fail, and with the reference applied, where it has to pass.
+3. To run it elsewhere, copy the folder into that Workspace's `.telemachus/benchmarks/` and commit it. There is nothing to import. That Workspace needs its own Workflows, declaring the Benchmark's Run Inputs, and their Model Profiles and skills.
+
+Git has to take every Starting File. One that a `.gitignore` (the Workspace's, or one among the Starting Files) makes git ignore would be missing from the Trials, so a Benchmark Run is refused until you add it with `git add -f` or delete it. A `.DS_Store` is let through. Git can't commit another repository's `.git`, so Starting Files can't hold one, and Git line-ending settings apply to them as to any file of the Workspace.
 
 ## Making them in Telemachus
 
 In Benchmark mode you create a Benchmark (its name and Run Inputs), and add, change and delete its Benchmark Cases. **Make a Benchmark Case from this Run**, in the Run view, adds a Case with the commit the Run started from and its Run Inputs, which must be the ones the Benchmark declares. The Case has no `grader` until you give it one, and a Benchmark Run is refused until then. Uncommitted changes to the Workspace were not part of that Run, so they are not part of the Case.
 
-Telemachus writes the files above and never commits them. What you give as a commit, such as `HEAD` or a branch, is written as its full id. Saving rewrites the file, so comments in it are lost. Hidden files are not uploaded: put them in `cases/<case>/` yourself. Deleting a Case deletes them too.
+For a Case with Starting Files, put them in `cases/<case>.start/` yourself, then add the Case and leave **Commit** empty.
+
+Telemachus writes the files above and never commits them. What you give as a commit, such as `HEAD` or a branch, is written as its full id. Saving rewrites the file, so comments in it are lost. Hidden files and Starting Files are not uploaded: put them in their folders yourself. Deleting a Case deletes them too.
 
 ## A Benchmark Run
 
@@ -67,9 +92,9 @@ In the engine and the record the margin is on the grades' scale, so 5 points is 
 
 **Compatibility.** Nothing is run unless both sides can be given the same problem and graded on it. Each Workflow, as its Workflow Version has it, must be runnable, declare every Run Input of the Benchmark with the same type, and require no Run Input that a Case does not give. For an `output-field` Grader, every Step the Workflow can end on (one with no Transition leaving it) must declare the field, with a type and options that can give the expected value. Every mismatch is listed.
 
-**Grader check.** Before any Trial, each Grader is run on the untouched Case commit and must fail (a grade below 1), and on the reference, if there is one, and must pass (a grade of 1). A setup that fails, a timeout, or a command the shell can't run (exit code 126 or 127, with no printed score) is not a fail: the Grader never judged the commit. A Case that fails this blocks the start. A Case without a reference only warns. The check spends no tokens, but it does run your Grader commands. It can also be run on its own (_Check Graders_), which also lists, for the sides picked, everything under _Committed_ and _Compatibility_ above that would refuse the start.
+**Grader check.** Before any Trial, each Grader is run on the untouched start of the Case (its commit or Starting Files) and must fail (a grade below 1), and on the reference, if there is one, and must pass (a grade of 1). A setup that fails, a timeout, or a command the shell can't run (exit code 126 or 127, with no printed score) is not a fail: the Grader never judged the start. A Case that fails this blocks the start. A Case without a reference only warns. The check spends no tokens, but it does run your Grader commands. It can also be run on its own (_Check Graders_), which also lists, for the sides picked, everything under _Committed_ and _Compatibility_ above that would refuse the start.
 
-An `output-field` Grader is not tried: neither the untouched commit nor a reference has an Output to read, so it fails on the one by its nature and could never pass on the other. A reference on such a Case is not used, and the Case is not reported as lacking one.
+An `output-field` Grader is not tried: neither the untouched start nor a reference has an Output to read, so it fails on the one by its nature and could never pass on the other. A reference on such a Case is not used, and the Case is not reported as lacking one.
 
 ## Stopping, budget and limits
 
@@ -122,8 +147,8 @@ The form states the number of Trials, the smallest effect they can likely detect
 
 ## What a Trial sees
 
-A Trial repository holds one commit: the Case commit's tree, with the Workflow Version's Workflow file, declared skills and Model Profiles laid over it, and without the Benchmarks and Run records. `AGENTS.md` and the MCP configuration are the Case commit's. It has no dependencies installed beyond what is committed. See [ADR 0015](adr/0015-trials-run-in-sealed-history-free-repositories.md).
+A Trial repository holds one commit: the tree of the Case commit, or the Case's Starting Files, with the Workflow Version's Workflow file, declared skills and Model Profiles laid over it, and without the Benchmarks and Run records. `AGENTS.md` and the MCP configuration are the Case's: its commit's, or its Starting Files'. It has no dependencies installed beyond what is committed. See [ADR 0015](adr/0015-trials-run-in-sealed-history-free-repositories.md).
 
 This seals git history and the Trial repository's files, not the machine. A Step granted a shell can still leave the repository by path, and read the Workspace. So can anything a Grader runs.
 
-Results are kept in `.telemachus/benchmark-runs/` and Trial repositories in `.telemachus/trials/`, both git-ignored. Each record keeps the report's validity notes: infrastructure errors, suspect Cases, Cases every Trial passed, and Cases without a reference.
+Results are kept in `.telemachus/benchmark-runs/` and Trial repositories in `.telemachus/trials/`, both git-ignored. Each record keeps the report's validity notes: infrastructure errors, suspect Cases, Cases every Trial passed, Cases without a reference, and Cases that started from Starting Files.

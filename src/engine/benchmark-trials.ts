@@ -117,7 +117,7 @@ async function runOnce(
   try {
     repository = await createTrialRepository(workspaceDir, git, {
       id: runId,
-      commit: benchmarkCase.commit,
+      start: benchmarkCase.start,
       overlay: { version, workflowFile },
     });
     trial.repository = repository.path;

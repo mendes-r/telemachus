@@ -1,4 +1,7 @@
-/** The form of one Benchmark Case: the commit it starts from, its Run Inputs, its Grader and its reference. */
+/**
+ * The form of one Benchmark Case: the commit it starts from, its Run Inputs, its Grader and its reference. Starting
+ * Files, which a Case has instead of a commit, are put in its folder by hand.
+ */
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { BenchmarkCaseDraft, BenchmarkDraft, Commit } from "../engine/index.js";
 import { DEFAULT_GRADER_TIMEOUT_SECONDS } from "../engine/grader-kinds.js";
@@ -17,11 +20,21 @@ import { failureOf, type Failure } from "./model-profile-refusal.js";
 
 const COMMITS = "benchmark-commits";
 
-function CommitField({ label, value, onChange }: { label: string; value: string; onChange(value: string): void }) {
+function CommitField({
+  label,
+  value,
+  required,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  required?: boolean;
+  onChange(value: string): void;
+}) {
   return (
     <label>
       {label}
-      <input type="text" list={COMMITS} required value={value} onChange={(e) => onChange(e.target.value)} />
+      <input type="text" list={COMMITS} required={required} value={value} onChange={(e) => onChange(e.target.value)} />
     </label>
   );
 }
@@ -126,6 +139,7 @@ export function CaseEditor({
   const [form, setForm] = useState(() => caseForm(stored ?? { commit: commits[0]?.commit ?? "" }));
   const [failure, setFailure] = useState<Failure | null>(null);
   const [saving, setSaving] = useState(false);
+  const startingFiles = !!stored?.startingFiles.length;
   const reference = (changes: Partial<CaseForm["reference"]>) =>
     setForm({ ...form, reference: { ...form.reference, ...changes } });
 
@@ -159,7 +173,21 @@ export function CaseEditor({
           <input type="text" required value={id} onChange={(e) => setId(e.target.value)} />
         </label>
       )}
-      <CommitField label="Commit" value={form.commit} onChange={(commit) => setForm({ ...form, commit })} />
+      {startingFiles && (
+        <p>
+          Starts from the Starting Files in <code>cases/{stored!.id}.start/</code>.
+        </p>
+      )}
+      {/* One that declares both is put right by emptying it. The engine refuses a Case that declares neither. */}
+      {(!startingFiles || stored!.commit) && (
+        <CommitField label="Commit" value={form.commit} onChange={(commit) => setForm({ ...form, commit })} />
+      )}
+      {!stored && (
+        <p>
+          To start from Starting Files instead, put them under <code>cases/{id || "<name>"}.start/</code> and leave
+          Commit empty.
+        </p>
+      )}
       {benchmark.inputs.map((input) => {
         const value = form.values[input.name];
         const set = (next: string | boolean) => setForm({ ...form, values: { ...form.values, [input.name]: next } });
@@ -195,13 +223,14 @@ export function CaseEditor({
             Reference
             <select value={form.reference.kind} onChange={(e) => reference({ kind: e.target.value as ReferenceKind })}>
               <option value="none">None</option>
-              <option value="commit">A commit</option>
+              {(!startingFiles || form.reference.kind === "commit") && <option value="commit">A commit</option>}
               <option value="patch">A patch</option>
             </select>
           </label>
           {form.reference.kind === "commit" && (
             <CommitField
               label="Reference commit"
+              required
               value={form.reference.commit}
               onChange={(c) => reference({ commit: c })}
             />

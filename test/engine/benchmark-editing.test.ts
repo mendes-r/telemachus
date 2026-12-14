@@ -79,7 +79,7 @@ it("writes a Benchmark and its Cases as plain YAML and reads back what was writt
   // HEAD is pinned to the commit it names, and a patch ends its last line, or git would not apply it.
   const written = { commit: head, inputs: { text: "7" }, grader, reference: { patch: "--- a/x\n+++ b/x\n" } };
   expect(parse(read(ws.dir, "parser-fixes/cases/quoting.yaml"))).toEqual(written);
-  expect(added).toEqual({ id: "quoting", ...written, hidden: [], problems: [] });
+  expect(added).toEqual({ id: "quoting", ...written, hidden: [], startingFiles: [], problems: [] });
 
   ws.write({ ".telemachus/benchmarks/parser-fixes/cases/quoting/check/x.sh": "exit 0\n" });
   expect((await engine.benchmark("parser-fixes")).cases).toEqual([{ ...added, hidden: ["check/x.sh"] }]);

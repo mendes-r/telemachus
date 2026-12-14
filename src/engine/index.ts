@@ -308,9 +308,9 @@ export interface Engine {
   createBenchmark(benchmark: NewBenchmark): Promise<BenchmarkDraft>;
   /** Writes a new Benchmark Case. A commit is kept as its full id. Throws EngineError listing what is wrong. */
   addBenchmarkCase(benchmarkId: string, benchmarkCase: BenchmarkCaseDoc & { id: string }): Promise<BenchmarkCaseDraft>;
-  /** Rewrites a Benchmark Case's file, leaving its hidden files alone. */
+  /** Rewrites a Benchmark Case's file, leaving its hidden files and Starting Files alone. */
   saveBenchmarkCase(benchmarkId: string, caseId: string, doc: BenchmarkCaseDoc): Promise<BenchmarkCaseDraft>;
-  /** Deletes a Benchmark Case and its hidden files. */
+  /** Deletes a Benchmark Case, its hidden files and its Starting Files. */
   deleteBenchmarkCase(benchmarkId: string, caseId: string): Promise<void>;
   /** Adds a Benchmark Case with a Run's base commit and Run Inputs, and no Grader yet. */
   addBenchmarkCaseFromRun(benchmarkId: string, runId: string): Promise<BenchmarkCaseDraft>;
