@@ -4,7 +4,7 @@
  */
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
-import { stringify } from "yaml";
+import { parseDocument, stringify } from "yaml";
 import { z } from "zod";
 import {
   BENCHMARKS_DIR,
@@ -13,9 +13,12 @@ import {
   caseProblems,
   CaseSchema,
   ID_PATTERN,
+  judgeProblems,
   parseAs,
 } from "./benchmarks.js";
 import { withoutDefaults } from "./grader-kinds.js";
+import { findModelProfile, type ModelProfile } from "./model-profile.js";
+import { loadModelProfiles } from "./model-profiles-file.js";
 import { EngineError, validateInputs, type RunInputValue, type RunRecord } from "./runs.js";
 import type { RunInputDecl } from "./workflow-schema.js";
 import type { WorkspaceGit } from "./workspace-git.js";
@@ -42,6 +45,8 @@ export interface BenchmarkDraft {
   id: string;
   name: string;
   inputs: RunInputDecl[];
+  /** The Model Profiles that grade its Judge Grader Cases, as `benchmark.yaml` names them. */
+  judges: string[];
   cases: BenchmarkCaseDraft[];
 }
 
@@ -90,10 +95,21 @@ async function hiddenPaths(folder: string, caseId: string): Promise<string[]> {
     .sort();
 }
 
+/** What a Case is checked against: its Benchmark's Run Inputs and judges. */
+interface Header {
+  folder: string;
+  inputs: RunInputDecl[];
+  judges?: string[];
+}
+
+/** The Model Profiles a judge can be: those in the file, which can be committed. */
+const savedProfiles = async (workspaceDir: string): Promise<ModelProfile[]> =>
+  (await loadModelProfiles(workspaceDir)).profiles.filter((p) => p.saved);
+
 async function readCase(
   git: WorkspaceGit,
-  folder: string,
-  declared: RunInputDecl[],
+  workspaceDir: string,
+  { folder, inputs: declared, judges }: Header,
   id: string,
   path: string,
 ): Promise<BenchmarkCaseDraft> {
@@ -106,15 +122,41 @@ async function readCase(
     return { id, commit: "", inputs: {}, hidden, problems: e.problems, unreadable: true };
   }
   const from = await git.resolveCommit(parsed.commit);
-  return { ...parsed, id, hidden, problems: caseProblems(declared, parsed, from) };
+  const problems = [
+    ...caseProblems(declared, parsed, from),
+    ...(parsed.grader?.type === "judge" ? judgeProblems(judges, await savedProfiles(workspaceDir)) : []),
+  ];
+  return { ...parsed, id, hidden, problems };
 }
 
 export async function readBenchmarkDraft(workspaceDir: string, git: WorkspaceGit, id: string): Promise<BenchmarkDraft> {
-  const { folder, name, inputs } = await header(workspaceDir, id);
+  const found = await header(workspaceDir, id);
   const cases = await Promise.all(
-    [...(await caseFiles(folder))].map(([caseId, path]) => readCase(git, folder, inputs, caseId, path)),
+    [...(await caseFiles(found.folder))].map(([caseId, path]) => readCase(git, workspaceDir, found, caseId, path)),
   );
-  return { id, name, inputs, cases };
+  return { id, name: found.name, inputs: found.inputs, judges: found.judges ?? [], cases };
+}
+
+/** Names the judges of a Benchmark in its `benchmark.yaml`, leaving the rest of the file as it is. */
+export async function setBenchmarkJudges(
+  workspaceDir: string,
+  git: WorkspaceGit,
+  id: string,
+  judges: string[],
+): Promise<BenchmarkDraft> {
+  const { folder } = await header(workspaceDir, id);
+  const invalid = (problems: string[]) =>
+    new EngineError("invalid-benchmark", `The judge can't be saved: ${problems.join("; ")}`, problems);
+  const parsed = BenchmarkSchema.shape.judges.unwrap().safeParse(judges);
+  if (!parsed.success) throw invalid(parsed.error.issues.map((i) => i.message));
+  const profiles = await savedProfiles(workspaceDir);
+  const problems = judgeProblems(parsed.data, profiles);
+  if (problems.length > 0) throw invalid(problems);
+  const path = join(folder, "benchmark.yaml");
+  const doc = parseDocument(await readFile(path, "utf8"));
+  doc.set("judges", doc.createNode(parsed.data.map((name) => findModelProfile(profiles, name)!.name)));
+  await writeFile(path, doc.toString());
+  return readBenchmarkDraft(workspaceDir, git, id);
 }
 
 export async function createBenchmark(
@@ -187,7 +229,8 @@ export async function addBenchmarkCase(
   benchmarkId: string,
   { id, ...doc }: BenchmarkCaseDoc & { id: string },
 ): Promise<BenchmarkCaseDraft> {
-  const { folder, inputs } = await header(workspaceDir, benchmarkId);
+  const found = await header(workspaceDir, benchmarkId);
+  const { folder, inputs } = found;
   if (!ID_PATTERN.test(id))
     throw new EngineError(
       "invalid-benchmark",
@@ -198,7 +241,7 @@ export async function addBenchmarkCase(
     throw new EngineError("benchmark-case-exists", `Benchmark "${benchmarkId}" already has a Benchmark Case "${id}"`);
   const path = join(folder, "cases", `${id}.yaml`);
   await writeCase(git, inputs, path, doc);
-  return readCase(git, folder, inputs, id, path);
+  return readCase(git, workspaceDir, found, id, path);
 }
 
 /** The file of a Benchmark Case that exists. */
@@ -216,10 +259,10 @@ export async function saveBenchmarkCase(
   caseId: string,
   doc: BenchmarkCaseDoc,
 ): Promise<BenchmarkCaseDraft> {
-  const { folder, inputs } = await header(workspaceDir, benchmarkId);
-  const path = await caseFile(folder, benchmarkId, caseId);
-  await writeCase(git, inputs, path, doc);
-  return readCase(git, folder, inputs, caseId, path);
+  const found = await header(workspaceDir, benchmarkId);
+  const path = await caseFile(found.folder, benchmarkId, caseId);
+  await writeCase(git, found.inputs, path, doc);
+  return readCase(git, workspaceDir, found, caseId, path);
 }
 
 export async function deleteBenchmarkCase(workspaceDir: string, benchmarkId: string, caseId: string): Promise<void> {

@@ -966,7 +966,9 @@ test("Benchmark mode runs K Trials per side, shows a verdict and opens a Trial i
   await expect(run.getByText("4 of 4 Trials done")).toBeVisible();
   // One Benchmark Case has no spread to judge by.
   await expect(run.getByRole("region", { name: "Verdict" })).toContainText("Can't tell");
-  await expect(run.getByRole("region", { name: "Verdict" })).toContainText("100%");
+  // Both sides pass every Trial, so every pair ties.
+  await expect(run.getByRole("region", { name: "Verdict" })).toContainText("Ties100%");
+  await expect(run.getByRole("region", { name: "Verdict" })).toContainText("Mean grade: baseline 100%");
   await expect(run.getByRole("table", { name: "Reliability" })).toContainText("pass^2");
   await expect(run.getByRole("row", { name: /^Turns per Run/ })).toContainText("At most 20% more: within");
   const strip = run.getByRole("region", { name: "Strip of forty-two" });
@@ -1061,6 +1063,17 @@ test("a Benchmark is created, gets a Case from a Run and one by hand, and they a
   const added = open.getByRole("listitem", { name: "Benchmark Case by-hand" });
   await expect(added).toBeVisible();
   expect(readFileSync(benchmarkFile("cases/by-hand"), "utf8")).toMatch(/commit: [0-9a-f]{40}/);
+
+  // A Judge Grader: the Benchmark is given its judge from the Case form.
+  await added.getByRole("button", { name: "Edit Benchmark Case" }).click();
+  await added.getByLabel("Grader type").selectOption({ label: "Judge" });
+  await added.getByLabel("Rubric").fill("The answer is complete.");
+  await added.getByRole("combobox", { name: "Judge", exact: true }).selectOption("haiku");
+  await added.getByRole("button", { name: "Save Benchmark Case" }).click();
+  await expect(added.getByRole("form")).toHaveCount(0);
+  await expect(added).not.toContainText("judge");
+  expect(readFileSync(benchmarkFile("cases/by-hand"), "utf8")).toContain("type: judge");
+  expect(readFileSync(benchmarkFile("benchmark"), "utf8")).toContain("- haiku");
 
   await added.getByRole("button", { name: "Delete Benchmark Case" }).click();
   await added.getByRole("button", { name: "Delete", exact: true }).click();

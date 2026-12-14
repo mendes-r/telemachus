@@ -605,3 +605,24 @@ it("keeps the diff of a Trial that removed its own .git", async () => {
   expect(run.trials.map((t) => t.diffError)).toEqual([undefined, undefined]);
   for (const trial of run.trials) expect(trial.diff).toContain("+42");
 });
+
+it("takes the diff of a Trial that made its repository read-only, and removes it", async () => {
+  const opened = await workspace({
+    workflows: { writer: breaker("") },
+    script: () => [
+      toolCall("run_command", {
+        command: "git config core.fsmonitor false; mkdir d; echo 42 > answer.txt; chmod -R 500 .git d .",
+      }),
+      new AIMessage("done"),
+    ],
+  });
+
+  const run = await benchmarked(opened);
+
+  expect(run.status).toBe("finished");
+  expect(run.trials.map((t) => [t.grade, t.diffError])).toEqual([
+    [1, undefined],
+    [1, undefined],
+  ]);
+  expect(readdirSync(join(opened.ws.dir, ".telemachus/trials")).filter((n) => !n.startsWith("."))).toEqual([]);
+});

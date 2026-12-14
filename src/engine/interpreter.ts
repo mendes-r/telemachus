@@ -124,7 +124,7 @@ export interface InterpreterDeps {
 }
 
 /** How a structured Output differs from the fields its Step declares; empty when it matches. */
-export function validateOutput(step: Step, output: string): string[] {
+export function validateOutput(step: Pick<Step, "output">, output: string): string[] {
   if (step.output.fields.length === 0) return [];
   let value: unknown;
   try {

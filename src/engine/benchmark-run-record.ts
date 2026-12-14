@@ -2,6 +2,7 @@
 import type { GraderCheck } from "./grader-check.js";
 import type { Measurements } from "./measurements.js";
 import type { ResolvedModel } from "./model-profile.js";
+import type { Cost } from "./provider-catalog.js";
 import type { Comparison, GuardrailLimits } from "./verdict.js";
 
 export type Side = "baseline" | "candidate";
@@ -28,7 +29,10 @@ export interface BenchmarkRunRequest {
   candidate: BenchmarkSide;
   /** Trials per side per Benchmark Case; 5 by default. */
   k?: number;
-  /** The smallest gain worth having, on the grades' scale: 0.05, the default, is 5 points. */
+  /**
+   * The smallest gain worth having, as a win score: how many more pairs of Trials the candidate must win than lose, as
+   * a share of them. 0.1, the default, is 10 pairs out of 100.
+   */
   margin?: number;
   /** How many Trials run at once, 1 to 8; 2 by default. */
   concurrency?: number;
@@ -50,11 +54,24 @@ export interface BenchmarkRunRequest {
 
 /**
  * `failed` (the Run failed), `exhausted` (a Step ran out of attempts) and `timeout` (the Trial ran over its time limit)
- * are the Workflow's doing and grade 0. The others
- * leave the Trial ungraded: `infrastructure` (the Provider or the machine failed, twice) and `cancelled` (the Operator
- * ended its Run). A subscription limit is neither: the Trial is run again.
+ * are the Workflow's doing and grade 0. The others leave the Trial ungraded: `infrastructure` (the Provider or the
+ * machine failed, twice), `cancelled` (the Operator ended its Run) and `judge` (the judge could not be asked). A
+ * subscription limit is neither: the Trial is run again, or, when the judge hit it, the judge is asked again.
  */
-export type TrialErrorKind = "failed" | "exhausted" | "timeout" | "infrastructure" | "cancelled";
+export type TrialErrorKind = "failed" | "exhausted" | "timeout" | "infrastructure" | "cancelled" | "judge";
+
+/** What one judge said of one Trial. */
+export interface Judgement {
+  /** The judge, by the Model Profile as the Benchmark Run used it. */
+  judge: ResolvedModel;
+  /** From 0 to 1; absent when the judge could not be asked. */
+  grade?: number;
+  reasoning?: string;
+  /** Why there is no grade. */
+  error?: string;
+  /** What asking it spent, every attempt; absent when Telemachus can't count it. */
+  cost?: Cost;
+}
 
 export interface TrialRecord {
   case: string;
@@ -82,6 +99,10 @@ export interface TrialRecord {
   /** Why there is no diff: the Trial left a repository git can't read. It has no bearing on the grade. */
   diffError?: string;
   graderOutput?: string;
+  /** What a Judge Grader's judges were shown of the Trial, exactly. */
+  judgeShown?: string;
+  /** What each judge of a Judge Grader said; `grade` is what they come to. */
+  judgements?: Judgement[];
   measurements?: Measurements;
   /** Its Trial repository, relative to the Workspace root, while it exists. */
   repository?: string;
@@ -97,6 +118,11 @@ export interface BenchmarkRunRecord {
   /** Trials per side per Benchmark Case. K, the margin and the concurrency are fixed at the start. */
   k: number;
   margin: number;
+  /**
+   * `wins`: the verdict rests on the win score, and the margin is one. Absent in a Benchmark Run recorded before that:
+   * its verdict rests on the mean grades, and its margin is on their scale.
+   */
+  verdictBy?: "wins";
   concurrency: number;
   /** The guardrail limits set at the start, if any. */
   guardrails?: GuardrailLimits;
@@ -105,6 +131,8 @@ export interface BenchmarkRunRecord {
   keepTrialRepositories: boolean;
   /** Its Trials ran without Trial Confinement: their verdict may rest on what they should not have reached. */
   unconfined?: true;
+  /** The judges of the Benchmark's Judge Grader Cases, when it has any. */
+  judges?: ResolvedModel[];
   status: "running" | "finished" | "failed";
   /**
    * Set while a subscription limit holds every Trial back. `resetsAt` is the Provider's reset time, when it gives one;

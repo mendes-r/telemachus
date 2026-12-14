@@ -3,7 +3,7 @@
  * that nothing of the Workspace's history, its Benchmarks or other Runs can be read from it.
  */
 import { spawn } from "node:child_process";
-import { cp, lstat, mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, lstat, mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { BENCHMARK_RUNS_DIR, BENCHMARKS_DIR } from "./benchmarks.js";
 import { MODEL_PROFILES_FILE } from "./model-profiles-file.js";
@@ -114,12 +114,15 @@ function gitWithInput(
  * git on the Trial repository itself: never on an enclosing one, even when a Trial has removed its `.git`, or when
  * Telemachus's environment names a repository of its own.
  */
-async function inTrial(
+const inTrial = async (dir: string, args: string[], input?: string | Buffer, gitDir?: string) =>
+  (await inTrialBytes(dir, args, input, gitDir)).toString("utf8");
+
+function inTrialBytes(
   dir: string,
   args: string[],
   input?: string | Buffer,
   gitDir = join(dir, ".git"),
-): Promise<string> {
+): Promise<Buffer> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
   const config = [
     "user.name=Telemachus",
@@ -128,7 +131,7 @@ async function inTrial(
     "commit.gpgSign=false",
   ];
   const all = [`--git-dir=${gitDir}`, `--work-tree=${dir}`, ...config.flatMap((c) => ["-c", c]), ...args];
-  return (await gitWithInput(dir, all, input, env)).toString("utf8");
+  return gitWithInput(dir, all, input, env);
 }
 
 export async function createTrialRepository(
@@ -186,6 +189,13 @@ export async function applyPatch(workspaceDir: string, { path }: TrialRepository
  */
 const ownGitDir = (repository: string) => join(dirname(repository), "git");
 
+/** Gives back the folders a Trial made read-only, in which nothing could be replaced or removed. No link is followed. */
+async function makeWritable(folder: string): Promise<void> {
+  await chmod(folder, (await lstat(folder)).mode | 0o700);
+  for (const entry of await readdir(folder, { withFileTypes: true }))
+    if (entry.isDirectory()) await makeWritable(join(folder, entry.name));
+}
+
 /**
  * Everything the Trial changed since its repository was made, committed by the Trial or not, as a unified diff. The
  * repository's `.git` is left as Telemachus's own, so that nobody who looks into it afterwards runs the Trial's either.
@@ -194,6 +204,7 @@ export async function trialDiff(workspaceDir: string, { path, baseCommit }: Tria
   const dir = join(workspaceDir, path);
   const own = ownGitDir(dir);
   if (!(await lstat(dir)).isDirectory()) throw new Error("The Trial repository is no longer a directory");
+  await makeWritable(dir);
   try {
     await inTrial(dir, ["add", "-A"], undefined, own);
     return await inTrial(dir, ["diff", "--cached", "--no-ext-diff", "--no-textconv", baseCommit], undefined, own);
@@ -201,6 +212,50 @@ export async function trialDiff(workspaceDir: string, { path, baseCommit }: Tria
     await rm(join(dir, ".git"), { recursive: true, force: true });
     await rename(own, join(dir, ".git"));
   }
+}
+
+/** A file the Trial added, changed or deleted. */
+export interface TrialChange {
+  path: string;
+  status: "added" | "changed" | "deleted";
+  /** Its size in bytes and, unless it is too large to read, what it holds now: a symbolic link's is its target. */
+  size: number;
+  content?: Buffer;
+  link?: true;
+}
+
+const LARGEST_READ = 1_000_000;
+const SYMLINK = "120000";
+
+/** The files a Trial changed, read from git's copy of them, so that no link the Trial made is followed. */
+export async function trialChanges(
+  workspaceDir: string,
+  { path, baseCommit }: TrialRepository,
+): Promise<TrialChange[]> {
+  const dir = join(workspaceDir, path);
+  await inTrial(dir, ["add", "-A"]);
+  const raw = (
+    await inTrial(dir, ["diff", "--cached", "--raw", "-z", "--no-renames", "--abbrev=64", baseCommit])
+  ).split("\0");
+  const changes: TrialChange[] = [];
+  // Pairs of ":<old mode> <new mode> <old id> <new id> <status>" and a path.
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const [, mode, , id, letter] = raw[i]!.split(" ");
+    const file = raw[i + 1]!;
+    if (letter === "D" || mode === SUBMODULE) {
+      changes.push({ path: file, status: letter === "D" ? "deleted" : "changed", size: 0 });
+      continue;
+    }
+    const size = Number(await inTrial(dir, ["cat-file", "-s", id!]));
+    changes.push({
+      path: file,
+      status: letter === "A" ? "added" : "changed",
+      size,
+      ...(size > LARGEST_READ ? {} : { content: await inTrialBytes(dir, ["cat-file", "blob", id!]) }),
+      ...(mode === SYMLINK ? { link: true as const } : {}),
+    });
+  }
+  return changes;
 }
 
 /** Removes a Trial repository and the folder it has to itself. */

@@ -4,7 +4,8 @@
  *
  * An Output Field Grader reads the Output of the Step a Trial ended on, and neither commit has one: it fails on the
  * untouched commit by its nature and could never pass on a reference, so nothing is tried. That its field can hold the
- * expected value is checked against each side's Workflow instead (benchmark-compatibility.ts).
+ * expected value is checked against each side's Workflow instead (benchmark-compatibility.ts). A Judge Grader is not
+ * tried either: there is no Trial on an untouched commit to judge.
  */
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -20,7 +21,7 @@ export interface CaseCheck {
   referenced: boolean;
   /** Why the Case can't be used; empty when it can. */
   problems: string[];
-  /** Its Grader reads a Trial's Output, so there was nothing to try it on: a reference, if it has one, is not used. */
+  /** Its Grader reads what a Trial leaves behind, so there was nothing to try it on: a reference, if it has one, is not used. */
   unchecked?: true;
 }
 

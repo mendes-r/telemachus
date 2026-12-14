@@ -101,11 +101,12 @@ To send traces to Langfuse over OpenTelemetry, set `LANGFUSE_BASE_URL`, `LANGFUS
 
 ## Benchmark mode
 
-Early. It tells you whether a changed Workflow is really better. A **Benchmark** is a set of fixed problems, each with the commit it starts from, its Run Inputs and a Grader that judges the result. Pick one and two committed Workflow Versions: each runs K times on every problem, unattended, and you get a verdict with a 95% interval, what it cost and every Trial's result.
+Early. It tells you whether a changed Workflow is really better. A **Benchmark** is a set of fixed problems, each with the commit it starts from, its Run Inputs and a Grader that grades the result: a command, a check on an Output field, or a **Judge Grader**, which has a model grade it against your rubric. Pick one and two committed Workflow Versions: each runs K times on every problem, unattended, and you get how often the second beats the first on the same problem, with a 95% interval and a verdict, what it cost and every Trial's result.
 
 - Benchmarks are kept in `.telemachus/benchmarks/`, to commit with the Workspace. Telemachus never commits them.
 - Results (`.telemachus/benchmark-runs/`) and Trial repositories (`.telemachus/trials/`) stay on this machine, git-ignored.
 - Every Trial is a Run that spends like any other: Cases × 2 × K of them. It needs a POSIX shell.
+- A Judge Grader also calls its judge once per successful Trial, with the Trial's changes and final Output. The judge is a Model Profile named in the Benchmark, needs that Provider's key or login, and can't be from a Provider only one side uses. Its grades are not yet calibrated against yours.
 - A Trial's shell commands are confined by the operating system's sandbox to their Trial repository, the network hosts and environment variables the Benchmark lists, and a time limit ([Trial Confinement](docs/benchmarks.md#trial-confinement)). macOS needs nothing installed. Linux needs `bubblewrap` (`apt install bubblewrap`; Ubuntu 23.10 and later also need `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`). Windows has no sandbox here. Without one, a Benchmark Run is refused unless you choose **Run unconfined**, which marks it.
 - MCP servers and Graders are **not** confined yet, so don't run a Benchmark you did not write without reading its Graders. Confinement on Linux, and confined Benchmark Runs against real Providers, are not yet tried.
 
@@ -128,7 +129,7 @@ Telemachus is early. These parts have been checked only against fakes or scripte
 - the Subscription Providers ([what is not verified](docs/subscription-providers.md));
 - Context Bounds;
 - the Guide;
-- Benchmark mode, its pauses at subscription limits and its budgets on `claude-code` included.
+- Benchmark mode, its Judge Graders, its pauses at subscription limits and its budgets on `claude-code` included.
 
 ## Documentation
 

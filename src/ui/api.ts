@@ -243,6 +243,9 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       create: (benchmark: NewBenchmark) => request<BenchmarkDraft>("POST", "/api/benchmarks", benchmark),
       addCase: (id: string, doc: BenchmarkCaseDoc & { id: string }) =>
         request<BenchmarkCaseDraft>("POST", `/api/benchmarks/${enc(id)}/cases`, doc),
+      /** Names the Model Profiles that grade its Judge Grader Cases. */
+      setJudges: (id: string, judges: string[]) =>
+        request<BenchmarkDraft>("PUT", `/api/benchmarks/${enc(id)}/judges`, { judges }),
       /** A Case with the Run's base commit and Run Inputs, and no Grader yet. */
       addCaseFromRun: (id: string, run: string) =>
         request<BenchmarkCaseDraft>("POST", `/api/benchmarks/${enc(id)}/cases`, { run }),

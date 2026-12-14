@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { startProxy } from "../../src/engine/confinement-proxy.js";
 import { bubblewrapArgs, FORWARDER, systemSandbox } from "../../src/engine/confinement.js";
-import { benchmarkWorkspace } from "../support/benchmark-fixture.js";
+import { BENCHMARK, benchmarkWorkspace } from "../support/benchmark-fixture.js";
 
 const closing: (() => unknown)[] = [];
 afterEach(async () => {
@@ -91,7 +91,7 @@ it.each([
   ["allowedEnv: ['A=b']", "allowedEnv"],
   ["timeLimitMinutes: 0", "timeLimitMinutes"],
 ])("refuses a Benchmark with `%s`", async (settings, field) => {
-  const made = await benchmarkWorkspace({ settings: `${settings}\n` });
+  const made = await benchmarkWorkspace({ benchmark: `${BENCHMARK}${settings}\n` });
   closing.push(async () => {
     await made.engine.close();
     made.ws.cleanup();

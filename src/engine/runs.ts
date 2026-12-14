@@ -282,6 +282,7 @@ export type EngineErrorCode =
   | "unenforceable-budget"
   | "benchmark-run-not-active"
   | "grader-check-failed"
+  | "biased-judge"
   | "missing-shell"
   | "confinement-unavailable"
   | "not-awaiting-approval"

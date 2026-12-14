@@ -58,9 +58,14 @@ grader:
 export const BENCHMARK = "name: Answers\ninputs:\n  - { name: text, type: string }\n";
 
 /** The files of a Benchmark whose Cases all start at `commit`. */
-export function benchmarkFiles(commit: string, cases: Record<string, CaseFiles>, name = "answers", settings = "") {
+export function benchmarkFiles(
+  commit: string,
+  cases: Record<string, CaseFiles>,
+  name = "answers",
+  benchmark = BENCHMARK,
+) {
   const root = `.telemachus/benchmarks/${name}`;
-  const files: Record<string, string> = { [`${root}/benchmark.yaml`]: BENCHMARK + settings };
+  const files: Record<string, string> = { [`${root}/benchmark.yaml`]: benchmark };
   for (const [id, { yaml, hidden = {} }] of Object.entries(cases)) {
     files[`${root}/cases/${id}.yaml`] = `commit: ${commit}\n${yaml}`;
     for (const [path, content] of Object.entries(hidden)) files[`${root}/cases/${id}/${path}`] = content;
@@ -80,11 +85,11 @@ export interface BenchmarkSetup {
   workflows?: Record<string, string>;
   files?: Record<string, string>;
   cases?: Record<string, CaseFiles>;
+  /** The Benchmark's `benchmark.yaml`. */
+  benchmark?: string;
   /** A new script for every model the engine makes. */
   script?: () => ScriptItem[];
   options?: Partial<EngineOptions>;
-  /** More of `benchmark.yaml`. */
-  settings?: string;
 }
 
 /** A Workspace with Workflows and, committed after them, a Benchmark named "answers", and an engine opened on it. */
@@ -93,8 +98,8 @@ export async function benchmarkWorkspace({
   files = {},
   cases = { "forty-two": ANSWER_CASE },
   script = writesAnswer,
+  benchmark = BENCHMARK,
   options = {},
-  settings = "",
 }: BenchmarkSetup = {}) {
   const ws = createFixtureWorkspace({
     "README.md": "hello\n",
@@ -102,7 +107,7 @@ export async function benchmarkWorkspace({
     ...files,
   });
   const base = git(ws.dir, "rev-parse", "HEAD");
-  commit(ws, benchmarkFiles(base, cases, "answers", settings), "benchmark");
+  commit(ws, benchmarkFiles(base, cases, "answers", benchmark), "benchmark");
   const models: ScriptedChatModel[] = [];
   const engine = await openEngine({
     workspaceDir: ws.dir,

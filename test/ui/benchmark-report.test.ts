@@ -1,11 +1,22 @@
 import { describe, expect, it } from "vitest";
-import type { BenchmarkRunRecord, Comparison, Guardrail, Performance, TrialRecord } from "../../src/engine/index.js";
+import type {
+  BenchmarkRunRecord,
+  Comparison,
+  Guardrail,
+  Performance,
+  TrialRecord,
+  Verdict,
+  Wins,
+} from "../../src/engine/index.js";
 import { emptyMeasure, type Measure } from "../../src/engine/measurements.js";
 import {
   chipOf,
   estimateOf,
   guardrailsOf,
   headlineOf,
+  judgementsOf,
+  judgingOf,
+  marginOf,
   notesOf,
   pauseOf,
   progressOf,
@@ -31,7 +42,8 @@ const run = (more: Partial<BenchmarkRunRecord> = {}): BenchmarkRunRecord => ({
   baseline: { workflowId: "writer", version: "v1" },
   candidate: { workflowId: "writer", version: "v2" },
   k: 5,
-  margin: 0.05,
+  margin: 0.1,
+  verdictBy: "wins",
   concurrency: 2,
   keepTrialRepositories: false,
   status: "finished",
@@ -41,8 +53,19 @@ const run = (more: Partial<BenchmarkRunRecord> = {}): BenchmarkRunRecord => ({
   ...more,
 });
 
+const wins: Wins = {
+  pairs: 60,
+  won: 0.3,
+  lost: 0.1,
+  tied: 0.6,
+  score: 0.2,
+  interval: [0.0401, 0.3599],
+  pValue: 0.0312,
+};
+
 const comparison = (more: Partial<Comparison> = {}): Comparison => ({
   cases: 12,
+  wins,
   baseline: 0.55,
   candidate: 0.7,
   difference: 0.15,
@@ -53,15 +76,22 @@ const comparison = (more: Partial<Comparison> = {}): Comparison => ({
 });
 
 describe("the headline", () => {
-  it("states both means, the difference and its interval in points, and the verdict", () => {
+  it("states how often each side wins, the net of them with its interval, and the verdict", () => {
     expect(headlineOf(run({ comparison: comparison() }))).toEqual({
       verdict: "better",
       label: "Better",
-      detail: "The candidate is better than the baseline by more than the 5-point margin.",
-      baseline: "55%",
-      candidate: "70%",
-      difference: "+15 points",
-      interval: "95% interval +4 to +26 points",
+      detail: "The candidate is better than the baseline by more than the Margin of 10 pairs in 100.",
+      figures: [
+        { name: "Candidate wins", value: "30%" },
+        { name: "Baseline wins", value: "10%" },
+        { name: "Ties", value: "60%" },
+        { name: "Net, in pairs out of 100", value: "+20" },
+      ],
+      notes: [
+        "95% interval of the net: +4 to +36 pairs out of 100, from 60 pairs of Trials on the same Benchmark Case.",
+        "Sign-flip permutation test: p = 0.031.",
+        "Mean grade: baseline 55%, candidate 70%, paired difference +15 points (95% interval +4 to +26 points).",
+      ],
     });
   });
 
@@ -72,31 +102,69 @@ describe("the headline", () => {
     };
     expect(said({ verdict: "better-within-margin" })).toEqual([
       "Better, but not by the margin",
-      "The candidate is better than the baseline, but not proven to be by the 5-point margin.",
+      "The candidate is better than the baseline, but not proven to be by the Margin of 10 pairs in 100.",
     ]);
     expect(said({ verdict: "worse" })).toEqual(["Worse", "The candidate is worse than the baseline."]);
-    expect(said({ verdict: "no-meaningful-difference" })).toEqual([
+    const unsure = { ...wins, pValue: 0.5 };
+    expect(said({ verdict: "no-meaningful-difference", wins: unsure })).toEqual([
       "No meaningful difference",
-      "Any difference is within the 5-point margin either way.",
+      "Any difference is within the Margin of 10 pairs in 100 either way.",
     ]);
-    expect(said({ verdict: "cant-tell", casesNeeded: 42 })).toEqual([
+    expect(said({ verdict: "cant-tell", casesNeeded: 42, wins: unsure })).toEqual([
       "Can't tell",
       "About 42 Benchmark Cases (30 more) would likely settle it.",
     ]);
   });
 
+  it("warns when the permutation test and the interval disagree", () => {
+    const detail = (verdict: Verdict, pValue: number, cases = 12) =>
+      headlineOf(run({ comparison: comparison({ verdict, cases, wins: { ...wins, pValue } }) }))!.detail;
+
+    expect(detail("better", 0.25)).toContain(
+      "The sign-flip permutation test does not confirm it (p = 0.25): treat this verdict with caution.",
+    );
+    expect(detail("worse", 0.0625, 5)).toContain(
+      "(p = 0.063): treat this verdict with caution. It takes at least 6 Benchmark Cases to confirm a difference.",
+    );
+    expect(detail("no-meaningful-difference", 0.0001)).toContain(
+      "The sign-flip permutation test does find a difference (p < 0.001), though the interval does not.",
+    );
+    expect(detail("better", 0.05)).not.toContain("permutation");
+    expect(detail("cant-tell", 0.25)).not.toContain("permutation");
+  });
+
   it("says what is missing when there is no interval or nothing to compare", () => {
+    const single: Wins = { pairs: 5, won: 0, lost: 0.2, tied: 0.8, score: -0.2 };
     const one = headlineOf(
-      run({ comparison: comparison({ cases: 1, interval: undefined, verdict: "cant-tell", difference: -0.125 }) }),
+      run({ comparison: comparison({ cases: 1, interval: undefined, wins: single, verdict: "cant-tell" }) }),
     )!;
     expect(one.detail).toBe("At least 2 Benchmark Cases graded on both sides are needed.");
-    expect(one.difference).toBe("-12.5 points");
-    expect(one.interval).toBeUndefined();
+    expect(one.figures.at(-1)).toEqual({ name: "Net, in pairs out of 100", value: "-20" });
+    expect(one.notes).toEqual(["Mean grade: baseline 55%, candidate 70%, paired difference +15 points."]);
 
     const none = headlineOf(
       run({ comparison: { cases: 0, verdict: "cant-tell", detectable: 0.3 } satisfies Comparison }),
     )!;
-    expect([none.baseline, none.candidate, none.difference]).toEqual([undefined, undefined, undefined]);
+    expect([none.figures, none.notes]).toEqual([[], []]);
+  });
+
+  it("keeps the mean-grade verdict of a Benchmark Run recorded before the win score", () => {
+    const old = run({ verdictBy: undefined, margin: 0.05, comparison: comparison({ wins: undefined }) });
+
+    expect(headlineOf(old)).toEqual({
+      verdict: "better",
+      label: "Better",
+      detail: "The candidate is better than the baseline by more than the 5-point margin.",
+      figures: [
+        { name: "Baseline mean grade", value: "55%" },
+        { name: "Candidate mean grade", value: "70%" },
+        { name: "Paired difference", value: "+15 points" },
+      ],
+      notes: ["95% interval +4 to +26 points"],
+    });
+    expect(chipOf(old)).toEqual({ status: "better", label: "Better" });
+    expect(marginOf(old)).toBe("margin 5 points");
+    expect(marginOf(run())).toBe("Margin 10 pairs in 100");
   });
 
   it("is absent until the Benchmark Run has a comparison", () => {
@@ -118,7 +186,10 @@ it("counts the Trials done, running and waiting", () => {
 });
 
 it("shows the verdict in history, or how far a Benchmark Run got", () => {
-  expect(chipOf(run({ comparison: comparison() }))).toEqual({ status: "better", label: "Better" });
+  expect(chipOf(run({ comparison: comparison() }))).toEqual({
+    status: "better",
+    label: "Better (+20 pairs in 100)",
+  });
   expect(chipOf(run({ status: "running" }))).toEqual({ status: "running", label: "Running" });
   expect(chipOf(run({ status: "failed" }))).toEqual({ status: "failed", label: "Failed" });
 });
@@ -147,7 +218,12 @@ it("always notes how Trials differ from Runs, and names what weakens the verdict
 });
 
 it("says before the start how many Trials will run and the smallest effect they can detect", () => {
-  expect(setupOf(16, 5)).toBe("160 Trials. The smallest effect this can likely detect is about 20 points.");
+  expect(setupOf(16, 5)).toBe(
+    "160 Trials. The smallest gain this can likely detect is about 27 more pairs won than lost out of 100.",
+  );
+  expect(setupOf(2, 1)).toBe(
+    "4 Trials. That is too few to likely detect even a candidate that wins every pair: add Benchmark Cases or Trials.",
+  );
   expect(setupOf(1, 1)).toBe("2 Trials. One Benchmark Case can't give a verdict: add more.");
 });
 
@@ -168,10 +244,13 @@ it("says both when the candidate is better but breaks a guardrail", () => {
     verdict: "better",
     label: "Better, but over the Turns guardrail",
     detail:
-      "The candidate is better than the baseline by more than the 5-point margin. " +
+      "The candidate is better than the baseline by more than the Margin of 10 pairs in 100. " +
       "Its Turns per Run is 50% above the baseline's, over the limit of 20%.",
   });
-  expect(chipOf(better)).toEqual({ status: "better", label: "Better, but over the Turns guardrail" });
+  expect(chipOf(better)).toEqual({
+    status: "better",
+    label: "Better, but over the Turns guardrail (+20 pairs in 100)",
+  });
   expect(
     headlineOf(run({ comparison: comparison({ verdict: "better-within-margin", guardrails: [slower] }) }))!.label,
   ).toBe("Better, but not by the margin, and over the Turns guardrail");
@@ -399,7 +478,40 @@ it("says why a Benchmark Run stopped early, first among the validity notes", () 
 it("marks an unconfined Benchmark Run in history and in its validity notes", () => {
   const unconfined = run({ unconfined: true, comparison: comparison() });
 
-  expect(chipOf(unconfined)).toEqual({ status: "better", label: "Better · unconfined" });
+  expect(chipOf(unconfined)).toEqual({ status: "better", label: "Better (+20 pairs in 100) · unconfined" });
   expect(chipOf(run({ unconfined: true, status: "running" })).label).toBe("Running · unconfined");
   expect(notesOf(unconfined)[0]).toContain("without Trial Confinement");
+});
+
+describe("judging", () => {
+  const judge = { profile: "Grading", provider: "anthropic" as const, model: "m" };
+  const spent = (costUsd: number) => ({ costUsd, estimatedCostUsd: 0, credits: 0 });
+
+  it("says for each judge what it gave the Trial and why", () => {
+    const said = (judgement: object) => judgementsOf(trial({ judgements: [{ judge, ...judgement }] }))[0];
+    expect(said({ grade: 1, reasoning: "Complete." })).toEqual({ said: "Grading: pass", reasoning: "Complete." });
+    expect(said({ grade: 0, reasoning: "Missing." })).toEqual({ said: "Grading: fail", reasoning: "Missing." });
+    expect(said({ grade: 0.7, reasoning: "Close." })).toEqual({ said: "Grading: 0.7", reasoning: "Close." });
+    expect(said({ error: "503" })).toEqual({ said: "Grading: no grade" });
+    expect(judgementsOf(trial())).toEqual([]);
+  });
+
+  it("names the judge and counts what its calls cost, apart from the Trials", () => {
+    const judged = (...costs: (ReturnType<typeof spent> | undefined)[]) =>
+      run({
+        judges: [judge],
+        trials: costs.map((cost, i) =>
+          trial({ number: i + 1, judgements: [{ judge, grade: 1, ...(cost ? { cost } : {}) }] }),
+        ),
+      });
+
+    expect(judgingOf(judged(spent(0.25), spent(0.5)))).toBe(
+      "Judge: Grading (m on anthropic). Judge calls, not part of the Trials' cost: $0.75.",
+    );
+    expect(judgingOf(judged(spent(0.25), undefined))).toBe(
+      "Judge: Grading (m on anthropic). Judge calls, not part of the Trials' cost: not known.",
+    );
+    expect(judgingOf(judged())).toBe("Judge: Grading (m on anthropic).");
+    expect(judgingOf(run())).toBeUndefined();
+  });
 });

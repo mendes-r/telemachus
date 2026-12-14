@@ -4,18 +4,29 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { overBudget } from "./benchmark-budget.js";
+import { judgeTrial, type JudgingHost } from "./benchmark-judging.js";
 import { halt, pause, resumed, type Clock, type Going } from "./benchmark-pauses.js";
-import type { BenchmarkRunRecord, TrialErrorKind, TrialRecord } from "./benchmark-run-record.js";
-import type { BenchmarkCase } from "./benchmarks.js";
+import type { TrialErrorKind, TrialRecord } from "./benchmark-run-record.js";
+import type { BenchmarkCase, JudgeGrader } from "./benchmarks.js";
 import type { Confinement } from "./confinement.js";
 import { grade, readHiddenFiles } from "./grader.js";
+import { judgeShown } from "./judge-grader.js";
+import type { ResolvedModel } from "./model-profile.js";
 import { runState } from "./run-state.js";
 import { EngineError, type RunRecord, type Runs } from "./runs.js";
-import { createTrialRepository, removeTrialRepository, trialDiff, type TrialRepository } from "./trial-repository.js";
+import {
+  createTrialRepository,
+  removeTrialRepository,
+  trialChanges,
+  trialDiff,
+  type TrialRepository,
+} from "./trial-repository.js";
 import type { WorkspaceGit } from "./workspace-git.js";
 
 /** What running a Trial needs of the Benchmark Run that runs it. */
-export interface TrialHost {
+export interface TrialHost extends JudgingHost {
+  /** The judges of the Benchmark's Judge Grader Cases. */
+  judges: ResolvedModel[];
   workspaceDir: string;
   git: WorkspaceGit;
   runs: Runs;
@@ -26,9 +37,6 @@ export interface TrialHost {
   timeLimitMinutes: number;
   /** Confines a Trial to its Trial repository, at an absolute path. Absent in an unconfined Benchmark Run. */
   confine?(repository: string): Promise<Confinement>;
-  save(record: BenchmarkRunRecord): Promise<void>;
-  /** Whether the engine is closing: nothing more is started. */
-  closed(): boolean;
 }
 
 export const messageOf = (e: unknown) =>
@@ -73,7 +81,7 @@ export async function runTrial(
       return save();
     }
     trial.status = "running";
-    const limit = await runOnce(host, record, trial, benchmarkCase, workflowFile);
+    const limit = await runOnce(host, going, trial, benchmarkCase, workflowFile);
     const { runId, error, measurements, retried, interrupted = [] } = trial;
     cut = !!limit;
     if (limit) {
@@ -109,12 +117,13 @@ async function overTimeLimit(
 /** One Run of a Trial, in a Trial repository made for it. */
 async function runOnce(
   host: TrialHost,
-  record: BenchmarkRunRecord,
+  going: Going,
   trial: TrialRecord,
   benchmarkCase: BenchmarkCase,
   workflowFile: string,
 ): Promise<{ reason: string; resetsAt?: string } | undefined> {
   const { workspaceDir, git, runs, shell } = host;
+  const { record } = going;
   const { workflowId, version } = record[trial.side];
   const runId = randomUUID();
   const ungraded = (errorKind: TrialErrorKind, error: string) => {
@@ -179,6 +188,8 @@ async function runOnce(
     else if (run.status === "cancelled" && timedOut)
       failed("timeout", `The Trial ran over its time limit of ${host.timeLimitMinutes} minutes`);
     else if (run.status !== "succeeded") ungraded("cancelled", "The Run was cancelled");
+    else if (benchmarkCase.grader.type === "judge")
+      await judge(host, going, trial, benchmarkCase.grader, repository, run);
     else {
       const result = await grade(benchmarkCase.grader, {
         directory: join(workspaceDir, repository.path),
@@ -201,4 +212,21 @@ async function runOnce(
     delete trial.repository;
   }
   return limit;
+}
+
+/** Shows the Benchmark's judges what the Trial left behind, while its repository is still there to read. */
+async function judge(
+  host: TrialHost,
+  going: Going,
+  trial: TrialRecord,
+  grader: JudgeGrader,
+  repository: TrialRepository,
+  run: RunRecord,
+) {
+  const shown = judgeShown(grader, {
+    diff: trial.diff,
+    changes: trial.diff === undefined ? [] : await trialChanges(host.workspaceDir, repository),
+    output: run.events.findLast((e) => e.type === "step-output")?.output,
+  });
+  await judgeTrial(host, going, trial, host.judges, grader, shown);
 }

@@ -11,6 +11,7 @@ type Kind = Grader["type"];
 export interface GraderForms {
   command: { setup: string; run: string; timeoutSeconds: string };
   "output-field": { field: string; match: "equals" | "pattern"; value: string };
+  judge: { rubric: string; scale: "pass-fail" | "score" };
 }
 
 export const GRADER_KINDS: {
@@ -55,6 +56,12 @@ export const GRADER_KINDS: {
         ? { type: "output-field", field, ...(match === "pattern" ? { pattern: value } : { equals: value }) }
         : undefined,
   },
+  // The judge itself is the Benchmark's, not the Case's.
+  judge: {
+    label: "Judge",
+    fields: (g) => ({ rubric: g?.rubric ?? "", scale: g?.scale ?? "pass-fail" }),
+    grader: ({ rubric, scale }) => (rubric || scale !== "pass-fail" ? { type: "judge", rubric, scale } : undefined),
+  },
 };
 
 /** Whether a Case of this kind of Grader can have a reference. */
@@ -84,7 +91,11 @@ export function caseForm(stored: Partial<BenchmarkCaseDoc> = {}): CaseForm {
     commit,
     values: Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, typeof v === "boolean" ? v : String(v)])),
     kind: grader?.type ?? "command",
-    graders: { command: fieldsOf("command", grader), "output-field": fieldsOf("output-field", grader) },
+    graders: {
+      command: fieldsOf("command", grader),
+      "output-field": fieldsOf("output-field", grader),
+      judge: fieldsOf("judge", grader),
+    },
     reference: {
       kind: !reference ? "none" : "commit" in reference ? "commit" : "patch",
       commit: reference && "commit" in reference ? reference.commit : "",

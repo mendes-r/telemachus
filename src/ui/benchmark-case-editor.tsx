@@ -14,6 +14,7 @@ import {
 } from "./benchmark-case-form.js";
 import { when } from "./format.js";
 import { failureOf, type Failure } from "./model-profile-refusal.js";
+import { ModelProfileSelect } from "./model-profile-select.js";
 
 const COMMITS = "benchmark-commits";
 
@@ -78,6 +79,27 @@ const GRADER_FIELDS: {
       </label>
     </>
   ),
+  judge: (value, onChange) => (
+    <>
+      <label>
+        Rubric
+        <textarea value={value.rubric} onChange={(e) => onChange({ ...value, rubric: e.target.value })} />
+        <small>
+          The judge sees what one Trial changed and its final Output, never its transcript, and grades it against this.
+        </small>
+      </label>
+      <label>
+        Grade
+        <select
+          value={value.scale}
+          onChange={(e) => onChange({ ...value, scale: e.target.value as typeof value.scale })}
+        >
+          <option value="pass-fail">Pass or fail</option>
+          <option value="score">A score from 0 to 1</option>
+        </select>
+      </label>
+    </>
+  ),
 };
 
 function graderFields<K extends keyof GraderForms>(
@@ -88,7 +110,18 @@ function graderFields<K extends keyof GraderForms>(
   return GRADER_FIELDS[kind](graders[kind], (fields) => onChange({ ...form, graders: { ...graders, [kind]: fields } }));
 }
 
-function GraderFieldset({ form, onChange }: { form: CaseForm; onChange(form: CaseForm): void }) {
+function GraderFieldset({
+  form,
+  onChange,
+  judge,
+  onJudge,
+}: {
+  form: CaseForm;
+  onChange(form: CaseForm): void;
+  /** The Benchmark's judge, by Model Profile name. */
+  judge: string;
+  onJudge(name: string): void;
+}) {
   const { kind } = form;
   return (
     <fieldset>
@@ -104,6 +137,14 @@ function GraderFieldset({ form, onChange }: { form: CaseForm; onChange(form: Cas
         </select>
       </label>
       {graderFields(kind, form, onChange)}
+      {kind === "judge" && (
+        <>
+          <ModelProfileSelect label="Judge" value={judge} onChange={onJudge} />
+          <small>
+            One judge grades every Judge Grader Case of this Benchmark: changing it here changes it for all.
+          </small>
+        </>
+      )}
     </fieldset>
   );
 }
@@ -124,6 +165,7 @@ export function CaseEditor({
 }) {
   const [id, setId] = useState(stored?.id ?? "");
   const [form, setForm] = useState(() => caseForm(stored ?? { commit: commits[0]?.commit ?? "" }));
+  const [judge, setJudge] = useState(benchmark.judges[0] ?? "");
   const [failure, setFailure] = useState<Failure | null>(null);
   const [saving, setSaving] = useState(false);
   const reference = (changes: Partial<CaseForm["reference"]>) =>
@@ -135,6 +177,9 @@ export function CaseEditor({
     setFailure(null);
     try {
       const doc = caseDoc(benchmark.inputs, form);
+      // First, so that a judge that can't be one leaves nothing half saved.
+      if (form.kind === "judge" && judge && judge !== benchmark.judges[0])
+        await api.benchmarks.setJudges(benchmark.id, [judge]);
       if (stored) await api.benchmarks.saveCase(benchmark.id, stored.id, doc);
       else await api.benchmarks.addCase(benchmark.id, { ...doc, id });
       onSaved();
@@ -187,7 +232,7 @@ export function CaseEditor({
           </label>
         );
       })}
-      <GraderFieldset form={form} onChange={setForm} />
+      <GraderFieldset form={form} onChange={setForm} judge={judge} onJudge={setJudge} />
       {usesReference(form.kind) && (
         <fieldset>
           <legend>Reference solution (optional)</legend>

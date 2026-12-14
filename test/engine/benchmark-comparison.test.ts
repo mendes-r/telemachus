@@ -1,5 +1,6 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { AIMessage } from "@langchain/core/messages";
 import { afterEach, expect, it } from "vitest";
 import type { BenchmarkRunRecord, BenchmarkRunRequest } from "../../src/engine/index.js";
 import {
@@ -50,7 +51,7 @@ it("plans Cases × 2 × K Trials, 5 per side by default, and records what was fi
 
   const run = await benchmarked(made);
 
-  expect(run).toMatchObject({ status: "finished", k: 5, margin: 0.05, concurrency: 2 });
+  expect(run).toMatchObject({ status: "finished", k: 5, margin: 0.1, verdictBy: "wins", concurrency: 2 });
   expect(run.trials).toHaveLength(20);
   expect(new Set(orderOf(run)).size).toBe(20);
   expect(run.models).toMatchObject({ baseline: { write: { model: "m" } }, candidate: { write: { model: "m" } } });
@@ -59,7 +60,7 @@ it("plans Cases × 2 × K Trials, 5 per side by default, and records what was fi
     baseline: 1,
     candidate: 1,
     difference: 0,
-    interval: [0, 0],
+    wins: { pairs: 10, won: 0, lost: 0, tied: 1, score: 0, interval: [0, 0], pValue: 1 },
     verdict: "no-meaningful-difference",
   });
   expect(run.suspect).toEqual([]);
@@ -315,6 +316,26 @@ it("reports a Trial that fails for an infrastructure reason twice apart, with no
   expect(run.comparison).toMatchObject({ cases: 0, verdict: "cant-tell" });
   expect(run.suspect).toEqual([]);
   expect(readdirSync(join(opened.ws.dir, ".telemachus/trials"))).toEqual([".gitignore"]);
+});
+
+it("pairs Trial i of one side with Trial i of the other, and leaves out one whose partner has no grade", async () => {
+  // In planned order: the baseline's Trial 1 and its retry fail; both sides then pass, except the candidate's Trial 2.
+  const wrong = () => [toolCall("write_file", { path: "answer.txt", content: "41" }), new AIMessage("done")];
+  const scripts = [[overloaded], [overloaded], writesAnswer(), writesAnswer(), wrong()];
+  let made = 0;
+  const opened = await workspace({ script: () => scripts[made++]! });
+
+  const run = await benchmarked(opened, { k: 2, concurrency: 1 });
+
+  expect(run.trials.map((t) => [t.side, t.number, t.grade])).toEqual([
+    ["baseline", 1, undefined],
+    ["candidate", 1, 1],
+    ["baseline", 2, 1],
+    ["candidate", 2, 0],
+  ]);
+  // Only Trial 2 is a pair, and the baseline won it. The candidate's Trial 1 still counts in its mean grade.
+  expect(run.verdictBy).toBe("wins");
+  expect(run.comparison).toMatchObject({ cases: 1, wins: { pairs: 1, score: -1 }, baseline: 1, candidate: 0.5 });
 });
 
 it("saves and announces the record after every Trial, with no verdict until the last", async () => {

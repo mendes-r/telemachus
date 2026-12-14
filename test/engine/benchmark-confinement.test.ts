@@ -11,7 +11,7 @@ import { basename, join } from "node:path";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { systemSandbox, type BenchmarkRunRequest, type Sandbox } from "../../src/engine/index.js";
-import { benchmarkWorkspace, git, toolCall, type BenchmarkSetup } from "../support/benchmark-fixture.js";
+import { BENCHMARK, benchmarkWorkspace, git, toolCall, type BenchmarkSetup } from "../support/benchmark-fixture.js";
 import { fakeClock } from "../support/fake-clock.js";
 
 const unavailable = await systemSandbox().unavailable();
@@ -79,14 +79,18 @@ async function serve(text: string) {
 /** Runs each command, in turn, in the shell of every Trial, and returns what each Trial's shell said. */
 async function inTrials(
   commands: string[] | ((made: Opened) => string[]),
-  { settings = "", request = {}, ...setup }: BenchmarkSetup & { request?: Partial<BenchmarkRunRequest> } = {},
+  {
+    settings = "",
+    request = {},
+    ...setup
+  }: BenchmarkSetup & { settings?: string; request?: Partial<BenchmarkRunRequest> } = {},
 ) {
   const said: string[][] = [];
   let lines: string[] = [];
   const made: Opened = await benchmarkWorkspace({
     workflows: { writer: SHELL },
     cases: { one: { yaml: "inputs: { text: x }\ngrader: { type: command, run: exit 1 }\n" } },
-    settings,
+    benchmark: BENCHMARK + settings,
     script: () => {
       const heard: string[] = [];
       said.push(heard);

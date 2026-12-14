@@ -85,7 +85,7 @@ function CheckResults({ check }: { check: BenchmarkCheck }) {
               </p>
             ))}
             {c.unchecked ? (
-              <p>Its Grader reads a Trial's Output, so nothing is tried before the Trials run.</p>
+              <p>Its Grader reads what a Trial leaves behind, so nothing is tried before the Trials run.</p>
             ) : (
               !c.referenced && <p>Warning: without a reference, nothing shows that it can be solved.</p>
             )}
@@ -103,8 +103,8 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
   const baseline = usePickedSide();
   const candidate = usePickedSide();
   const [k, setK] = useState("5");
-  /** In points: 5 is 0.05 of a grade. */
-  const [margin, setMargin] = useState("5");
+  /** In pairs out of 100: 10 is a margin of 0.1. */
+  const [margin, setMargin] = useState("10");
   const [concurrency, setConcurrency] = useState("2");
   /** In USD; empty for none. */
   const [budget, setBudget] = useState("");
@@ -202,7 +202,7 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
             <input type="number" min={1} step={1} required value={k} onChange={(e) => setK(e.target.value)} />
           </label>
           <label>
-            Margin, in points
+            Margin, in pairs out of 100
             <input
               type="number"
               min={0}
@@ -213,6 +213,10 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
               onChange={(e) => setMargin(e.target.value)}
             />
           </label>
+          <p className="field-note">
+            How many more pairs of Trials on the same Benchmark Case the candidate must win than lose, out of 100, to be
+            better by the Margin.
+          </p>
           <label>
             Trials at once
             <input
