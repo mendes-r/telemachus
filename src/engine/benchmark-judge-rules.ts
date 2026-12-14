@@ -29,7 +29,7 @@ async function biased(
   return judges.flatMap(({ profile, provider }) => {
     const only = SIDES.filter((side) => used.get(side)!.has(provider));
     return only.length === 1
-      ? [`Judge "${profile}" is from ${provider}, a provider that only the ${only[0]} uses`]
+      ? [`Judge "${profile}" is from ${provider}, a Provider that only the ${only[0]} uses`]
       : [];
   });
 }

@@ -8,6 +8,7 @@ import type { BenchmarkRunRecord, Judgement, TrialRecord } from "./benchmark-run
 import type { JudgeGrader } from "./benchmarks.js";
 import { askJudge } from "./judge-grader.js";
 import { panelGrade } from "./judge-panel.js";
+import { COST_UNITS } from "./measurements.js";
 import type { ResolvedModel } from "./model-profile.js";
 import type { Cost, ProviderCatalog } from "./provider-catalog.js";
 
@@ -41,12 +42,12 @@ async function judgementOf(
   for (;;) {
     const { usage, graded, limit, error } = await askJudge(host.catalog, judge, grader, shown);
     const cost = host.catalog.costOf(spec, usage);
-    for (const key of ["costUsd", "estimatedCostUsd", "credits"] as const) spent[key] += cost[key];
+    for (const unit of COST_UNITS) spent[unit] += cost[unit];
     if (graded) return kept(graded);
     if (limit) {
       // A stop lets a running Trial finish, but waits for no limit.
       if (!record.stopped) {
-        pause(going, host.clock, limit.reason, limit.resetsAt);
+        pause(going, host.clock, limit);
         await host.save(record);
         await resumed(going, host.clock, () => host.save(record));
       }

@@ -96,7 +96,7 @@ function folderOf(workspaceDir: string, id: string): string {
 }
 
 /** The `benchmark.yaml` of a Benchmark of the working copy, and its folder. */
-export async function header(workspaceDir: string, id: string) {
+export async function readBenchmarkFile(workspaceDir: string, id: string) {
   const folder = folderOf(workspaceDir, id);
   const source = await readFile(join(folder, "benchmark.yaml"), "utf8").catch(() => {
     throw new EngineError("unknown-benchmark", `No Benchmark "${id}" in this Workspace`);
@@ -149,7 +149,7 @@ async function readCase(
 }
 
 export async function readBenchmarkDraft(workspaceDir: string, git: WorkspaceGit, id: string): Promise<BenchmarkDraft> {
-  const found = await header(workspaceDir, id);
+  const found = await readBenchmarkFile(workspaceDir, id);
   const cases = await Promise.all(
     [...(await caseFiles(found.folder))].map(([caseId, path]) => readCase(git, workspaceDir, found, caseId, path)),
   );
@@ -164,7 +164,7 @@ export async function setBenchmarkSettings(
   id: string,
   settings: BenchmarkSettingsDoc,
 ): Promise<BenchmarkDraft> {
-  const { folder } = await header(workspaceDir, id);
+  const { folder } = await readBenchmarkFile(workspaceDir, id);
   const parsed = SettingsSchema.safeParse(settings);
   if (!parsed.success) {
     const problems = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
@@ -189,7 +189,7 @@ export async function setBenchmarkJudges(
   id: string,
   judges: string[],
 ): Promise<BenchmarkDraft> {
-  const { folder } = await header(workspaceDir, id);
+  const { folder } = await readBenchmarkFile(workspaceDir, id);
   const invalid = (problems: string[]) =>
     new EngineError("invalid-benchmark", `The judge can't be saved: ${problems.join("; ")}`, problems);
   const parsed = BenchmarkSchema.shape.judges.unwrap().safeParse(judges);
@@ -296,7 +296,7 @@ export async function addBenchmarkCase(
   benchmarkId: string,
   { id, ...given }: BenchmarkCaseDoc & { id: string },
 ): Promise<BenchmarkCaseDraft> {
-  const found = await header(workspaceDir, benchmarkId);
+  const found = await readBenchmarkFile(workspaceDir, benchmarkId);
   const { folder, inputs } = found;
   if (!ID_PATTERN.test(id))
     throw new EngineError(
@@ -327,7 +327,7 @@ export async function saveBenchmarkCase(
   caseId: string,
   given: BenchmarkCaseDoc,
 ): Promise<BenchmarkCaseDraft> {
-  const found = await header(workspaceDir, benchmarkId);
+  const found = await readBenchmarkFile(workspaceDir, benchmarkId);
   const path = await caseFile(found.folder, benchmarkId, caseId);
   const { doc, files } = await planned(found.folder, caseId, given);
   await writeCase(git, found.inputs, caseId, path, doc, files);
@@ -372,7 +372,7 @@ export async function caseFromRun(
   { startingFiles = false }: { startingFiles?: boolean } = {},
 ): Promise<BenchmarkCaseDraft> {
   const from = startOf(run, runId);
-  const found = await header(workspaceDir, benchmarkId);
+  const found = await readBenchmarkFile(workspaceDir, benchmarkId);
   const { folder, inputs } = found;
   const taken = await caseFiles(folder);
   const base = `run-${from.id.slice(0, 8)}`;

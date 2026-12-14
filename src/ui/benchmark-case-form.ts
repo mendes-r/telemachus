@@ -1,6 +1,7 @@
 /** The Benchmark Case form: what it holds as typed, and the Case it makes of that. */
 import type { BenchmarkCaseDoc, Grader } from "../engine/index.js";
 import { DEFAULT_GRADER_TIMEOUT_SECONDS, TRIABLE_ON_A_COMMIT } from "../engine/grader-kinds.js";
+import type { JudgeScale } from "../engine/judge-panel.js";
 import type { RunInputDecl } from "../engine/workflow-schema.js";
 import { typedInputs, type TypedValues } from "./run-inputs.js";
 
@@ -11,7 +12,7 @@ type Kind = Grader["type"];
 export interface GraderForms {
   command: { setup: string; run: string; timeoutSeconds: string };
   "output-field": { field: string; match: "equals" | "pattern"; value: string };
-  judge: { rubric: string; scale: "pass-fail" | "score" };
+  judge: { rubric: string; scale: JudgeScale };
 }
 
 export const GRADER_KINDS: {

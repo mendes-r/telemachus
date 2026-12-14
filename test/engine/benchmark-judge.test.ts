@@ -147,11 +147,11 @@ it("refuses a judge from a provider that only one side uses, naming the judge an
 
   await expect(made.engine.startBenchmarkRun({ benchmark: "answers", ...made.sides, k: 1 })).rejects.toMatchObject({
     code: "biased-judge",
-    message: 'Nothing was run. Judge "Grading" is from openai, a provider that only the candidate uses',
+    message: 'Nothing was run. Judge "Grading" is from openai, a Provider that only the candidate uses',
   });
   expect(await made.engine.listBenchmarkRuns()).toEqual([]);
   expect((await made.engine.checkGraders("answers", made.sides)).mismatches).toEqual([
-    'Judge "Grading" is from openai, a provider that only the candidate uses',
+    'Judge "Grading" is from openai, a Provider that only the candidate uses',
   ]);
 });
 

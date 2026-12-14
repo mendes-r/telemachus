@@ -12,6 +12,7 @@ import type { ProviderCatalog, Usage } from "./provider-catalog.js";
 import type { TrialChange } from "./trial-repository.js";
 import { runTurns, type TurnTool } from "./turn-loop.js";
 import type { OutputField } from "./workflow-schema.js";
+import type { SubscriptionLimit } from "./host.js";
 
 /** In characters. What is over is left out, and the judge is told so. */
 const LIMITS = { diff: 60_000, output: 20_000, file: 20_000, files: 60_000 };
@@ -98,7 +99,7 @@ export interface JudgeAnswer {
   /** From 0 to 1, with the reasoning for it. */
   graded?: { grade: number; reasoning: string };
   /** The subscription limit that interrupted it. */
-  limit?: { reason: string; resetsAt?: string };
+  limit?: SubscriptionLimit;
   /** Why there is no grade and no limit. */
   error?: string;
 }

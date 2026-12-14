@@ -23,6 +23,7 @@ import {
   type TrialRepository,
 } from "./trial-repository.js";
 import type { WorkspaceGit } from "./workspace-git.js";
+import type { SubscriptionLimit } from "./host.js";
 
 /** What running a Trial needs of the Benchmark Run that runs it. */
 export interface TrialHost extends JudgingHost {
@@ -92,7 +93,7 @@ export async function runTrial(
       const short = { runId, error: limit.reason, measurements };
       again({ interrupted: [...interrupted, short], ...(retried ? { retried } : {}) });
       charge();
-      if (!record.stopped) pause(going, host.clock, limit.reason, limit.resetsAt);
+      if (!record.stopped) pause(going, host.clock, limit);
     } else if (trial.errorKind === "infrastructure" && !retried && !host.closed()) {
       const failed = { runId, error: error!, measurements };
       again({ retried: failed, ...(interrupted.length ? { interrupted } : {}) });
@@ -125,7 +126,7 @@ async function runOnce(
   trial: TrialRecord,
   benchmarkCase: BenchmarkCase,
   workflowFile: string,
-): Promise<{ reason: string; resetsAt?: string } | undefined> {
+): Promise<SubscriptionLimit | undefined> {
   const { workspaceDir, git, runs, shell } = host;
   const { record } = going;
   const { workflowId, version } = record[trial.side];
@@ -142,7 +143,7 @@ async function runOnce(
     trial.error = error;
   };
   let repository: TrialRepository | undefined;
-  let limit: { reason: string; resetsAt?: string } | undefined;
+  let limit: SubscriptionLimit | undefined;
   let confinement: Confinement | undefined;
   try {
     repository = await createTrialRepository(workspaceDir, git, {

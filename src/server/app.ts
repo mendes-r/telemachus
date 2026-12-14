@@ -9,6 +9,7 @@ import {
   type EngineErrorCode,
   type LabelGrade,
   type TrialKey,
+  findTrial,
   type NewBenchmark,
   type RunEvent,
 } from "../engine/index.js";
@@ -84,7 +85,7 @@ export type GuideLine =
  * A Benchmark Run as it is sent: without what each Trial's judges were shown, which is large, sent again with every
  * change, and asked for one Trial at a time when it is labelled.
  */
-const sent = (run: BenchmarkRunRecord): BenchmarkRunRecord => ({
+const withoutJudgeShown = (run: BenchmarkRunRecord): BenchmarkRunRecord => ({
   ...run,
   // Left out of the JSON for being undefined.
   trials: run.trials.map((trial) => ({ ...trial, judgeShown: undefined })),
@@ -407,10 +408,12 @@ export function createApp(engine: Engine): Hono {
       return c.json({ id: run.id }, 202);
     });
   });
-  app.get("/api/benchmark-runs", async (c) => c.json((await engine.listBenchmarkRuns()).map(sent)));
+  app.get("/api/benchmark-runs", async (c) => c.json((await engine.listBenchmarkRuns()).map(withoutJudgeShown)));
   // One `benchmark-runs` event, carrying the whole history, per change of a Benchmark Run. Registered before :id.
   app.get("/api/benchmark-runs/events", (c) =>
-    sse(c, "benchmark-runs", (listener) => engine.onBenchmarkRunsChange((runs) => listener(runs.map(sent)))),
+    sse(c, "benchmark-runs", (listener) =>
+      engine.onBenchmarkRunsChange((runs) => listener(runs.map(withoutJudgeShown))),
+    ),
   );
   app.get("/api/benchmark-runs/:id", async (c) => {
     const run = await engine.getBenchmarkRun(c.req.param("id"));
@@ -418,13 +421,14 @@ export function createApp(engine: Engine): Hono {
   });
   // No more Trials start; running ones finish, and the verdict covers the completed ones.
   app.post("/api/benchmark-runs/:id/stop", (c) =>
-    guarded(c, async () => c.json(sent(await engine.stopBenchmarkRun(c.req.param("id"))))),
+    guarded(c, async () => c.json(withoutJudgeShown(await engine.stopBenchmarkRun(c.req.param("id"))))),
   );
   // What the judges of one Trial were shown, for the Designer to label it by.
   app.get("/api/benchmark-runs/:id/shown", async (c) => {
     const run = await engine.getBenchmarkRun(c.req.param("id"));
     const { case: caseId, side: ofSide, number } = c.req.query();
-    const trial = run?.trials.find((t) => t.case === caseId && t.side === ofSide && t.number === Number(number));
+    // The engine's lookup: a side or number it doesn't know matches no Trial.
+    const trial = run && findTrial(run, { case: caseId, side: ofSide, number: Number(number) } as TrialKey);
     return trial?.judgeShown === undefined
       ? c.json({ error: "No judge was shown a result of this Trial" }, 404)
       : c.json({ shown: trial.judgeShown });

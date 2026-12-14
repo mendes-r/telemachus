@@ -190,6 +190,13 @@ export class ContextOverflowError extends Error {
   }
 }
 
+/** A subscription's limit, as what it interrupted reports it. */
+export interface SubscriptionLimit {
+  reason: string;
+  /** When the limit resets, as an ISO 8601 time, if the host says. */
+  resetsAt?: string;
+}
+
 /** Thrown by `startSession` or `send` when the subscription's limit is reached: the Run pauses instead of failing. */
 export class LimitReachedError extends Error {
   constructor(

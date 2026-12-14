@@ -203,8 +203,8 @@ it("refuses a panel with any member from a provider that only one side uses", as
   await expect(made.engine.startBenchmarkRun({ benchmark: "answers", ...sides, k: 1 })).rejects.toMatchObject({
     code: "biased-judge",
     problems: [
-      'Judge "Ann" is from anthropic, a provider that only the baseline uses',
-      'Judge "Otto" is from openai, a provider that only the candidate uses',
+      'Judge "Ann" is from anthropic, a Provider that only the baseline uses',
+      'Judge "Otto" is from openai, a Provider that only the candidate uses',
     ],
   });
 });

@@ -3,6 +3,7 @@
  * time, or for a while when the Provider gives none.
  */
 import type { BenchmarkRunRecord } from "./benchmark-run-record.js";
+import type { SubscriptionLimit } from "./host.js";
 
 /** How long to wait at a limit with no reset time: twice as long each time nothing was graded in between. */
 const FIRST_WAIT_MS = 15 * 60_000;
@@ -47,7 +48,7 @@ export interface Going {
 }
 
 /** Holds every Trial back until a limit's reset time, or for a while when the Provider gives none. */
-export function pause(going: Going, clock: Clock, reason: string, resetsAt?: string): void {
+export function pause(going: Going, clock: Clock, { reason, resetsAt }: SubscriptionLimit): void {
   const now = clock.now();
   const reset = resetsAt ? Date.parse(resetsAt) : NaN;
   // A reset time that has passed says nothing: waiting for it would try again at once, over and over.

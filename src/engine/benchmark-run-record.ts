@@ -1,6 +1,7 @@
 /** A Benchmark Run as it is asked for and kept: the shapes every part of running one shares. */
 import type { Calibration } from "./calibration.js";
 import type { GraderCheck } from "./grader-check.js";
+import type { JudgeScale } from "./judge-panel.js";
 import type { Measurements } from "./measurements.js";
 import type { ResolvedModel } from "./model-profile.js";
 import type { Cost } from "./provider-catalog.js";
@@ -115,13 +116,23 @@ export interface TrialRecord {
   /** What a Judge Grader's judges were shown of the Trial, exactly. */
   judgeShown?: string;
   /** Whether its Judge Grader grades pass or fail, or with a score; a Calibration Label of it is one or the other. */
-  judgeScale?: "pass-fail" | "score";
+  judgeScale?: JudgeScale;
   /** What each judge of a Judge Grader said; `grade` is what they come to. */
   judgements?: Judgement[];
   measurements?: Measurements;
   /** Its Trial repository, relative to the Workspace root, while it exists. */
   repository?: string;
 }
+
+/** Which Trial of a Benchmark Run. */
+export interface TrialKey {
+  case: string;
+  side: Side;
+  number: number;
+}
+
+export const findTrial = ({ trials }: BenchmarkRunRecord, at: TrialKey): TrialRecord | undefined =>
+  trials.find((t) => t.case === at.case && t.side === at.side && t.number === at.number);
 
 export interface BenchmarkRunRecord {
   id: string;

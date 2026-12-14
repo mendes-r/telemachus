@@ -16,7 +16,7 @@ import { parseHost } from "./confinement-proxy.js";
 import { DEFAULT_THRESHOLDS, type CalibrationThresholds } from "./calibration.js";
 import { DEFAULT_GRADER_TIMEOUT_SECONDS, DEFAULT_TIME_LIMIT_MINUTES } from "./grader-kinds.js";
 import { PANEL } from "./judge-panel.js";
-import { findModelProfile, samePair, type ModelProfile, type ResolvedModel } from "./model-profile.js";
+import { findModelProfile, resolvedProfile, samePair, type ModelProfile, type ResolvedModel } from "./model-profile.js";
 import { MODEL_PROFILES_FILE, parseModelProfiles } from "./model-profiles-file.js";
 import { EngineError, validateInputs, type RunInputValue } from "./runs.js";
 import { PROVIDERS, RunInputSchema, type RunInputDecl } from "./workflow-schema.js";
@@ -313,10 +313,7 @@ async function readJudges(
   const problems = judgeProblems(names, committed);
   if (problems.length > 0)
     throw new EngineError("invalid-benchmark", `The Judge Grader can't be used: ${problems.join("; ")}`, problems);
-  return names!.map((name) => {
-    const { name: profile, provider, model } = findModelProfile(committed, name)!;
-    return { profile, provider, model };
-  });
+  return names!.map((name) => resolvedProfile(findModelProfile(committed, name)!));
 }
 
 /** Why a Benchmark Run would refuse a Case, given the commit its `commit` resolves to. */

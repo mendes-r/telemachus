@@ -94,6 +94,13 @@ export function replacedProfiles(
   });
 }
 
+/** A Model Profile's Provider and model, as a Run or Benchmark Run records them. */
+export const resolvedProfile = ({ name, provider, model }: ModelProfile): ResolvedModel => ({
+  profile: name,
+  provider,
+  model,
+});
+
 /** The Model Profile a Step's `model` stands for, whether it is a name or an inline model. */
 export function profileNamedBy<T extends ModelProfile>(profiles: readonly T[], model: unknown): T | undefined {
   if (typeof model === "string") return findModelProfile(profiles, model);
@@ -107,7 +114,7 @@ export function profileNamedBy<T extends ModelProfile>(profiles: readonly T[], m
  */
 export function resolveModel(profiles: readonly ModelProfile[], model: unknown): ResolvedModel | undefined {
   const found = profileNamedBy(profiles, model);
-  if (found) return { profile: found.name, provider: found.provider, model: found.model };
+  if (found) return resolvedProfile(found);
   const inline = inlineModel(model);
   return inline?.model ? { profile: "", ...inline } : undefined;
 }

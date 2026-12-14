@@ -6,8 +6,8 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { stringify } from "yaml";
-import { header, readBenchmarkDraft } from "./benchmark-editing.js";
-import type { BenchmarkRunRecord, Side } from "./benchmark-run-record.js";
+import { readBenchmarkFile, readBenchmarkDraft } from "./benchmark-editing.js";
+import { findTrial, type BenchmarkRunRecord, type TrialKey } from "./benchmark-run-record.js";
 import {
   BENCHMARKS_DIR,
   LABEL_FILE,
@@ -17,17 +17,10 @@ import {
   type CalibrationLabelFile,
 } from "./benchmarks.js";
 import { calibrationOf, type Calibration, type LabelGrade } from "./calibration.js";
-import { findModelProfile, samePair } from "./model-profile.js";
+import { findModelProfile, resolvedProfile, samePair } from "./model-profile.js";
 import { loadModelProfiles } from "./model-profiles-file.js";
 import { EngineError } from "./runs.js";
 import type { WorkspaceGit } from "./workspace-git.js";
-
-/** One Trial of a Benchmark Run. */
-export interface TrialKey {
-  case: string;
-  side: Side;
-  number: number;
-}
 
 async function labelAt(path: string, file: string): Promise<CalibrationLabelFile | undefined> {
   const source = await readFile(path, "utf8").catch(() => undefined);
@@ -49,13 +42,13 @@ async function labelsIn(workspaceDir: string, id: string): Promise<CalibrationLa
  * no Case has a Judge Grader.
  */
 export async function workingCalibration(workspaceDir: string, git: WorkspaceGit, id: string): Promise<Calibration> {
-  const { calibration } = await header(workspaceDir, id);
+  const { calibration } = await readBenchmarkFile(workspaceDir, id);
   const { judges: named, cases } = await readBenchmarkDraft(workspaceDir, git, id);
   const { profiles } = await loadModelProfiles(workspaceDir);
   const judges = cases.some((c) => c.grader?.type === "judge")
     ? named.flatMap((name) => {
         const found = findModelProfile(profiles, name);
-        return found ? [{ profile: found.name, provider: found.provider, model: found.model }] : [];
+        return found ? [resolvedProfile(found)] : [];
       })
     : [];
   return calibrationOf(await labelsIn(workspaceDir, id), judges, thresholdsOf(calibration));
@@ -75,13 +68,13 @@ export async function labelTrial(
 ): Promise<Calibration> {
   if (!run) throw new EngineError("unknown-benchmark-run", `No Benchmark Run "${runId}"`);
   const invalid = (why: string) => new EngineError("invalid-calibration-label", why);
-  const trial = run.trials.find((t) => t.case === at.case && t.side === at.side && t.number === at.number);
+  const trial = findTrial(run, at);
   if (!trial?.judgements || trial.judgeShown === undefined)
     throw invalid("No judge was shown a result of this Trial, so there is nothing to label");
   const score = typeof label === "number" && label >= 0 && label <= 1;
   if (trial.judgeScale === "score" ? !score : label !== "pass" && label !== "fail")
     throw invalid(trial.judgeScale === "score" ? "The label must be a score from 0 to 1" : "The label: pass or fail");
-  const { folder } = await header(workspaceDir, run.benchmark);
+  const { folder } = await readBenchmarkFile(workspaceDir, run.benchmark);
   const shown = trial.judgeShown;
   const hash = createHash("sha256").update(shown).digest("hex").slice(0, 16);
   const path = join(folder, "labels", `${trial.case}-${hash}.yaml`);

@@ -271,10 +271,9 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
             Run unconfined
           </label>
           <p className="field-note">
-            Trials and their Graders run in your operating system&apos;s sandbox, held to their Trial repository and to
-            the hosts and environment variables the Benchmark lists. Unconfined, their shells, MCP servers and Graders
-            can read this machine, use the network and see Telemachus&apos;s environment, and the Benchmark Run is
-            marked so.
+            Trial Confinement holds Trials and their Graders to their Trial repository and to the hosts and environment
+            variables the Benchmark lists. Unconfined, their shells, MCP servers and Graders can read this machine, use
+            the network and see Telemachus&apos;s environment, and the Benchmark Run is marked so.
           </p>
           {calibration.error && <p role="alert">{calibration.error}</p>}
           {judged && (

@@ -35,7 +35,8 @@ import {
   type NewBenchmark,
 } from "./benchmark-editing.js";
 import type { Calibration, LabelGrade } from "./calibration.js";
-import { labelTrial, workingCalibration, type TrialKey } from "./calibration-labels.js";
+import { labelTrial, workingCalibration } from "./calibration-labels.js";
+import type { TrialKey } from "./benchmark-run-record.js";
 import {
   BenchmarkRuns,
   systemClock,
@@ -121,7 +122,7 @@ export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunInputVa
 export type { BenchmarkSummary, CommandGrader, Grader, JudgeGrader, OutputFieldGrader } from "./benchmarks.js";
 export type { CaseCheck, GraderCheck } from "./grader-check.js";
 export type { Agreement, Calibration, CalibrationThresholds, JudgeCalibration, LabelGrade } from "./calibration.js";
-export type { TrialKey } from "./calibration-labels.js";
+export { findTrial, type TrialKey } from "./benchmark-run-record.js";
 export type {
   BenchmarkCaseDoc,
   BenchmarkCaseDraft,

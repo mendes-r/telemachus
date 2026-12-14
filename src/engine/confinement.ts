@@ -9,6 +9,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
+import type { ListenOptions } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { listedOnlyFetch, startProxy, type FilteringProxy } from "./confinement-proxy.js";
@@ -268,6 +269,60 @@ function bubblewrapLaunch(bwrap: string, args: string[], env: Record<string, str
 
 // Both
 
+type SandboxedPlatform = "darwin" | "linux";
+
+/** What differs from one platform's sandbox to the other's. */
+interface PlatformSandbox {
+  /** What has to be installed and isn't. */
+  missing(): string | undefined;
+  /** What to say when the sandbox is there and doesn't work. */
+  broken(failure: string): string;
+  /** Where the proxy listens, with the unix socket's path if it takes one. */
+  listen(socket: string): Promise<ListenOptions>;
+  /** The port a confined process finds the proxy on. */
+  proxyPort(proxy: FilteringProxy): number;
+  /** Makes the launcher of one confinement: how a process is started in its sandbox. */
+  launcher(plan: Plan): (launch: Launch, cwd: string) => Launch;
+}
+
+const PLATFORMS: Record<SandboxedPlatform, PlatformSandbox> = {
+  darwin: {
+    missing: () => undefined,
+    broken: (failure) => `${SANDBOX_EXEC} can't sandbox here: ${failure}`,
+    listen: async () => ({ host: "127.0.0.1", port: 0 }),
+    proxyPort: (proxy) => proxy.port,
+    launcher: (plan) => {
+      const profile = macProfile(plan);
+      // After `--`, a command is not taken for an option of `sandbox-exec`, however it is spelled.
+      return ({ command, args, env }) => ({
+        command: SANDBOX_EXEC,
+        args: ["-p", profile, "--", command, ...args],
+        env,
+      });
+    },
+  },
+  linux: {
+    missing: () =>
+      onPath("bwrap")
+        ? undefined
+        : "Linux needs bubblewrap, which is not installed. Install it, for example with `apt install bubblewrap`.",
+    broken: (failure) =>
+      `bubblewrap is installed but can't sandbox here: ${failure}. Ubuntu 23.10 and later need \`sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0\`.`,
+    listen: async (socket) => {
+      await mkdir(dirname(socket));
+      return { path: socket };
+    },
+    proxyPort: () => INSIDE_PORT,
+    launcher: (plan) => {
+      const bwrap = onPath("bwrap") ?? "bwrap";
+      return ({ command, args, env }, cwd) => bubblewrapLaunch(bwrap, bubblewrapArgs(plan, cwd, command, args), env);
+    },
+  },
+};
+
+const platformSandbox = (platform: NodeJS.Platform): PlatformSandbox | undefined =>
+  platform === "darwin" || platform === "linux" ? PLATFORMS[platform] : undefined;
+
 /** The allowed environment: nothing of Telemachus's own but what is named. */
 function environment(plan: Plan, variables: string[], port: number | undefined): Record<string, string> {
   const env: Record<string, string> = {};
@@ -294,7 +349,7 @@ const onPath = (name: string) =>
     .map((folder) => join(folder, name))
     .find((path) => existsSync(path));
 
-async function confine(platform: "darwin" | "linux", trial: ConfinedTrial): Promise<Confinement> {
+async function confine(platform: PlatformSandbox, trial: ConfinedTrial): Promise<Confinement> {
   const workspace = await realpath(trial.workspaceDir);
   const repository = await realpath(trial.repository);
   const folder = dirname(repository);
@@ -317,20 +372,13 @@ async function confine(platform: "darwin" | "linux", trial: ConfinedTrial): Prom
     ...(alias ? { alias } : {}),
   };
   try {
-    if (trial.hosts.length > 0) {
-      if (platform === "linux") await mkdir(dirname(socket));
-      plan.proxy = await startProxy(
-        trial.hosts,
-        platform === "linux" ? { path: socket } : { host: "127.0.0.1", port: 0 },
-      );
-    }
+    if (trial.hosts.length > 0) plan.proxy = await startProxy(trial.hosts, await platform.listen(socket));
   } catch (e) {
     await rm(scratch, { recursive: true, force: true });
     throw e;
   }
-  const port = plan.proxy && (platform === "linux" ? INSIDE_PORT : plan.proxy.port);
-  const profile = platform === "darwin" ? macProfile(plan) : "";
-  const bwrap = platform === "linux" ? (onPath("bwrap") ?? "bwrap") : "";
+  const port = plan.proxy && platform.proxyPort(plan.proxy);
+  const launch = platform.launcher(plan);
   return {
     allowed: (env) => ({
       ...Object.fromEntries(["PATH", "LANG", ...trial.variables].map((name) => [name, env[name]])),
@@ -339,10 +387,7 @@ async function confine(platform: "darwin" | "linux", trial: ConfinedTrial): Prom
     fetch: listedOnlyFetch(trial.hosts),
     wrap: (command, args, { cwd, env = {} }) => {
       const whole = { ...environment(plan, trial.variables, port), ...env };
-      // After `--`, a command is not taken for an option of `sandbox-exec`, however it is spelled.
-      return platform === "darwin"
-        ? { command: SANDBOX_EXEC, args: ["-p", profile, "--", command, ...args], env: whole }
-        : bubblewrapLaunch(bwrap, bubblewrapArgs(plan, cwd, command, args), whole);
+      return launch({ command, args, env: whole }, cwd);
     },
     close: async () => {
       await plan.proxy?.close();
@@ -368,7 +413,7 @@ function failureOf({ command, args, env }: Launch, cwd: string): Promise<string 
 }
 
 /** Confines an empty Trial and runs `true` in it: finding the program is not enough to know that it works. */
-async function probe(platform: "darwin" | "linux"): Promise<string | undefined> {
+async function probe(platform: PlatformSandbox): Promise<string | undefined> {
   const workspaceDir = await mkdtemp(join(tmpdir(), "telemachus-probe-"));
   try {
     const repository = join(workspaceDir, "trial", "repository");
@@ -385,21 +430,19 @@ async function probe(platform: "darwin" | "linux"): Promise<string | undefined> 
 }
 
 /** The sandbox of this operating system. */
-export function systemSandbox(platform: NodeJS.Platform = process.platform): Sandbox {
+export function systemSandbox(name: NodeJS.Platform = process.platform): Sandbox {
+  const platform = platformSandbox(name);
   return {
     async unavailable() {
-      if (platform !== "darwin" && platform !== "linux")
+      if (!platform)
         return "Trial Confinement uses the operating system's sandbox, which Telemachus has for macOS and Linux only.";
-      if (platform === "linux" && !onPath("bwrap"))
-        return "Linux needs bubblewrap, which is not installed. Install it, for example with `apt install bubblewrap`.";
+      const missing = platform.missing();
+      if (missing !== undefined) return missing;
       const failure = await probe(platform).catch((e: Error) => e.message);
-      if (failure === undefined) return undefined;
-      return platform === "darwin"
-        ? `${SANDBOX_EXEC} can't sandbox here: ${failure}`
-        : `bubblewrap is installed but can't sandbox here: ${failure}. Ubuntu 23.10 and later need \`sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0\`.`;
+      return failure === undefined ? undefined : platform.broken(failure);
     },
     confine(trial) {
-      if (platform !== "darwin" && platform !== "linux") throw new Error(`No Trial Confinement on ${platform}`);
+      if (!platform) throw new Error(`No Trial Confinement on ${name}`);
       return confine(platform, trial);
     },
   };
