@@ -29,8 +29,8 @@ The AGENTS.md content given to every **Step** of every **Run**. It is never a **
 _Avoid_: System prompt, global instructions
 
 **Workflow Version**:
-The committed state of a **Workflow** that a **Run** used. Performance is compared between **Workflow Versions**.
-_Avoid_: Revision, release
+The committed state of a **Workflow** that a **Run** used, together with the skills its **Steps** declare and the **Model Profiles** they name: a change committed to any of them makes a new **Workflow Version**. Performance is compared between **Workflow Versions**, and a **Benchmark Run** compares two of them.
+_Avoid_: Revision, release, variant
 
 **Step**:
 One node of a **Workflow**: an instruction, a **Model Profile**, and the skills and MCP tools that are the only **Resources** available while it is active. Telemachus starts it when a **Transition** leads to it: no model starts, briefs or judges a **Step**, and none chooses the next one. So a **Step** is not a sub-agent.
@@ -108,8 +108,30 @@ A value a **Workflow** declares it needs before a **Run** can start. Only the fi
 _Avoid_: Prompt, parameters, arguments
 
 **Draft Run**:
-A **Run** of a **Workflow** with uncommitted changes, or with an uncommitted or never-committed skill that one of its **Steps** declares as a **Required Skill** or **Available Skill**. It has no **Workflow Version** and is left out of performance comparisons.
+A **Run** of a **Workflow** with uncommitted changes, with an uncommitted or never-committed skill that one of its **Steps** declares as a **Required Skill** or **Available Skill**, or with an uncommitted change to a **Model Profile** one of its **Steps** names. It has no **Workflow Version** and is left out of performance comparisons.
 _Avoid_: Test run, dry run
+
+### Benchmarks
+
+**Benchmark**:
+A named, shared set of **Benchmark Cases** on which **Workflow Versions** are compared. It is kept in the **Workspace**.
+_Avoid_: Eval, test suite, dataset
+
+**Benchmark Case**:
+One fixed problem in a **Benchmark**: the commit of the **Workspace** it starts from, the **Run Inputs** it gives, and the **Grader** that judges the result.
+_Avoid_: Task, test case, sample, example
+
+**Grader**:
+What turns one finished **Trial** into a pass, a fail or a score, from what the **Trial** left behind and never from what its model claims. It never affects which **Transition** a **Run** takes.
+_Avoid_: Eval, judge (for graders in general), check, scorer
+
+**Benchmark Run**:
+One comparison of two committed **Workflow Versions**, of the same or of different **Workflows**, over every **Benchmark Case** of a **Benchmark**, several times each, ending in a verdict decided by rules fixed before it started.
+_Avoid_: Eval run, experiment, test run
+
+**Trial**:
+One **Run** of one **Workflow Version** on one **Benchmark Case**, started by a **Benchmark Run** with nobody to answer its **Operator Questions** and its **Guards** approved automatically. It is a **Run** in every other respect.
+_Avoid_: Sample, attempt, epoch, iteration
 
 ### People
 
@@ -134,6 +156,10 @@ _Avoid_: Bot, assistant, agent, copilot
 **Run mode**:
 The view for starting, watching and reviewing **Runs**. A **Designer** may use it as freely as an **Operator**.
 _Avoid_: Runner, runner mode, operator mode
+
+**Benchmark mode**:
+The view for keeping **Benchmarks**, starting **Benchmark Runs** and reading their verdicts. Like the other modes it is a view, not a role.
+_Avoid_: Eval mode, test mode, lab
 
 **Run panel**:
 The part of **Run mode**, beside the graph, that follows one **Run** **Step** by **Step** and holds what it waits on from the **Operator**. It is not a chat: the **Operator** cannot speak unasked.
