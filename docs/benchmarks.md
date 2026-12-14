@@ -30,7 +30,18 @@ grader:
   timeoutSeconds: 600 # the default, for setup and run together
 ```
 
-A Case may also give a `reference`, a known solution: `{ commit: <id> }`, or `{ patch: <text> }` to apply to the Case commit.
+Instead of a command, a Grader can check a field of the Output. It reads the field from the Step the Trial ended on, and grades 1 or 0:
+
+```yaml
+grader:
+  type: output-field
+  field: verdict
+  equals: approve # or, for a text field: pattern: "^Approved"
+```
+
+Give `equals` or `pattern`, one of the two. A choice, yes/no (`yes` or `no`) or number field matches by exact value, and a text field by exact value or by a JavaScript regular expression found anywhere in it (anchor it with `^` and `$` to match the whole text). A list can't be compared. A field the Output left out is a grade of 0.
+
+A command Grader's Case may also give a `reference`, a known solution: `{ commit: <id> }`, or `{ patch: <text> }` to apply to the Case commit.
 
 ## Making them in Telemachus
 
@@ -40,7 +51,7 @@ Telemachus writes the files above and never commits them. What you give as a com
 
 ## A Benchmark Run
 
-A Benchmark Run compares a baseline and a candidate Workflow Version. It runs each K times on every Case (the Trials), in random order, each next to the other side's Trial of the same Case. These are fixed once it starts:
+A Benchmark Run compares a baseline and a candidate Workflow Version, of the same Workflow or of two different ones. It runs each K times on every Case (the Trials), in random order, each next to the other side's Trial of the same Case. These are fixed once it starts:
 
 | Setting        | Default  | Range                                |
 | -------------- | -------- | ------------------------------------ |
@@ -50,11 +61,15 @@ A Benchmark Run compares a baseline and a candidate Workflow Version. It runs ea
 
 In the engine and the record the margin is on the grades' scale, so 5 points is `0.05`.
 
-**Grader check.** Before any Trial, each Grader is run on the untouched Case commit and must fail (a grade below 1), and on the reference, if there is one, and must pass (a grade of 1). A Case that fails this blocks the start. A Case without a reference only warns. The check spends no tokens, but it does run your Grader commands. It can also be run on its own (_Check Graders_).
+**Compatibility.** Nothing is run unless both sides can be given the same problem and graded on it. Each Workflow, as its Workflow Version has it, must be runnable, declare every Run Input of the Benchmark with the same type, and require no Run Input that a Case does not give. For an `output-field` Grader, every Step the Workflow can end on (one with no Transition leaving it) must declare the field, with a type and options that can give the expected value. Every mismatch is listed.
+
+**Grader check.** Before any Trial, each Grader is run on the untouched Case commit and must fail (a grade below 1), and on the reference, if there is one, and must pass (a grade of 1). A Case that fails this blocks the start. A Case without a reference only warns. The check spends no tokens, but it does run your Grader commands. It can also be run on its own (_Check Graders_), which does not check compatibility.
+
+An `output-field` Grader is not tried: neither the untouched commit nor a reference has an Output to read, so it fails on the one by its nature and could never pass on the other. A reference on such a Case is not used, and the Case is not reported as lacking one.
 
 ## Grading
 
-When a Trial succeeds, the Case's hidden files are copied into its Trial repository (`cases/quoting/hidden/x.test.ts` becomes `hidden/x.test.ts`), and `setup` and `run` are run there with a POSIX shell. Exit code 0 is a grade of 1 and any other a grade of 0. A last line of standard output of the form `{"score": 0.5}`, from 0 to 1, overrides the exit code. A failed setup or a timeout is a grade of 0.
+When a Trial succeeds, a command Grader has the Case's hidden files copied into its Trial repository (`cases/quoting/hidden/x.test.ts` becomes `hidden/x.test.ts`), and its `setup` and `run` are run there with a POSIX shell. Exit code 0 is a grade of 1 and any other a grade of 0. A last line of standard output of the form `{"score": 0.5}`, from 0 to 1, overrides the exit code. A failed setup or a timeout is a grade of 0.
 
 A Trial that does not succeed:
 

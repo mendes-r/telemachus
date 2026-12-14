@@ -3,6 +3,8 @@ import { spawn } from "node:child_process";
 import { lstat, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { BenchmarkCase, CommandGrader, Grader } from "./benchmarks.js";
+import { gradeByOutputField } from "./output-field-grader.js";
+import type { RunEvent } from "./runs.js";
 import { sealedEnv } from "./trial-repository.js";
 import type { WorkspaceGit } from "./workspace-git.js";
 
@@ -33,13 +35,17 @@ export interface Graded {
   hidden: HiddenFile[];
   /** A POSIX shell. */
   shell: string;
+  /** What happened in the Trial's Run, oldest first. */
+  events: RunEvent[];
 }
 
 export async function grade(grader: Grader, trial: Graded): Promise<GraderResult> {
-  await copyIn(trial.directory, trial.hidden);
   switch (grader.type) {
     case "command":
+      await copyIn(trial.directory, trial.hidden);
       return gradeByCommand(grader, trial);
+    case "output-field":
+      return gradeByOutputField(grader, trial.events);
   }
 }
 

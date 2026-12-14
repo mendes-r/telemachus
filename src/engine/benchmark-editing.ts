@@ -150,6 +150,12 @@ export async function createBenchmark(
   return readBenchmarkDraft(workspaceDir, git, id);
 }
 
+function withoutDefaults(grader: NonNullable<z.infer<typeof CaseSchema>["grader"]>) {
+  if (grader.type !== "command") return grader;
+  const { timeoutSeconds, ...rest } = grader;
+  return timeoutSeconds === DEFAULT_TIMEOUT_SECONDS ? rest : grader;
+}
+
 /** Checks a Case and writes it to `path`, readable and without what is only the default. */
 async function writeCase(git: WorkspaceGit, declared: RunInputDecl[], path: string, doc: BenchmarkCaseDoc) {
   const invalid = (problems: string[]) =>
@@ -172,13 +178,10 @@ async function writeCase(git: WorkspaceGit, declared: RunInputDecl[], path: stri
   const { commit, inputs, grader } = result.data;
   const problems = validateInputs(declared, inputs, "Benchmark");
   if (problems.length > 0) throw invalid(problems);
-  const { timeoutSeconds, ...command } = grader ?? {};
   const form = {
     commit,
     ...(Object.keys(inputs).length ? { inputs } : {}),
-    ...(grader
-      ? { grader: { ...command, ...(timeoutSeconds === DEFAULT_TIMEOUT_SECONDS ? {} : { timeoutSeconds }) } }
-      : {}),
+    ...(grader ? { grader: withoutDefaults(grader) } : {}),
     ...(result.data.reference ? { reference: result.data.reference } : {}),
   };
   await mkdir(join(path, ".."), { recursive: true });

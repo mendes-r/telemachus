@@ -106,7 +106,7 @@ export type { Measure, Measurements, ModelPrice, Pricing } from "./measurements.
 export type { Performance, RunPerformance, StepPerformance } from "./performance.js";
 export { questionsOf } from "./runs.js";
 export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunInputValue, RunRecord } from "./runs.js";
-export type { BenchmarkSummary, CommandGrader, Grader } from "./benchmarks.js";
+export type { BenchmarkSummary, CommandGrader, Grader, OutputFieldGrader } from "./benchmarks.js";
 export type { CaseCheck, GraderCheck } from "./grader-check.js";
 export type { BenchmarkCaseDoc, BenchmarkCaseDraft, BenchmarkDraft, NewBenchmark } from "./benchmark-editing.js";
 export type { Commit } from "./workspace-git.js";

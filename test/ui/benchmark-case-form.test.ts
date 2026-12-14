@@ -28,4 +28,23 @@ describe("the Benchmark Case form", () => {
     expect(form.graders.command.timeoutSeconds).toBe("");
     expect(caseDoc([], form).grader).toEqual({ type: "command", run: "true" });
   });
+
+  it("gives back an Output Field Grader, by exact value or by pattern", () => {
+    for (const match of [{ equals: "approve" }, { pattern: "^ok" }]) {
+      const grader = { type: "output-field" as const, field: "verdict", ...match };
+      expect(caseDoc([], caseForm({ commit: "abc", grader })).grader).toEqual(grader);
+    }
+  });
+
+  it("writes the typed Grader of the chosen kind, without the reference an Output Field Grader has no use for", () => {
+    const form = caseForm({ commit: "abc", grader: { type: "command", run: "true" }, reference: { commit: "def" } });
+    form.kind = "output-field";
+    expect(caseDoc([], form)).toEqual({ commit: "abc", inputs: {} });
+    form.graders["output-field"] = { field: "ok", match: "equals", value: "yes" };
+    expect(caseDoc([], form)).toEqual({
+      commit: "abc",
+      inputs: {},
+      grader: { type: "output-field", field: "ok", equals: "yes" },
+    });
+  });
 });

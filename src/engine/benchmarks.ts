@@ -21,6 +21,15 @@ const DEFAULT_GRADER_TIMEOUT_SECONDS = 600;
 
 export const BenchmarkSchema = z.strictObject({ name: z.string().min(1), inputs: z.array(RunInputSchema).default([]) });
 
+function isRegExp(source: string): boolean {
+  try {
+    new RegExp(source);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** One kind of Grader. Another kind is another member of this union, told apart by `type`. */
 const GraderSchema = z.discriminatedUnion("type", [
   z.strictObject({
@@ -31,6 +40,20 @@ const GraderSchema = z.discriminatedUnion("type", [
     /** For `setup` and `run` together. */
     timeoutSeconds: z.number().positive().default(DEFAULT_GRADER_TIMEOUT_SECONDS),
   }),
+  z
+    .strictObject({
+      type: z.literal("output-field"),
+      /** A field of the Output of the Step the Trial ended on. */
+      field: z.string().min(1),
+      /** The value the field has to hold, exactly. */
+      equals: z.union([z.string(), z.number(), z.boolean()]).optional(),
+      /** A regular expression a text field has to match somewhere, instead of `equals`. */
+      pattern: z.string().min(1).refine(isRegExp, "is not a valid regular expression").optional(),
+    })
+    .refine(
+      (g) => (g.equals === undefined) !== (g.pattern === undefined),
+      "give `equals` or `pattern`, one of the two",
+    ),
 ]);
 
 export const CaseSchema = z.strictObject({
@@ -45,6 +68,7 @@ export const CaseSchema = z.strictObject({
 
 export type Grader = z.infer<typeof GraderSchema>;
 export type CommandGrader = Extract<Grader, { type: "command" }>;
+export type OutputFieldGrader = Extract<Grader, { type: "output-field" }>;
 
 export interface BenchmarkCase {
   /** The Case file's name without extension. */

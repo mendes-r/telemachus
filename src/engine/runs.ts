@@ -268,6 +268,7 @@ export type EngineErrorCode =
   | "unknown-workflow-version"
   | "unknown-benchmark-run"
   | "invalid-benchmark-run"
+  | "incompatible-benchmark-run"
   | "grader-check-failed"
   | "missing-shell"
   | "not-awaiting-approval"

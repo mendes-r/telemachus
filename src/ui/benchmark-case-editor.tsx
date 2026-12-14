@@ -6,6 +6,7 @@ import {
   caseDoc,
   caseForm,
   GRADER_KINDS,
+  usesReference,
   type CaseForm,
   type GraderForms,
   type ReferenceKind,
@@ -52,10 +53,42 @@ const GRADER_FIELDS: {
       </label>
     </>
   ),
+  "output-field": (value, onChange) => (
+    <>
+      <label>
+        Output field
+        <input type="text" value={value.field} onChange={(e) => onChange({ ...value, field: e.target.value })} />
+        <small>Read from the Output of the Step the Trial ended on. Every Step that can end it must declare it.</small>
+      </label>
+      <label>
+        Match
+        <select
+          value={value.match}
+          onChange={(e) => onChange({ ...value, match: e.target.value as typeof value.match })}
+        >
+          <option value="equals">Exact value</option>
+          <option value="pattern">Pattern (text only)</option>
+        </select>
+      </label>
+      <label>
+        {value.match === "pattern" ? "Regular expression" : "Expected value"}
+        <input type="text" value={value.value} onChange={(e) => onChange({ ...value, value: e.target.value })} />
+        {value.match === "equals" && <small>For a yes/no field, write yes or no.</small>}
+      </label>
+    </>
+  ),
 };
 
+function graderFields<K extends keyof GraderForms>(
+  kind: K,
+  { graders, ...form }: CaseForm,
+  onChange: (f: CaseForm) => void,
+) {
+  return GRADER_FIELDS[kind](graders[kind], (fields) => onChange({ ...form, graders: { ...graders, [kind]: fields } }));
+}
+
 function GraderFieldset({ form, onChange }: { form: CaseForm; onChange(form: CaseForm): void }) {
-  const { kind, graders } = form;
+  const { kind } = form;
   return (
     <fieldset>
       <legend>Grader</legend>
@@ -69,7 +102,7 @@ function GraderFieldset({ form, onChange }: { form: CaseForm; onChange(form: Cas
           ))}
         </select>
       </label>
-      {GRADER_FIELDS[kind](graders[kind], (fields) => onChange({ ...form, graders: { ...graders, [kind]: fields } }))}
+      {graderFields(kind, form, onChange)}
     </fieldset>
   );
 }
@@ -154,31 +187,33 @@ export function CaseEditor({
         );
       })}
       <GraderFieldset form={form} onChange={setForm} />
-      <fieldset>
-        <legend>Reference solution (optional)</legend>
-        <label>
-          Reference
-          <select value={form.reference.kind} onChange={(e) => reference({ kind: e.target.value as ReferenceKind })}>
-            <option value="none">None</option>
-            <option value="commit">A commit</option>
-            <option value="patch">A patch</option>
-          </select>
-        </label>
-        {form.reference.kind === "commit" && (
-          <CommitField
-            label="Reference commit"
-            value={form.reference.commit}
-            onChange={(c) => reference({ commit: c })}
-          />
-        )}
-        {form.reference.kind === "patch" && (
+      {usesReference(form.kind) && (
+        <fieldset>
+          <legend>Reference solution (optional)</legend>
           <label>
-            Reference patch
-            <textarea required value={form.reference.patch} onChange={(e) => reference({ patch: e.target.value })} />
+            Reference
+            <select value={form.reference.kind} onChange={(e) => reference({ kind: e.target.value as ReferenceKind })}>
+              <option value="none">None</option>
+              <option value="commit">A commit</option>
+              <option value="patch">A patch</option>
+            </select>
           </label>
-        )}
-      </fieldset>
-      {!stored && (
+          {form.reference.kind === "commit" && (
+            <CommitField
+              label="Reference commit"
+              value={form.reference.commit}
+              onChange={(c) => reference({ commit: c })}
+            />
+          )}
+          {form.reference.kind === "patch" && (
+            <label>
+              Reference patch
+              <textarea required value={form.reference.patch} onChange={(e) => reference({ patch: e.target.value })} />
+            </label>
+          )}
+        </fieldset>
+      )}
+      {!stored && usesReference(form.kind) && (
         <p>
           Put hidden files, such as tests, under <code>cases/{id || "<name>"}/</code> in this Benchmark's folder.
         </p>
