@@ -2,7 +2,7 @@
 import { useState, type FormEvent } from "react";
 import type { BenchmarkCheck, BenchmarkSide, GuardrailName, WorkflowVersion } from "../engine/index.js";
 import { api, errorMessage } from "./api.js";
-import { estimateOf, LIMIT_NAMES, setupOf } from "./benchmark-report-model.js";
+import { calibrationLines, estimateOf, LIMIT_NAMES, setupOf } from "./benchmark-report-model.js";
 import { when } from "./format.js";
 import { useFetched } from "./use-fetched.js";
 import { useWorkflows } from "./use-live-data.js";
@@ -104,9 +104,15 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
   /** In USD; empty for none. */
   const [budget, setBudget] = useState("");
   const [keep, setKeep] = useState(false);
+  const [collect, setCollect] = useState(false);
   /** Guardrail limits in percent, by name; an empty one is none. */
   const [limits, setLimits] = useState<Partial<Record<GuardrailName, string>>>({});
   const past = useFetched("performance", api.performance.get);
+  /** Empty of judges while the Benchmark has no Judge Grader. */
+  const calibration = useFetched(`calibration ${benchmark?.id}`, () =>
+    benchmark ? api.benchmarks.calibration(benchmark.id) : Promise.resolve(undefined),
+  );
+  const judged = !!calibration.value?.judges.length;
   const [busy, setBusy] = useState<"checking" | "starting" | null>(null);
   /** The last check, and what was picked when it was asked for: it says nothing of another pick. */
   const [checked, setChecked] = useState<{ of: string; check: BenchmarkCheck } | null>(null);
@@ -153,6 +159,7 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
         concurrency: Number(concurrency),
         ...(budget === "" ? {} : { budget: Number(budget) }),
         keepTrialRepositories: keep,
+        ...(judged && collect ? { collectLabels: true } : {}),
         guardrails: guardrails(),
       });
       onStarted(id);
@@ -250,6 +257,25 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
             <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
             Keep Trial repositories
           </label>
+          {calibration.error && <p role="alert">{calibration.error}</p>}
+          {judged && (
+            <fieldset>
+              <legend>Judge calibration</legend>
+              {calibrationLines(calibration.value!).map((line) => (
+                <p key={line} className="field-note">
+                  {line}
+                </p>
+              ))}
+              <label>
+                <input type="checkbox" checked={collect} onChange={(e) => setCollect(e.target.checked)} />
+                Only collect results to label
+              </label>
+              <p className="field-note">
+                Runs the Trials however little the judge is calibrated, and gives no verdict. Label its results in the
+                report, then commit the labels.
+              </p>
+            </fieldset>
+          )}
           {benchmark && Number(k) >= 1 && (
             <>
               <p className="field-note">{setupOf(benchmark.cases.length, Number(k))}</p>

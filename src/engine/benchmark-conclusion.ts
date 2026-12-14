@@ -20,7 +20,8 @@ export function conclude(record: BenchmarkRunRecord, benchmark: Benchmark) {
       measured: { baseline: measured("baseline"), candidate: measured("candidate") },
     };
   });
-  record.comparison = compare(grades, record);
+  // No verdict from a judge that was let through only to have something to label.
+  if (!record.collectingLabels) record.comparison = compare(grades, record);
   record.suspect = grades
     .map((g) => ({
       case: g.case,

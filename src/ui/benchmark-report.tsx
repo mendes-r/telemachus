@@ -1,6 +1,6 @@
 /** One Benchmark Run: its verdict, how far it has got, and each Trial. */
 import { useState } from "react";
-import type { BenchmarkRunRecord, TrialRecord } from "../engine/index.js";
+import type { BenchmarkRunRecord, Calibration, TrialRecord } from "../engine/index.js";
 import { api, errorMessage } from "./api.js";
 import {
   guardrailsOf,
@@ -15,8 +15,10 @@ import {
   SIDE_NAMES,
   stripsOf,
 } from "./benchmark-report-model.js";
+import { CalibrationSummary, LabelTrial } from "./calibration.js";
 import { when } from "./format.js";
 import { short } from "./new-benchmark-run.js";
+import { useFetched } from "./use-fetched.js";
 
 function Headline({ run }: { run: BenchmarkRunRecord }) {
   const headline = headlineOf(run);
@@ -147,7 +149,17 @@ function Strips({ run, onOpenRun }: { run: BenchmarkRunRecord; onOpenRun(id: str
   );
 }
 
-function TrialRow({ trial, onOpenRun }: { trial: TrialRecord; onOpenRun(id: string): void }) {
+function TrialRow({
+  runId,
+  trial,
+  calibration,
+  onOpenRun,
+}: {
+  runId: string;
+  trial: TrialRecord;
+  calibration?: Calibration;
+  onOpenRun(id: string): void;
+}) {
   return (
     <tr>
       <td>{trial.case}</td>
@@ -167,6 +179,7 @@ function TrialRow({ trial, onOpenRun }: { trial: TrialRecord; onOpenRun(id: stri
             {reasoning && <small>{reasoning}</small>}
           </p>
         ))}
+        {trial.judgements && <LabelTrial runId={runId} trial={trial} calibration={calibration} />}
         {trial.graderOutput && (
           <details>
             <summary>Grader output</summary>
@@ -204,6 +217,10 @@ function Stop({ run }: { run: BenchmarkRunRecord }) {
 }
 
 export function BenchmarkReport({ run, onOpenRun }: { run: BenchmarkRunRecord; onOpenRun(id: string): void }) {
+  // As the Benchmark's labels stand now, which may be further than the Benchmark Run had them.
+  const calibration = useFetched<Calibration | undefined>(run.judges ? run.benchmark : "", () =>
+    run.judges ? api.benchmarks.calibration(run.benchmark) : Promise.resolve(undefined),
+  );
   return (
     <article className="benchmark-report" aria-label={`Benchmark Run of ${run.benchmark}`}>
       <h2>
@@ -225,6 +242,7 @@ export function BenchmarkReport({ run, onOpenRun }: { run: BenchmarkRunRecord; o
         {marginOf(run)}, {run.concurrency} at once.
       </p>
       {judgingOf(run) && <p>{judgingOf(run)}</p>}
+      {run.judges && <CalibrationSummary calibration={calibration.value} error={calibration.error} />}
       <Reliability run={run} />
       <Guardrails run={run} />
       <Strips run={run} onOpenRun={onOpenRun} />
@@ -247,7 +265,13 @@ export function BenchmarkReport({ run, onOpenRun }: { run: BenchmarkRunRecord; o
           </thead>
           <tbody>
             {run.trials.map((trial) => (
-              <TrialRow key={`${trial.case} ${trial.side} ${trial.number}`} trial={trial} onOpenRun={onOpenRun} />
+              <TrialRow
+                key={`${trial.case} ${trial.side} ${trial.number}`}
+                runId={run.id}
+                trial={trial}
+                calibration={calibration.value}
+                onOpenRun={onOpenRun}
+              />
             ))}
           </tbody>
         </table>

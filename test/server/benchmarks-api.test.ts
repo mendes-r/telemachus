@@ -1,6 +1,8 @@
 import { afterEach, expect, it } from "vitest";
 import { createApp } from "../../src/server/app.js";
-import { benchmarkWorkspace } from "../support/benchmark-fixture.js";
+import { AIMessage } from "@langchain/core/messages";
+import { BENCHMARK, benchmarkWorkspace, toolCall, writesAnswer } from "../support/benchmark-fixture.js";
+import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
 let open: Awaited<ReturnType<typeof benchmarkWorkspace>> | undefined;
 afterEach(async () => {
@@ -133,4 +135,55 @@ it("names a Benchmark's judge, and answers one that is no Model Profile with the
     problems: ['there is no Model Profile "Nobody" for its judge'],
   });
   expect((await put("Grading")).status).toBe(400);
+});
+
+it("labels a Trial of a judged Benchmark Run, and keeps what judges were shown out of the history", async () => {
+  const judge = new ScriptedChatModel([
+    toolCall("extract", { reasoning: "Fine.", verdict: "pass" }),
+    toolCall("extract", { reasoning: "Fine.", verdict: "pass" }),
+    new AIMessage("unused"),
+  ]);
+  open = await benchmarkWorkspace({
+    benchmark: `${BENCHMARK}judges: [Grading]\n`,
+    files: {
+      ".telemachus/model-profiles.yaml": "profiles:\n  - { name: Grading, provider: anthropic, model: m-judge }\n",
+    },
+    cases: { "forty-two": { yaml: 'inputs: { text: "42" }\ngrader: { type: judge, rubric: It holds it. }\n' } },
+    options: {
+      chatModelFactory: (spec) => (spec.model === "m-judge" ? judge : new ScriptedChatModel(writesAnswer())),
+    },
+  });
+  const app = createApp(open.engine);
+  const send = (path: string, body: unknown) =>
+    app.request(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const calibration = async () => (await app.request("/api/benchmarks/answers/calibration")).json();
+  const side = await open.side();
+  const request = { benchmark: "answers", baseline: side, candidate: side, k: 1, concurrency: 1 };
+
+  const refused = await post(app, request);
+  expect(refused.status).toBe(409);
+  expect(await refused.json()).toMatchObject({ code: "uncalibrated-judge" });
+  const res = await post(app, { ...request, collectLabels: true });
+  const { id } = (await res.json()) as { id: string };
+  await open.engine.idle();
+  expect(await calibration()).toMatchObject({ passes: 0, fails: 0, judges: [{ labels: 0 }] });
+
+  const trial = { case: "forty-two", side: "baseline", number: 1 };
+  const query = "case=forty-two&side=baseline&number=1";
+  const shown = await app.request(`/api/benchmark-runs/${id}/shown?${query}`);
+  expect(((await shown.json()) as { shown: string }).shown).toContain("It holds it.");
+  expect((await app.request(`/api/benchmark-runs/${id}/shown?case=none`)).status).toBe(404);
+  expect(await (await app.request("/api/benchmark-runs")).text()).not.toContain("judgeShown");
+
+  const labelled = await send(`/api/benchmark-runs/${id}/labels`, { ...trial, label: "fail" });
+  expect(labelled.status).toBe(201);
+  expect(await labelled.json()).toMatchObject({ fails: 1 });
+  expect(await calibration()).toMatchObject({ fails: 1, judges: [{ labels: 1 }] });
+  expect((await send(`/api/benchmark-runs/${id}/labels`, { ...trial, label: "maybe" })).status).toBe(400);
+  expect((await send("/api/benchmark-runs/none/labels", { ...trial, label: "pass" })).status).toBe(404);
+  expect((await app.request("/api/benchmarks/none/calibration")).status).toBe(404);
 });

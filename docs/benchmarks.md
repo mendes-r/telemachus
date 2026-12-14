@@ -7,6 +7,7 @@ A Benchmark is a folder under `.telemachus/benchmarks/`, committed with the Work
   benchmark.yaml        name and Run Inputs
   cases/quoting.yaml    one Benchmark Case
   cases/quoting/...     its hidden files
+  labels/...            its Calibration Labels, for a Judge Grader
 ```
 
 `benchmark.yaml` declares Run Inputs the way a Workflow does:
@@ -63,7 +64,7 @@ See [Judge Graders](#judge-graders). A command Grader's Case may also give a `re
 
 In Benchmark mode you create a Benchmark (its name and Run Inputs), and add, change and delete its Benchmark Cases. The Case form offers each kind of Grader; for a Judge Grader it also picks the Benchmark's judge, which writes `judges` in `benchmark.yaml`. **Make a Benchmark Case from this Run**, in the Run view, adds a Case with the commit the Run started from and its Run Inputs, which must be the ones the Benchmark declares. The Case has no `grader` until you give it one, and a Benchmark Run is refused until then. Uncommitted changes to the Workspace were not part of that Run, so they are not part of the Case.
 
-Telemachus writes the files above and never commits them. What you give as a commit, such as `HEAD` or a branch, is written as its full id. Saving rewrites the file, so comments in it are lost. Hidden files are not uploaded: put them in `cases/<case>/` yourself. Deleting a Case deletes them too.
+Telemachus writes the files above, and [Calibration Labels](#calibration), and never commits them. What you give as a commit, such as `HEAD` or a branch, is written as its full id. Saving rewrites the file, so comments in it are lost. Hidden files are not uploaded: put them in `cases/<case>/` yourself. Deleting a Case deletes them too.
 
 ## A Benchmark Run
 
@@ -76,6 +77,8 @@ A Benchmark Run compares a baseline and a candidate Workflow Version, of the sam
 | Trials at once | 2       | 1 to 8                              |
 | Guardrails     | none    | 0 or more, see [below](#guardrails) |
 | Budget         | none    | above 0 USD                         |
+
+With a Judge Grader, the judge must also be [calibrated](#calibration) well enough.
 
 The Margin is the smallest gain worth having, as how many more pairs of Trials out of 100 the candidate must win than lose. In the engine and the record it is a share, so 10 is `0.1`.
 
@@ -126,7 +129,43 @@ The record keeps what the judge was shown, its grade and its reasoning, and the 
 
 What judge calls spend is shown apart from the Trials' cost and is not in the guardrails' cost figures. It is not given for a model Telemachus has no price for. A failed call that ended in an error may have spent tokens that are not counted.
 
-Nothing yet measures how well a judge agrees with you, so every report with a Judge Grader carries the note _Judge not calibrated_. Judge Graders are so far tried only with scripted models.
+Judge Graders are so far tried only with scripted models.
+
+## Calibration
+
+A judge is trusted as far as it agrees with you. In the report, **Label this result**, under Every Trial, shows what the judge was shown of a Trial, and takes your own grade of it: pass or fail, or a score from 0 to 1 for a judge that scores. Each label is one file in the Benchmark, for you to commit:
+
+```yaml
+case: notes
+label: fail # or pass, or a score
+judged: # what each judge made of the same result, written by Telemachus
+  - { provider: anthropic, model: claude-haiku-4-5, grade: 1 }
+shown: |
+  # Rubric
+  ...
+```
+
+The file is named after the Case and the copy, so Trials with the same result share one label, and labelling it again replaces your grade.
+
+Agreement is **Cohen's κ** between your labels and the judge's grades, both read as pass or fail (a score is a pass from 0.5): 1 is full agreement and 0 no better than chance. Each judge's κ rests on the labels that carry a grade of its own Provider and model, from any Benchmark Run of the Benchmark. It can't be measured while every label and grade is a pass, so label plenty of fails: only they show up a lenient judge.
+
+| The judge has                             | A Benchmark Run                                                   |
+| ----------------------------------------- | ----------------------------------------------------------------- |
+| under 30 labels, or κ below 0.4 (or none) | is refused before anything is spent                               |
+| at least that                             | runs, and says _Judge not yet fully calibrated (n labels, κ = …)_ |
+| at least 100 labels and κ 0.6             | runs                                                              |
+
+A Benchmark can raise these in `benchmark.yaml`, never lower them:
+
+```yaml
+calibration: { minLabels: 40, minKappa: 0.5, trustedLabels: 150, trustedKappa: 0.7 }
+```
+
+A Benchmark Run reads the labels as committed, and records the calibration it ran under. The report also shows the calibration as your working copy has it now.
+
+**Getting the first labels.** A new judge has none, so tick **Only collect results to label** when you start (`collectLabels` in the engine). The Trials run and are judged however little the judge is calibrated, at the usual cost, and the Benchmark Run gives no verdict. Label its results, commit, and start again. Trials that give the same result count once, so 30 labels need 30 different results.
+
+**What a label measures.** The judge's grade is kept in the label when you write it. A judge changed to another Provider or model has graded none of them, and needs new labels. Changing a rubric does not drop the labels made under the old one: delete those files if they no longer say what you mean.
 
 ## The verdict
 
