@@ -73,6 +73,14 @@ it("checks a Benchmark's Graders, and refuses settings out of range", async () =
   const check = await app.request("/api/benchmarks/answers/check", { method: "POST" });
   expect(await check.json()).toMatchObject({ cases: [{ case: "forty-two", referenced: false, problems: [] }] });
   expect((await app.request("/api/benchmarks/none/check", { method: "POST" })).status).toBe(404);
+  const sided = await app.request("/api/benchmarks/answers/check", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ baseline: { workflowId: "nobody", version: "x" }, candidate: await open.side() }),
+  });
+  expect(await sided.json()).toMatchObject({
+    mismatches: ['Baseline "nobody": No Workflow "nobody" in this Workspace'],
+  });
 
   const side = await open.side();
   const refused = await post(app, { benchmark: "answers", baseline: side, candidate: side, concurrency: 20 });

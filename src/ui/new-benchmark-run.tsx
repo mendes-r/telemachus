@@ -1,6 +1,6 @@
 /** The New Benchmark Run band: what to compare, how often, and the Grader check. */
 import { useState, type FormEvent } from "react";
-import type { BenchmarkSide, GraderCheck, GuardrailName, WorkflowVersion } from "../engine/index.js";
+import type { BenchmarkCheck, BenchmarkSide, GuardrailName, WorkflowVersion } from "../engine/index.js";
 import { api, errorMessage } from "./api.js";
 import { estimateOf, LIMIT_NAMES, setupOf } from "./benchmark-report-model.js";
 import { when } from "./format.js";
@@ -57,25 +57,37 @@ function SidePicker({ label, side }: { label: string; side: ReturnType<typeof us
   );
 }
 
-function CheckResults({ check }: { check: GraderCheck }) {
+function CheckResults({ check }: { check: BenchmarkCheck }) {
   return (
-    <ul aria-label="Grader check" className="grader-check">
-      {check.cases.map((c) => (
-        <li key={c.case}>
-          <strong>{c.case}</strong>: {c.problems.length > 0 ? "can't be used" : "ready"}
-          {c.problems.map((problem) => (
-            <p key={problem} role="alert">
-              {problem}
-            </p>
-          ))}
-          {c.unchecked ? (
-            <p>Its Grader reads a Trial's Output, so nothing is tried before the Trials run.</p>
-          ) : (
-            !c.referenced && <p>Warning: without a reference, nothing shows that it can be solved.</p>
-          )}
-        </li>
-      ))}
-    </ul>
+    <>
+      {check.mismatches.length > 0 && (
+        <div role="alert">
+          <p>A Benchmark Run of these sides would be refused:</p>
+          <ul aria-label="Mismatches">
+            {check.mismatches.map((mismatch) => (
+              <li key={mismatch}>{mismatch}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <ul aria-label="Grader check" className="grader-check">
+        {check.cases.map((c) => (
+          <li key={c.case}>
+            <strong>{c.case}</strong>: {c.problems.length > 0 ? "can't be used" : "ready"}
+            {c.problems.map((problem) => (
+              <p key={problem} role="alert">
+                {problem}
+              </p>
+            ))}
+            {c.unchecked ? (
+              <p>Its Grader reads a Trial's Output, so nothing is tried before the Trials run.</p>
+            ) : (
+              !c.referenced && <p>Warning: without a reference, nothing shows that it can be solved.</p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -96,8 +108,21 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
   const [limits, setLimits] = useState<Partial<Record<GuardrailName, string>>>({});
   const past = useFetched("performance", api.performance.get);
   const [busy, setBusy] = useState<"checking" | "starting" | null>(null);
-  const [check, setCheck] = useState<GraderCheck | null>(null);
+  /** The last check, and what was picked when it was asked for: it says nothing of another pick. */
+  const [checked, setChecked] = useState<{ of: string; check: BenchmarkCheck } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+
+  const picked = JSON.stringify([benchmark?.id, sideOf(baseline), sideOf(candidate)]);
+  const check = checked?.of === picked ? checked.check : null;
+
+  /** A side is asked about once there is a version to pick, or once it is known that there is none. */
+  const asked = (side: ReturnType<typeof usePickedSide>) =>
+    side.workflowId && (side.version || side.versions.value) ? sideOf(side) : undefined;
+
+  async function runCheck(id: string) {
+    const sides = { baseline: asked(baseline), candidate: asked(candidate) };
+    setChecked({ of: picked, check: await api.benchmarks.check(id, sides) });
+  }
 
   async function attempt(doing: "checking" | "starting", work: () => Promise<void>) {
     setBusy(doing);
@@ -143,13 +168,7 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
         <form onSubmit={start}>
           <label>
             Benchmark
-            <select
-              value={benchmark?.id ?? ""}
-              onChange={(e) => {
-                setChosen(e.target.value);
-                setCheck(null);
-              }}
-            >
+            <select value={benchmark?.id ?? ""} onChange={(e) => setChosen(e.target.value)}>
               {benchmarks.value?.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name} ({b.cases.length} {b.cases.length === 1 ? "Benchmark Case" : "Benchmark Cases"})
@@ -245,7 +264,7 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
           <button
             type="button"
             disabled={!!busy || !benchmark}
-            onClick={() => void attempt("checking", async () => setCheck(await api.benchmarks.check(benchmark!.id)))}
+            onClick={() => void attempt("checking", () => runCheck(benchmark!.id))}
           >
             {busy === "checking" ? "Checking Graders…" : "Check Graders"}
           </button>{" "}

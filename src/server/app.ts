@@ -332,16 +332,24 @@ export function createApp(engine: Engine): Hono {
   );
   // The commits a Benchmark Case can start from, newest first.
   app.get("/api/commits", async (c) => c.json(await engine.recentCommits()));
-  // Runs the Grader check, which spends nothing.
-  app.post("/api/benchmarks/:id/check", (c) =>
-    guarded(c, async () => c.json(await engine.checkGraders(c.req.param("id")))),
-  );
+  const side = (value: unknown) => {
+    const { workflowId, version } = (value ?? {}) as Record<string, unknown>;
+    return { workflowId: String(workflowId ?? ""), version: String(version ?? "") };
+  };
+  // Runs the Grader check, and for the sides given that they match the Benchmark. It spends nothing.
+  app.post("/api/benchmarks/:id/check", async (c) => {
+    const { baseline, candidate } = await given(c);
+    return guarded(c, async () =>
+      c.json(
+        await engine.checkGraders(c.req.param("id")!, {
+          ...(baseline === undefined ? {} : { baseline: side(baseline) }),
+          ...(candidate === undefined ? {} : { candidate: side(candidate) }),
+        }),
+      ),
+    );
+  });
   app.post("/api/benchmark-runs", async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-    const side = (value: unknown) => {
-      const { workflowId, version } = (value ?? {}) as Record<string, unknown>;
-      return { workflowId: String(workflowId ?? ""), version: String(version ?? "") };
-    };
+    const body = await given(c);
     return guarded(c, async () => {
       const run = await engine.startBenchmarkRun({
         benchmark: String(body.benchmark ?? ""),

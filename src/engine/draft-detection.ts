@@ -6,7 +6,13 @@ import { findModelProfile, inlineModel, profileNamedBy, samePair } from "./model
 import { MODEL_PROFILES_FILE, parseModelProfiles, stepsOf, type WorkspaceProfiles } from "./model-profiles-file.js";
 import { KNOWN_SKILL_LOCATIONS, type SkillResource } from "./resources.js";
 import type { Workflow } from "./workflow-schema.js";
-import { declaredBy, skillFilesByName, skillFolder, workflowVersions, type VersionHistory } from "./workflow-versions.js";
+import {
+  declaredBy,
+  skillFilesByName,
+  skillFolder,
+  workflowVersions,
+  type VersionHistory,
+} from "./workflow-versions.js";
 import type { WorkspaceGit } from "./workspace-git.js";
 
 /** What detection asks of the Workspace: what git says of a file, and where the skills are. */

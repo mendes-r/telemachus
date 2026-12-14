@@ -68,7 +68,12 @@ export async function* workflowVersions(git: VersionHistory, file: string): Asyn
   const trees = new Map<string, Promise<Map<string, TreeFile>>>();
   const tree = (commit: string) =>
     trees.get(commit) ??
-    trees.set(commit, git.filesAt(commit, paths).then((files) => new Map(files.map((f) => [f.path, f])))).get(commit)!;
+    trees
+      .set(
+        commit,
+        git.filesAt(commit, paths).then((files) => new Map(files.map((f) => [f.path, f]))),
+      )
+      .get(commit)!;
 
   /** Every file of each declared skill's folder at a commit: of its first SKILL.md by path, as a Run picks it. */
   const skillsAt = async (files: Map<string, TreeFile>, names: string[]) => {

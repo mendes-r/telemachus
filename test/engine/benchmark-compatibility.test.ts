@@ -110,6 +110,28 @@ it("refuses a Workflow Version that can't be run, before anything is spent", asy
   expect(await refused(made)).toEqual([expect.stringMatching(/^Candidate "other": it can't be run: .*write/)]);
 });
 
+it("shows the same mismatches in the check before a start, with the Grader check, running nothing", async () => {
+  const made = await workspace({
+    workflows: { writer: WRITER, other: workflow("  - { name: words, type: string }"), fresh: WRITER },
+  });
+  const sides = { baseline: await made.side("writer"), candidate: await made.side("other") };
+  made.ws.write({ ".telemachus/workflows/writer.yaml": WRITER.replace("Write the file.", "Write it.") });
+
+  const check = await made.engine.checkGraders("answers", sides);
+
+  expect(check.cases).toMatchObject([{ case: "forty-two", problems: [] }]);
+  expect(check.mismatches).toEqual([
+    'Baseline "writer": it has uncommitted changes in .telemachus/workflows/writer.yaml',
+    'Candidate "other": it does not declare the Benchmark\'s Run Input "text"',
+    'Candidate "other": it requires Run Input "words", which Benchmark Case "forty-two" does not give',
+  ]);
+  const never = await made.engine.checkGraders("answers", { candidate: { workflowId: "writer", version: "" } });
+  expect(never.mismatches).toEqual(['Candidate "writer": "" is not a Workflow Version of Workflow "writer"']);
+  expect((await made.engine.checkGraders("answers")).mismatches).toEqual([]);
+  expect(made.models).toEqual([]);
+  expect(await made.engine.listBenchmarkRuns()).toEqual([]);
+});
+
 const PARTS = `
 name: Parts
 inputs:

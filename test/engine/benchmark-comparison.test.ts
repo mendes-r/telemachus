@@ -175,7 +175,9 @@ it("checks each Grader before any Trial: it must fail on the untouched Case comm
 });
 
 it("blocks the start when a Grader can't get as far as judging the untouched Case commit", async () => {
-  const grader = (yaml: string): CaseFiles => ({ yaml: `inputs: { text: "42" }\ngrader: { type: command, ${yaml} }\n` });
+  const grader = (yaml: string): CaseFiles => ({
+    yaml: `inputs: { text: "42" }\ngrader: { type: command, ${yaml} }\n`,
+  });
   const made = await workspace({
     cases: {
       "a-missing": grader("run: no-such-test-runner --all"),

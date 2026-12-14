@@ -38,6 +38,12 @@ export interface BenchmarkSide {
   version: string;
 }
 
+/** A Benchmark's Grader check, with how the sides asked about don't match it. */
+export interface BenchmarkCheck extends GraderCheck {
+  /** Why a Benchmark Run of these sides would be refused, one mismatch each; empty without sides. */
+  mismatches: string[];
+}
+
 export interface BenchmarkRunRequest {
   benchmark: string;
   baseline: BenchmarkSide;
@@ -289,11 +295,29 @@ export class BenchmarkRuns {
     return shell;
   }
 
-  /** Checks a committed Benchmark's Graders, spending nothing. */
-  async check(id: string): Promise<GraderCheck> {
+  /**
+   * Checks a committed Benchmark's Graders, and that the sides given could be compared on it: what a start checks
+   * before it spends anything.
+   */
+  async check(id: string, sides: Partial<Record<Side, BenchmarkSide>> = {}): Promise<BenchmarkCheck> {
     const shell = this.shell();
     const benchmark = await readBenchmark(this.deps.git, id);
-    return checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark);
+    const mismatches: string[] = [];
+    for (const side of SIDES) {
+      const chosen = sides[side];
+      if (!chosen) continue;
+      try {
+        const file = await this.workflowFile(chosen);
+        mismatches.push(
+          ...(await this.uncommittedProblems(side, chosen, file)),
+          ...(await this.compatibilityProblems(benchmark, side, chosen, file)),
+        );
+      } catch (e) {
+        if (!(e instanceof EngineError)) throw e;
+        mismatches.push(`${sideName(side, chosen)}: ${e.message}`);
+      }
+    }
+    return { ...(await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark)), mismatches };
   }
 
   async start(request: BenchmarkRunRequest): Promise<BenchmarkRunHandle> {
@@ -304,8 +328,7 @@ export class BenchmarkRuns {
       baseline: await this.workflowFile(request.baseline),
       candidate: await this.workflowFile(request.candidate),
     };
-    await this.checkCommitted(request, files);
-    await this.checkCompatibility(benchmark, request, files);
+    await this.checkSides(benchmark, request, files);
     if (settings.budget !== undefined) await this.checkBudget(request, files);
     const { cases } = await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark);
     const failures = cases.flatMap((c) => c.problems.map((problem) => `${c.case}: ${problem}`));
@@ -337,34 +360,43 @@ export class BenchmarkRuns {
     return { id: record.id, done };
   }
 
-  /** Refuses a side with uncommitted changes: the Workflow Version compared would not be the Workflow as it is. */
-  private async checkCommitted(request: BenchmarkRunRequest, files: Record<Side, string>) {
-    const problems: string[] = [];
-    for (const side of SIDES) {
-      const parts = await this.deps.uncommitted(files[side]);
-      if (parts.length > 0)
-        problems.push(`${sideName(side, request[side])}: it has uncommitted changes in ${parts.join(", ")}`);
-    }
-    if (problems.length > 0)
-      throw new EngineError(
-        "uncommitted-workflow",
-        `Nothing was run. Commit these changes, then start again. ${problems.join("; ")}`,
-        problems,
-      );
+  /** A side with uncommitted changes: the Workflow Version compared would not be the Workflow as it is. */
+  private async uncommittedProblems(side: Side, chosen: BenchmarkSide, file: string): Promise<string[]> {
+    const parts = await this.deps.uncommitted(file);
+    return parts.length === 0 ? [] : [`${sideName(side, chosen)}: it has uncommitted changes in ${parts.join(", ")}`];
   }
 
-  /** Refuses the start, listing every way in which either side's Workflow doesn't match the Benchmark. */
-  private async checkCompatibility(benchmark: Benchmark, request: BenchmarkRunRequest, files: Record<Side, string>) {
-    const problems: string[] = [];
-    for (const side of SIDES) {
-      const found = await incompatibilities(this.deps.git, benchmark, request[side], files[side]);
-      problems.push(...found.map((problem) => `${sideName(side, request[side])}: ${problem}`));
-    }
-    if (problems.length > 0)
+  /** Every way in which a side's Workflow doesn't match the Benchmark. */
+  private async compatibilityProblems(
+    benchmark: Benchmark,
+    side: Side,
+    chosen: BenchmarkSide,
+    file: string,
+  ): Promise<string[]> {
+    const found = await incompatibilities(this.deps.git, benchmark, chosen, file);
+    return found.map((problem) => `${sideName(side, chosen)}: ${problem}`);
+  }
+
+  /** Refuses the start with every problem of both sides: uncommitted changes first, then mismatches. */
+  private async checkSides(benchmark: Benchmark, request: BenchmarkRunRequest, files: Record<Side, string>) {
+    const of = async (problemsOf: (side: Side) => Promise<string[]>) => {
+      const problems: string[] = [];
+      for (const side of SIDES) problems.push(...(await problemsOf(side)));
+      return problems;
+    };
+    const uncommitted = await of((side) => this.uncommittedProblems(side, request[side], files[side]));
+    if (uncommitted.length > 0)
+      throw new EngineError(
+        "uncommitted-workflow",
+        `Nothing was run. Commit these changes, then start again. ${uncommitted.join("; ")}`,
+        uncommitted,
+      );
+    const mismatched = await of((side) => this.compatibilityProblems(benchmark, side, request[side], files[side]));
+    if (mismatched.length > 0)
       throw new EngineError(
         "incompatible-benchmark-run",
-        `Nothing was run. The Workflows and the Benchmark don't match: ${problems.join("; ")}`,
-        problems,
+        `Nothing was run. The Workflows and the Benchmark don't match: ${mismatched.join("; ")}`,
+        mismatched,
       );
   }
 

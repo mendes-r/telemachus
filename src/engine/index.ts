@@ -18,7 +18,6 @@ import { WorkspaceGit, type Commit } from "./workspace-git.js";
 import { uncommittedParts } from "./draft-detection.js";
 import { listWorkflowVersions, type WorkflowVersion } from "./workflow-versions.js";
 import { listBenchmarks, type BenchmarkSummary } from "./benchmarks.js";
-import type { GraderCheck } from "./grader-check.js";
 import {
   addBenchmarkCase,
   caseFromRun,
@@ -38,6 +37,9 @@ import {
   type BenchmarkRunHandle,
   type BenchmarkRunRecord,
   type BenchmarkRunRequest,
+  type BenchmarkCheck,
+  type BenchmarkSide,
+  type Side,
 } from "./benchmark-runs.js";
 import { EngineError, Runs, type RunEvent, type RunHandle, type RunRecord } from "./runs.js";
 import { pendingApprovals, type PendingApproval } from "./run-state.js";
@@ -121,6 +123,7 @@ export type { BenchmarkCaseDoc, BenchmarkCaseDraft, BenchmarkDraft, NewBenchmark
 export type { Commit } from "./workspace-git.js";
 export type { Clock } from "./benchmark-runs.js";
 export type {
+  BenchmarkCheck,
   BenchmarkRunHandle,
   BenchmarkRunRecord,
   BenchmarkRunRequest,
@@ -300,8 +303,11 @@ export interface Engine {
   idle(): Promise<void>;
   /** The Benchmarks in the Workspace's working copy, each with what of it is not committed. */
   benchmarks(): Promise<BenchmarkSummary[]>;
-  /** Runs a committed Benchmark's Grader check, which spends nothing. A Benchmark Run runs it too, before it starts. */
-  checkGraders(benchmark: string): Promise<GraderCheck>;
+  /**
+   * Runs a committed Benchmark's Grader check and, for the sides given, the checks that they could be compared on it.
+   * It spends nothing. A Benchmark Run runs the same before it starts.
+   */
+  checkGraders(benchmark: string, sides?: Partial<Record<Side, BenchmarkSide>>): Promise<BenchmarkCheck>;
   /** A Benchmark as the working copy has it, each Benchmark Case with why a Benchmark Run would refuse it. */
   benchmark(id: string): Promise<BenchmarkDraft>;
   /** Writes a new Benchmark in a folder named after it. Nothing here commits: the Designer does. */
@@ -753,7 +759,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       await runs.idle();
     },
     benchmarks: () => listBenchmarks(workspaceDir, git),
-    checkGraders: (id) => benchmarkRuns.check(id),
+    checkGraders: (id, sides) => benchmarkRuns.check(id, sides),
     benchmark: (id) => readBenchmarkDraft(workspaceDir, git, id),
     createBenchmark: (benchmark) => createBenchmark(workspaceDir, git, benchmark),
     addBenchmarkCase: (benchmarkId, benchmarkCase) => addBenchmarkCase(workspaceDir, git, benchmarkId, benchmarkCase),

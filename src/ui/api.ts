@@ -9,7 +9,8 @@ import type {
   ConnectionProvider,
   Connections,
   EngineErrorCode,
-  GraderCheck,
+  BenchmarkCheck,
+  BenchmarkSide,
   GuideAnswer,
   GuideListening,
   GuideQuestion,
@@ -234,8 +235,9 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
     },
     benchmarks: {
       list: () => request<BenchmarkSummary[]>("GET", "/api/benchmarks"),
-      /** Runs a committed Benchmark's Grader check. */
-      check: (id: string) => request<GraderCheck>("POST", `/api/benchmarks/${enc(id)}/check`),
+      /** Runs a committed Benchmark's Grader check, and checks that the sides given match it. */
+      check: (id: string, sides: Partial<Record<"baseline" | "candidate", BenchmarkSide>>) =>
+        request<BenchmarkCheck>("POST", `/api/benchmarks/${enc(id)}/check`, sides),
       get: (id: string) => request<BenchmarkDraft>("GET", `/api/benchmarks/${enc(id)}`),
       /** Each change writes files of the Workspace, for the Designer to commit. */
       create: (benchmark: NewBenchmark) => request<BenchmarkDraft>("POST", "/api/benchmarks", benchmark),
