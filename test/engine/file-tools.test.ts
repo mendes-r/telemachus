@@ -128,3 +128,23 @@ it("refuses to follow a symlink out of the worktree", async () => {
   expect(toolResults()).toEqual([expect.stringMatching(/^Refused:/), expect.stringMatching(/^Refused:/)]);
   expect(existsSync(join(outside, "new.txt"))).toBe(false);
 });
+
+it("refuses to write through a symlink whose target is not there yet, which would make a file outside", async () => {
+  const outside = join(mkdtempSync(join(tmpdir(), "telemachus-outside-")), "made");
+  const { toolResults } = await runWith(
+    "    files: { write: true }",
+    [call("write_file", { path: "link", content: "escaped" }), new AIMessage("done")],
+    {},
+    (dir) => {
+      symlinkSync(outside, join(dir, "link"));
+      for (const args of [
+        ["add", "link"],
+        ["commit", "-q", "-m", "link"],
+      ])
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir });
+    },
+  );
+
+  expect(toolResults()).toEqual([expect.stringMatching(/^Refused: /)]);
+  expect(existsSync(outside)).toBe(false);
+});

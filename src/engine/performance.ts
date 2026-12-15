@@ -23,8 +23,8 @@ export interface RunPerformance {
 }
 
 /**
- * Mean figures over the succeeded, non-Draft Runs of one Workflow Version that ran on the same models. A Model Profile
- * can be repointed without a new Workflow Version, so one Version may have several of these.
+ * Mean figures over the succeeded, non-Draft Runs of one Workflow Version that ran on the same models. Runs recorded
+ * when a repointed Model Profile made no new Workflow Version give one Version several of these.
  */
 export interface VersionPerformance {
   version: string;

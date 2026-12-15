@@ -69,17 +69,22 @@ export async function readWorkflowSources(workspaceDir: string): Promise<Workflo
 }
 
 /**
- * The Steps of a Workflow file, as far as they can be read: each with its id and its `model` as written. A file that
- * isn't YAML (a merge conflict, say) has no `doc`, and what its Steps use can't be told.
+ * The Steps of a Workflow file, as far as they can be read: each with its id, and its `model` and `skills` as written.
+ * A file that isn't YAML (a merge conflict, say) has no `doc`, and what its Steps use can't be told.
  */
-export function stepsOf(source: string): { name: string; steps: { id: string; model: unknown }[]; doc?: Document } {
+export function stepsOf(source: string): {
+  name: string;
+  steps: { id: string; model: unknown; skills: unknown }[];
+  doc?: Document;
+} {
   const doc = parseDocument(source);
   if (doc.errors.length > 0) return { name: "", steps: [] };
   const raw = doc.toJS() as { name?: unknown; steps?: unknown } | null;
-  const steps = Array.isArray(raw?.steps) ? (raw.steps as ({ id?: unknown; model?: unknown } | null)[]) : [];
+  type RawStep = { id?: unknown; model?: unknown; skills?: unknown } | null;
+  const steps = Array.isArray(raw?.steps) ? (raw.steps as RawStep[]) : [];
   return {
     name: String(raw?.name ?? ""),
-    steps: steps.map((s) => ({ id: String(s?.id ?? ""), model: s?.model })),
+    steps: steps.map((s) => ({ id: String(s?.id ?? ""), model: s?.model, skills: s?.skills })),
     doc,
   };
 }

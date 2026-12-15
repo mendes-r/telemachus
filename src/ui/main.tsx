@@ -1,6 +1,7 @@
 import "./styles.css";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { BenchmarkMode } from "./benchmark-mode.js";
 import { ProvidersProvider } from "./editor/providers.js";
 import { useWorkflowDocument } from "./editor/use-workflow-document.js";
 import { WorkflowEditor } from "./editor/WorkflowEditor.js";
@@ -15,6 +16,12 @@ import { useApprovals } from "./use-live-data.js";
 function App() {
   const [mode, setMode] = useState<Mode>("builder");
   const approvals = useApprovals();
+  // The Run that Benchmark mode asked to be shown, until the mode is switched by hand.
+  const [linkedRun, setLinkedRun] = useState<string | null>(null);
+  const openRun = (id: string) => {
+    setLinkedRun(id);
+    setMode("run");
+  };
   // Held here so the open Workflow, unsaved edits included, survives switching modes.
   const doc = useWorkflowDocument();
   // Held here for the same reason: the conversation with the Guide survives switching modes.
@@ -27,14 +34,19 @@ function App() {
       <main className="app-content docked">
         {mode === "builder" ? (
           <WorkflowEditor doc={doc} guide={guide} />
+        ) : mode === "run" ? (
+          <RunMode approvals={approvals} openWorkflowId={doc.id} openLayout={doc.draft?.layout} openRunId={linkedRun} />
         ) : (
-          <RunMode approvals={approvals} openWorkflowId={doc.id} openLayout={doc.draft?.layout} />
+          <BenchmarkMode onOpenRun={openRun} />
         )}
       </main>
       <SettingsButton />
       <ModeToggle
         mode={mode}
-        onChange={setMode}
+        onChange={(next) => {
+          setLinkedRun(null);
+          setMode(next);
+        }}
         pendingApprovals={approvals.length}
         runDisabled={runBlocker({
           id: doc.id,

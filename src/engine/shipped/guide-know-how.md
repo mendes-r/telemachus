@@ -8,13 +8,13 @@ Names in bold below are labels as they are on screen. A part in braces, as in `{
 
 - The canvas, in the middle, shows the open Workflow.
 - The bands on the left are **Workflows**, **Inventory**, **Details**. One is open at a time. Click a band to open or close it; Esc closes it too.
-- The gear just left of the Builder/Run switch, **Settings**, opens the settings view: the Workspace's Model Profiles and this machine's Connections (see "Model Profiles and Connections"). It is there in Run mode too.
+- The gear just left of the mode switch, **Settings**, opens the settings view: the Workspace's Model Profiles and this machine's Connections (see "Model Profiles and Connections"). It is there in Run mode too.
 - At the top left are the open Workflow's name and two icon buttons, **Save** and **Delete Workflow**. Ctrl+S (Cmd+S on a Mac) saves too. Nothing is saved until you do.
 - A Workflow file may still give a Step its own Provider and model, as older files did. Opening it makes a Model Profile for each, named after them, and a message under the Workflow's name lists the new ones. **Review Model Profiles** opens the settings view, where they can be renamed before you save; to merge two, pick one of them on every Step. Nothing is written until you save, renaming them included.
 - **Delete Workflow** asks first: **Delete** removes the Workflow's file, **Cancel** keeps it.
 - If the file changes on disk while you have unsaved edits, **Reload from file** appears. It takes the file's content and drops your edits; saving instead overwrites the file. With no unsaved edits the change is loaded by itself.
 - A Workflow with problems is saved but can't run. A red warning sign at the top right of the canvas counts them; click it to list them, and again to close the list. Click a Step's name there to open that Step. The list is of the Workflow as it is on screen, unsaved edits included: it is checked again a moment after each edit, so a fix shows there before you save.
-- The switch between **Builder** and **Run** changes mode. Run mode is where Runs are started, watched and reviewed. It can't be opened without a Workflow that is open and free of problems. A Run uses the saved file, so save first.
+- The switch between **Builder**, **Run** and **Benchmark** changes mode. Benchmark mode compares two committed Workflow Versions on a Benchmark. Run mode is where Runs are started, watched and reviewed. It can't be opened without a Workflow that is open and free of problems. A Run uses the saved file, so save first.
 
 ## The Workflows band
 

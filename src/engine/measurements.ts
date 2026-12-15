@@ -32,6 +32,16 @@ export interface Measurements {
   total: Measure;
 }
 
+/** The units a cost is counted in. They are never added to each other. */
+export const COST_UNITS = ["costUsd", "estimatedCostUsd", "credits"] as const;
+
+/**
+ * Whether a model was called and no cost was counted for it, in any unit: Telemachus has no price for it, so 0 would be
+ * no real figure.
+ */
+export const costUncounted = (m: Measure) =>
+  m.inputTokens + m.outputTokens > 0 && COST_UNITS.every((unit) => !(m[unit] > 0));
+
 /** USD per million tokens for one model. */
 export interface ModelPrice {
   inputPerMTok: number;

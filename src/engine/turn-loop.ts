@@ -9,6 +9,7 @@ import {
   type TranscriptMessage,
   NOT_RUN,
   type ToolResult,
+  type SubscriptionLimit,
 } from "./host.js";
 import type { ModelSpec } from "./providers.js";
 import { fail, setUsage, type Telemetry } from "./telemetry.js";
@@ -74,7 +75,7 @@ export interface TurnsResult {
   /** The host's name for the session it kept, when `keep` was asked and the unit has its Output. */
   sessionHandle?: string;
   /** The subscription limit that interrupted the unit. */
-  limit?: { reason: string; resetsAt?: string };
+  limit?: SubscriptionLimit;
 }
 
 const SUBMIT_PROMPT = (tool: string) => `Submit your final Output by calling the ${tool} tool.`;

@@ -5,13 +5,14 @@ import { WorkflowCanvas } from "./editor/canvas.js";
 import { withLayout } from "./editor/geometry.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { when } from "./format.js";
+import { useMakeBenchmarkCase } from "./make-benchmark-case.js";
 import { UnusableModelProfiles } from "./model-profile-refusal.js";
 import { RunPanel } from "./run-panel.js";
 import { useRun } from "./use-run.js";
 import { VersionBadge } from "./version-badge.js";
 
 /** The diff of a finished Run's branch and the action to discard the branch and worktree. Telemachus never merges. */
-function useRunBranch(runId: string, finished: boolean) {
+function useRunBranch(runId: string, hasBranch: boolean) {
   const [diff, setDiff] = useState<string | null>(null);
   const [discarded, setDiscarded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -20,7 +21,7 @@ function useRunBranch(runId: string, finished: boolean) {
     setDiff(null);
     setDiscarded(false);
     setError(null);
-    if (!finished) return;
+    if (!hasBranch) return;
     api.runs
       .diff(runId)
       .then(setDiff)
@@ -28,7 +29,7 @@ function useRunBranch(runId: string, finished: boolean) {
         if (e instanceof ApiError && e.code === "run-discarded") setDiscarded(true);
         else setError(errorMessage(e));
       });
-  }, [runId, finished]);
+  }, [runId, hasBranch]);
   async function discard() {
     setConfirming(false);
     try {
@@ -64,7 +65,11 @@ export function RunView({
   const pending = pause?.kind === "approval" ? pause : undefined;
   // A subscription limit or a Step out of attempts is resumed; an approval is decided instead.
   const stopped = pause && pause.kind !== "approval" ? pause : undefined;
-  const branch = useRunBranch(runId, finished !== undefined);
+  // A Trial has no branch of the Workspace. Until the record is read, it isn't known whether this is one.
+  const branch = useRunBranch(runId, finished !== undefined && run !== undefined && !run.trial);
+  const makeCase = useMakeBenchmarkCase(runId);
+  // A Trial's Case already exists, and a Run that started from no commit can't give one.
+  const canMakeCase = !!run?.baseCommit && !run.trial;
   const live = !finished && (pending || question || model.phase === "live" || model.phase === "paused");
   // Until the first event arrives nothing is known, so no status is claimed.
   const status = model.phase === "loading" ? "loading…" : model.status;
@@ -90,7 +95,10 @@ export function RunView({
       )}
     </>
   );
-  const changes = finished && (
+  const changes = finished && run?.trial && (
+    <p>This Run is a Trial of a Benchmark Run. Its changes are kept with the Benchmark Run.</p>
+  );
+  const branchChanges = finished && !run?.trial && (
     <section aria-label="Run changes">
       {!branch.discarded && !!branch.diff && run?.branch && (
         <p>
@@ -121,6 +129,7 @@ export function RunView({
           <strong className="run-status" data-status={status}>
             {status}
           </strong>
+          {run?.trial && " · Trial"}
           {run && (run.draft || run.workflowVersion) && (
             <>
               {" · "}
@@ -157,6 +166,7 @@ export function RunView({
             </button>
           )}
           {finished &&
+            !run?.trial &&
             !branch.discarded &&
             (branch.confirming ? (
               <div
@@ -182,12 +192,14 @@ export function RunView({
                 Discard branch
               </button>
             ))}
+          {canMakeCase && makeCase.button}
           {actionError && !actionError.unusable && (
             <span className="status-pill" role="alert">
               {actionError.message}
             </span>
           )}
         </ActionBar>
+        {canMakeCase && makeCase.popup}
         {actionError?.unusable && (
           <div className="start-popup">
             <UnusableModelProfiles problems={actionError.unusable} />
@@ -197,6 +209,7 @@ export function RunView({
       <RunPanel model={model} picked={picked} actions={actions} workflow={workflow} models={run?.models}>
         {notices}
         {changes}
+        {branchChanges}
       </RunPanel>
     </div>
   );

@@ -29,8 +29,8 @@ The AGENTS.md content given to every **Step** of every **Run**. It is never a **
 _Avoid_: System prompt, global instructions
 
 **Workflow Version**:
-The committed state of a **Workflow** that a **Run** used. Performance is compared between **Workflow Versions**.
-_Avoid_: Revision, release
+The committed state of a **Workflow** that a **Run** used, together with the skills its **Steps** declare and the **Model Profiles** they name: a change committed to any of them makes a new **Workflow Version**. Performance is compared between **Workflow Versions**, and a **Benchmark Run** compares two of them.
+_Avoid_: Revision, release, variant
 
 **Step**:
 One node of a **Workflow**: an instruction, a **Model Profile**, and the skills and MCP tools that are the only **Resources** available while it is active. Telemachus starts it when a **Transition** leads to it: no model starts, briefs or judges a **Step**, and none chooses the next one. So a **Step** is not a sub-agent.
@@ -108,8 +108,66 @@ A value a **Workflow** declares it needs before a **Run** can start. Only the fi
 _Avoid_: Prompt, parameters, arguments
 
 **Draft Run**:
-A **Run** of a **Workflow** with uncommitted changes, or with an uncommitted or never-committed skill that one of its **Steps** declares as a **Required Skill** or **Available Skill**. It has no **Workflow Version** and is left out of performance comparisons.
+A **Run** of a **Workflow** with uncommitted changes, with an uncommitted or never-committed skill that one of its **Steps** declares as a **Required Skill** or **Available Skill**, or with an uncommitted change to a **Model Profile** one of its **Steps** names. It has no **Workflow Version** and is left out of performance comparisons.
 _Avoid_: Test run, dry run
+
+### Benchmarks
+
+**Benchmark**:
+A named, shared set of **Benchmark Cases** on which **Workflow Versions** are compared. It is kept in the **Workspace**.
+_Avoid_: Eval, test suite, dataset
+
+**Benchmark Case**:
+One fixed problem in a **Benchmark**: what it starts from (a commit of the **Workspace**, or its own **Starting Files**), the **Run Inputs** it gives, and the **Grader** that judges the result.
+_Avoid_: Task, test case, sample, example
+
+**Starting Files**:
+The files a **Benchmark Case** carries inside its **Benchmark** to start from instead of a commit of the **Workspace**, so that the **Benchmark** can be copied into any **Workspace** and run there unchanged.
+_Avoid_: Fixture, seed, template
+
+**Grader**:
+What turns one finished **Trial** into a pass, a fail or a score, from what the **Trial** left behind and never from what its model claims. It never affects which **Transition** a **Run** takes.
+_Avoid_: Eval, judge (for graders in general), check, scorer
+
+**Judge Grader**:
+A **Grader** that has a model, through a **Model Profile** named in its **Benchmark**, grade what one **Trial** left behind against the **Designer**'s rubric, on its own and never beside another **Trial**. Its reasoning is kept with the grade.
+_Avoid_: LLM-as-a-judge, evaluator, critic
+
+**Judge Panel**:
+Three to five judges, each a **Model Profile**, from at least three different **Providers**, that a **Judge Grader** asks instead of one: their grades are combined by vote into one grade for a **Trial**.
+_Avoid_: Jury, ensemble, committee
+
+**Calibration Label**:
+The **Designer**'s own grade of one **Trial**'s result, kept in the **Benchmark** with a copy of that result, against which a **Judge Grader**'s or **Judge Panel**'s grades are measured.
+_Avoid_: Ground truth, gold label, annotation
+
+**Benchmark Run**:
+One comparison of two committed **Workflow Versions**, of the same or of different **Workflows**, over every **Benchmark Case** of a **Benchmark**, several times each, ending in a verdict decided by rules fixed before it started.
+_Avoid_: Eval run, experiment, test run
+
+**Trial**:
+One **Run** of one **Workflow Version** on one **Benchmark Case**, started by a **Benchmark Run** with nobody to answer its **Operator Questions** and its **Guards** approved automatically. It is a **Run** in every other respect.
+_Avoid_: Sample, attempt, epoch, iteration
+
+**Verdict**:
+What a **Benchmark Run** concludes about the candidate against the baseline, from how often the candidate's **Trials** beat the baseline's on the same **Benchmark Case**: better, better but not by the margin, worse, no meaningful difference, or can't tell.
+_Avoid_: Winner, result
+
+**Margin**:
+The smallest gain worth having, as how many more pairs of **Trials** out of 100 the candidate must win than lose, fixed when a **Benchmark Run** starts.
+_Avoid_: Threshold, minimum effect
+
+**Guardrail**:
+A limit the Designer may set when a **Benchmark Run** starts on how much more the candidate may cost or take than the baseline: cost, **Turns**, duration or **Visits**. It never changes the statistics of the **Verdict**, which says when a better candidate breaks one. It is not a **Guard**.
+_Avoid_: Constraint, cap
+
+**Trial repository**:
+The repository made for one **Trial**, holding a single commit with no history: the **Benchmark Case**'s commit or **Starting Files** with the **Workflow Version** laid over it. A **Trial** works in it instead of a worktree and branch of the **Workspace**.
+_Avoid_: Sandbox, clone
+
+**Trial Confinement**:
+What the operating system holds a **Trial**'s tools and its **Grader** to: only its own **Trial repository** and hidden files, only the network hosts and environment its **Benchmark** names, and a time limit. A **Benchmark Run** without it is marked unconfined.
+_Avoid_: Sandbox, container, jail
 
 ### People
 
@@ -134,6 +192,10 @@ _Avoid_: Bot, assistant, agent, copilot
 **Run mode**:
 The view for starting, watching and reviewing **Runs**. A **Designer** may use it as freely as an **Operator**.
 _Avoid_: Runner, runner mode, operator mode
+
+**Benchmark mode**:
+The view for keeping **Benchmarks**, starting **Benchmark Runs** and reading their verdicts. Like the other modes it is a view, not a role.
+_Avoid_: Eval mode, test mode, lab
 
 **Run panel**:
 The part of **Run mode**, beside the graph, that follows one **Run** **Step** by **Step** and holds what it waits on from the **Operator**. It is not a chat: the **Operator** cannot speak unasked.

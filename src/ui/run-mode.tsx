@@ -12,6 +12,7 @@ import type { PendingApproval, RunRecord, WorkflowEntry } from "../engine/index.
 import { isFinished } from "../engine/run-state.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { api, errorMessage } from "./api.js";
+import { typedInputs } from "./run-inputs.js";
 import { when } from "./format.js";
 import { useLoadedRuns, useLoadedWorkflows } from "./use-live-data.js";
 
@@ -32,15 +33,9 @@ function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) =
 
   async function start() {
     if (starting) return;
-    const inputs: Record<string, unknown> = {};
-    for (const d of decls) {
-      const v = values[d.name];
-      if (d.type === "boolean") inputs[d.name] = v === true;
-      else if (v !== undefined && v !== "") inputs[d.name] = d.type === "number" ? Number(v) : v;
-    }
     setStarting(true);
     try {
-      const { id } = await api.runs.start(entry!.id, inputs);
+      const { id } = await api.runs.start(entry!.id, typedInputs(decls, values));
       setAsking(null);
       setFailure(null);
       onStarted(id);
@@ -218,19 +213,24 @@ export function RunMode({
   approvals,
   openWorkflowId = null,
   openLayout,
+  openRunId = null,
 }: {
   approvals: PendingApproval[];
   /** The Workflow open in Builder mode, already selected here. */
   openWorkflowId?: string | null;
   /** Where Builder mode has its Steps, saved or not. Positions have no effect on Runs. */
   openLayout?: Workflow["layout"];
+  /** A Run to show at once, such as a Trial opened from Benchmark mode. */
+  openRunId?: string | null;
 }) {
   const loadedWorkflows = useLoadedWorkflows();
   const workflows = loadedWorkflows ?? [];
   const history = useLoadedRuns();
   const [selected, setSelected] = useState<string | null>(openWorkflowId);
   // `nth` counts the openings, so a Run opened again is read afresh: a finished one then shows all its details.
-  const [opened, setOpened] = useState<{ id: string; nth: number } | null>(null);
+  const [opened, setOpened] = useState<{ id: string; nth: number } | null>(
+    openRunId ? { id: openRunId, nth: 1 } : null,
+  );
   const open = (id: string) => setOpened((o) => ({ id, nth: (o?.nth ?? 0) + 1 }));
   const [band, setBand] = useState<RunBand | null>(null);
   const entry = workflows.find((w) => w.id === selected);

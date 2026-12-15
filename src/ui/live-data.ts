@@ -1,4 +1,5 @@
 import type {
+  BenchmarkRunRecord,
   Inventory,
   ModelProfiles,
   PendingApproval,
@@ -132,7 +133,12 @@ export function createLiveData(api: Api) {
     connect: () => () => {},
   });
 
-  return { workflows, inventory, runs, approvals, performance, modelProfiles, workflowTemplates };
+  const benchmarkRuns = createStore<BenchmarkRunRecord[]>({
+    load: () => api.benchmarkRuns.list(),
+    connect: (push, reload) => stream(api.benchmarkRuns.subscribe)(push, reload),
+  });
+
+  return { workflows, inventory, runs, benchmarkRuns, approvals, performance, modelProfiles, workflowTemplates };
 }
 
 export type LiveData = ReturnType<typeof createLiveData>;

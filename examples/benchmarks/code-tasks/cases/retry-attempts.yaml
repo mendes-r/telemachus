@@ -1,0 +1,28 @@
+inputs:
+  task: retry(fn, { attempts = 3 }) in src/retry.js should call the async fn up to `attempts` times, passing it the attempt number from 1, and return the first result. If every attempt fails it rejects with the last error. Today it makes one attempt too few and then returns undefined.
+grader:
+  type: command
+  run: node --test check/retry-attempts.check.js
+  timeoutSeconds: 120
+reference:
+  patch: |
+    diff --git a/src/retry.js b/src/retry.js
+    index 147bc27..4d1f30d 100644
+    --- a/src/retry.js
+    +++ b/src/retry.js
+    @@ -1,10 +1,12 @@
+     /** Calls fn until it succeeds, up to `attempts` times. */
+     export async function retry(fn, { attempts = 3 } = {}) {
+    -  for (let attempt = 1; attempt < attempts; attempt++) {
+    +  let lastError;
+    +  for (let attempt = 1; attempt <= attempts; attempt++) {
+         try {
+           return await fn(attempt);
+    -    } catch {
+    -      // try again
+    +    } catch (error) {
+    +      lastError = error;
+         }
+       }
+    +  throw lastError;
+     }

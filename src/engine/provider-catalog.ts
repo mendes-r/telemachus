@@ -94,6 +94,8 @@ export interface ProviderCatalog {
    */
   adapterFor(spec: ModelSpec, options?: ChatModelHostOptions): HostAdapter;
   costOf(spec: ModelSpec, usage: Usage): Cost;
+  /** Whether `costOf` gives this model's spend in USD: not for Copilot's credits, nor a model without a price. */
+  countsInUsd(spec: ModelSpec): boolean;
   /** Drops what is cached, because the environment changed. */
   forget(): void;
 }
@@ -314,6 +316,10 @@ export function createProviderCatalog(options: ProviderCatalogOptions): Provider
       statuses.clear();
       listCache.clear();
       apiModels.clear();
+    },
+    countsInUsd(spec) {
+      const entry = entryOf(spec.provider);
+      return entry?.kind === "subscription" ? entry.cost === "estimated-usd" : !!pricing[spec.model];
     },
     costOf(spec, usage) {
       const entry = entryOf(spec.provider);

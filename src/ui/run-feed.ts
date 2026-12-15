@@ -104,7 +104,8 @@ export function runFeed(model: RunModel): FeedSection[] {
     } else if (e.type === "attempt-failed") {
       items.push({ kind: "note", text: `Attempt ${e.attempt} of ${e.maxAttempts} failed` });
     } else if (e.type === "approval-decided") {
-      const verdict = e.decision === "approved" ? "Approved" : "Rejected";
+      const decided = e.decision === "approved" ? "Approved" : "Rejected";
+      const verdict = e.by === "benchmark-run" ? `${decided} by the Benchmark Run` : decided;
       items.push({ kind: "note", text: e.comment ? `${verdict}: ${e.comment}` : verdict });
     }
   }
