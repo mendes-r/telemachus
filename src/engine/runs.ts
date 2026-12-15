@@ -22,7 +22,8 @@ import { ANSWERING_BY_DEFAULT, type RunInputDecl, type Workflow } from "./workfl
 import type { WorkflowEntry } from "./workflows.js";
 import { resolveModel, sameName, type ModelProfile, type ResolvedModel } from "./model-profile.js";
 import type { WorkspaceProfiles } from "./model-profiles-file.js";
-import { sealedEnv } from "./trial-repository.js";
+import type { Confinement } from "./confinement.js";
+import { trialLaunch } from "./trial-repository.js";
 import { versionOf } from "./draft-detection.js";
 import { unusableProfileText } from "./validation.js";
 
@@ -242,6 +243,8 @@ export interface TrialStart {
   benchmarkRunId: string;
   /** The Trial repository, relative to the Workspace root. */
   repository: string;
+  /** What its processes are launched through. Absent in an unconfined Benchmark Run. */
+  confinement?: Confinement;
 }
 
 export interface RunHandle {
@@ -279,7 +282,11 @@ export type EngineErrorCode =
   | "unenforceable-budget"
   | "benchmark-run-not-active"
   | "grader-check-failed"
+  | "biased-judge"
+  | "uncalibrated-judge"
+  | "invalid-calibration-label"
   | "missing-shell"
+  | "confinement-unavailable"
   | "not-awaiting-approval"
   | "not-awaiting-answer"
   | "answer-required"
@@ -501,7 +508,12 @@ export class Runs {
    */
   async startTrial(trial: TrialStart): Promise<RunHandle> {
     const source = this.deps.source(trial.repository);
-    const { entry, workflow, shellPath, profiles, host } = await this.prepare(source, trial.workflowId, trial.inputs);
+    const { entry, workflow, shellPath, profiles, host } = await this.prepare(
+      source,
+      trial.workflowId,
+      trial.inputs,
+      trial.confinement,
+    );
     return this.drive(
       {
         ...this.newRecord(trial.id, trial.workflowId, workflow, profiles, entry.file, trial.inputs),
@@ -512,11 +524,19 @@ export class Runs {
       workflow,
       host,
       shellPath,
+      undefined,
+      trial.confinement,
     );
   }
 
   /** Checks a Workflow and its Run Inputs against where the Run reads from, and starts its MCP servers. */
-  private async prepare(source: RunSource, workflowId: string, inputs: Record<string, unknown>) {
+  private async prepare(
+    source: RunSource,
+    workflowId: string,
+    inputs: Record<string, unknown>,
+    /** A confined Trial's: its MCP servers start in it. */
+    confinement?: Confinement,
+  ) {
     const entry = await source.workflow(workflowId);
     if (!entry) throw new EngineError("unknown-workflow", `No Workflow "${workflowId}" in this Workspace`);
     if (!entry.valid || !entry.workflow) throw notRunnable(workflowId, entry);
@@ -527,7 +547,7 @@ export class Runs {
 
     const shellPath = this.preflight(workflow);
     const profiles = await source.modelProfiles();
-    const host = await this.startHost(workflow, source);
+    const host = await this.startHost(workflow, source, confinement);
     return { entry, workflow, shellPath, profiles, host };
   }
 
@@ -564,9 +584,9 @@ export class Runs {
     return shellPath;
   }
 
-  private async startHost(workflow: Workflow, { mcp }: RunSource): Promise<McpHost> {
+  private async startHost(workflow: Workflow, { mcp }: RunSource, confinement?: Confinement): Promise<McpHost> {
     try {
-      return await startMcpHost(mcp.dir, this.deps.env, workflow.steps, mcp.cwd);
+      return await startMcpHost(mcp.dir, this.deps.env, workflow.steps, mcp.cwd, confinement);
     } catch (e) {
       if (e instanceof McpUsageError) throw new EngineError(e.code, e.message, e.problems);
       throw e;
@@ -588,6 +608,8 @@ export class Runs {
     shellPath: string | undefined,
     /** The event announcing what the Operator did, and the value the paused graph resumes with. */
     resume?: { event: RunEvent; value: unknown },
+    /** A confined Trial's. */
+    confinement?: Confinement,
   ): RunHandle {
     const listeners = new Set<Listener>();
     const abort = new AbortController();
@@ -651,7 +673,7 @@ export class Runs {
           worktreeDir: record.trial
             ? join(this.deps.workspaceDir, record.trial.repository)
             : this.deps.git.absolute(wt!.worktree),
-          ...(record.trial ? { shellEnv: sealedEnv(process.env) } : {}),
+          ...(record.trial ? { launch: trialLaunch(confinement) } : {}),
           shellPath,
           checkpointer: this.checkpointer(),
           signal: abort.signal,

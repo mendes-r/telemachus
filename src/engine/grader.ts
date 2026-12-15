@@ -3,9 +3,10 @@ import { spawn } from "node:child_process";
 import { lstat, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { BenchmarkCase, CommandGrader, Grader } from "./benchmarks.js";
+import type { Confinement } from "./confinement.js";
 import { gradeByOutputField } from "./output-field-grader.js";
 import type { RunEvent } from "./runs.js";
-import { sealedEnv } from "./trial-repository.js";
+import { trialLaunch } from "./trial-repository.js";
 import type { WorkspaceGit } from "./workspace-git.js";
 
 export interface GraderResult {
@@ -40,6 +41,8 @@ export interface Graded {
   hidden: HiddenFile[];
   /** A POSIX shell. */
   shell: string;
+  /** Confines the Grader's commands to the Trial repository. Absent in an unconfined Benchmark Run. */
+  confine?(directory: string): Promise<Confinement>;
   /** What happened in the Trial's Run, oldest first. */
   events: RunEvent[];
 }
@@ -51,6 +54,9 @@ export async function grade(grader: Grader, trial: Graded): Promise<GraderResult
       return gradeByCommand(grader, trial);
     case "output-field":
       return gradeByOutputField(grader, trial.events);
+    case "judge":
+      // A judge is a model call, with retries, limits and a cost of its own: benchmark-judging.ts asks it.
+      throw new Error("A Judge Grader is asked, not run");
   }
 }
 
@@ -77,12 +83,13 @@ const MAX_OUTPUT = 30_000;
 const tail = (text: string) => (text.length > MAX_OUTPUT ? text.slice(-MAX_OUTPUT) : text);
 
 /** Runs a command in its own process group, so that a timeout ends everything it started. */
-function runCommand(shell: string, command: string, cwd: string, timeoutMs: number) {
+function runCommand(launch: Confinement["wrap"], shell: string, command: string, cwd: string, timeoutMs: number) {
   return new Promise<{ exit: number | "timeout" | string; stdout: string; output: string }>((done) => {
     const grouped = process.platform !== "win32";
-    const child = spawn(shell, ["-c", command], {
+    const launched = launch(shell, ["-c", command], { cwd });
+    const child = spawn(launched.command, launched.args, {
       cwd,
-      env: sealedEnv(process.env),
+      env: launched.env,
       stdio: ["ignore", "pipe", "pipe"],
       detached: grouped,
     });
@@ -134,9 +141,23 @@ function printedScore(stdout: string): number | undefined {
 const NOT_RUNNABLE = [126, 127];
 
 /** Exit code 0 passes and any other fails, unless the last line of output states a score. */
-async function gradeByCommand(grader: CommandGrader, { directory, shell }: Graded): Promise<GraderResult> {
+async function gradeByCommand(grader: CommandGrader, { directory, shell, confine }: Graded): Promise<GraderResult> {
+  const confinement = await confine?.(directory);
+  try {
+    return await gradeConfined(grader, directory, shell, trialLaunch(confinement));
+  } finally {
+    await confinement?.close();
+  }
+}
+
+async function gradeConfined(
+  grader: CommandGrader,
+  directory: string,
+  shell: string,
+  launch: Confinement["wrap"],
+): Promise<GraderResult> {
   const deadline = Date.now() + grader.timeoutSeconds * 1000;
-  const run = (command: string) => runCommand(shell, command, directory, Math.max(0, deadline - Date.now()));
+  const run = (command: string) => runCommand(launch, shell, command, directory, Math.max(0, deadline - Date.now()));
   const unjudged = (output: string, why: string) => ({ grade: 0, output: `${output}\n${why}.`, unjudged: why });
   const timedOut = (output: string) => unjudged(output, `The Grader timed out after ${grader.timeoutSeconds}s`);
   let before = "";

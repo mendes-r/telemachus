@@ -1,6 +1,6 @@
 import { watch, type FSWatcher } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readdir, readFile, realpath } from "node:fs/promises";
+import { join, sep } from "node:path";
 import { fixedEnvironment, type Connections, type Environment } from "./connections.js";
 import { createProviderCatalog, usabilityText, type ProviderInfo } from "./provider-catalog.js";
 import { readMcpServers, type McpServerResource, type ToolListCache } from "./mcp.js";
@@ -25,11 +25,18 @@ import {
   deleteBenchmarkCase,
   readBenchmarkDraft,
   saveBenchmarkCase,
+  setBenchmarkJudges,
+  setBenchmarkSettings,
+  startingFilesFromRun,
   type BenchmarkCaseDoc,
   type BenchmarkCaseDraft,
   type BenchmarkDraft,
+  type BenchmarkSettingsDoc,
   type NewBenchmark,
 } from "./benchmark-editing.js";
+import type { Calibration, LabelGrade } from "./calibration.js";
+import { labelTrial, workingCalibration } from "./calibration-labels.js";
+import type { TrialKey } from "./benchmark-run-record.js";
 import {
   BenchmarkRuns,
   systemClock,
@@ -41,6 +48,7 @@ import {
   type BenchmarkSide,
   type Side,
 } from "./benchmark-runs.js";
+import { systemSandbox, type Sandbox } from "./confinement.js";
 import { EngineError, Runs, type RunEvent, type RunHandle, type RunRecord } from "./runs.js";
 import { pendingApprovals, type PendingApproval } from "./run-state.js";
 import { problemText, validateWorkflow, type ValidationResult } from "./validation.js";
@@ -111,11 +119,21 @@ export type { Measure, Measurements, ModelPrice, Pricing } from "./measurements.
 export type { Performance, RunPerformance, StepPerformance } from "./performance.js";
 export { questionsOf } from "./runs.js";
 export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunInputValue, RunRecord } from "./runs.js";
-export type { BenchmarkSummary, CommandGrader, Grader, OutputFieldGrader } from "./benchmarks.js";
+export type { BenchmarkSummary, CommandGrader, Grader, JudgeGrader, OutputFieldGrader } from "./benchmarks.js";
 export type { CaseCheck, GraderCheck } from "./grader-check.js";
-export type { BenchmarkCaseDoc, BenchmarkCaseDraft, BenchmarkDraft, NewBenchmark } from "./benchmark-editing.js";
+export type { Agreement, Calibration, CalibrationThresholds, JudgeCalibration, LabelGrade } from "./calibration.js";
+export { findTrial, type TrialKey } from "./benchmark-run-record.js";
+export type {
+  BenchmarkCaseDoc,
+  BenchmarkCaseDraft,
+  BenchmarkDraft,
+  BenchmarkSettingsDoc,
+  NewBenchmark,
+} from "./benchmark-editing.js";
+export type { StartingFileChanges } from "./starting-files.js";
 export type { Commit } from "./workspace-git.js";
 export type { Clock } from "./benchmark-runs.js";
+export { systemSandbox, type ConfinedTrial, type Confinement, type Launch, type Sandbox } from "./confinement.js";
 export type {
   BenchmarkCheck,
   BenchmarkRunHandle,
@@ -123,11 +141,12 @@ export type {
   BenchmarkRunRequest,
   BenchmarkSide,
   Side,
+  Judgement,
   TrialErrorKind,
   TrialRecord,
 } from "./benchmark-runs.js";
 export type { Guardrail, GuardrailLimits, GuardrailMeasure, GuardrailName, Reliability } from "./verdict.js";
-export type { CaseGrades, Comparison, Verdict } from "./verdict.js";
+export type { CaseGrades, Comparison, Verdict, Wins } from "./verdict.js";
 export type { PendingApproval, RunPause, RunState } from "./run-state.js";
 export type { WorkflowEntry } from "./workflows.js";
 export type { WorkflowChange, WorkflowVersion } from "./workflow-versions.js";
@@ -299,21 +318,46 @@ export interface Engine {
   benchmarks(): Promise<BenchmarkSummary[]>;
   /**
    * Runs a committed Benchmark's Grader check and, for the sides given, the checks that they could be compared on it.
-   * It spends nothing. A Benchmark Run runs the same before it starts.
+   * It spends nothing. A Benchmark Run runs the same before it starts, its Graders confined the same way: where they
+   * can't be, no Grader command is run unless `unconfined`.
    */
-  checkGraders(benchmark: string, sides?: Partial<Record<Side, BenchmarkSide>>): Promise<BenchmarkCheck>;
+  checkGraders(
+    benchmark: string,
+    sides?: Partial<Record<Side, BenchmarkSide>>,
+    options?: { unconfined?: boolean },
+  ): Promise<BenchmarkCheck>;
   /** A Benchmark as the working copy has it, each Benchmark Case with why a Benchmark Run would refuse it. */
   benchmark(id: string): Promise<BenchmarkDraft>;
   /** Writes a new Benchmark in a folder named after it. Nothing here commits: the Designer does. */
   createBenchmark(benchmark: NewBenchmark): Promise<BenchmarkDraft>;
+  /** Names the Model Profiles that grade a Benchmark's Judge Grader Cases, in its `benchmark.yaml`. */
+  setBenchmarkJudges(benchmarkId: string, judges: string[]): Promise<BenchmarkDraft>;
+  /** Writes a Benchmark's allowed hosts, environment variable names and Trial time limit in its `benchmark.yaml`. */
+  setBenchmarkSettings(benchmarkId: string, settings: BenchmarkSettingsDoc): Promise<BenchmarkDraft>;
+  /** How far a Benchmark's judges can be trusted, by the Calibration Labels of its working copy. */
+  calibration(benchmarkId: string): Promise<Calibration>;
+  /**
+   * Writes a Calibration Label for a Trial of a Benchmark Run into its Benchmark, with a copy of what its judges were
+   * shown, and returns the calibration as it then is. Nothing is committed.
+   */
+  labelTrial(runId: string, trial: TrialKey, label: LabelGrade): Promise<Calibration>;
   /** Writes a new Benchmark Case. A commit is kept as its full id. Throws EngineError listing what is wrong. */
   addBenchmarkCase(benchmarkId: string, benchmarkCase: BenchmarkCaseDoc & { id: string }): Promise<BenchmarkCaseDraft>;
-  /** Rewrites a Benchmark Case's file, leaving its hidden files alone. */
+  /** Rewrites a Benchmark Case's file, and its Starting Files as `startingFileChanges` says. Hidden files stay. */
   saveBenchmarkCase(benchmarkId: string, caseId: string, doc: BenchmarkCaseDoc): Promise<BenchmarkCaseDraft>;
-  /** Deletes a Benchmark Case and its hidden files. */
+  /** Deletes a Benchmark Case, its hidden files and its Starting Files. */
   deleteBenchmarkCase(benchmarkId: string, caseId: string): Promise<void>;
-  /** Adds a Benchmark Case with a Run's base commit and Run Inputs, and no Grader yet. */
-  addBenchmarkCaseFromRun(benchmarkId: string, runId: string): Promise<BenchmarkCaseDraft>;
+  /**
+   * Adds a Benchmark Case with a Run's base commit and Run Inputs, and no Grader yet. With `startingFiles`, the tracked
+   * files of that commit are copied into the Case as its Starting Files, so that it is portable.
+   */
+  addBenchmarkCaseFromRun(
+    benchmarkId: string,
+    runId: string,
+    options?: { startingFiles?: boolean },
+  ): Promise<BenchmarkCaseDraft>;
+  /** How many files a Case made of this Run with Starting Files would copy, and their size in bytes. */
+  startingFilesFromRun(runId: string): Promise<{ files: number; bytes: number }>;
   /** The newest commits of the Workspace, for picking the one a Benchmark Case starts from. */
   recentCommits(): Promise<Commit[]>;
   /**
@@ -357,8 +401,10 @@ export interface EngineOptions {
   findShell?: () => string | undefined;
   /** From 0 to 1, for the order of a Benchmark Run's Trials. Defaults to Math.random. */
   random?: () => number;
-  /** What a Benchmark Run waits by at a subscription limit. Defaults to the real time. */
+  /** What a Benchmark Run waits by, at a subscription limit and for a Trial's time limit. Defaults to the real time. */
   clock?: Clock;
+  /** What confines a Benchmark Run's Trials. Defaults to the operating system's sandbox. */
+  sandbox?: Sandbox;
 }
 
 const SKIPPED_DIRS = new Set([".git", "node_modules", ".telemachus"]);
@@ -375,6 +421,13 @@ async function findAgentsMd(root: string, rel = ""): Promise<string[]> {
     }
   }
   return found;
+}
+
+/** The skills whose files are in `root`, and not merely linked from it. */
+async function skillsWithin(root: string, skills: SkillResource[]): Promise<SkillResource[]> {
+  const base = await realpath(root);
+  const real = await Promise.all(skills.map((s) => realpath(join(root, s.path)).catch(() => "")));
+  return skills.filter((_, i) => real[i]!.startsWith(`${base}${sep}`));
 }
 
 export async function openEngine(options: EngineOptions): Promise<Engine> {
@@ -607,7 +660,8 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
         modelProfiles: () => loadModelProfiles(dir),
         // Not inventory(): that would start every MCP server, and a Run starts only the ones its Steps use.
         workspaceContext: () => readAgentsMd(dir),
-        skills: () => readSkills(dir),
+        // A Trial can point a skill file anywhere: one that leads out of its Trial repository is not its skill.
+        skills: async () => (repository === undefined ? readSkills() : skillsWithin(dir, await readSkills(dir))),
         // In a Trial, a server's relative paths are the Trial repository's, not the Workspace's.
         mcp: { dir, ...(repository === undefined ? {} : { cwd: dir }) },
       };
@@ -624,7 +678,8 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     git,
     runs,
     findShell,
-    countsInUsd: (model) => catalog.countsInUsd(model),
+    sandbox: options.sandbox ?? systemSandbox(),
+    catalog,
     uncommitted: async (file) =>
       uncommittedParts({ git, skillResources: () => readSkills() }, file, await loadModelProfiles(workspaceDir)),
     workflow: async (id) => (await listWorkflows(workspaceDir)).find((w) => w.id === id),
@@ -745,14 +800,20 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       await runs.idle();
     },
     benchmarks: () => listBenchmarks(workspaceDir, git),
-    checkGraders: (id, sides) => benchmarkRuns.check(id, sides),
+    checkGraders: (id, sides, options) => benchmarkRuns.check(id, sides, options),
     benchmark: (id) => readBenchmarkDraft(workspaceDir, git, id),
     createBenchmark: (benchmark) => createBenchmark(workspaceDir, git, benchmark),
+    setBenchmarkJudges: (benchmarkId, judges) => setBenchmarkJudges(workspaceDir, git, benchmarkId, judges),
+    setBenchmarkSettings: (benchmarkId, settings) => setBenchmarkSettings(workspaceDir, git, benchmarkId, settings),
+    calibration: (benchmarkId) => workingCalibration(workspaceDir, git, benchmarkId),
+    labelTrial: async (runId, trial, label) =>
+      labelTrial(workspaceDir, git, await benchmarkRuns.get(runId), runId, trial, label),
     addBenchmarkCase: (benchmarkId, benchmarkCase) => addBenchmarkCase(workspaceDir, git, benchmarkId, benchmarkCase),
     saveBenchmarkCase: (benchmarkId, caseId, doc) => saveBenchmarkCase(workspaceDir, git, benchmarkId, caseId, doc),
     deleteBenchmarkCase: (benchmarkId, caseId) => deleteBenchmarkCase(workspaceDir, benchmarkId, caseId),
-    addBenchmarkCaseFromRun: async (benchmarkId, runId) =>
-      caseFromRun(workspaceDir, git, benchmarkId, await runs.get(runId), runId),
+    addBenchmarkCaseFromRun: async (benchmarkId, runId, options) =>
+      caseFromRun(workspaceDir, git, benchmarkId, await runs.get(runId), runId, options),
+    startingFilesFromRun: async (runId) => startingFilesFromRun(git, await runs.get(runId), runId),
     recentCommits: () => git.commitsTouching(["."], 50),
     startBenchmarkRun: (request) => benchmarkRuns.start(request),
     stopBenchmarkRun: (id) => benchmarkRuns.stop(id),

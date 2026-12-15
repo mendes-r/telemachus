@@ -14,6 +14,7 @@ import { isSpanContextValid, type Span } from "@opentelemetry/api";
 import type { Cost, Usage } from "./provider-catalog.js";
 import { createFileTools } from "./file-tools.js";
 import { createShellTool } from "./shell-tool.js";
+import type { Confinement } from "./confinement.js";
 import { objectSchema, routeFor } from "./output-fields.js";
 import type { KeptSessions } from "./kept-sessions.js";
 import {
@@ -107,8 +108,8 @@ export interface InterpreterDeps {
   runId: string;
   /** Absolute path of the Run's worktree; file tools are confined to it. */
   worktreeDir: string;
-  /** The environment a Step's shell gets. Telemachus's own when not given. */
-  shellEnv?: NodeJS.ProcessEnv;
+  /** How a Trial's processes are launched. An ordinary Run's are started as they are. */
+  launch?: Confinement["wrap"];
   /** Path of the POSIX shell used by Steps that grant the shell tool. */
   shellPath?: string;
   emit(event: RunEvent): void;
@@ -123,7 +124,7 @@ export interface InterpreterDeps {
 }
 
 /** How a structured Output differs from the fields its Step declares; empty when it matches. */
-export function validateOutput(step: Step, output: string): string[] {
+export function validateOutput(step: Pick<Step, "output">, output: string): string[] {
   if (step.output.fields.length === 0) return [];
   let value: unknown;
   try {
@@ -552,7 +553,13 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             fileTools: [
               ...(step.files ? createFileTools(deps.worktreeDir, step.files) : []),
               ...(step.shell && deps.shellPath
-                ? [createShellTool(deps.worktreeDir, deps.shellPath, deps.shellEnv)]
+                ? [
+                    createShellTool(
+                      deps.worktreeDir,
+                      deps.shellPath,
+                      deps.launch ? { wrap: deps.launch, signal: deps.signal } : undefined,
+                    ),
+                  ]
                 : []),
             ],
             // A Step that continues its bound's context already holds the Run Inputs, which its first Step was given.

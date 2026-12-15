@@ -4,7 +4,8 @@ import type { BenchmarkCaseDraft, BenchmarkDraft, BenchmarkSummary, Commit } fro
 import type { RunInputDecl } from "../engine/workflow-schema.js";
 import { api } from "./api.js";
 import { CaseEditor } from "./benchmark-case-editor.js";
-import { when } from "./format.js";
+import { BenchmarkSettingsForm } from "./benchmark-settings.js";
+import { listed, when } from "./format.js";
 import { failureOf } from "./model-profile-refusal.js";
 import { benchmarksChanged, useFetched } from "./use-fetched.js";
 
@@ -103,18 +104,19 @@ function CaseItem({
   return (
     <li aria-label={`Benchmark Case ${found.id}`}>
       <h4>{found.id}</h4>
-      {!found.unreadable && (
+      {found.commit && (
         <p>
           Starts at <code>{found.commit.slice(0, 7)}</code>
           {from && ` ${from.message} (${when(from.date)})`}
         </p>
       )}
+      {found.startingFiles.length > 0 && <p>Starts from Starting Files: {listed(found.startingFiles)}</p>}
       {found.problems.map((problem) => (
         <p key={problem} role="status">
           {problem}
         </p>
       ))}
-      {found.hidden.length > 0 && <p>Hidden files: {found.hidden.join(", ")}</p>}
+      {found.hidden.length > 0 && <p>Hidden files: {listed(found.hidden)}</p>}
       {found.unreadable ? (
         <p>
           Fix <code>cases/{found.id}.yaml</code> by hand.
@@ -126,7 +128,11 @@ function CaseItem({
       )}
       {confirming ? (
         <span role="group" aria-label="Confirm delete">
-          <span>Delete this Benchmark Case and its hidden files?</span>
+          <span>
+            {found.startingFiles.length > 0
+              ? "Delete this Benchmark Case, its hidden files and its Starting Files?"
+              : "Delete this Benchmark Case and its hidden files?"}
+          </span>
           <button type="button" className="danger" onClick={() => void remove()}>
             Delete
           </button>
@@ -169,8 +175,9 @@ function OpenBenchmark({ id, uncommitted }: { id: string; uncommitted: string[] 
         Run Inputs: {draft.inputs.length === 0 ? "none" : draft.inputs.map((i) => `${i.name} (${i.type})`).join(", ")}
       </p>
       {uncommitted.length > 0 && (
-        <p role="status">Commit this Benchmark's files yourself before a Benchmark Run: {uncommitted.join(", ")}</p>
+        <p role="status">Commit this Benchmark's files yourself before a Benchmark Run: {listed(uncommitted)}</p>
       )}
+      <BenchmarkSettingsForm benchmark={draft} />
       <ul>
         {draft.cases.map((found) => (
           <CaseItem key={found.id} benchmark={draft} found={found} commits={commits} onChanged={benchmarksChanged} />

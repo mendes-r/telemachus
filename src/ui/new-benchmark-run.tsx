@@ -2,7 +2,7 @@
 import { useState, type FormEvent } from "react";
 import type { BenchmarkCheck, BenchmarkSide, GuardrailName, WorkflowVersion } from "../engine/index.js";
 import { api, errorMessage } from "./api.js";
-import { estimateOf, LIMIT_NAMES, setupOf } from "./benchmark-report-model.js";
+import { calibrationLines, estimateOf, LIMIT_NAMES, setupOf } from "./benchmark-report-model.js";
 import { when } from "./format.js";
 import { useFetched } from "./use-fetched.js";
 import { useWorkflows } from "./use-live-data.js";
@@ -60,6 +60,11 @@ function SidePicker({ label, side }: { label: string; side: ReturnType<typeof us
 function CheckResults({ check }: { check: BenchmarkCheck }) {
   return (
     <>
+      {check.unconfinable && (
+        <div role="alert">
+          <p>Trials can&apos;t be confined on this machine, so a start needs Run unconfined. {check.unconfinable}</p>
+        </div>
+      )}
       {check.mismatches.length > 0 && (
         <div role="alert">
           <p>A Benchmark Run of these sides would be refused:</p>
@@ -73,14 +78,16 @@ function CheckResults({ check }: { check: BenchmarkCheck }) {
       <ul aria-label="Grader check" className="grader-check">
         {check.cases.map((c) => (
           <li key={c.case}>
-            <strong>{c.case}</strong>: {c.problems.length > 0 ? "can't be used" : "ready"}
+            <strong>{c.case}</strong>: {c.problems.length > 0 ? "can't be used" : c.untried ? "not checked" : "ready"}
             {c.problems.map((problem) => (
               <p key={problem} role="alert">
                 {problem}
               </p>
             ))}
-            {c.unchecked ? (
-              <p>Its Grader reads a Trial's Output, so nothing is tried before the Trials run.</p>
+            {c.untried ? (
+              <p>Its Grader was not run: it could only run unconfined. Tick Run unconfined to check it.</p>
+            ) : c.unchecked ? (
+              <p>Its Grader reads what a Trial leaves behind, so nothing is tried before the Trials run.</p>
             ) : (
               !c.referenced && <p>Warning: without a reference, nothing shows that it can be solved.</p>
             )}
@@ -98,21 +105,28 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
   const baseline = usePickedSide();
   const candidate = usePickedSide();
   const [k, setK] = useState("5");
-  /** In points: 5 is 0.05 of a grade. */
-  const [margin, setMargin] = useState("5");
+  /** In pairs out of 100: 10 is a margin of 0.1. */
+  const [margin, setMargin] = useState("10");
   const [concurrency, setConcurrency] = useState("2");
   /** In USD; empty for none. */
   const [budget, setBudget] = useState("");
   const [keep, setKeep] = useState(false);
+  const [unconfined, setUnconfined] = useState(false);
+  const [collect, setCollect] = useState(false);
   /** Guardrail limits in percent, by name; an empty one is none. */
   const [limits, setLimits] = useState<Partial<Record<GuardrailName, string>>>({});
   const past = useFetched("performance", api.performance.get);
+  /** Empty of judges while the Benchmark has no Judge Grader. */
+  const calibration = useFetched(`calibration ${benchmark?.id}`, () =>
+    benchmark ? api.benchmarks.calibration(benchmark.id) : Promise.resolve(undefined),
+  );
+  const judged = !!calibration.value?.judges.length;
   const [busy, setBusy] = useState<"checking" | "starting" | null>(null);
   /** The last check, and what was picked when it was asked for: it says nothing of another pick. */
   const [checked, setChecked] = useState<{ of: string; check: BenchmarkCheck } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
-  const picked = JSON.stringify([benchmark?.id, sideOf(baseline), sideOf(candidate)]);
+  const picked = JSON.stringify([benchmark?.id, sideOf(baseline), sideOf(candidate), unconfined]);
   const check = checked?.of === picked ? checked.check : null;
 
   /** A side is asked about once there is a version to pick, or once it is known that there is none. */
@@ -121,7 +135,7 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
 
   async function runCheck(id: string) {
     const sides = { baseline: asked(baseline), candidate: asked(candidate) };
-    setChecked({ of: picked, check: await api.benchmarks.check(id, sides) });
+    setChecked({ of: picked, check: await api.benchmarks.check(id, sides, unconfined) });
   }
 
   async function attempt(doing: "checking" | "starting", work: () => Promise<void>) {
@@ -153,6 +167,8 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
         concurrency: Number(concurrency),
         ...(budget === "" ? {} : { budget: Number(budget) }),
         keepTrialRepositories: keep,
+        unconfined,
+        ...(judged && collect ? { collectLabels: true } : {}),
         guardrails: guardrails(),
       });
       onStarted(id);
@@ -195,7 +211,7 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
             <input type="number" min={1} step={1} required value={k} onChange={(e) => setK(e.target.value)} />
           </label>
           <label>
-            Margin, in points
+            Margin, in pairs out of 100
             <input
               type="number"
               min={0}
@@ -206,6 +222,10 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
               onChange={(e) => setMargin(e.target.value)}
             />
           </label>
+          <p className="field-note">
+            How many more pairs of Trials on the same Benchmark Case the candidate must win than lose, out of 100, to be
+            better by the Margin.
+          </p>
           <label>
             Trials at once
             <input
@@ -246,6 +266,34 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
             <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
             Keep Trial repositories
           </label>
+          <label>
+            <input type="checkbox" checked={unconfined} onChange={(e) => setUnconfined(e.target.checked)} />
+            Run unconfined
+          </label>
+          <p className="field-note">
+            Trial Confinement holds Trials and their Graders to their Trial repository and to the hosts and environment
+            variables the Benchmark lists. Unconfined, their shells, MCP servers and Graders can read this machine, use
+            the network and see Telemachus&apos;s environment, and the Benchmark Run is marked so.
+          </p>
+          {calibration.error && <p role="alert">{calibration.error}</p>}
+          {judged && (
+            <fieldset>
+              <legend>Judge calibration</legend>
+              {calibrationLines(calibration.value!).map((line) => (
+                <p key={line} className="field-note">
+                  {line}
+                </p>
+              ))}
+              <label>
+                <input type="checkbox" checked={collect} onChange={(e) => setCollect(e.target.checked)} />
+                Only collect results to label
+              </label>
+              <p className="field-note">
+                Runs the Trials however little the judge is calibrated, and gives no verdict. Label its results in the
+                report, then commit the labels.
+              </p>
+            </fieldset>
+          )}
           {benchmark && Number(k) >= 1 && (
             <>
               <p className="field-note">{setupOf(benchmark.cases.length, Number(k))}</p>

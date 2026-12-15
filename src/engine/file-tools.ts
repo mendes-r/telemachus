@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
@@ -59,6 +59,9 @@ export function createFileTools(worktreeRoot: string, access: FileAccess) {
         break;
       } catch (e) {
         if (e instanceof Refusal) throw e;
+        // A link to what is not there yet resolves to nothing, and writing through it would make that file.
+        if ((await lstat(probe).catch(() => undefined))?.isSymbolicLink())
+          throw new Refusal(`"${path}" is a link that leads nowhere`);
         const parent = dirname(probe);
         if (parent === probe) break;
         probe = parent;

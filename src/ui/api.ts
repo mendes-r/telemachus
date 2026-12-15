@@ -2,8 +2,12 @@ import type {
   BenchmarkCaseDoc,
   BenchmarkCaseDraft,
   BenchmarkDraft,
+  BenchmarkSettingsDoc,
   BenchmarkRunRecord,
   BenchmarkRunRequest,
+  Calibration,
+  LabelGrade,
+  TrialKey,
   BenchmarkSummary,
   Commit,
   ConnectionProvider,
@@ -235,17 +239,34 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
     },
     benchmarks: {
       list: () => request<BenchmarkSummary[]>("GET", "/api/benchmarks"),
-      /** Runs a committed Benchmark's Grader check, and checks that the sides given match it. */
-      check: (id: string, sides: Partial<Record<"baseline" | "candidate", BenchmarkSide>>) =>
-        request<BenchmarkCheck>("POST", `/api/benchmarks/${enc(id)}/check`, sides),
+      /**
+       * Runs a committed Benchmark's Grader check, confined unless `unconfined`, and checks that the sides given match
+       * it.
+       */
+      check: (id: string, sides: Partial<Record<"baseline" | "candidate", BenchmarkSide>>, unconfined = false) =>
+        request<BenchmarkCheck>("POST", `/api/benchmarks/${enc(id)}/check`, { ...sides, unconfined }),
       get: (id: string) => request<BenchmarkDraft>("GET", `/api/benchmarks/${enc(id)}`),
       /** Each change writes files of the Workspace, for the Designer to commit. */
       create: (benchmark: NewBenchmark) => request<BenchmarkDraft>("POST", "/api/benchmarks", benchmark),
       addCase: (id: string, doc: BenchmarkCaseDoc & { id: string }) =>
         request<BenchmarkCaseDraft>("POST", `/api/benchmarks/${enc(id)}/cases`, doc),
-      /** A Case with the Run's base commit and Run Inputs, and no Grader yet. */
-      addCaseFromRun: (id: string, run: string) =>
-        request<BenchmarkCaseDraft>("POST", `/api/benchmarks/${enc(id)}/cases`, { run }),
+      /** Names the Model Profiles that grade its Judge Grader Cases. */
+      setJudges: (id: string, judges: string[]) =>
+        request<BenchmarkDraft>("PUT", `/api/benchmarks/${enc(id)}/judges`, { judges }),
+      /** Writes its Trial Confinement settings into `benchmark.yaml`. */
+      setSettings: (id: string, settings: BenchmarkSettingsDoc) =>
+        request<BenchmarkDraft>("PUT", `/api/benchmarks/${enc(id)}/settings`, settings),
+      /** How far its judges can be trusted, by its Calibration Labels. */
+      calibration: (id: string) => request<Calibration>("GET", `/api/benchmarks/${enc(id)}/calibration`),
+      /**
+       * A Case with the Run's base commit and Run Inputs, and no Grader yet. With `startingFiles`, that commit's files
+       * are copied into the Case instead.
+       */
+      addCaseFromRun: (id: string, run: string, startingFiles = false) =>
+        request<BenchmarkCaseDraft>("POST", `/api/benchmarks/${enc(id)}/cases`, { run, startingFiles }),
+      /** How many files, and how many bytes, such a copy would be. */
+      startingFilesFromRun: (run: string) =>
+        request<{ files: number; bytes: number }>("GET", `/api/runs/${enc(run)}/starting-files`),
       saveCase: (id: string, caseId: string, doc: BenchmarkCaseDoc) =>
         request<BenchmarkCaseDraft>("PUT", `/api/benchmarks/${enc(id)}/cases/${enc(caseId)}`, doc),
       removeCase: async (id: string, caseId: string) =>
@@ -257,6 +278,15 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       start: (run: BenchmarkRunRequest) => request<{ id: string }>("POST", "/api/benchmark-runs", run),
       /** Starts no more Trials; running ones finish. */
       stop: (id: string) => request<BenchmarkRunRecord>("POST", `/api/benchmark-runs/${enc(id)}/stop`),
+      /** What the judges of one Trial were shown. */
+      shown: (id: string, { case: caseId, side, number }: TrialKey) =>
+        request<{ shown: string }>(
+          "GET",
+          `/api/benchmark-runs/${enc(id)}/shown?case=${enc(caseId)}&side=${side}&number=${number}`,
+        ),
+      /** Writes a Calibration Label into the Benchmark, for the Designer to commit. */
+      label: (id: string, { case: caseId, side, number }: TrialKey, label: LabelGrade) =>
+        request<Calibration>("POST", `/api/benchmark-runs/${enc(id)}/labels`, { case: caseId, side, number, label }),
       /** Benchmark Run history, newest first. */
       list: () => request<BenchmarkRunRecord[]>("GET", "/api/benchmark-runs"),
       /** Calls `listener` with the history whenever a Benchmark Run changes. */

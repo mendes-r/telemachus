@@ -7,6 +7,9 @@ A Benchmark is a folder under `.telemachus/benchmarks/`, committed with the Work
   benchmark.yaml        name and Run Inputs
   cases/quoting.yaml    one Benchmark Case
   cases/quoting/...     its hidden files
+  cases/flags.yaml      a Case that has no commit, but
+  cases/flags.start/... its Starting Files
+  labels/...            its Calibration Labels, for a Judge Grader
 ```
 
 `benchmark.yaml` declares Run Inputs the way a Workflow does:
@@ -15,9 +18,14 @@ A Benchmark is a folder under `.telemachus/benchmarks/`, committed with the Work
 name: Parser fixes
 inputs:
   - { name: issue, type: string }
+allowedHosts: [registry.npmjs.org] # none by default
+allowedEnv: [NPM_TOKEN] # none by default
+timeLimitMinutes: 60 # the default
 ```
 
-A Benchmark Case names the commit it starts from, its Run Inputs and its Grader:
+The last three say what [Trial Confinement](#trial-confinement) lets a Trial reach, and for how long it may run. Edit them by hand, or in Benchmark mode under **Trial Confinement** in the Benchmark, then commit.
+
+A Benchmark Case has what it starts from, its Run Inputs and its Grader. It starts from a commit of the Workspace, or from its own [Starting Files](#starting-files-and-portable-benchmarks):
 
 ```yaml
 commit: 4f2a91c0d7e6b5a4938271605f4e3d2c1b0a9f8e # a commit id, not a branch or HEAD
@@ -41,41 +49,91 @@ grader:
 
 Give `equals` or `pattern`, one of the two. A choice, yes/no (`yes` or `no`) or number field matches by exact value, and a text field by exact value or by a JavaScript regular expression found anywhere in it (anchor it with `^` and `$` to match the whole text). A list can't be compared. A field the Output left out is a grade of 0.
 
-A command Grader's Case may also give a `reference`, a known solution: `{ commit: <id> }`, or `{ patch: <text> }` to apply to the Case commit.
+A third kind, the Judge Grader, has a model grade the result against your rubric, for work no script can check:
+
+```yaml
+grader:
+  type: judge
+  rubric: The release notes name every user-visible change in the diff, and invent none.
+  scale: pass-fail # the default, or: score, from 0 to 1
+```
+
+The judge is named once, in `benchmark.yaml`, and grades every such Case of the Benchmark, so that both sides and every Benchmark Run are judged alike. It is a list of [Model Profile](adr/0014-model-profiles.md) names: one, or three to five for a [Judge Panel](#judge-panels).
+
+```yaml
+name: Release notes
+judges: [Grading]
+```
+
+See [Judge Graders](#judge-graders).
+
+A command Grader's Case may also give a `reference`, a known solution: `{ commit: <id> }`, or `{ patch: <text> }` to apply to what the Case starts from. A Case with Starting Files takes a patch only.
+
+## Starting Files and portable Benchmarks
+
+Instead of naming a commit, a Case can carry the files it starts from, in `cases/<case>.start/`, at the paths they have in the Trial repository:
+
+```
+cases/flags.yaml            no commit
+cases/flags.start/AGENTS.md
+cases/flags.start/cli.py
+cases/flags/hidden/test_flags.py
+```
+
+The folder is what declares them: a Case whose YAML has a `commit` and that has the folder too is refused, and so is a Case with neither. Hidden files stay in `cases/<case>/`, and hidden files and grading work as for a Case with a commit. A Trial starts from the Starting Files alone, with the Workflow Version laid over them: its `AGENTS.md` and MCP configuration are theirs, and the Workspace's are not used.
+
+A Benchmark whose Cases all have Starting Files is portable. To make one:
+
+1. Make each Case with Starting Files, [in Telemachus](#making-them-in-telemachus) or by hand: its YAML without `commit`, and its files in `cases/<case>.start/`. A reference, if you give one, is a `patch`.
+2. Commit the folder. Then **Check Graders** tries each Grader on the untouched Starting Files, where it has to fail, and with the reference applied, where it has to pass.
+3. To run it elsewhere, copy the folder into that Workspace's `.telemachus/benchmarks/` and commit it. There is nothing to import. That Workspace needs its own Workflows, declaring the Benchmark's Run Inputs, their Model Profiles and skills, and the judge's Model Profile if a Case has a Judge Grader.
+
+[`examples/benchmarks/code-tasks`](../examples/benchmarks/code-tasks) is a portable Benchmark of five small coding tasks to copy and run, with its own README.
+
+Git has to take every Starting File. One that a `.gitignore` (the Workspace's, or one among the Starting Files) makes git ignore would be missing from the Trials, so a Benchmark Run is refused until you add it with `git add -f` or delete it. A `.DS_Store` is let through. Git can't commit another repository's `.git`, so Starting Files can't hold one, and Git line-ending settings apply to them as to any file of the Workspace.
 
 ## Making them in Telemachus
 
-In Benchmark mode you create a Benchmark (its name and Run Inputs), and add, change and delete its Benchmark Cases. **Make a Benchmark Case from this Run**, in the Run view, adds a Case with the commit the Run started from and its Run Inputs, which must be the ones the Benchmark declares. The Case has no `grader` until you give it one, and a Benchmark Run is refused until then. Uncommitted changes to the Workspace were not part of that Run, so they are not part of the Case.
+In Benchmark mode you create a Benchmark (its name and Run Inputs), and add, change and delete its Benchmark Cases. The Case form offers each kind of Grader; for a Judge Grader it also picks the Benchmark's judge or Judge Panel (**Add a judge**), which writes `judges` in `benchmark.yaml`. **Make a Benchmark Case from this Run**, in the Run view, adds a Case with the commit the Run started from and its Run Inputs, which must be the ones the Benchmark declares. The Case has no `grader` until you give it one, and a Benchmark Run is refused until then. Uncommitted changes to the Workspace were not part of that Run, so they are not part of the Case.
 
-Telemachus writes the files above and never commits them. What you give as a commit, such as `HEAD` or a branch, is written as its full id. Saving rewrites the file, so comments in it are lost. Hidden files are not uploaded: put them in `cases/<case>/` yourself. Deleting a Case deletes them too.
+In the Case form, **Starts from** chooses a commit or Starting Files. With Starting Files you add, replace and remove them one at a time: give each its path in the Trial repository, and take its content from a file or paste it. They are written when you save the Case, and a path can't lead outside the Case's folder. A reference is then a patch. Changing such a Case to start from a commit deletes its Starting Files when you save, and the form says so first. You can also put files in `cases/<case>.start/` yourself.
+
+To make a real problem portable, tick **With Starting Files** under **Make a Benchmark Case from this Run**. It says how many files that copies and their total size, and then copies the files tracked in the commit the Run started from into the new Case, with executable bits and symbolic links, in place of naming the commit. Benchmarks, Run records and submodules are left out. If a `.gitignore` makes git ignore one of the copies, a Benchmark Run is refused until you `git add -f` it.
+
+Telemachus writes the files above, and [Calibration Labels](#calibration), and never commits them. What you give as a commit, such as `HEAD` or a branch, is written as its full id. Saving rewrites the file, so comments in it are lost. Hidden files are not uploaded: put them in their folder yourself. Deleting a Case deletes them and its Starting Files too.
 
 ## A Benchmark Run
 
 A Benchmark Run compares a baseline and a candidate Workflow Version, of the same Workflow or of two different ones. It runs each K times on every Case (the Trials), in random order, each next to the other side's Trial of the same Case. These are fixed once it starts:
 
-| Setting        | Default  | Range                                |
-| -------------- | -------- | ------------------------------------ |
-| K              | 5        | 1 or more                            |
-| Margin         | 5 points | 0 to 100; the smallest gain worth it |
-| Trials at once | 2        | 1 to 8                               |
-| Guardrails     | none     | 0 or more, see [below](#guardrails)  |
-| Budget         | none     | above 0 USD                          |
+| Setting        | Default | Range                               |
+| -------------- | ------- | ----------------------------------- |
+| K              | 5       | 1 or more                           |
+| Margin         | 10      | 0 to 100; see [below](#the-verdict) |
+| Trials at once | 2       | 1 to 8                              |
+| Guardrails     | none    | 0 or more, see [below](#guardrails) |
+| Budget         | none    | above 0 USD                         |
+| Run unconfined | no      | see [below](#trial-confinement)     |
 
-In the engine and the record the margin is on the grades' scale, so 5 points is `0.05`.
+With a Judge Grader, the judge or Judge Panel must also be [calibrated](#calibration) well enough.
+
+The Margin is the smallest gain worth having, as how many more pairs of Trials out of 100 the candidate must win than lose. In the engine and the record it is a share, so 10 is `0.1`.
 
 **Committed.** A side is refused while its Workflow has uncommitted changes, so that a verdict is about the Workflow as you have it and can be returned to: its Workflow file, any file in the folder of a skill its Steps declare, or a Model Profile they name. Commit them, then start. (An older Workflow Version can still be picked as a side once the Workflow is committed.)
 
 **Compatibility.** Nothing is run unless both sides can be given the same problem and graded on it. Each Workflow, as its Workflow Version has it, must be runnable, declare every Run Input of the Benchmark with the same type, and require no Run Input that a Case does not give. For an `output-field` Grader, every Step the Workflow can end on (one with no Transition leaving it) must declare the field, with a type and options that can give the expected value. Every mismatch is listed.
 
-**Grader check.** Before any Trial, each Grader is run on the untouched Case commit and must fail (a grade below 1), and on the reference, if there is one, and must pass (a grade of 1). A setup that fails, a timeout, or a command the shell can't run (exit code 126 or 127, with no printed score) is not a fail: the Grader never judged the commit. A Case that fails this blocks the start. A Case without a reference only warns. The check spends no tokens, but it does run your Grader commands. It can also be run on its own (_Check Graders_), which also lists, for the sides picked, everything under _Committed_ and _Compatibility_ above that would refuse the start.
+**Grader check.** Before any Trial, each Grader is run on the untouched start of the Case (its commit or Starting Files) and must fail (a grade below 1), and on the reference, if there is one, and must pass (a grade of 1). A setup that fails, a timeout, or a command the shell can't run (exit code 126 or 127, with no printed score) is not a fail: the Grader never judged the start. A Case that fails this blocks the start. A Case without a reference only warns. The check spends no tokens, but it does run your Grader commands, [confined](#trial-confinement) as they are in a Trial (unconfined only with **Run unconfined**; where Trials can't be confined and that is not ticked, _Check Graders_ runs none and says so). It can also be run on its own (_Check Graders_), which also lists, for the sides picked, everything under _Committed_ and _Compatibility_ above that would refuse the start.
 
-An `output-field` Grader is not tried: neither the untouched commit nor a reference has an Output to read, so it fails on the one by its nature and could never pass on the other. A reference on such a Case is not used, and the Case is not reported as lacking one.
+An `output-field` Grader is not tried: neither the untouched start nor a reference has an Output to read, so it fails on the one by its nature and could never pass on the other. A Judge Grader is not tried either: there is no Trial on an untouched start to judge. A reference on such a Case is not used, and the Case is not reported as lacking one.
+
+**Judges.** A judge from a Provider that only one side's Steps use is refused, naming the judge and the side, because its leaning toward that Provider could decide the verdict. One from a Provider both sides use, or neither, is allowed. The rule applies to every member of a Judge Panel. A start is also refused when the judge can't be asked here (no key or login), or its Model Profile has uncommitted changes. The judge is the Model Profile as committed with the Benchmark.
 
 ## Stopping, budget and limits
 
 **Stop** and an exceeded budget do the same: no more Trials start, running ones finish (with their infrastructure retry, if they need one), and the verdict covers the completed Trials. Trials that were left out are _not run_, and the report says why.
 
-**Budget.** It is compared, after each Run of a Trial ends, with everything the Trials have spent, retried and interrupted Runs included: money, plus the API-equivalent estimate a `claude-code` Step reports. Running Trials still finish, so the total can end above the budget. It is refused at the start when what a Step spends can't be counted in USD: a `copilot` Step (AI credits), or an API Provider's Step whose model has no price. The `telemachus` command gives no prices, so today only Workflows that run wholly on `claude-code` take a budget; a program that opens the engine can pass `pricing`.
+**Budget.** It is compared, after each Run of a Trial ends, with everything the Trials have spent, retried and interrupted Runs included: money, plus the API-equivalent estimate a `claude-code` Step reports. Running Trials still finish, so the total can end above the budget. What the judges spend counts against it too. It is refused at the start when what a Step or a judge spends can't be counted in USD: a `copilot` Step (AI credits), or an API Provider's Step whose model has no price. The `telemachus` command gives no prices, so today only Workflows that run wholly on `claude-code` take a budget; a program that opens the engine can pass `pricing`.
 
 **Subscription limits.** When a Trial hits one, the whole Benchmark Run pauses: no Trial starts until the reset time. Then the interrupted Trial is run again, as an infrastructure retry that never counts against it. When the Provider gives no reset time (Copilot never does), Telemachus tries again after 15 minutes, then 30, then every hour, until a Trial gets through or you press **Stop**. A pause lasts only as long as Telemachus runs: close it, and the Benchmark Run is failed when it is next opened.
 
@@ -88,25 +146,112 @@ A Trial that does not succeed:
 - A Step that ran out of attempts, or a Run that failed by the Workflow's doing (all its Turns used, the context window outgrown, a loop that never ended), is a grade of 0.
 - Any other failure, such as an error from the Provider or an MCP server that would not start, is taken to be the infrastructure's. The Trial is run once more, and if that fails too it gets no grade.
 - A Trial stopped by a subscription limit is run again (above).
+- A Trial that runs over the Benchmark's `timeLimitMinutes` is cancelled and graded 0. The limit is for one Run of the Trial, not for the time spent paused.
 - A Trial that is cancelled gets no grade.
+- A Trial whose judge could not be asked gets no grade (see [Judge Graders](#judge-graders)), as does a judged Trial whose changes can't be read (below).
 
-The grade follows the Run alone. A Trial that damaged its Trial repository so that git can't read it is graded as above, without its diff.
+The grade follows the Run alone. The diff is taken with a git directory that Telemachus keeps for itself, out of the Trial's reach, so a Trial that damaged or removed its `.git` still has one. When it can't be taken (a file git can't read, say), the Trial is graded as above, without its diff, except by a Judge Grader: a judge shown the final Output alone would grade what the Trial claims, so it is not asked, and the Trial gets no grade, with the reason shown.
+
+## Judge Graders
+
+When a Trial succeeds, each judge is asked once about that Trial alone. It is never asked which of two Trials is better: a grade given alone is harder to sway with wordy or assertive text, and can be used again in a later comparison. It is shown:
+
+- the rubric;
+- the Trial's diff, up to 60,000 characters;
+- the files it changed, as they ended up, up to 20,000 characters each and 60,000 together (a binary or very large file is named, not shown, and a symbolic link is shown as its target, never followed);
+- the Output of the Step the Trial ended on, up to 20,000 characters.
+
+Whatever is cut or left out is stated to the judge. It never sees the transcript, the hidden files or another Trial. Those limits are fixed. It has no tools but the one it answers with: its reasoning, then `pass` or `fail`, or a score from 0 to 1. The result it reads was written by the Workflow being judged, so it is told to take none of it as an instruction; that lowers the risk of being talked into a pass, and does not remove it.
+
+The record keeps what the judge was shown, its grade and its reasoning, and the report shows the reasoning beside each Trial. A judge call that fails (an error, no answer in the form asked for, or 10 minutes without one) is made once more. If that fails too, the Trial has no grade and the report says so; the Trial is not run again. At a subscription limit the Benchmark Run pauses as it does for a Trial, then asks the judge again; if you press **Stop** meanwhile, that Trial gets no grade.
+
+What judge calls spend is shown apart from the Trials' cost and is not in the guardrails' cost figures. It is not given for a model Telemachus has no price for. A failed call that ended in an error may have spent tokens that are not counted.
+
+Judge Graders and Judge Panels are so far tried only with scripted models.
+
+## Judge Panels
+
+Instead of one judge, name three to five, from at least three different Providers:
+
+```yaml
+name: Release notes
+judges: [Grading, Second opinion, Third opinion] # Model Profile names
+```
+
+A Benchmark is refused, with the reason, when it names two judges or more than five, fewer than three Providers, one Model Profile twice, or two Profiles for the same model of the same Provider (that would be one judge with two votes). Telemachus counts Providers, not model families: `anthropic` and `claude-code` are two Providers that both run Claude, and judges of one family tend to err together.
+
+Each member grades a Trial on its own, as above, one after another, and the Trial's grade is:
+
+- for pass/fail, the majority, and a tie (possible with four members) is a fail;
+- for a score, the mean of the members' scores.
+
+Every member's grade and reasoning are kept and shown beside the Trial. A member that could not be asked, after its retry, leaves the Trial with **no grade**, whatever the others said: a grade from the rest would be another panel's, and its calibration would not be this one's. What the others said is still kept.
+
+The report lists the **Trials the panel split on**, ready to label: those that some members passed and others failed. For scores, that is members on either side of 0.5; scores that only differ are not a split.
+
+A panel costs a judge call per member for every Trial. It is not reliably better than the best single judge, because models' mistakes are correlated ([research note](research/llm-judge-panels.md)), so compare each member's κ with the panel's.
+
+## Calibration
+
+A judge, or a panel, is trusted as far as it agrees with you. In the report, **Label this result**, under Every Trial, shows what the judge was shown of a Trial, and takes your own grade of it: pass or fail, or a score from 0 to 1 for a judge that scores. Each label is one file in the Benchmark, for you to commit:
+
+```yaml
+case: notes
+label: fail # or pass, or a score
+judged: # what each judge made of the same result, written by Telemachus
+  - { provider: anthropic, model: claude-haiku-4-5, grade: 1 }
+shown: |
+  # Rubric
+  ...
+```
+
+The file is named after the Case and the copy, so Trials with the same result share one label, and labelling it again replaces your grade.
+
+Agreement is **Cohen's κ** between your labels and the judge's grades, both read as pass or fail (a score is a pass from 0.5): 1 is full agreement and 0 no better than chance. Each judge's κ rests on the labels that carry a grade of its own Provider and model, from any Benchmark Run of the Benchmark. It can't be measured while every label and grade is a pass, so label plenty of fails: only they show up a lenient judge.
+
+For a Judge Panel, κ is given for each member and for the panel. The panel's compares your labels with the grade its **current** members come to (the majority, or the mean, read as pass or fail), over the labels that carry a grade from every one of them. The thresholds below apply to that κ and that count only: a member's own are shown, and refuse nothing.
+
+| The judge or panel has                    | A Benchmark Run                                                   |
+| ----------------------------------------- | ----------------------------------------------------------------- |
+| under 30 labels, or κ below 0.4 (or none) | is refused before anything is spent                               |
+| at least that                             | runs, and says _Judge not yet fully calibrated (n labels, κ = …)_ |
+| at least 100 labels and κ 0.6             | runs                                                              |
+
+A Benchmark can raise these in `benchmark.yaml`, never lower them:
+
+```yaml
+calibration: { minLabels: 40, minKappa: 0.5, trustedLabels: 150, trustedKappa: 0.7 }
+```
+
+A Benchmark Run reads the labels as committed, and records the calibration it ran under. The report also shows the calibration as your working copy has it now.
+
+A report of a panel says _Judge Panel not yet fully calibrated (n labels, κ = …)_.
+
+**Getting the first labels.** A new judge has none, so tick **Only collect results to label** when you start (`collectLabels` in the engine). The Trials run and are judged however little the judge is calibrated, at the usual cost, and the Benchmark Run gives no verdict. Label its results, commit, and start again. Trials that give the same result count once, so 30 labels need 30 different results.
+
+**What a label measures.** The judge's grade is kept in the label when you write it. **A newly added judge, or one changed to another Provider or model, has graded none of the labels you already have, and starts at 0.** Telemachus does not ask it about old results. A panel counts only the labels all its members have graded, so adding one member puts the whole panel back at 0, and turning a single judge into a panel does too: collect results to label again. Labelling a result that a new run gave the new judge adds its grade to the label. A label written for a Trial on which a member could not be asked does not count for the panel. Removing a member keeps the labels. Changing a rubric does not drop the labels made under the old one: delete those files if they no longer say what you mean.
 
 ## The verdict
 
-Each Case's grades are averaged per side, and the verdict rests on the paired differences between the sides, Case by Case, with a 95% interval (Student's t). The formulas are in the [research note](research/workflow-benchmarking.md#22-the-statistics).
+The verdict rests on how often the candidate beats the baseline on the same Case. Within a Case, the baseline's Trial _i_ is paired with the candidate's Trial _i_, and the pair is scored +1 when the candidate's grade is higher, -1 when it is lower and 0 when they are equal, whatever the Grader. A Trial whose partner has no grade is left out. The **win score** is the average of these per Case, then over the Cases: the share of pairs the candidate won less the share it lost. It has a 95% interval (Student's t across the Cases), and there is no bootstrap, which is overconfident at these sizes ([research note](research/llm-judge-panels.md#4-from-pairwise-preferences-to-a-verdict-with-a-confidence-interval)). The report shows the win score as a _net, in pairs out of 100_.
 
-| Verdict                       | When                                         |
-| ----------------------------- | -------------------------------------------- |
-| Better                        | the interval is wholly above the margin      |
-| Better, but not by the margin | it is above 0, not above the margin          |
-| Worse                         | it is wholly below 0                         |
-| No meaningful difference      | it lies within the margin either side of 0   |
-| Can't tell                    | otherwise, or with fewer than 2 graded Cases |
+| Verdict                       | When the win score's interval                                   |
+| ----------------------------- | --------------------------------------------------------------- |
+| Better                        | is wholly above the Margin                                      |
+| Better, but not by the margin | is above 0, not above the Margin                                |
+| Worse                         | is wholly below 0                                               |
+| No meaningful difference      | lies within the Margin either side of 0                         |
+| Can't tell                    | does none of these, or there are fewer than 2 Cases with a pair |
+
+**The check.** An exact sign-flip permutation test on the per-Case averages is reported beside the interval (for Cases of more than 10 pairs it rounds to 1/2520). It does not change the verdict. When it disagrees with the interval about whether the sides differ (p above 0.05 while the interval is clear of 0, or the reverse), the report says to treat the verdict with caution. Its p can't go below 2 in 2^N for N Cases, so it takes 6 Cases to confirm any difference.
+
+The mean grade of each side and their paired difference are given too, over every graded Trial of the Cases graded on both sides. A Benchmark Run made before the win score keeps the verdict it recorded, which rests on that difference, with its margin in points of grade.
 
 When every grade is a pass or a fail, the report also gives **pass^k** (how often k Trials of a Case all pass) and **pass@k** (how often at least one does), averaged over the Cases. k is 3, or the fewest graded Trials a compared Case has on a side, if that is fewer.
 
-A Case that every graded Trial of both sides fails is marked suspect: check the Case before blaming the Workflow. A small Benchmark detects only large effects (10 to 30 Cases: about 15 to 20 points); the form states the figure before you start.
+A Case that every graded Trial of both sides fails is marked suspect: check the Case before blaming the Workflow.
+
+A small Benchmark detects only large effects, and the form states the figure before you start (at K = 5, about 34 pairs in 100 with 10 Cases, and 20 with 30). It is worked out as 2.8 × √((0.05 + 0.5 / K) / Cases), which assumes that the true win score varies by 0.05 between Cases and one pair's score by 0.5, the most a pass/fail pair can. Scores that seldom tie can vary up to 1, and then less can be detected than it says. After a _Can't tell_, the report's estimate of the Cases needed goes by the spread measured.
 
 ## Guardrails
 
@@ -122,8 +267,34 @@ The form states the number of Trials, the smallest effect they can likely detect
 
 ## What a Trial sees
 
-A Trial repository holds one commit: the Case commit's tree, with the Workflow Version's Workflow file, declared skills and Model Profiles laid over it, and without the Benchmarks and Run records. `AGENTS.md` and the MCP configuration are the Case commit's. It has no dependencies installed beyond what is committed. See [ADR 0015](adr/0015-trials-run-in-sealed-history-free-repositories.md).
+A Trial repository holds one commit: the tree of the Case commit, or the Case's Starting Files, with the Workflow Version's Workflow file, declared skills and Model Profiles laid over it, and without the Benchmarks and Run records. `AGENTS.md` and the MCP configuration are the Case's: its commit's, or its Starting Files'. It has no dependencies installed beyond what is committed. See [ADR 0015](adr/0015-trials-run-in-sealed-history-free-repositories.md).
 
-This seals git history and the Trial repository's files, not the machine. A Step granted a shell can still leave the repository by path, and read the Workspace. So can anything a Grader runs.
+The Trial's own commits are not kept: after its diff is taken, the `.git` of a Trial repository is replaced by Telemachus's, so that a kept repository runs nothing the Trial configured. Its changes show as staged. A repository the Trial made inside it loses its `.git` before the diff is taken and before the Grader runs: its files are in the diff like any other. A submodule of the Case commit is an empty folder.
 
-Results are kept in `.telemachus/benchmark-runs/` and Trial repositories in `.telemachus/trials/`, both git-ignored. Each record keeps the report's validity notes: infrastructure errors, suspect Cases, Cases every Trial passed, and Cases without a reference.
+## Trial Confinement
+
+Every process a Trial starts runs in the operating system's sandbox ([ADR 0017](adr/0017-trial-confinement-by-the-operating-system.md)): `sandbox-exec` on macOS, `bubblewrap` on Linux. That is each shell command, each stdio MCP server and each command of its Grader, in the Grader check too. The sandbox holds the process, and everything it starts, to:
+
+- **Files.** The Trial repository and a `HOME` and temporary folder of its own, to read and write; the system's executables and libraries, and the Node that runs Telemachus, to read. Not the rest of the Workspace, other Trials, Run records or your home folder. So a toolchain or MCP server installed under your home folder (rustup, pyenv, pipx) is not there. A Grader also has the Case's hidden files, copied into the repository, and a new empty `HOME`: nothing the Trial put in its own reaches it.
+- **Network.** The hosts in `allowedHosts`, each a name or address, optionally `:port`. No sandbox can filter by host name, so Telemachus runs a filtering proxy and the sandbox reaches nothing else: **only programs that use `HTTP_PROXY`/`HTTPS_PROXY` reach a listed host** (curl, npm, pip and most others do; `ssh` and raw sockets don't; Node's own `fetch` only from Node 24). There is no DNS inside. With no host listed there is no network at all.
+- **Environment.** `PATH`, `HOME`, `LANG`, `TMPDIR` and the variables in `allowedEnv`, taken from the environment Telemachus was started in (not the Workspace's `.env`). The proxy variables are added when a host is listed. An MCP server also gets the `env` of its configuration.
+
+**After the Trial's Run**, a confined Trial repository is moved to a new path, which no sandbox of the Trial allows, before Telemachus reads it or the Grader runs, so that nothing the Trial left running can read the hidden files or change what is graded. A kept repository is moved once more after grading, out of reach of what the Grader left running. The path the repository had is left as a link to the new one, so that what names it (the scripts of a virtual environment, say) still works for the Grader. A tool that compares the path it recorded with where it now is, such as a CMake build folder, sees a moved project.
+
+**MCP servers.** A `${NAME}` in the configuration of a Trial's server is filled in only for a variable in `allowedEnv` (here the `.env` counts too), or `PATH`, `HOME` or `LANG`. A remote (`http` or `sse`) server, which Telemachus asks itself, must be on a listed host, and no redirect is followed. A server that can't start under these rules leaves its Trials ungraded, as an infrastructure failure. One fetched with `npx` needs `registry.npmjs.org` listed, and is fetched again for every Trial.
+
+The model's own process is never confined, so a Subscription Provider's login works, and the file tools were already held to the Trial repository.
+
+**Before a start**, Telemachus runs the sandbox to see that it works. If it can't (Windows; Linux without `bubblewrap`), the start is refused. **Run unconfined** starts anyway: commands, MCP servers and Graders then see your whole machine and environment (commands and Graders less the variables that lead back to the Workspace), and the Benchmark Run is marked unconfined in its record, history and report. The time limit still applies.
+
+**What it does not do yet, or at all:**
+
+- On macOS a process that detaches itself (a daemon a command or an MCP server leaves behind) is not ended with its Trial. It stays inside its sandbox, without the Trial repository once the Trial's Run has ended, and goes on using the machine until it ends by itself.
+- While a Trial runs, the file tools work outside the sandbox. They refuse a path that leads out of the Trial repository, but a command or MCP server still running could swap a link between that check and the use of the file.
+- On macOS a command can't listen on, or connect to, a port of this machine, so a test that starts a local server fails. On Linux the sandbox has a loopback of its own.
+- A tool that searches parent folders for its configuration may report "operation not permitted" on macOS.
+- A tunnel to a listed host is not looked into: whatever that host forwards or serves can be reached through it.
+- CPU, memory and disk are not limited.
+- The Linux sandbox is not yet tried on a real machine.
+
+Results are kept in `.telemachus/benchmark-runs/` and Trial repositories in `.telemachus/trials/`, both git-ignored. Each record keeps the report's validity notes: an uncalibrated judge, Trials it could not grade, infrastructure errors, suspect Cases, Cases every Trial passed, Cases without a reference, and Cases that started from Starting Files.

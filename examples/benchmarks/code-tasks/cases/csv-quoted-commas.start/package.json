@@ -1,0 +1,8 @@
+{
+  "name": "csv-quoted-commas",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

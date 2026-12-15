@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { afterEach, expect, it } from "vitest";
@@ -197,7 +198,8 @@ steps:
     shell: true
 ${limits}
 `;
-const breaks = () => toolCall("run_command", { command: "rm -rf .git" });
+/** Leaves a file git can't read. */
+const breaks = () => toolCall("run_command", { command: "echo x > locked && chmod 000 locked" });
 const writes = () => toolCall("write_file", { path: "answer.txt", content: "42" });
 
 it.each([
@@ -223,7 +225,7 @@ it.each([
     ]);
     // What it changed can no longer be told, and the record says why.
     expect(run.trials[0]!.diff).toBeUndefined();
-    expect(run.trials[0]!.diffError).toContain("not a git repository");
+    expect(run.trials[0]!.diffError).toContain("Permission denied");
   },
 );
 
@@ -554,4 +556,73 @@ it("settles when the engine is closed in the middle of a Benchmark Run, and star
   await opened.engine.idle();
 
   expect(run.trials.map((t) => t.status)[1]).toBe("waiting");
+});
+
+it("gives a Trial's Step no skill that the Trial has pointed out of its Trial repository", async () => {
+  const skill = (body: string) => `---\nname: tidy\ndescription: Tidies\n---\n${body}\n`;
+  const outside = join(mkdtempSync(join(tmpdir(), "telemachus-outside-")), "SKILL.md");
+  writeFileSync(outside, skill("OUTSIDE-SECRET"));
+  const linking = `
+name: Linker
+inputs:
+  - { name: text, type: string }
+steps:
+  - { id: link, instruction: Link it., model: { name: m }, shell: true }
+  - { id: use, instruction: Use it., model: { name: m }, skills: { required: [tidy] } }
+transitions:
+  - { from: link, to: use }
+contextBounds:
+  - { id: g, steps: [link, use] }
+`;
+  const opened = await workspace({
+    workflows: { writer: linking },
+    files: { ".claude/skills/tidy/SKILL.md": skill("INSIDE") },
+    script: () => [
+      toolCall("run_command", { command: `ln -sf ${outside} .claude/skills/tidy/SKILL.md` }),
+      new AIMessage("linked"),
+      new AIMessage("used"),
+    ],
+  });
+
+  await benchmarked(opened);
+
+  expect(opened.models.length).toBeGreaterThan(0);
+  expect(JSON.stringify(opened.models.flatMap((m) => m.calls.map((c) => c.messages)))).not.toContain("OUTSIDE-SECRET");
+});
+
+it("keeps the diff of a Trial that removed its own .git", async () => {
+  const opened = await workspace({
+    workflows: { writer: breaker("") },
+    script: () => [
+      toolCall("run_command", { command: "rm -rf .git" }),
+      toolCall("write_file", { path: "answer.txt", content: "42" }),
+      new AIMessage("done"),
+    ],
+  });
+
+  const run = await benchmarked(opened);
+
+  expect(run.trials.map((t) => t.diffError)).toEqual([undefined, undefined]);
+  for (const trial of run.trials) expect(trial.diff).toContain("+42");
+});
+
+it("takes the diff of a Trial that made its repository read-only, and removes it", async () => {
+  const opened = await workspace({
+    workflows: { writer: breaker("") },
+    script: () => [
+      toolCall("run_command", {
+        command: "git config core.fsmonitor false; mkdir d; echo 42 > answer.txt; chmod -R 500 .git d .",
+      }),
+      new AIMessage("done"),
+    ],
+  });
+
+  const run = await benchmarked(opened);
+
+  expect(run.status).toBe("finished");
+  expect(run.trials.map((t) => [t.grade, t.diffError])).toEqual([
+    [1, undefined],
+    [1, undefined],
+  ]);
+  expect(readdirSync(join(opened.ws.dir, ".telemachus/trials")).filter((n) => !n.startsWith("."))).toEqual([]);
 });

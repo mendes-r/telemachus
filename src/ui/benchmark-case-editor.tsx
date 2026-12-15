@@ -1,27 +1,45 @@
-/** The form of one Benchmark Case: the commit it starts from, its Run Inputs, its Grader and its reference. */
+/**
+ * The form of one Benchmark Case: what it starts from (a commit or its Starting Files), its Run Inputs, its Grader and
+ * its reference.
+ */
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { BenchmarkCaseDraft, BenchmarkDraft, Commit } from "../engine/index.js";
 import { DEFAULT_GRADER_TIMEOUT_SECONDS } from "../engine/grader-kinds.js";
+import { PANEL } from "../engine/judge-panel.js";
 import { api } from "./api.js";
 import {
   caseDoc,
   caseForm,
   GRADER_KINDS,
   usesReference,
+  withStart,
   type CaseForm,
   type GraderForms,
   type ReferenceKind,
+  type StartKind,
 } from "./benchmark-case-form.js";
 import { when } from "./format.js";
 import { failureOf, type Failure } from "./model-profile-refusal.js";
+import { ModelProfileSelect } from "./model-profile-select.js";
+import { entryStarted, NO_ENTRY, StartingFilesField } from "./starting-files-field.js";
 
 const COMMITS = "benchmark-commits";
 
-function CommitField({ label, value, onChange }: { label: string; value: string; onChange(value: string): void }) {
+function CommitField({
+  label,
+  value,
+  required,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  required?: boolean;
+  onChange(value: string): void;
+}) {
   return (
     <label>
       {label}
-      <input type="text" list={COMMITS} required value={value} onChange={(e) => onChange(e.target.value)} />
+      <input type="text" list={COMMITS} required={required} value={value} onChange={(e) => onChange(e.target.value)} />
     </label>
   );
 }
@@ -78,6 +96,27 @@ const GRADER_FIELDS: {
       </label>
     </>
   ),
+  judge: (value, onChange) => (
+    <>
+      <label>
+        Rubric
+        <textarea value={value.rubric} onChange={(e) => onChange({ ...value, rubric: e.target.value })} />
+        <small>
+          The judge sees what one Trial changed and its final Output, never its transcript, and grades it against this.
+        </small>
+      </label>
+      <label>
+        Grade
+        <select
+          value={value.scale}
+          onChange={(e) => onChange({ ...value, scale: e.target.value as typeof value.scale })}
+        >
+          <option value="pass-fail">Pass or fail</option>
+          <option value="score">A score from 0 to 1</option>
+        </select>
+      </label>
+    </>
+  ),
 };
 
 function graderFields<K extends keyof GraderForms>(
@@ -88,7 +127,51 @@ function graderFields<K extends keyof GraderForms>(
   return GRADER_FIELDS[kind](graders[kind], (fields) => onChange({ ...form, graders: { ...graders, [kind]: fields } }));
 }
 
-function GraderFieldset({ form, onChange }: { form: CaseForm; onChange(form: CaseForm): void }) {
+/** The Benchmark's one judge, or the members of its Judge Panel. */
+function JudgeFields({ judges, onChange }: { judges: string[]; onChange(judges: string[]): void }) {
+  const one = judges.length === 1;
+  return (
+    <>
+      {judges.map((judge, i) => (
+        <div key={i}>
+          <ModelProfileSelect
+            label={one ? "Judge" : `Judge ${i + 1}`}
+            value={judge}
+            onChange={(name) => onChange(judges.with(i, name))}
+          />
+          {!one && (
+            <button type="button" onClick={() => onChange(judges.toSpliced(i, 1))}>
+              Remove judge {i + 1}
+            </button>
+          )}
+        </div>
+      ))}
+      {judges.length < PANEL.largest && (
+        <button type="button" onClick={() => onChange([...judges, ""])}>
+          Add a judge
+        </button>
+      )}
+      <small>
+        Every Judge Grader Case of this Benchmark is graded by these: changing them here changes them for all. Name one
+        judge, or a Judge Panel of {PANEL.smallest} to {PANEL.largest} from at least {PANEL.providers} Providers, which
+        grades by majority, or by the mean for scores.
+      </small>
+    </>
+  );
+}
+
+function GraderFieldset({
+  form,
+  onChange,
+  judges,
+  onJudges,
+}: {
+  form: CaseForm;
+  onChange(form: CaseForm): void;
+  /** The Benchmark's judges, by Model Profile name. */
+  judges: string[];
+  onJudges(judges: string[]): void;
+}) {
   const { kind } = form;
   return (
     <fieldset>
@@ -104,6 +187,7 @@ function GraderFieldset({ form, onChange }: { form: CaseForm; onChange(form: Cas
         </select>
       </label>
       {graderFields(kind, form, onChange)}
+      {kind === "judge" && <JudgeFields judges={judges} onChange={onJudges} />}
     </fieldset>
   );
 }
@@ -124,17 +208,28 @@ export function CaseEditor({
 }) {
   const [id, setId] = useState(stored?.id ?? "");
   const [form, setForm] = useState(() => caseForm(stored ?? { commit: commits[0]?.commit ?? "" }));
+  const [judges, setJudges] = useState(benchmark.judges.length ? benchmark.judges : [""]);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [saving, setSaving] = useState(false);
+  const [entry, setEntry] = useState(NO_ENTRY);
+  const startingFiles = stored?.startingFiles.length ?? 0;
   const reference = (changes: Partial<CaseForm["reference"]>) =>
     setForm({ ...form, reference: { ...form.reference, ...changes } });
 
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (form.start === "files" && entryStarted(entry)) {
+      setFailure({ message: "Add the Starting File you have begun, or clear it, then save." });
+      return;
+    }
     setSaving(true);
     setFailure(null);
     try {
       const doc = caseDoc(benchmark.inputs, form);
+      // First, so that judges that can't be ones leave nothing half saved.
+      const named = judges.filter(Boolean);
+      if (form.kind === "judge" && named.length && JSON.stringify(named) !== JSON.stringify(benchmark.judges))
+        await api.benchmarks.setJudges(benchmark.id, named);
       if (stored) await api.benchmarks.saveCase(benchmark.id, stored.id, doc);
       else await api.benchmarks.addCase(benchmark.id, { ...doc, id });
       onSaved();
@@ -159,7 +254,27 @@ export function CaseEditor({
           <input type="text" required value={id} onChange={(e) => setId(e.target.value)} />
         </label>
       )}
-      <CommitField label="Commit" value={form.commit} onChange={(commit) => setForm({ ...form, commit })} />
+      <label>
+        Starts from
+        <select value={form.start} onChange={(e) => setForm(withStart(form, e.target.value as StartKind))}>
+          <option value="commit">A commit</option>
+          <option value="files">Starting Files</option>
+        </select>
+      </label>
+      {form.start === "commit" ? (
+        <>
+          <CommitField label="Commit" value={form.commit} onChange={(commit) => setForm({ ...form, commit })} />
+          {startingFiles > 0 && (
+            <p role="status">
+              Saving deletes this Benchmark Case's {startingFiles === 1 ? "Starting File" : "Starting Files"} (
+              {startingFiles}).
+            </p>
+          )}
+        </>
+      ) : (
+        // Reading a file takes a moment, in which the form may change.
+        <StartingFilesField form={form} onChange={setForm} entry={entry} onEntry={setEntry} />
+      )}
       {benchmark.inputs.map((input) => {
         const value = form.values[input.name];
         const set = (next: string | boolean) => setForm({ ...form, values: { ...form.values, [input.name]: next } });
@@ -187,7 +302,7 @@ export function CaseEditor({
           </label>
         );
       })}
-      <GraderFieldset form={form} onChange={setForm} />
+      <GraderFieldset form={form} onChange={setForm} judges={judges} onJudges={setJudges} />
       {usesReference(form.kind) && (
         <fieldset>
           <legend>Reference solution (optional)</legend>
@@ -195,13 +310,14 @@ export function CaseEditor({
             Reference
             <select value={form.reference.kind} onChange={(e) => reference({ kind: e.target.value as ReferenceKind })}>
               <option value="none">None</option>
-              <option value="commit">A commit</option>
+              {form.start === "commit" && <option value="commit">A commit</option>}
               <option value="patch">A patch</option>
             </select>
           </label>
           {form.reference.kind === "commit" && (
             <CommitField
               label="Reference commit"
+              required
               value={form.reference.commit}
               onChange={(c) => reference({ commit: c })}
             />

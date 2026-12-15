@@ -120,6 +120,19 @@ export class WorkspaceGit {
       });
   }
 
+  /** All the files of the Workspace at a commit, each with its size in bytes; a submodule's is 0. */
+  async sizedFilesAt(commit: string): Promise<(TreeFile & { size: number })[]> {
+    const out = await git(this.workspaceDir, "ls-tree", "-r", "-l", "-z", commit);
+    return out
+      .split("\0")
+      .filter(Boolean)
+      .map((entry) => {
+        const tab = entry.indexOf("\t");
+        const [mode, , id, size] = entry.slice(0, tab).split(/ +/) as [string, string, string, string];
+        return { mode, id, size: Number(size) || 0, path: entry.slice(tab + 1) };
+      });
+  }
+
   /** The files at or under `path` that differ from HEAD: changed, staged, deleted or untracked. */
   async uncommitted(path: string): Promise<string[]> {
     const changed = await git(this.workspaceDir, "diff", "--name-only", "-z", "--relative", "HEAD", "--", path);
@@ -127,12 +140,28 @@ export class WorkspaceGit {
     return [...new Set(`${changed}${untracked}`.split("\0").filter(Boolean))].sort();
   }
 
+  /** The files at or under `path` that git ignores, so that committing the folder leaves them out. */
+  async ignored(path: string): Promise<string[]> {
+    const out = await git(
+      this.workspaceDir,
+      "ls-files",
+      "-z",
+      "--others",
+      "--ignored",
+      "--exclude-standard",
+      "--",
+      path,
+    );
+    return out.split("\0").filter(Boolean);
+  }
+
   /** The content with this id, byte for byte. */
   async blobBytes(id: string): Promise<Buffer> {
     const { stdout } = await run("git", ["cat-file", "blob", id], {
       cwd: this.workspaceDir,
       encoding: "buffer",
-      maxBuffer: 64 * 1024 * 1024,
+      // A file is copied whole, however large.
+      maxBuffer: Infinity,
     });
     return stdout;
   }

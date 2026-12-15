@@ -118,12 +118,28 @@ A named, shared set of **Benchmark Cases** on which **Workflow Versions** are co
 _Avoid_: Eval, test suite, dataset
 
 **Benchmark Case**:
-One fixed problem in a **Benchmark**: the commit of the **Workspace** it starts from, the **Run Inputs** it gives, and the **Grader** that judges the result.
+One fixed problem in a **Benchmark**: what it starts from (a commit of the **Workspace**, or its own **Starting Files**), the **Run Inputs** it gives, and the **Grader** that judges the result.
 _Avoid_: Task, test case, sample, example
+
+**Starting Files**:
+The files a **Benchmark Case** carries inside its **Benchmark** to start from instead of a commit of the **Workspace**, so that the **Benchmark** can be copied into any **Workspace** and run there unchanged.
+_Avoid_: Fixture, seed, template
 
 **Grader**:
 What turns one finished **Trial** into a pass, a fail or a score, from what the **Trial** left behind and never from what its model claims. It never affects which **Transition** a **Run** takes.
 _Avoid_: Eval, judge (for graders in general), check, scorer
+
+**Judge Grader**:
+A **Grader** that has a model, through a **Model Profile** named in its **Benchmark**, grade what one **Trial** left behind against the **Designer**'s rubric, on its own and never beside another **Trial**. Its reasoning is kept with the grade.
+_Avoid_: LLM-as-a-judge, evaluator, critic
+
+**Judge Panel**:
+Three to five judges, each a **Model Profile**, from at least three different **Providers**, that a **Judge Grader** asks instead of one: their grades are combined by vote into one grade for a **Trial**.
+_Avoid_: Jury, ensemble, committee
+
+**Calibration Label**:
+The **Designer**'s own grade of one **Trial**'s result, kept in the **Benchmark** with a copy of that result, against which a **Judge Grader**'s or **Judge Panel**'s grades are measured.
+_Avoid_: Ground truth, gold label, annotation
 
 **Benchmark Run**:
 One comparison of two committed **Workflow Versions**, of the same or of different **Workflows**, over every **Benchmark Case** of a **Benchmark**, several times each, ending in a verdict decided by rules fixed before it started.
@@ -134,11 +150,11 @@ One **Run** of one **Workflow Version** on one **Benchmark Case**, started by a 
 _Avoid_: Sample, attempt, epoch, iteration
 
 **Verdict**:
-What a **Benchmark Run** concludes about the candidate against the baseline: better, better but not by the margin, worse, no meaningful difference, or can't tell.
+What a **Benchmark Run** concludes about the candidate against the baseline, from how often the candidate's **Trials** beat the baseline's on the same **Benchmark Case**: better, better but not by the margin, worse, no meaningful difference, or can't tell.
 _Avoid_: Winner, result
 
 **Margin**:
-The smallest gain in mean **Grader** grade that is worth having, in points, fixed when a **Benchmark Run** starts.
+The smallest gain worth having, as how many more pairs of **Trials** out of 100 the candidate must win than lose, fixed when a **Benchmark Run** starts.
 _Avoid_: Threshold, minimum effect
 
 **Guardrail**:
@@ -146,8 +162,12 @@ A limit the Designer may set when a **Benchmark Run** starts on how much more th
 _Avoid_: Constraint, cap
 
 **Trial repository**:
-The repository made for one **Trial**, holding a single commit with no history: the **Benchmark Case**'s commit with the **Workflow Version** laid over it. A **Trial** works in it instead of a worktree and branch of the **Workspace**.
+The repository made for one **Trial**, holding a single commit with no history: the **Benchmark Case**'s commit or **Starting Files** with the **Workflow Version** laid over it. A **Trial** works in it instead of a worktree and branch of the **Workspace**.
 _Avoid_: Sandbox, clone
+
+**Trial Confinement**:
+What the operating system holds a **Trial**'s tools and its **Grader** to: only its own **Trial repository** and hidden files, only the network hosts and environment its **Benchmark** names, and a time limit. A **Benchmark Run** without it is marked unconfined.
+_Avoid_: Sandbox, container, jail
 
 ### People
 

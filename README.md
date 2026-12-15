@@ -101,13 +101,17 @@ To send traces to Langfuse over OpenTelemetry, set `LANGFUSE_BASE_URL`, `LANGFUS
 
 ## Benchmark mode
 
-Early. It tells you whether a changed Workflow is really better. A **Benchmark** is a set of fixed problems, each with the commit it starts from, its Run Inputs and a Grader that judges the result. Pick one and two committed Workflow Versions: each runs K times on every problem, unattended, and you get a verdict with a 95% interval, what it cost and every Trial's result.
+Early. It tells you whether a changed Workflow is really better. A **Benchmark** is a set of fixed problems, each with what it starts from (a commit, or files kept in the Benchmark), its Run Inputs and a Grader that grades the result: a command, a check on an Output field, or a **Judge Grader**, which has a model (or a **Judge Panel** of three to five) grade it against your rubric. Pick one and two committed Workflow Versions: each runs K times on every problem, unattended, and you get how often the second beats the first on the same problem, with a 95% interval and a verdict, what it cost and every Trial's result.
 
 - Benchmarks are kept in `.telemachus/benchmarks/`, to commit with the Workspace. Telemachus never commits them.
+- A Benchmark whose Cases all carry their own [Starting Files](docs/benchmarks.md#starting-files-and-portable-benchmarks) is portable: copy its folder into another Workspace and commit it. Build one in Benchmark mode, or from a finished Run in the Run view (**With Starting Files**). [`examples/benchmarks/code-tasks`](examples/benchmarks/code-tasks) is one to start from: five small coding tasks with hidden tests, in this repository (the npm package does not carry it).
 - Results (`.telemachus/benchmark-runs/`) and Trial repositories (`.telemachus/trials/`) stay on this machine, git-ignored.
 - Every Trial is a Run that spends like any other: Cases × 2 × K of them. It needs a POSIX shell.
+- A Judge Grader also calls its judge once per successful Trial, with the Trial's changes and final Output. The judge is a Model Profile named in the Benchmark, needs that Provider's key or login, and can't be from a Provider only one side uses. A Judge Panel is three to five such judges from at least three Providers, each needing its key or login and each called per Trial. Before its verdicts count, you grade some results yourself: a Benchmark Run is refused while the judge has fewer than 30 such labels or agrees poorly with them, and one that only collects results to label gets you the first.
+- A Trial's shell commands, stdio MCP servers and Grader are confined by the operating system's sandbox to their Trial repository, the network hosts and environment variables the Benchmark lists, and a time limit, all of which you can edit in Benchmark mode ([Trial Confinement](docs/benchmarks.md#trial-confinement)). macOS needs nothing installed. Linux needs `bubblewrap` (`apt install bubblewrap`; Ubuntu 23.10 and later also need `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`). Windows has no sandbox here. Without one, a Benchmark Run is refused unless you choose **Run unconfined**, which marks it.
+- Confinement on Linux, and confined Benchmark Runs against real Providers, are not yet tried.
 
-[Benchmarks](docs/benchmarks.md) has the file format, the verdict's rules, guardrails, budgets, limit pauses and what a Trial sees.
+[Benchmarks](docs/benchmarks.md) has the file format, the verdict's rules, guardrails, budgets, limit pauses, what a Trial sees and how it is confined.
 
 ## The Guide
 
@@ -126,7 +130,7 @@ Telemachus is early. These parts have been checked only against fakes or scripte
 - the Subscription Providers ([what is not verified](docs/subscription-providers.md));
 - Context Bounds;
 - the Guide;
-- Benchmark mode, its pauses at subscription limits and its budgets on `claude-code` included.
+- Benchmark mode, its Judge Graders, its pauses at subscription limits and its budgets on `claude-code` included.
 
 ## Documentation
 

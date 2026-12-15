@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { checkBudget } from "./benchmark-budget.js";
 import { conclude } from "./benchmark-conclusion.js";
+import { checkJudges, judgeMismatches } from "./benchmark-judge-rules.js";
 import { halt, resumed, type Clock, type Going } from "./benchmark-pauses.js";
 import { planTrials } from "./benchmark-planning.js";
 import { recoverBenchmarkRuns } from "./benchmark-recovery.js";
@@ -20,11 +21,17 @@ import { BenchmarkRunStore } from "./benchmark-run-store.js";
 import { messageOf, runTrial, type TrialHost } from "./benchmark-trials.js";
 import { checkSides, settingsOf, sideFile, sideMismatches, type SideEvidence } from "./benchmark-validation.js";
 import { readBenchmark, type Benchmark } from "./benchmarks.js";
+import type { Sandbox } from "./confinement.js";
+import { calibrationOf, calibrationProblems, type Calibration } from "./calibration.js";
 import { checkGraders } from "./grader-check.js";
-import type { ModelSpec } from "./providers.js";
+import type { ProviderCatalog } from "./provider-catalog.js";
 import { EngineError, type Runs } from "./runs.js";
 import { MISSING_SHELL_MESSAGE } from "./shell-tool.js";
 import { validityNotes } from "./validity-notes.js";
+
+/** How far a Benchmark's judges can be trusted, by its Calibration Labels; nothing without a Judge Grader. */
+const calibrationFor = ({ judges, labels, thresholds }: Benchmark): Calibration | undefined =>
+  judges.length ? calibrationOf(labels, judges, thresholds) : undefined;
 
 export { systemClock, type Clock } from "./benchmark-pauses.js";
 export type * from "./benchmark-run-record.js";
@@ -41,8 +48,10 @@ export class BenchmarkRuns {
       workspaceDir: string;
       runs: Runs;
       findShell(): string | undefined;
-      /** Whether what a model spends is known in USD. */
-      countsInUsd(model: ModelSpec): boolean;
+      /** What confines the Trials. */
+      sandbox: Sandbox;
+      /** What runs a judge, says whether it can, and counts what it and the Steps spend. */
+      catalog: ProviderCatalog;
       clock: Clock;
       /** From 0 to 1, for the order of the Trials. */
       random(): number;
@@ -51,6 +60,18 @@ export class BenchmarkRuns {
     },
   ) {
     this.store = new BenchmarkRunStore(deps.workspaceDir);
+  }
+
+  /** Confines a Trial repository of a Benchmark, for a Trial or its Grader. */
+  private confining({ allowedHosts, allowedEnv }: Benchmark) {
+    return (repository: string, alias?: string) =>
+      this.deps.sandbox.confine({
+        workspaceDir: this.deps.workspaceDir,
+        repository,
+        ...(alias === undefined ? {} : { alias }),
+        hosts: allowedHosts,
+        variables: allowedEnv,
+      });
   }
 
   private shell(): string {
@@ -63,24 +84,71 @@ export class BenchmarkRuns {
    * Checks a committed Benchmark's Graders, and that the sides given could be compared on it: what a start checks
    * before it spends anything.
    */
-  async check(id: string, sides: Partial<Record<Side, BenchmarkSide>> = {}): Promise<BenchmarkCheck> {
+  async check(
+    id: string,
+    sides: Partial<Record<Side, BenchmarkSide>> = {},
+    { unconfined = false }: { unconfined?: boolean } = {},
+  ): Promise<BenchmarkCheck> {
     const shell = this.shell();
-    const benchmark = await readBenchmark(this.deps.git, id);
+    const benchmark = await readBenchmark(this.deps.workspaceDir, this.deps.git, id);
     const mismatches = await sideMismatches(this.deps, benchmark, sides);
-    return { ...(await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark)), mismatches };
+    // The rule is about both sides, and is asked once each of them is a side the Benchmark can be run on.
+    const { baseline, candidate } = sides;
+    if (baseline && candidate && mismatches.length === 0) {
+      const files = {
+        baseline: await sideFile(this.deps, baseline),
+        candidate: await sideFile(this.deps, candidate),
+      };
+      mismatches.push(...(await judgeMismatches(this.deps, benchmark.judges, { baseline, candidate }, files)));
+    }
+    const calibration = calibrationFor(benchmark);
+    const unconfinable = await this.deps.sandbox.unavailable();
+    const commands = unconfined
+      ? { run: true }
+      : unconfinable === undefined
+        ? { run: true, confine: this.confining(benchmark) }
+        : { run: false };
+    return {
+      ...(await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark, commands)),
+      mismatches,
+      ...(calibration ? { calibration } : {}),
+      ...(unconfinable === undefined ? {} : { unconfinable }),
+    };
   }
 
   async start(request: BenchmarkRunRequest): Promise<BenchmarkRunHandle> {
     const settings = settingsOf(request);
     const shell = this.shell();
-    const benchmark = await readBenchmark(this.deps.git, request.benchmark);
+    const unconfined = request.unconfined === true;
+    const unconfinable = unconfined ? undefined : await this.deps.sandbox.unavailable();
+    if (unconfinable !== undefined)
+      throw new EngineError(
+        "confinement-unavailable",
+        `Nothing was run. Trials can't be confined on this machine. ${unconfinable} Or choose to run unconfined.`,
+        [unconfinable],
+      );
+    const benchmark = await readBenchmark(this.deps.workspaceDir, this.deps.git, request.benchmark);
     const files = {
       baseline: await sideFile(this.deps, request.baseline),
       candidate: await sideFile(this.deps, request.candidate),
     };
     await checkSides(this.deps, benchmark, request, files);
-    if (settings.budget !== undefined) await checkBudget(this.deps.git, this.deps.countsInUsd, request, files);
-    const { cases } = await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark);
+    await checkJudges(this.deps, benchmark.judges, request, files);
+    const calibration = calibrationFor(benchmark);
+    const uncalibrated = calibration && !request.collectLabels ? calibrationProblems(calibration) : [];
+    if (uncalibrated.length > 0)
+      throw new EngineError(
+        "uncalibrated-judge",
+        `Nothing was run. ${uncalibrated.join("; ")}. To get results to label, start it as only collecting them.`,
+        uncalibrated,
+      );
+    if (settings.budget !== undefined)
+      await checkBudget(this.deps.git, (m) => this.deps.catalog.countsInUsd(m), request, files, benchmark.judges);
+    const confine = unconfined ? undefined : this.confining(benchmark);
+    const { cases } = await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark, {
+      run: true,
+      ...(confine ? { confine } : {}),
+    });
     const failures = cases.flatMap((c) => c.problems.map((problem) => `${c.case}: ${problem}`));
     if (failures.length > 0)
       throw new EngineError(
@@ -88,6 +156,7 @@ export class BenchmarkRuns {
         `Nothing was run. The Grader check failed: ${failures.join("; ")}`,
         failures,
       );
+    const fromStartingFiles = benchmark.cases.filter((c) => "files" in c.start).map((c) => c.id);
     const record: BenchmarkRunRecord = {
       id: randomUUID(),
       benchmark: benchmark.id,
@@ -95,7 +164,13 @@ export class BenchmarkRuns {
       baseline: { workflowId: request.baseline.workflowId, version: request.baseline.version },
       candidate: { workflowId: request.candidate.workflowId, version: request.candidate.version },
       ...settings,
+      verdictBy: "wins",
       keepTrialRepositories: request.keepTrialRepositories === true,
+      ...(unconfined ? { unconfined: true as const } : {}),
+      ...(fromStartingFiles.length ? { fromStartingFiles } : {}),
+      ...(benchmark.judges.length ? { judges: benchmark.judges } : {}),
+      ...(calibration ? { calibration } : {}),
+      ...(calibration && request.collectLabels ? { collectingLabels: true } : {}),
       unreferenced: cases.filter((c) => !c.referenced && !c.unchecked).map((c) => c.case),
       status: "running",
       startedAt: new Date().toISOString(),
@@ -131,11 +206,15 @@ export class BenchmarkRuns {
   ): Promise<BenchmarkRunRecord> {
     const { record } = going;
     const host: TrialHost = {
+      catalog: this.deps.catalog,
+      judges: benchmark.judges,
       workspaceDir: this.deps.workspaceDir,
       git: this.deps.git,
       runs: this.deps.runs,
       shell,
       clock: this.deps.clock,
+      timeLimitMinutes: benchmark.timeLimitMinutes,
+      ...(record.unconfined ? {} : { confine: this.confining(benchmark) }),
       save: (changed) => this.save(changed),
       closed: () => this.closed,
     };

@@ -3,6 +3,7 @@
  * record. Pure, so the UI uses it too, for a Benchmark Run still going.
  */
 import type { BenchmarkRunRecord } from "./benchmark-run-record.js";
+import { calibrationNotes } from "./calibration.js";
 
 const SIDES = ["baseline", "candidate"] as const;
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
@@ -19,17 +20,30 @@ function stoppedNote({ stopped, budget = 0, spentUsd = 0 }: BenchmarkRunRecord):
 
 /** What to have in mind when reading the verdict: what weakens it first, then how every Trial differs from a Run. */
 export function validityNotes(run: BenchmarkRunRecord): string[] {
-  const { suspect = [], unreferenced = [], trials } = run;
+  const { suspect = [], unreferenced = [], fromStartingFiles = [], trials } = run;
   const retried = trials.filter((t) => t.retried).length;
   const saturated = [...new Set(trials.map((t) => t.case))].sort().filter((id) => {
     const graded = trials.filter((t) => t.case === id && t.grade !== undefined);
     return SIDES.every((side) => graded.some((t) => t.side === side)) && graded.every((t) => t.grade === 1);
   });
   const broken = trials.filter((t) => t.status === "ungraded" && t.errorKind === "infrastructure").length;
+  const unjudged = trials.filter((t) => t.status === "ungraded" && t.errorKind === "judge").length;
+  const unread = trials.filter((t) => t.status === "ungraded" && t.errorKind === "unreadable").length;
   // A Benchmark Run that failed left Trials unfinished, not failed twice.
   const twice = run.status !== "failed";
   return [
+    ...(run.unconfined
+      ? [
+          "Run without Trial Confinement: Trials and Graders could read this machine, use the network and see Telemachus's environment.",
+        ]
+      : []),
     ...(run.status === "finished" ? stoppedNote(run) : []),
+    ...(run.collectingLabels ? ["Made to collect results to label: it gives no verdict."] : []),
+    ...(run.calibration ? calibrationNotes(run.calibration) : []),
+    // Recorded before calibration was.
+    ...(run.judges && !run.calibration
+      ? ["Judge not calibrated: nothing shows how well its grades agree with yours."]
+      : []),
     ...(suspect.length
       ? [
           `Suspect Benchmark Cases, failed by every Trial on both sides: ${suspect.join(", ")}. Check them before blaming a Workflow.`,
@@ -43,6 +57,16 @@ export function validityNotes(run: BenchmarkRunRecord): string[] {
     ...(broken && !twice
       ? [`${count(broken, "Trial")} ${broken === 1 ? "has" : "have"} no grade, for an infrastructure reason.`]
       : []),
+    ...(unjudged
+      ? [
+          `${count(unjudged, "Trial")} ${unjudged === 1 ? "has" : "have"} no grade: ${(run.judges?.length ?? 1) > 1 ? "a member of the Judge Panel" : "the judge"} could not be asked.`,
+        ]
+      : []),
+    ...(unread
+      ? [
+          `${count(unread, "Trial")} ${unread === 1 ? "has" : "have"} no grade: ${unread === 1 ? "its" : "their"} changes could not be read, so no judge was asked.`,
+        ]
+      : []),
     ...(retried
       ? [`${count(retried, "Trial")} ${retried === 1 ? "was" : "were"} run again after an infrastructure failure.`]
       : []),
@@ -51,6 +75,9 @@ export function validityNotes(run: BenchmarkRunRecord): string[] {
       : []),
     ...(unreferenced.length
       ? [`Without a reference, so nothing shows they can be solved: ${unreferenced.join(", ")}.`]
+      : []),
+    ...(fromStartingFiles.length
+      ? [`Started from Starting Files, not a Workspace commit: ${fromStartingFiles.join(", ")}.`]
       : []),
     "Operator Questions in Trials went unanswered.",
     "Approval Guards were approved automatically.",

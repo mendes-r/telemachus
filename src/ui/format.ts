@@ -55,6 +55,17 @@ const COMPACT = new Intl.NumberFormat("en", { notation: "compact", maximumFracti
 /** A count at a glance: 12345 is 12.3k. */
 export const compact = (n: number) => COMPACT.format(n < 1000 ? Math.round(n) : n).replace("K", "k");
 
+/** A size in the units a person would say it in. */
+export function fileSize(bytes: number): string {
+  if (bytes < 1000) return `${bytes} B`;
+  const [value, unit] = bytes < 1e6 ? [bytes / 1e3, "kB"] : bytes < 1e9 ? [bytes / 1e6, "MB"] : [bytes / 1e9, "GB"];
+  return `${Number(value.toFixed(1))} ${unit}`;
+}
+
+/** Names in a sentence: the first ten of them, and how many more there are. */
+export const listed = (names: string[]) =>
+  names.length <= 10 ? names.join(", ") : `${names.slice(0, 10).join(", ")} and ${names.length - 10} more`;
+
 const WHEN = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 /** When a Run started, as short as a list needs. */
 export const when = (iso: string) => WHEN.format(new Date(iso));

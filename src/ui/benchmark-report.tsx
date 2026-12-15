@@ -1,47 +1,50 @@
 /** One Benchmark Run: its verdict, how far it has got, and each Trial. */
 import { useState } from "react";
-import type { BenchmarkRunRecord, TrialRecord } from "../engine/index.js";
+import type { BenchmarkRunRecord, Calibration, TrialRecord } from "../engine/index.js";
 import { api, errorMessage } from "./api.js";
 import {
   guardrailsOf,
   headlineOf,
+  judgementsOf,
+  judgingOf,
+  marginOf,
   notesOf,
+  panelGradeOf,
   pauseOf,
   progressOf,
   reliabilityOf,
   SIDE_NAMES,
+  splitsOf,
   stripsOf,
 } from "./benchmark-report-model.js";
+import { CalibrationSummary, LabelTrial } from "./calibration.js";
 import { when } from "./format.js";
 import { short } from "./new-benchmark-run.js";
+import { useFetched } from "./use-fetched.js";
 
 function Headline({ run }: { run: BenchmarkRunRecord }) {
   const headline = headlineOf(run);
   if (!headline) return null;
-  const { verdict, label, detail, baseline, candidate, difference, interval } = headline;
+  const { verdict, label, detail, figures, notes } = headline;
   return (
     <section aria-label="Verdict">
       <p className="verdict run-status" data-status={verdict}>
         {label}
       </p>
       <p>{detail}</p>
-      {difference && (
+      {figures.length > 0 && (
         <dl className="perf-figures large">
-          <div>
-            <dt>Baseline mean grade</dt>
-            <dd>{baseline}</dd>
-          </div>
-          <div>
-            <dt>Candidate mean grade</dt>
-            <dd>{candidate}</dd>
-          </div>
-          <div>
-            <dt>Paired difference</dt>
-            <dd>{difference}</dd>
-          </div>
+          {figures.map(({ name, value }) => (
+            <div key={name}>
+              <dt>{name}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
         </dl>
       )}
-      {interval && <p>{interval}</p>}
+      {notes.map((note) => (
+        <p key={note}>{note}</p>
+      ))}
     </section>
   );
 }
@@ -148,7 +151,17 @@ function Strips({ run, onOpenRun }: { run: BenchmarkRunRecord; onOpenRun(id: str
   );
 }
 
-function TrialRow({ trial, onOpenRun }: { trial: TrialRecord; onOpenRun(id: string): void }) {
+function TrialRow({
+  runId,
+  trial,
+  calibration,
+  onOpenRun,
+}: {
+  runId: string;
+  trial: TrialRecord;
+  calibration?: Calibration;
+  onOpenRun(id: string): void;
+}) {
   return (
     <tr>
       <td>{trial.case}</td>
@@ -162,6 +175,14 @@ function TrialRow({ trial, onOpenRun }: { trial: TrialRecord; onOpenRun(id: stri
         ))}
         {trial.retried && <p>Run again after an infrastructure failure: {trial.retried.error}</p>}
         {trial.diffError && <p>Its changes could not be kept: {trial.diffError}</p>}
+        {panelGradeOf(trial) && <p>{panelGradeOf(trial)}</p>}
+        {judgementsOf(trial).map(({ said, reasoning }) => (
+          <p key={said} className="judgement">
+            {said}
+            {reasoning && <small>{reasoning}</small>}
+          </p>
+        ))}
+        {trial.judgements && <LabelTrial runId={runId} trial={trial} calibration={calibration} />}
         {trial.graderOutput && (
           <details>
             <summary>Grader output</summary>
@@ -177,6 +198,32 @@ function TrialRow({ trial, onOpenRun }: { trial: TrialRecord; onOpenRun(id: stri
         )}
       </td>
     </tr>
+  );
+}
+
+/** The Trials a Judge Panel split on, ready to label: its members' reasoning is under Every Trial. */
+function Splits({ run, calibration }: { run: BenchmarkRunRecord; calibration?: Calibration }) {
+  const splits = splitsOf(run);
+  if (!splits) return null;
+  return (
+    <section aria-label="Panel splits">
+      <h3>Trials the panel split on</h3>
+      {splits.length === 0 ? (
+        <p>None so far.</p>
+      ) : (
+        <ul>
+          {splits.map(({ trial, name, votes }) => (
+            <li key={name}>
+              <p>
+                {name}
+                <small> {votes}</small>
+              </p>
+              <LabelTrial runId={run.id} trial={trial} calibration={calibration} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -199,10 +246,15 @@ function Stop({ run }: { run: BenchmarkRunRecord }) {
 }
 
 export function BenchmarkReport({ run, onOpenRun }: { run: BenchmarkRunRecord; onOpenRun(id: string): void }) {
+  // As the Benchmark's labels stand now, which may be further than the Benchmark Run had them.
+  const calibration = useFetched<Calibration | undefined>(run.judges ? run.benchmark : "", () =>
+    run.judges ? api.benchmarks.calibration(run.benchmark) : Promise.resolve(undefined),
+  );
   return (
     <article className="benchmark-report" aria-label={`Benchmark Run of ${run.benchmark}`}>
       <h2>
         {run.benchmark} · {when(run.startedAt)} · {run.status}
+        {run.unconfined && " · unconfined"}
       </h2>
       <p role="status">{progressOf(run)}</p>
       {pauseOf(run) && <p role="status">{pauseOf(run)}</p>}
@@ -216,9 +268,12 @@ export function BenchmarkReport({ run, onOpenRun }: { run: BenchmarkRunRecord; o
       <Headline run={run} />
       <p>
         Baseline <code>{run.baseline.workflowId}</code> at <code>{short(run.baseline.version)}</code>, candidate{" "}
-        <code>{run.candidate.workflowId}</code> at <code>{short(run.candidate.version)}</code>. K = {run.k}, margin{" "}
-        {Number((run.margin * 100).toFixed(1))} points, {run.concurrency} at once.
+        <code>{run.candidate.workflowId}</code> at <code>{short(run.candidate.version)}</code>. K = {run.k},{" "}
+        {marginOf(run)}, {run.concurrency} at once.
       </p>
+      {judgingOf(run) && <p>{judgingOf(run)}</p>}
+      {run.judges && <CalibrationSummary calibration={calibration.value} error={calibration.error} />}
+      <Splits run={run} calibration={calibration.value} />
       <Reliability run={run} />
       <Guardrails run={run} />
       <Strips run={run} onOpenRun={onOpenRun} />
@@ -241,7 +296,13 @@ export function BenchmarkReport({ run, onOpenRun }: { run: BenchmarkRunRecord; o
           </thead>
           <tbody>
             {run.trials.map((trial) => (
-              <TrialRow key={`${trial.case} ${trial.side} ${trial.number}`} trial={trial} onOpenRun={onOpenRun} />
+              <TrialRow
+                key={`${trial.case} ${trial.side} ${trial.number}`}
+                runId={run.id}
+                trial={trial}
+                calibration={calibration.value}
+                onOpenRun={onOpenRun}
+              />
             ))}
           </tbody>
         </table>
