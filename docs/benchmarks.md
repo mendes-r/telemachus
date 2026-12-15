@@ -88,6 +88,8 @@ A Benchmark whose Cases all have Starting Files is portable. To make one:
 2. Commit the folder. Then **Check Graders** tries each Grader on the untouched Starting Files, where it has to fail, and with the reference applied, where it has to pass.
 3. To run it elsewhere, copy the folder into that Workspace's `.telemachus/benchmarks/` and commit it. There is nothing to import. That Workspace needs its own Workflows, declaring the Benchmark's Run Inputs, their Model Profiles and skills, and the judge's Model Profile if a Case has a Judge Grader.
 
+[`examples/benchmarks/code-tasks`](../examples/benchmarks/code-tasks) is a portable Benchmark of five small coding tasks to copy and run, with its own README.
+
 Git has to take every Starting File. One that a `.gitignore` (the Workspace's, or one among the Starting Files) makes git ignore would be missing from the Trials, so a Benchmark Run is refused until you add it with `git add -f` or delete it. A `.DS_Store` is let through. Git can't commit another repository's `.git`, so Starting Files can't hold one, and Git line-ending settings apply to them as to any file of the Workspace.
 
 ## Making them in Telemachus
