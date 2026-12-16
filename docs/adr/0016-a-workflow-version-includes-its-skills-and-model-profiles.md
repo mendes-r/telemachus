@@ -8,4 +8,4 @@ A skill counts with its whole folder, scripts and reference files included, not 
 
 - **Runs** recorded before this change keep their old Workflow Version. Performance figures for a Workflow can split at the commit that adopts this rule.
 - Repointing a **Model Profile** that a Workflow uses, and committing that, now makes a new **Workflow Version** of that Workflow. Performance already kept such **Runs** apart by the models they resolved to.
-- Benchmark mode's version picker lists exactly these commits.
+- A **Benchmark Run** measures any **Setup**, committed or not ([ADR 0018](0018-benchmark-runs-measure-a-setup-by-content-hash.md)); a committed one is a **Workflow Version**.
