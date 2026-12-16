@@ -49,6 +49,7 @@ import {
   type Side,
 } from "./benchmark-runs.js";
 import { systemSandbox, type Sandbox } from "./confinement.js";
+import type { StoredSetup } from "./setup.js";
 import { EngineError, Runs, type RunEvent, type RunHandle, type RunRecord } from "./runs.js";
 import { pendingApprovals, type PendingApproval } from "./run-state.js";
 import { problemText, validateWorkflow, type ValidationResult } from "./validation.js";
@@ -133,6 +134,7 @@ export type {
 export type { StartingFileChanges } from "./starting-files.js";
 export type { Commit } from "./workspace-git.js";
 export type { Clock } from "./benchmark-runs.js";
+export type { StoredSetup } from "./setup.js";
 export { systemSandbox, type ConfinedTrial, type Confinement, type Launch, type Sandbox } from "./confinement.js";
 export type {
   BenchmarkCheck,
@@ -140,6 +142,7 @@ export type {
   BenchmarkRunRecord,
   BenchmarkRunRequest,
   BenchmarkSide,
+  MeasuredSide,
   Side,
   Judgement,
   TrialErrorKind,
@@ -372,6 +375,8 @@ export interface Engine {
    */
   stopBenchmarkRun(id: string): Promise<BenchmarkRunRecord>;
   getBenchmarkRun(id: string): Promise<BenchmarkRunRecord | undefined>;
+  /** What one side of a Benchmark Run measured, as it was kept when it started; undefined when nothing was kept. */
+  benchmarkRunSetup(id: string, side: Side): Promise<StoredSetup | undefined>;
   /** Benchmark Run history, newest first. */
   listBenchmarkRuns(): Promise<BenchmarkRunRecord[]>;
   /** Calls `listener` with the history whenever a Benchmark Run changes. Returns an unsubscribe function. */
@@ -818,6 +823,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     startBenchmarkRun: (request) => benchmarkRuns.start(request),
     stopBenchmarkRun: (id) => benchmarkRuns.stop(id),
     getBenchmarkRun: (id) => benchmarkRuns.get(id),
+    benchmarkRunSetup: (id, side) => benchmarkRuns.setup(id, side),
     listBenchmarkRuns: () => benchmarkRuns.list(),
     onBenchmarkRunsChange(listener) {
       benchmarkListeners.add(listener);

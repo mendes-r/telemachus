@@ -154,7 +154,7 @@ it("refuses a Benchmark with uncommitted files, naming them, and starts nothing"
   expect(await opened.engine.listBenchmarkRuns()).toEqual([]);
 });
 
-it("refuses a Benchmark that can't be read, and a side that is not a Workflow Version", async () => {
+it("refuses a Benchmark that can't be read, and a side that is not a Workflow", async () => {
   const opened = await workspace({
     workflows: { writer: WRITER, fresh: WRITER },
     cases: { bad: { yaml: "inputs: { other: 1 }\ngrader: { type: command, run: exit 0 }\n" } },
@@ -165,9 +165,8 @@ it("refuses a Benchmark that can't be read, and a side that is not a Workflow Ve
   });
 
   commit(opened.ws, { ".telemachus/benchmarks/answers/cases/bad.yaml": `commit: ${opened.base}\n${ANSWER_CASE.yaml}` });
-  const head = git(opened.ws.dir, "rev-parse", "HEAD");
-  await expect(benchmarked(opened, { candidate: { workflowId: "writer", version: head } })).rejects.toMatchObject({
-    code: "unknown-workflow-version",
+  await expect(benchmarked(opened, { candidate: { workflowId: "nothing" } })).rejects.toMatchObject({
+    code: "unknown-workflow",
   });
   await expect(benchmarked(opened, { benchmark: "none" })).rejects.toMatchObject({ code: "unknown-benchmark" });
 });
@@ -295,7 +294,7 @@ steps:
 const skill = (body: string) => `---\nname: style\ndescription: How to write.\n---\n${body}\n`;
 const profiles = (model: string) => `profiles:\n  - { name: fast, provider: anthropic, model: ${model} }\n`;
 
-it("lays the Workflow Version's Workflow, skills and Model Profiles over the Case commit, and keeps its AGENTS.md and MCP config", async () => {
+it("lays the Setup's Workflow, skills and Model Profiles over the Case commit, and keeps its AGENTS.md and MCP config", async () => {
   const models: string[] = [];
   const seen: string[] = [];
   let script = writesAnswer;
@@ -320,10 +319,6 @@ it("lays the Workflow Version's Workflow, skills and Model Profiles over the Cas
     ".telemachus/workflows/reviewed.yaml": REVIEWED.replace("OLD-INSTRUCTION", "VERSION-INSTRUCTION"),
   });
   const version = await opened.side("reviewed");
-  // Changed after the version, committed and not: a Trial must see neither.
-  commit(ws, { ".claude/skills/style/SKILL.md": skill("LATER-SKILL") });
-  ws.write({ ".telemachus/workflows/reviewed.yaml": "nonsense" });
-  git(ws.dir, "checkout", "-q", ".telemachus/workflows/reviewed.yaml");
   script = () => [
     (messages: BaseMessage[]) => {
       seen.push(messages.map((m) => String(m.content)).join("\n"));
@@ -346,12 +341,11 @@ it("lays the Workflow Version's Workflow, skills and Model Profiles over the Cas
   expect(run.trials.map((t) => t.grade)).toEqual([1, 1]);
   const prompt = seen[0]!;
   for (const text of ["CASE-AGENTS", "VERSION-INSTRUCTION", "VERSION-SKILL"]) expect(prompt).toContain(text);
-  for (const text of ["NEWER-AGENTS", "CASE-SKILL", "LATER-SKILL", "OLD-INSTRUCTION"])
-    expect(prompt).not.toContain(text);
+  for (const text of ["NEWER-AGENTS", "CASE-SKILL", "OLD-INSTRUCTION"]) expect(prompt).not.toContain(text);
   const record = (await engine.getRun(run.trials[0]!.runId!))!;
   models.push(...Object.values(record.models!).map((m) => m.model));
   expect(models).toEqual(["version-model"]);
-  expect(record.workflowVersion).toBe(version.version);
+  expect(record.workflowVersion).toBe(run.baseline.version);
 
   const kept = join(ws.dir, run.trials[0]!.repository!);
   expect(readFileSync(join(kept, ".claude/skills/style/extra.txt"), "utf8")).toBe("EXTRA\n");

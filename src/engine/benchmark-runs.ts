@@ -15,17 +15,21 @@ import {
   type BenchmarkRunRecord,
   type BenchmarkRunRequest,
   type BenchmarkSide,
+  type MeasuredSide,
   type Side,
+  SIDES,
 } from "./benchmark-run-record.js";
 import { BenchmarkRunStore } from "./benchmark-run-store.js";
+import { caseHashes } from "./benchmark-hashes.js";
 import { messageOf, runTrial, type TrialHost } from "./benchmark-trials.js";
-import { checkSides, settingsOf, sideFile, sideMismatches, type SideEvidence } from "./benchmark-validation.js";
+import { checkSides, settingsOf, sideMismatches, sideSetup, type SideEvidence } from "./benchmark-validation.js";
 import { readBenchmark, type Benchmark } from "./benchmarks.js";
 import type { Sandbox } from "./confinement.js";
 import { calibrationOf, calibrationProblems, type Calibration } from "./calibration.js";
 import { checkGraders } from "./grader-check.js";
 import type { ProviderCatalog } from "./provider-catalog.js";
 import { EngineError, type Runs } from "./runs.js";
+import { matchingVersion, readStoredSetup, writeSetup, type Setup, type StoredSetup } from "./setup.js";
 import { MISSING_SHELL_MESSAGE } from "./shell-tool.js";
 import { validityNotes } from "./validity-notes.js";
 
@@ -95,11 +99,16 @@ export class BenchmarkRuns {
     // The rule is about both sides, and is asked once each of them is a side the Benchmark can be run on.
     const { baseline, candidate } = sides;
     if (baseline && candidate && mismatches.length === 0) {
-      const files = {
-        baseline: await sideFile(this.deps, baseline),
-        candidate: await sideFile(this.deps, candidate),
+      const setups = {
+        baseline: await sideSetup(this.deps, baseline),
+        candidate: await sideSetup(this.deps, candidate),
       };
-      mismatches.push(...(await judgeMismatches(this.deps, benchmark.judges, { baseline, candidate }, files)));
+      mismatches.push(...(await judgeMismatches(this.deps, benchmark.judges, setups)));
+    }
+    const uncommitted: BenchmarkCheck["uncommitted"] = {};
+    for (const side of SIDES) {
+      const file = sides[side] && (await this.deps.workflow(sides[side].workflowId))?.file;
+      if (file) uncommitted[side] = await this.deps.uncommitted(file);
     }
     const calibration = calibrationFor(benchmark);
     const unconfinable = await this.deps.sandbox.unavailable();
@@ -111,6 +120,7 @@ export class BenchmarkRuns {
     return {
       ...(await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark, commands)),
       mismatches,
+      uncommitted,
       ...(calibration ? { calibration } : {}),
       ...(unconfinable === undefined ? {} : { unconfinable }),
     };
@@ -128,12 +138,13 @@ export class BenchmarkRuns {
         [unconfinable],
       );
     const benchmark = await readBenchmark(this.deps.workspaceDir, this.deps.git, request.benchmark);
-    const files = {
-      baseline: await sideFile(this.deps, request.baseline),
-      candidate: await sideFile(this.deps, request.candidate),
+    // What each side is, as the working copy has it now: nothing edited after this reaches a Trial.
+    const setups = {
+      baseline: await sideSetup(this.deps, request.baseline),
+      candidate: await sideSetup(this.deps, request.candidate),
     };
-    await checkSides(this.deps, benchmark, request, files);
-    await checkJudges(this.deps, benchmark.judges, request, files);
+    checkSides(benchmark, request, setups);
+    await checkJudges(this.deps, benchmark.judges, setups);
     const calibration = calibrationFor(benchmark);
     const uncalibrated = calibration && !request.collectLabels ? calibrationProblems(calibration) : [];
     if (uncalibrated.length > 0)
@@ -142,8 +153,7 @@ export class BenchmarkRuns {
         `Nothing was run. ${uncalibrated.join("; ")}. To get results to label, start it as only collecting them.`,
         uncalibrated,
       );
-    if (settings.budget !== undefined)
-      await checkBudget(this.deps.git, (m) => this.deps.catalog.countsInUsd(m), request, files, benchmark.judges);
+    if (settings.budget !== undefined) checkBudget((m) => this.deps.catalog.countsInUsd(m), setups, benchmark.judges);
     const confine = unconfined ? undefined : this.confining(benchmark);
     const { cases } = await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark, {
       run: true,
@@ -157,12 +167,23 @@ export class BenchmarkRuns {
         failures,
       );
     const fromStartingFiles = benchmark.cases.filter((c) => "files" in c.start).map((c) => c.id);
+    const id = randomUUID();
+    const measured = async (side: Side): Promise<MeasuredSide> => {
+      const version = await matchingVersion(this.deps.git, setups[side]);
+      return {
+        workflowId: request[side].workflowId,
+        workflowFile: setups[side].workflowFile,
+        setup: setups[side].hash,
+        ...(version ? { version } : {}),
+      };
+    };
     const record: BenchmarkRunRecord = {
-      id: randomUUID(),
+      id,
       benchmark: benchmark.id,
       benchmarkCommit: benchmark.commit,
-      baseline: { workflowId: request.baseline.workflowId, version: request.baseline.version },
-      candidate: { workflowId: request.candidate.workflowId, version: request.candidate.version },
+      baseline: await measured("baseline"),
+      candidate: await measured("candidate"),
+      caseHashes: caseHashes(benchmark),
       ...settings,
       verdictBy: "wins",
       keepTrialRepositories: request.keepTrialRepositories === true,
@@ -177,12 +198,27 @@ export class BenchmarkRuns {
       pid: process.pid,
       trials: planTrials(benchmark, settings.k, this.deps.random),
     };
+    for (const side of SIDES) await writeSetup(this.store.setupDir(id, side), setups[side].files);
     await this.store.save(record);
     const going: Going = { record, halt: new AbortController(), guesses: 0 };
     this.live.set(record.id, going);
-    const done = (going.done = this.drive(going, benchmark, files, shell));
+    const done = (going.done = this.drive(going, benchmark, setups, shell));
     await this.publish();
     return { id: record.id, done };
+  }
+
+  /** What one side of a Benchmark Run measured, as it was kept when it started; undefined when nothing was kept. */
+  async setup(id: string, side: Side): Promise<StoredSetup | undefined> {
+    const measured = (await this.get(id))?.[side];
+    if (!measured?.workflowFile || !measured.setup) return undefined;
+    const kept = await readStoredSetup(this.store.setupDir(id, side), measured.workflowFile);
+    if (!kept) return undefined;
+    return {
+      workflowFile: kept.workflowFile,
+      hash: kept.hash,
+      ...(measured.version ? { version: measured.version } : {}),
+      files: kept.files.map(({ path, mode, content }) => ({ path, mode, content: content.toString("utf8") })),
+    };
   }
 
   /** Ends a Benchmark Run early: running Trials finish, and the verdict covers the completed ones. */
@@ -201,7 +237,7 @@ export class BenchmarkRuns {
   private async drive(
     going: Going,
     benchmark: Benchmark,
-    files: Record<Side, string>,
+    setups: Record<Side, Setup>,
     shell: string,
   ): Promise<BenchmarkRunRecord> {
     const { record } = going;
@@ -227,7 +263,7 @@ export class BenchmarkRuns {
           if (this.closed || record.stopped || next >= record.trials.length) return;
           const trial = record.trials[next++]!;
           const found = benchmark.cases.find((c) => c.id === trial.case)!;
-          await runTrial(host, going, trial, found, files[trial.side]);
+          await runTrial(host, going, trial, found, setups[trial.side]);
         }
       };
       const workers = await Promise.allSettled(Array.from({ length: record.concurrency }, work));

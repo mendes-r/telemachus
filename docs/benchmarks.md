@@ -80,7 +80,7 @@ cases/flags.start/cli.py
 cases/flags/hidden/test_flags.py
 ```
 
-The folder is what declares them: a Case whose YAML has a `commit` and that has the folder too is refused, and so is a Case with neither. Hidden files stay in `cases/<case>/`, and hidden files and grading work as for a Case with a commit. A Trial starts from the Starting Files alone, with the Workflow Version laid over them: its `AGENTS.md` and MCP configuration are theirs, and the Workspace's are not used.
+The folder is what declares them: a Case whose YAML has a `commit` and that has the folder too is refused, and so is a Case with neither. Hidden files stay in `cases/<case>/`, and hidden files and grading work as for a Case with a commit. A Trial starts from the Starting Files alone, with the Setup laid over them: its `AGENTS.md` and MCP configuration are theirs, and the Workspace's are not used.
 
 A Benchmark whose Cases all have Starting Files is portable. To make one:
 
@@ -104,7 +104,7 @@ Telemachus writes the files above, and [Calibration Labels](#calibration), and n
 
 ## A Benchmark Run
 
-A Benchmark Run compares a baseline and a candidate Workflow Version, of the same Workflow or of two different ones. It runs each K times on every Case (the Trials), in random order, each next to the other side's Trial of the same Case. These are fixed once it starts:
+A Benchmark Run measures a baseline and a candidate Workflow, the same or two different ones, each as its files are in the working copy when the run starts (its Setup). It runs each K times on every Case (the Trials), in random order, each next to the other side's Trial of the same Case. These are fixed once it starts:
 
 | Setting        | Default | Range                               |
 | -------------- | ------- | ----------------------------------- |
@@ -119,11 +119,11 @@ With a Judge Grader, the judge or Judge Panel must also be [calibrated](#calibra
 
 The Margin is the smallest gain worth having, as how many more pairs of Trials out of 100 the candidate must win than lose. In the engine and the record it is a share, so 10 is `0.1`.
 
-**Committed.** A side is refused while its Workflow has uncommitted changes, so that a verdict is about the Workflow as you have it and can be returned to: its Workflow file, any file in the folder of a skill its Steps declare, or a Model Profile they name. Commit them, then start. (An older Workflow Version can still be picked as a side once the Workflow is committed.)
+**Setup.** A side is its Workflow file, the whole folder of each skill its Steps declare and the Model Profiles they name, committed or not ([ADR 0018](adr/0018-benchmark-runs-measure-a-setup-by-content-hash.md)). It is identified by a hash of their content (the Provider and model of the Model Profiles named, not the rest of that file), and a snapshot of the files is kept with the Benchmark Run in `.telemachus/benchmark-runs/<id>/<side>/`, so it can be opened later (`GET /api/benchmark-runs/<id>/setup/<side>`). Edits made while it runs do not reach its Trials, which are given the snapshot. A Setup that is exactly a commit's is marked with that Workflow Version; one that is not is a draft, and _Check Graders_ lists what is uncommitted. The record also keeps a hash of each Benchmark Case and of its Grader (with its hidden files), to tell later whether either changed.
 
-**Compatibility.** Nothing is run unless both sides can be given the same problem and graded on it. Each Workflow, as its Workflow Version has it, must be runnable, declare every Run Input of the Benchmark with the same type, and require no Run Input that a Case does not give. For an `output-field` Grader, every Step the Workflow can end on (one with no Transition leaving it) must declare the field, with a type and options that can give the expected value. Every mismatch is listed.
+**Compatibility.** Nothing is run unless both sides can be given the same problem and graded on it. Each Workflow, as its Setup has it, must be runnable, declare every Run Input of the Benchmark with the same type, and require no Run Input that a Case does not give. For an `output-field` Grader, every Step the Workflow can end on (one with no Transition leaving it) must declare the field, with a type and options that can give the expected value. Every mismatch is listed.
 
-**Grader check.** Before any Trial, each Grader is run on the untouched start of the Case (its commit or Starting Files) and must fail (a grade below 1), and on the reference, if there is one, and must pass (a grade of 1). A setup that fails, a timeout, or a command the shell can't run (exit code 126 or 127, with no printed score) is not a fail: the Grader never judged the start. A Case that fails this blocks the start. A Case without a reference only warns. The check spends no tokens, but it does run your Grader commands, [confined](#trial-confinement) as they are in a Trial (unconfined only with **Run unconfined**; where Trials can't be confined and that is not ticked, _Check Graders_ runs none and says so). It can also be run on its own (_Check Graders_), which also lists, for the sides picked, everything under _Committed_ and _Compatibility_ above that would refuse the start.
+**Grader check.** Before any Trial, each Grader is run on the untouched start of the Case (its commit or Starting Files) and must fail (a grade below 1), and on the reference, if there is one, and must pass (a grade of 1). A setup that fails, a timeout, or a command the shell can't run (exit code 126 or 127, with no printed score) is not a fail: the Grader never judged the start. A Case that fails this blocks the start. A Case without a reference only warns. The check spends no tokens, but it does run your Grader commands, [confined](#trial-confinement) as they are in a Trial (unconfined only with **Run unconfined**; where Trials can't be confined and that is not ticked, _Check Graders_ runs none and says so). It can also be run on its own (_Check Graders_), which also lists, for the sides picked, everything under _Compatibility_ above that would refuse the start, and what of each side is not committed.
 
 An `output-field` Grader is not tried: neither the untouched start nor a reference has an Output to read, so it fails on the one by its nature and could never pass on the other. A Judge Grader is not tried either: there is no Trial on an untouched start to judge. A reference on such a Case is not used, and the Case is not reported as lacking one.
 
@@ -267,7 +267,7 @@ The form states the number of Trials, the smallest effect they can likely detect
 
 ## What a Trial sees
 
-A Trial repository holds one commit: the tree of the Case commit, or the Case's Starting Files, with the Workflow Version's Workflow file, declared skills and Model Profiles laid over it, and without the Benchmarks and Run records. `AGENTS.md` and the MCP configuration are the Case's: its commit's, or its Starting Files'. It has no dependencies installed beyond what is committed. See [ADR 0015](adr/0015-trials-run-in-sealed-history-free-repositories.md).
+A Trial repository holds one commit: the tree of the Case commit, or the Case's Starting Files, with the Setup's Workflow file, declared skills and Model Profiles laid over it, and without the Benchmarks and Run records. `AGENTS.md` and the MCP configuration are the Case's: its commit's, or its Starting Files'. It has no dependencies installed beyond what is committed. See [ADR 0015](adr/0015-trials-run-in-sealed-history-free-repositories.md).
 
 The Trial's own commits are not kept: after its diff is taken, the `.git` of a Trial repository is replaced by Telemachus's, so that a kept repository runs nothing the Trial configured. Its changes show as staged. A repository the Trial made inside it loses its `.git` before the diff is taken and before the Grader runs: its files are in the diff like any other. A submodule of the Case commit is an empty folder.
 

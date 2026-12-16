@@ -1,11 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import {
-  benchmarkWorkspace,
-  commit,
-  WRITER,
-  type BenchmarkSetup,
-  type CaseFiles,
-} from "../support/benchmark-fixture.js";
+import { benchmarkWorkspace, WRITER, type BenchmarkSetup, type CaseFiles } from "../support/benchmark-fixture.js";
 
 type Opened = Awaited<ReturnType<typeof benchmarkWorkspace>>;
 let opened: Opened | undefined;
@@ -92,14 +86,14 @@ it("refuses Workflows whose Run Inputs don't match the Benchmark's, listing each
   ]);
 });
 
-it("checks each Workflow as its Workflow Version has it, not as it is now", async () => {
+it("checks each Workflow as its working copy has it now, committed or not", async () => {
   const made = await workspace({ workflows: { writer: WRITER, other: WRITER } });
-  const old = await made.side("writer");
-  commit(made.ws, { ".telemachus/workflows/writer.yaml": workflow("  - { name: words, type: string }") });
+  const side = await made.side("writer");
+  made.ws.write({ ".telemachus/workflows/writer.yaml": workflow("  - { name: words, type: string }") });
 
-  const started = await made.engine.startBenchmarkRun({ benchmark: "answers", baseline: old, candidate: old, k: 1 });
+  const refusal = made.engine.startBenchmarkRun({ benchmark: "answers", baseline: side, candidate: side, k: 1 });
 
-  expect((await started.done).status).toBe("finished");
+  await expect(refusal).rejects.toMatchObject({ code: "incompatible-benchmark-run" });
 });
 
 it("refuses a Workflow Version that can't be run, before anything is spent", async () => {
@@ -120,13 +114,16 @@ it("shows the same mismatches in the check before a start, with the Grader check
   const check = await made.engine.checkGraders("answers", sides);
 
   expect(check.cases).toMatchObject([{ case: "forty-two", problems: [] }]);
+  expect(check.uncommitted).toEqual({
+    baseline: [".telemachus/workflows/writer.yaml"],
+    candidate: [],
+  });
   expect(check.mismatches).toEqual([
-    'Baseline "writer": it has uncommitted changes in .telemachus/workflows/writer.yaml',
     'Candidate "other": it does not declare the Benchmark\'s Run Input "text"',
     'Candidate "other": it requires Run Input "words", which Benchmark Case "forty-two" does not give',
   ]);
-  const never = await made.engine.checkGraders("answers", { candidate: { workflowId: "writer", version: "" } });
-  expect(never.mismatches).toEqual(['Candidate "writer": "" is not a Workflow Version of Workflow "writer"']);
+  const never = await made.engine.checkGraders("answers", { candidate: { workflowId: "nothing" } });
+  expect(never.mismatches).toEqual(['Candidate "nothing": No Workflow "nothing" in this Workspace']);
   expect((await made.engine.checkGraders("answers")).mismatches).toEqual([]);
   expect(made.models).toEqual([]);
   expect(await made.engine.listBenchmarkRuns()).toEqual([]);
@@ -163,21 +160,19 @@ it.each([
   ["another file of a declared skill's folder", ".claude/skills/style/reference.md", "new notes"],
   ["an untracked file of a declared skill's folder", ".claude/skills/style/extra.sh", "exit 0\n"],
   ["a Model Profile it names", ".telemachus/model-profiles.yaml", profile("bigger")],
-])("refuses a side with an uncommitted change to %s, and says to commit it", async (_, file, content) => {
+])("measures a side with an uncommitted change to %s, and says so in the check", async (_, file, content) => {
   const made = await parts();
   const side = await made.side("writer");
   made.ws.write({ [file]: content });
 
-  const refusal = made.engine.startBenchmarkRun({ benchmark: "answers", baseline: side, candidate: side, k: 1 });
+  const check = await made.engine.checkGraders("answers", { baseline: side, candidate: side });
+  const started = await made.engine.startBenchmarkRun({ benchmark: "answers", baseline: side, candidate: side, k: 1 });
 
   const named = file.endsWith("model-profiles.yaml") ? 'Model Profile "fast"' : file;
-  await expect(refusal).rejects.toMatchObject({
-    code: "uncommitted-workflow",
-    message: expect.stringContaining("Commit"),
-    problems: ["Baseline", "Candidate"].map((s) => `${s} "writer": it has uncommitted changes in ${named}`),
-  });
-  expect(made.models).toEqual([]);
-  expect(await made.engine.listBenchmarkRuns()).toEqual([]);
+  expect(check.uncommitted).toEqual({ baseline: [named], candidate: [named] });
+  const run = await started.done;
+  expect(run.status).toBe("finished");
+  expect(run.baseline.version).toBeUndefined();
 });
 
 it("starts when what is uncommitted is nothing either side uses", async () => {

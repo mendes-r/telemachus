@@ -369,8 +369,8 @@ export function createApp(engine: Engine): Hono {
   // The commits a Benchmark Case can start from, newest first.
   app.get("/api/commits", async (c) => c.json(await engine.recentCommits()));
   const side = (value: unknown) => {
-    const { workflowId, version } = (value ?? {}) as Record<string, unknown>;
-    return { workflowId: String(workflowId ?? ""), version: String(version ?? "") };
+    const { workflowId } = (value ?? {}) as Record<string, unknown>;
+    return { workflowId: String(workflowId ?? "") };
   };
   // Runs the Grader check, and for the sides given that they match the Benchmark. It spends nothing.
   app.post("/api/benchmarks/:id/check", async (c) => {
@@ -418,6 +418,13 @@ export function createApp(engine: Engine): Hono {
   app.get("/api/benchmark-runs/:id", async (c) => {
     const run = await engine.getBenchmarkRun(c.req.param("id"));
     return run ? c.json(run) : c.json({ error: "No such Benchmark Run" }, 404);
+  });
+  // What one side measured, as it was kept when the Benchmark Run started.
+  app.get("/api/benchmark-runs/:id/setup/:side", async (c) => {
+    const side = c.req.param("side");
+    const setup =
+      (side === "baseline" || side === "candidate") && (await engine.benchmarkRunSetup(c.req.param("id"), side));
+    return setup ? c.json(setup) : c.json({ error: "No Setup was kept for this side" }, 404);
   });
   // No more Trials start; running ones finish, and the verdict covers the completed ones.
   app.post("/api/benchmark-runs/:id/stop", (c) =>

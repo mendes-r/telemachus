@@ -1,4 +1,5 @@
 /** A Benchmark Run as it is asked for and kept: the shapes every part of running one shares. */
+import type { CaseHashes } from "./benchmark-hashes.js";
 import type { Calibration } from "./calibration.js";
 import type { GraderCheck } from "./grader-check.js";
 import type { JudgeScale } from "./judge-panel.js";
@@ -10,17 +11,27 @@ import type { Comparison, GuardrailLimits } from "./verdict.js";
 export type Side = "baseline" | "candidate";
 export const SIDES: readonly Side[] = ["baseline", "candidate"];
 
-/** One side of a comparison: a Workflow Version. */
+/** One side of a comparison: a Workflow, measured as the working copy has it (a Setup). */
 export interface BenchmarkSide {
   workflowId: string;
-  /** The commit of the Workflow Version, as `workflowVersions` lists it. */
-  version: string;
+}
+
+/** A side as a Benchmark Run kept it. */
+export interface MeasuredSide extends BenchmarkSide {
+  /** Its Workflow file, relative to the Workspace root, as the Setup had it. */
+  workflowFile?: string;
+  /** The hash of its Setup. Absent in a Benchmark Run recorded before Setups. */
+  setup?: string;
+  /** The commit of the Workflow Version the Setup matches, as `workflowVersions` lists it; absent for a draft Setup. */
+  version?: string;
 }
 
 /** A Benchmark's Grader check, with how the sides asked about don't match it. */
 export interface BenchmarkCheck extends GraderCheck {
   /** Why a Benchmark Run of these sides would be refused, one mismatch each; empty without sides. */
   mismatches: string[];
+  /** What of each side's Setup is not committed, by side: such a side is measured as it is, and is a draft. */
+  uncommitted: Partial<Record<Side, string[]>>;
   /** Why Trials can't be confined on this machine: a Benchmark Run is refused unless it is run unconfined. */
   unconfinable?: string;
   /** How far the judges can be trusted, by the Calibration Labels, when a Case has a Judge Grader. */
@@ -139,8 +150,10 @@ export interface BenchmarkRunRecord {
   benchmark: string;
   /** The commit the Benchmark was read at. */
   benchmarkCommit: string;
-  baseline: BenchmarkSide;
-  candidate: BenchmarkSide;
+  baseline: MeasuredSide;
+  candidate: MeasuredSide;
+  /** The hashes of each Benchmark Case and its Grader, by Case id, as they were when it started. */
+  caseHashes?: Record<string, CaseHashes>;
   /** Trials per side per Benchmark Case. K, the margin and the concurrency are fixed at the start. */
   k: number;
   margin: number;
