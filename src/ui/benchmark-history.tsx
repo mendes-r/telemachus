@@ -1,4 +1,5 @@
 /** The Benchmark Runs band: history, newest first, each with its verdict. */
+import { useState } from "react";
 import type { BenchmarkRunRecord } from "../engine/index.js";
 import { chipOf } from "./benchmark-report-model.js";
 import { when } from "./format.js";
@@ -7,16 +8,28 @@ export function BenchmarkHistory({
   runs,
   openId,
   onOpen,
+  onCompare,
 }: {
   runs: BenchmarkRunRecord[];
   openId?: string;
   onOpen(id: string): void;
+  /** Two ticked Benchmark Runs are to be compared. */
+  onCompare?(ids: [string, string]): void;
 }) {
+  const [ticked, setTicked] = useState<string[]>([]);
+  const pair = ticked.filter((id) => runs.some((r) => r.id === id));
   return (
     <section aria-label="Benchmark Run history">
       {runs.length === 0 && (
         <p className="field-note" role="status">
           No Benchmark Runs of this Workflow yet.
+        </p>
+      )}
+      {onCompare && runs.length >= 2 && (
+        <p>
+          <button type="button" disabled={pair.length !== 2} onClick={() => onCompare([pair[0]!, pair[1]!])}>
+            Compare ticked
+          </button>
         </p>
       )}
       <ul className="run-history">
@@ -25,6 +38,18 @@ export function BenchmarkHistory({
           return (
             <li key={run.id}>
               <div className="run-history-row">
+                {onCompare && (
+                  <input
+                    type="checkbox"
+                    aria-label={`Tick ${run.benchmark} ${when(run.startedAt)} to compare`}
+                    checked={pair.includes(run.id)}
+                    onChange={(e) =>
+                      setTicked((was) =>
+                        e.target.checked ? [...was, run.id].slice(-2) : was.filter((i) => i !== run.id),
+                      )
+                    }
+                  />
+                )}
                 <button
                   type="button"
                   className="run-history-open"

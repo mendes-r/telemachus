@@ -20,8 +20,16 @@ const setups: Record<string, unknown> = {
   one: { id: "w", valid: true, workflow: { name: "Before", steps: [{ id: "a", instruction: "x" }], transitions: [] } },
   two: { id: "w", valid: true, workflow: { name: "After", steps: [{ id: "a", instruction: "y" }], transitions: [] } },
 };
+const asked: string[] = [];
 vi.mock("../../src/ui/api.js", () => ({
-  api: { benchmarkRuns: { setupWorkflow: (id: string) => Promise.resolve(setups[id]) } },
+  api: {
+    benchmarkRuns: {
+      setupWorkflow: (id: string, side = "setup") => {
+        asked.push(`${id} ${side}`);
+        return Promise.resolve(setups[id === "old" ? (side === "baseline" ? "one" : "two") : id]);
+      },
+    },
+  },
   errorMessage: String,
 }));
 
@@ -49,7 +57,10 @@ const toggle = async (host: HTMLElement) => {
   await act(async () => {});
 };
 
-beforeEach(() => void (canvases.length = 0));
+beforeEach(() => {
+  canvases.length = 0;
+  asked.length = 0;
+});
 
 describe("Comparison report", () => {
   it("shows the verdict and the excluded Benchmark Cases, and no canvas until Show Workflows is on", async () => {
@@ -73,5 +84,14 @@ describe("Comparison report", () => {
     const host = await show(comparison("other"));
     await toggle(host);
     expect(canvases.slice(-2).map((c) => c.changed)).toEqual([undefined, undefined]);
+  });
+
+  it("reads a legacy Comparison's two Setups from its one Benchmark Run, and says it is legacy", async () => {
+    const legacy = { ...comparison("w"), id: "old", legacy: true } as StoredComparison;
+    const host = await show(legacy);
+    expect(host.textContent).toContain("legacy");
+    await toggle(host);
+    expect(asked.sort()).toEqual(["old baseline", "old candidate"]);
+    expect(canvases.slice(-2).map((c) => c.name)).toEqual(["Before", "After"]);
   });
 });

@@ -1,6 +1,6 @@
 /** Benchmark mode: the open Workflow's canvas, the dock to choose and start Benchmark Runs, and the report of the open one. */
 import { useState } from "react";
-import type { WorkflowEntry } from "../engine/index.js";
+import type { StoredComparison, WorkflowEntry } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { ActionBar } from "./action-bar.js";
 import { api } from "./api.js";
@@ -10,11 +10,12 @@ import { BenchmarkHistory } from "./benchmark-history.js";
 import { BenchmarkReport } from "./benchmark-report.js";
 import { Benchmarks } from "./benchmarks.js";
 import { ComparisonReport } from "./comparison-report.js";
+import { CompareSheet } from "./compare-sheet.js";
 import { Dock } from "./dock.js";
 import { WorkflowCanvas } from "./editor/canvas.js";
 import { withLayout } from "./editor/geometry.js";
 import { NewBenchmarkRun } from "./new-benchmark-run.js";
-import { useFetched } from "./use-fetched.js";
+import { benchmarksChanged, useFetched } from "./use-fetched.js";
 import { useBenchmarkRuns } from "./use-live-data.js";
 import { WorkflowsBand } from "./workflows-band.js";
 
@@ -54,10 +55,14 @@ export function BenchmarkMode({
 }) {
   const runs = useBenchmarkRuns();
   const [band, setBand] = useState<Band | null>(null);
+  /** The Compare sheet is open, with these Benchmark Runs preselected. */
+  const [comparing, setComparing] = useState<{ ids?: string[] } | null>(null);
   const [openedId, setOpenedId] = useState<string | null>(null);
   // Read again when a Comparison is made (`benchmarksChanged`) and when the window is focused.
-  const comparisons = useFetched("comparisons", api.benchmarkRuns.comparisons).value ?? [];
-  const legacy = runs.filter((r) => r.baseline && r.candidate);
+  const fetched = useFetched("comparisons", api.benchmarkRuns.comparisons).value ?? [];
+  // Those made here show at once, before the list is read again.
+  const [made, setMade] = useState<StoredComparison[]>([]);
+  const comparisons = [...made.filter((m) => !fetched.some((c) => c.id === m.id)), ...fetched];
   // None until one is opened: with none, the main view is the open Workflow.
   const openedComparison = openedId ? comparisons.find((c) => c.id === openedId) : undefined;
   const opened = openedId ? runs.find((r) => r.id === openedId) : undefined;
@@ -108,14 +113,7 @@ export function BenchmarkMode({
             id: "comparisons",
             label: "Comparisons",
             icon: ComparisonsIcon,
-            panel: (
-              <BenchmarkComparisons
-                comparisons={comparisons}
-                legacy={legacy}
-                openId={openedId ?? undefined}
-                onOpen={open}
-              />
-            ),
+            panel: <BenchmarkComparisons comparisons={comparisons} openId={openedId ?? undefined} onOpen={open} />,
           },
           {
             id: "new-benchmark-run",
@@ -138,7 +136,9 @@ export function BenchmarkMode({
               <>
                 <WorkflowCanvas key={entry.id} workflow={shown} readOnly />
                 <ActionBar label="Benchmark actions" title={shown.name}>
-                  {null}
+                  <button type="button" className="action-pill" onClick={() => setComparing({})}>
+                    Compare
+                  </button>
                 </ActionBar>
               </>
             ) : (
@@ -151,6 +151,19 @@ export function BenchmarkMode({
           </section>
         )}
       </div>
+      {comparing && (
+        <CompareSheet
+          workflowId={openId}
+          preselected={comparing.ids}
+          onCompared={(stored) => {
+            setMade((was) => [stored, ...was]);
+            benchmarksChanged();
+            setComparing(null);
+            open(stored.id);
+          }}
+          onClose={() => setComparing(null)}
+        />
+      )}
       {/* Builder mode has the Guide's tab here. Keeping its width means the graph does not move on a mode switch. */}
       {!reporting && <div className="side-panel hidden" aria-hidden="true" />}
     </div>

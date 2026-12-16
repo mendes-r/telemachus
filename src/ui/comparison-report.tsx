@@ -33,10 +33,13 @@ const sideName = (ref: ResultRef) => `${ref.workflowId} at ${ref.version ? ref.v
 
 function Split({ comparison }: { comparison: StoredComparison }) {
   const [view, setView] = useState<Viewport>();
-  const left = useFetched(`${comparison.baseline.id}`, () => api.benchmarkRuns.setupWorkflow(comparison.baseline.id));
-  const right = useFetched(`${comparison.candidate.id}`, () =>
-    api.benchmarkRuns.setupWorkflow(comparison.candidate.id),
-  );
+  // A legacy Comparison is one Benchmark Run with two Setups; a stored one pairs two Benchmark Runs of one Setup each.
+  const of = (side: "baseline" | "candidate") =>
+    comparison.legacy
+      ? api.benchmarkRuns.setupWorkflow(comparison.id, side)
+      : api.benchmarkRuns.setupWorkflow(comparison[side].id);
+  const left = useFetched(`${comparison.id} baseline`, () => of("baseline"));
+  const right = useFetched(`${comparison.id} candidate`, () => of("candidate"));
   const [a, b] = [left.value?.workflow, right.value?.workflow];
   const marked = a && b ? comparisonHighlights(comparison, a, b) : undefined;
   const pane = (name: string, ref: ResultRef, entry: typeof left, changed?: string[]) => (
@@ -79,7 +82,10 @@ export function ComparisonReport({ comparison }: { comparison: StoredComparison 
       className={`benchmark-report${showing ? " splitting" : ""}`}
       aria-label={`Comparison of ${comparison.benchmark}`}
     >
-      <h2>{comparisonTitle(comparison)}</h2>
+      <h2>
+        {comparisonTitle(comparison)}
+        {comparison.legacy && " · legacy"}
+      </h2>
       <p>
         Made {when(comparison.createdAt)}. Margin {Math.round(comparison.margin * 100)} pairs in 100.
       </p>

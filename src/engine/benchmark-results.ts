@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseHashes } from "./benchmark-hashes.js";
-import type { BenchmarkRunRecord } from "./benchmark-run-record.js";
+import type { BenchmarkRunRecord, MeasuredSide } from "./benchmark-run-record.js";
 import { BENCHMARK_RESULTS_DIR } from "./benchmarks.js";
 import type { Measure, Measurements } from "./measurements.js";
 import { EngineError } from "./runs.js";
@@ -73,6 +73,8 @@ export interface StoredComparison {
   excluded: { case: string; reason: ExclusionReason }[];
   /** Too few Benchmark Cases were paired for any verdict: the Verdict is can't tell. */
   tooFewPairs?: true;
+  /** Set on a Benchmark Run recorded with two sides: kept as it was, never compared again. Its `id` is the Benchmark Run's. */
+  legacy?: true;
   comparison: Comparison;
 }
 
@@ -165,6 +167,32 @@ export function compareResults(
     createdAt: new Date().toISOString(),
     excluded: excluded.sort((a, b) => a.case.localeCompare(b.case)),
     ...(comparison.wins?.interval ? {} : { tooFewPairs: true as const }),
+    comparison,
+  };
+}
+
+/** A legacy two-sided Benchmark Run as a Comparison; undefined while it has no Verdict (running, failed, collecting). */
+export function legacyComparison(run: BenchmarkRunRecord): StoredComparison | undefined {
+  const { baseline, candidate, comparison } = run;
+  if (!baseline || !candidate || !comparison || run.status !== "finished") return undefined;
+  const ref = (side: MeasuredSide): ResultRef => ({
+    id: run.id,
+    workflowId: side.workflowId,
+    setup: side.setup ?? "",
+    ...(side.version ? { version: side.version } : {}),
+    startedAt: run.startedAt,
+  });
+  return {
+    id: run.id,
+    benchmark: run.benchmark,
+    baseline: ref(baseline),
+    candidate: ref(candidate),
+    margin: run.margin ?? 0.1,
+    ...(run.guardrails ? { guardrails: run.guardrails } : {}),
+    createdAt: run.finishedAt ?? run.startedAt,
+    excluded: [],
+    ...(comparison.verdict === "cant-tell" ? { tooFewPairs: true as const } : {}),
+    legacy: true,
     comparison,
   };
 }

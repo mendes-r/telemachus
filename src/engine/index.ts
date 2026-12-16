@@ -396,7 +396,7 @@ export interface Engine {
     margin?: number;
     guardrails?: GuardrailLimits;
   }): Promise<StoredComparison>;
-  /** Every stored Comparison, newest first. */
+  /** Every stored Comparison, newest first, with legacy two-sided Benchmark Runs as `legacy` ones: they can't be redone. */
   benchmarkComparisons(): Promise<StoredComparison[]>;
   benchmarkComparison(id: string): Promise<StoredComparison | undefined>;
   /**

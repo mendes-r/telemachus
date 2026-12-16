@@ -2560,3 +2560,29 @@ button.primary:disabled:hover {
 .starting-files button {
   margin-left: 0.5rem;
 }
+
+/* Compare sheet */
+.compare-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 8;
+  max-height: 80%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 1rem 1.25rem;
+  background: var(--surface, var(--frame));
+  color: inherit;
+  border-top: 1px solid var(--line);
+}
+.compare-sheet > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.compare-sheet > header h2 {
+  margin: 0;
+}
