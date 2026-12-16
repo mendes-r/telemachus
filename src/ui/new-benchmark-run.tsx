@@ -3,35 +3,34 @@ import { useState, type FormEvent } from "react";
 import type { BenchmarkCheck, BenchmarkSide, GuardrailName, WorkflowVersion } from "../engine/index.js";
 import { api, errorMessage } from "./api.js";
 import { calibrationLines, estimateOf, LIMIT_NAMES, setupOf } from "./benchmark-report-model.js";
-import { when } from "./format.js";
 import { useFetched } from "./use-fetched.js";
 import { useWorkflows } from "./use-live-data.js";
 
-const sideOf = ({ workflowId, version }: BenchmarkSide) => ({ workflowId, version });
+const sideOf = ({ workflowId }: BenchmarkSide): BenchmarkSide => ({ workflowId });
 
-export const short = (commit: string) => commit.slice(0, 7);
+export const short = (commit: string | undefined) => (commit ? commit.slice(0, 7) : "draft");
 
-/** One side of the comparison: a Workflow, and one of its Workflow Versions. */
+/** One side of the comparison: a Workflow, measured as the working copy has it. */
 function usePickedSide() {
   const workflows = useWorkflows();
-  const [picked, setPicked] = useState({ workflowId: "", version: "" });
-  const workflowId = picked.workflowId || workflows[0]?.id || "";
+  const [picked, setPicked] = useState("");
+  const workflowId = picked || workflows[0]?.id || "";
   const versions = useFetched<WorkflowVersion[]>(workflowId, () =>
     workflowId ? api.workflows.versions(workflowId) : Promise.resolve([]),
   );
-  /** Empty while there is none to pick. */
-  const version = picked.version || versions.value?.[0]?.commit || "";
-  return { workflows, workflowId, version, versions, setPicked };
+  /** The newest Workflow Version, which a past Run's cost is looked up by; empty when it has none. */
+  const version = versions.value?.[0]?.commit ?? "";
+  return { workflows, workflowId, version, setPicked };
 }
 
 function SidePicker({ label, side }: { label: string; side: ReturnType<typeof usePickedSide> }) {
-  const { workflows, workflowId, version, versions, setPicked } = side;
+  const { workflows, workflowId, setPicked } = side;
   return (
     <fieldset>
       <legend>{label}</legend>
       <label>
         {label} Workflow
-        <select value={workflowId} onChange={(e) => setPicked({ workflowId: e.target.value, version: "" })}>
+        <select value={workflowId} onChange={(e) => setPicked(e.target.value)}>
           {workflows.map((w) => (
             <option key={w.id} value={w.id}>
               {w.workflow?.name ?? w.id}
@@ -39,20 +38,7 @@ function SidePicker({ label, side }: { label: string; side: ReturnType<typeof us
           ))}
         </select>
       </label>
-      <label>
-        {label} Workflow Version
-        <select value={version} onChange={(e) => setPicked({ workflowId, version: e.target.value })}>
-          {versions.value?.map((v) => (
-            <option key={v.commit} value={v.commit}>
-              {short(v.commit)} {v.message} ({when(v.date)})
-            </option>
-          ))}
-        </select>
-      </label>
-      {versions.value?.length === 0 && workflowId && (
-        <p role="status">This Workflow has no Workflow Version. Commit it first.</p>
-      )}
-      {versions.error && <p role="alert">{versions.error}</p>}
+      <p className="field-note">Measured as its files are now, committed or not.</p>
     </fieldset>
   );
 }
@@ -129,9 +115,7 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
   const picked = JSON.stringify([benchmark?.id, sideOf(baseline), sideOf(candidate), unconfined]);
   const check = checked?.of === picked ? checked.check : null;
 
-  /** A side is asked about once there is a version to pick, or once it is known that there is none. */
-  const asked = (side: ReturnType<typeof usePickedSide>) =>
-    side.workflowId && (side.version || side.versions.value) ? sideOf(side) : undefined;
+  const asked = (side: ReturnType<typeof usePickedSide>) => (side.workflowId ? sideOf(side) : undefined);
 
   async function runCheck(id: string) {
     const sides = { baseline: asked(baseline), candidate: asked(candidate) };
@@ -301,7 +285,10 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
                 <p className="field-note">
                   {estimateOf(
                     past.value,
-                    { baseline: sideOf(baseline), candidate: sideOf(candidate) },
+                    {
+                      baseline: { ...sideOf(baseline), version: baseline.version },
+                      candidate: { ...sideOf(candidate), version: candidate.version },
+                    },
                     benchmark.cases.length * Number(k),
                   )}
                 </p>
@@ -316,7 +303,7 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
           >
             {busy === "checking" ? "Checking Graders…" : "Check Graders"}
           </button>{" "}
-          <button type="submit" disabled={!!busy || !benchmark || !baseline.version || !candidate.version}>
+          <button type="submit" disabled={!!busy || !benchmark || !baseline.workflowId || !candidate.workflowId}>
             {busy === "starting" ? "Checking Graders and starting…" : "Start Benchmark Run"}
           </button>
           {check && <CheckResults check={check} />}

@@ -3,27 +3,21 @@
  * uses, whose leaning toward it could decide the verdict, and a judge that can't be asked here.
  */
 import { modelsAt } from "./benchmark-budget.js";
-import { SIDES, type BenchmarkSide, type Side } from "./benchmark-run-record.js";
+import { SIDES, type Side } from "./benchmark-run-record.js";
 import type { ResolvedModel } from "./model-profile.js";
 import { usabilityText, type ProviderCatalog } from "./provider-catalog.js";
 import { EngineError } from "./runs.js";
-import type { WorkspaceGit } from "./workspace-git.js";
+import type { Setup } from "./setup.js";
 
 interface Evidence {
-  git: WorkspaceGit;
   catalog: Pick<ProviderCatalog, "modelUsability">;
 }
 
-async function biased(
-  { git }: Evidence,
-  judges: ResolvedModel[],
-  sides: Record<Side, BenchmarkSide>,
-  files: Record<Side, string>,
-): Promise<string[]> {
+function biased(judges: ResolvedModel[], setups: Record<Side, Setup>): string[] {
   if (judges.length === 0) return [];
   const used = new Map<Side, Set<string>>();
   for (const side of SIDES) {
-    const models = await modelsAt(git, sides[side].version, files[side]);
+    const models = modelsAt(setups[side]);
     used.set(side, new Set(models.flatMap(([, model]) => (model ? [model.provider] : []))));
   }
   return judges.flatMap(({ profile, provider }) => {
@@ -47,21 +41,19 @@ async function unusable({ catalog }: Evidence, judges: ResolvedModel[]): Promise
 export async function judgeMismatches(
   evidence: Evidence,
   judges: ResolvedModel[],
-  sides: Record<Side, BenchmarkSide>,
-  files: Record<Side, string>,
+  setups: Record<Side, Setup>,
 ): Promise<string[]> {
-  return [...(await biased(evidence, judges, sides, files)), ...(await unusable(evidence, judges))];
+  return [...biased(judges, setups), ...(await unusable(evidence, judges))];
 }
 
 export async function checkJudges(
   evidence: Evidence,
   judges: ResolvedModel[],
-  sides: Record<Side, BenchmarkSide>,
-  files: Record<Side, string>,
+  setups: Record<Side, Setup>,
 ): Promise<void> {
   const refuse = (code: "biased-judge" | "provider-unusable", problems: string[]) => {
     if (problems.length > 0) throw new EngineError(code, `Nothing was run. ${problems.join("; ")}`, problems);
   };
-  refuse("biased-judge", await biased(evidence, judges, sides, files));
+  refuse("biased-judge", biased(judges, setups));
   refuse("provider-unusable", await unusable(evidence, judges));
 }

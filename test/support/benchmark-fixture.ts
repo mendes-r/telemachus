@@ -155,10 +155,7 @@ export async function benchmarkWorkspace({
     sandbox: UNCONFINING,
     ...options,
   });
-  /** The newest Workflow Version of a Workflow, as one side of a Benchmark Run. */
-  const side = async (workflowId = "writer") => ({
-    workflowId,
-    version: (await engine.workflowVersions(workflowId))[0]!.commit,
-  });
+  /** A Workflow, as one side of a Benchmark Run: it is measured as its files are now. */
+  const side = async (workflowId = "writer") => ({ workflowId });
   return { ws, engine, base, side, models };
 }

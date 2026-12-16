@@ -3,7 +3,7 @@ import type {
   Agreement,
   BenchmarkRunRecord,
   Calibration,
-  BenchmarkSide,
+  MeasuredSide,
   Guardrail,
   GuardrailMeasure,
   GuardrailName,
@@ -350,7 +350,7 @@ export function stripsOf({ trials, suspect = [] }: BenchmarkRunRecord): Strip[] 
 }
 
 /** A Workflow Version's mean past Run, if it has one whose whole cost is known. */
-function pastRun(performance: Performance, { workflowId, version }: BenchmarkSide) {
+function pastRun(performance: Performance, { workflowId, version }: MeasuredSide) {
   // Newest first, so the first is how the Version ran last.
   const found = performance.workflows
     .find((w) => w.workflowId === workflowId)
@@ -363,7 +363,7 @@ function pastRun(performance: Performance, { workflowId, version }: BenchmarkSid
 /** What the Trials are likely to cost, from past Runs of each side's Workflow Version. */
 export function estimateOf(
   performance: Performance,
-  sides: Record<(typeof SIDES)[number], BenchmarkSide>,
+  sides: Record<(typeof SIDES)[number], MeasuredSide>,
   trialsPerSide: number,
 ): string {
   const total: Pick<Measure, (typeof COST_UNITS)[number]> = { costUsd: 0, estimatedCostUsd: 0, credits: 0 };

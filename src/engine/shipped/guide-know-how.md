@@ -14,7 +14,7 @@ Names in bold below are labels as they are on screen. A part in braces, as in `{
 - **Delete Workflow** asks first: **Delete** removes the Workflow's file, **Cancel** keeps it.
 - If the file changes on disk while you have unsaved edits, **Reload from file** appears. It takes the file's content and drops your edits; saving instead overwrites the file. With no unsaved edits the change is loaded by itself.
 - A Workflow with problems is saved but can't run. A red warning sign at the top right of the canvas counts them; click it to list them, and again to close the list. Click a Step's name there to open that Step. The list is of the Workflow as it is on screen, unsaved edits included: it is checked again a moment after each edit, so a fix shows there before you save.
-- The switch between **Builder**, **Run** and **Benchmark** changes mode. Benchmark mode compares two committed Workflow Versions on a Benchmark. Run mode is where Runs are started, watched and reviewed. It can't be opened without a Workflow that is open and free of problems. A Run uses the saved file, so save first.
+- The switch between **Builder**, **Run** and **Benchmark** changes mode. Benchmark mode compares two Workflows on a Benchmark, each as its files are now, committed or not. Run mode is where Runs are started, watched and reviewed. It can't be opened without a Workflow that is open and free of problems. A Run uses the saved file, so save first.
 
 ## The Workflows band
 
