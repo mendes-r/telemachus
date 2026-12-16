@@ -266,11 +266,18 @@ export function BenchmarkReport({ run, onOpenRun }: { run: BenchmarkRunRecord; o
       <Stop run={run} />
       {run.error && <p role="alert">{run.error}</p>}
       <Headline run={run} />
-      <p>
-        Baseline <code>{run.baseline.workflowId}</code> at <code>{short(run.baseline.version)}</code>, candidate{" "}
-        <code>{run.candidate.workflowId}</code> at <code>{short(run.candidate.version)}</code>. K = {run.k},{" "}
-        {marginOf(run)}, {run.concurrency} at once.
-      </p>
+      {run.baseline && run.candidate ? (
+        <p>
+          Baseline <code>{run.baseline.workflowId}</code> at <code>{short(run.baseline.version)}</code>, candidate{" "}
+          <code>{run.candidate.workflowId}</code> at <code>{short(run.candidate.version)}</code>. K = {run.k},{" "}
+          {marginOf(run)}, {run.concurrency} at once.
+        </p>
+      ) : (
+        <p>
+          Setup of <code>{run.measured?.workflowId}</code> at <code>{short(run.measured?.version)}</code>. K = {run.k},{" "}
+          {run.concurrency} at once.
+        </p>
+      )}
       {judgingOf(run) && <p>{judgingOf(run)}</p>}
       {run.judges && <CalibrationSummary calibration={calibration.value} error={calibration.error} />}
       <Splits run={run} calibration={calibration.value} />

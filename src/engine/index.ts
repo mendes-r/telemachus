@@ -44,12 +44,15 @@ import {
   type BenchmarkRunHandle,
   type BenchmarkRunRecord,
   type BenchmarkRunRequest,
+  type MeasureRequest,
   type BenchmarkCheck,
   type BenchmarkSide,
   type Side,
 } from "./benchmark-runs.js";
 import { systemSandbox, type Sandbox } from "./confinement.js";
 import type { StoredSetup } from "./setup.js";
+import type { GuardrailLimits } from "./verdict.js";
+import type { BenchmarkResult, StoredComparison } from "./benchmark-results.js";
 import { EngineError, Runs, type RunEvent, type RunHandle, type RunRecord } from "./runs.js";
 import { pendingApprovals, type PendingApproval } from "./run-state.js";
 import { problemText, validateWorkflow, type ValidationResult } from "./validation.js";
@@ -136,12 +139,15 @@ export type { Commit } from "./workspace-git.js";
 export type { Clock } from "./benchmark-runs.js";
 export type { StoredSetup } from "./setup.js";
 export { systemSandbox, type ConfinedTrial, type Confinement, type Launch, type Sandbox } from "./confinement.js";
+export type { BenchmarkResult, ExclusionReason, ResultCase, ResultRef, StoredComparison } from "./benchmark-results.js";
 export type {
   BenchmarkCheck,
   BenchmarkRunHandle,
   BenchmarkRunRecord,
   BenchmarkRunRequest,
   BenchmarkSide,
+  CompareSide,
+  MeasureRequest,
   MeasuredSide,
   Side,
   Judgement,
@@ -369,6 +375,30 @@ export interface Engine {
    * Benchmark, a budget that could not be enforced, or a Grader that fails the Grader check.
    */
   startBenchmarkRun(request: BenchmarkRunRequest): Promise<BenchmarkRunHandle>;
+  /**
+   * Starts a Benchmark Run of one Setup in the background: K Trials on every Benchmark Case, the Workflow as the working
+   * copy has it, committed or not. It compares nothing. When it finishes it keeps a summary under
+   * `.telemachus/benchmark-results/<workflow>/`, for `compareBenchmarkRuns`. Refusals are those of `startBenchmarkRun`.
+   */
+  measureBenchmark(request: MeasureRequest): Promise<BenchmarkRunHandle>;
+  /** The summaries of finished Benchmark Runs of one Setup, newest first: one Workflow's, or every Workflow's. */
+  benchmarkResults(workflowId?: string): Promise<BenchmarkResult[]>;
+  benchmarkResult(id: string): Promise<BenchmarkResult | undefined>;
+  /**
+   * Sets two stored Benchmark Runs of the same Benchmark side by side, with the Margin (0.1 by default) and Guardrails
+   * given now, and keeps the Comparison. A Comparison made again keeps the earlier one. Pairs only Benchmark Cases and
+   * Graders whose hashes match; the rest are `excluded`. Throws EngineError for an unknown result, a Benchmark that
+   * differs, the same Benchmark Run twice, or a value out of range.
+   */
+  compareBenchmarkRuns(request: {
+    baseline: string;
+    candidate: string;
+    margin?: number;
+    guardrails?: GuardrailLimits;
+  }): Promise<StoredComparison>;
+  /** Every stored Comparison, newest first. */
+  benchmarkComparisons(): Promise<StoredComparison[]>;
+  benchmarkComparison(id: string): Promise<StoredComparison | undefined>;
   /**
    * Stops a Benchmark Run: no more Trials start, running ones finish, and the verdict covers the completed ones.
    * Returns the record as it stands. Throws EngineError if it is not running here.
@@ -821,6 +851,12 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     startingFilesFromRun: async (runId) => startingFilesFromRun(git, await runs.get(runId), runId),
     recentCommits: () => git.commitsTouching(["."], 50),
     startBenchmarkRun: (request) => benchmarkRuns.start(request),
+    measureBenchmark: (request) => benchmarkRuns.measure(request),
+    benchmarkResults: (workflowId) => benchmarkRuns.benchmarkResults(workflowId),
+    benchmarkResult: (id) => benchmarkRuns.benchmarkResult(id),
+    compareBenchmarkRuns: (request) => benchmarkRuns.compare(request),
+    benchmarkComparisons: () => benchmarkRuns.benchmarkComparisons(),
+    benchmarkComparison: (id) => benchmarkRuns.benchmarkComparison(id),
     stopBenchmarkRun: (id) => benchmarkRuns.stop(id),
     getBenchmarkRun: (id) => benchmarkRuns.get(id),
     benchmarkRunSetup: (id, side) => benchmarkRuns.setup(id, side),

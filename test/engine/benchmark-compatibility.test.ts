@@ -172,7 +172,7 @@ it.each([
   expect(check.uncommitted).toEqual({ baseline: [named], candidate: [named] });
   const run = await started.done;
   expect(run.status).toBe("finished");
-  expect(run.baseline.version).toBeUndefined();
+  expect(run.baseline!.version).toBeUndefined();
 });
 
 it("starts when what is uncommitted is nothing either side uses", async () => {

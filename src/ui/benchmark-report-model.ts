@@ -33,7 +33,7 @@ const signed = (value: number) => `${points(value) > 0 ? "+" : ""}${points(value
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 const gradeWords = (grade: number) => (grade === 1 ? "pass" : grade === 0 ? "fail" : String(Number(grade.toFixed(2))));
 
-export const SIDE_NAMES = { baseline: "Baseline", candidate: "Candidate" } as const;
+export const SIDE_NAMES = { baseline: "Baseline", candidate: "Candidate", setup: "Setup" } as const;
 const SIDES = ["baseline", "candidate"] as const;
 
 const MEASURES: Record<GuardrailMeasure, { name: string; limit: GuardrailName; format(value: number): string }> = {
@@ -83,11 +83,11 @@ export interface Headline {
 
 /** The margin in the words of what the verdict rests on. */
 const marginWords = ({ verdictBy, margin }: BenchmarkRunRecord) =>
-  verdictBy === "wins" ? `Margin of ${points(margin)} pairs in 100` : `${points(margin)}-point margin`;
+  verdictBy === "wins" ? `Margin of ${points(margin ?? 0)} pairs in 100` : `${points(margin ?? 0)}-point margin`;
 
 /** The margin among the settings fixed at the start. */
 export const marginOf = ({ verdictBy, margin }: BenchmarkRunRecord) =>
-  verdictBy === "wins" ? `Margin ${points(margin)} pairs in 100` : `margin ${points(margin)} points`;
+  verdictBy === "wins" ? `Margin ${points(margin ?? 0)} pairs in 100` : `margin ${points(margin ?? 0)} points`;
 
 const pOf = (p: number) => (p < 0.001 ? "p < 0.001" : `p = ${Number(p.toFixed(3))}`);
 /** The level the 95% intervals go by. */

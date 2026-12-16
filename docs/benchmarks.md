@@ -267,7 +267,7 @@ The form states the number of Trials, the smallest effect they can likely detect
 
 ## What a Trial sees
 
-A Trial repository holds one commit: the tree of the Case commit, or the Case's Starting Files, with the Setup's Workflow file, declared skills and Model Profiles laid over it, and without the Benchmarks and Run records. `AGENTS.md` and the MCP configuration are the Case's: its commit's, or its Starting Files'. It has no dependencies installed beyond what is committed. See [ADR 0015](adr/0015-trials-run-in-sealed-history-free-repositories.md).
+A Trial repository holds one commit: the tree of the Case commit, or the Case's Starting Files, with the Setup's Workflow file, declared skills and Model Profiles laid over it, and without the Benchmarks, the Benchmark results and Run records. `AGENTS.md` and the MCP configuration are the Case's: its commit's, or its Starting Files'. It has no dependencies installed beyond what is committed. See [ADR 0015](adr/0015-trials-run-in-sealed-history-free-repositories.md).
 
 The Trial's own commits are not kept: after its diff is taken, the `.git` of a Trial repository is replaced by Telemachus's, so that a kept repository runs nothing the Trial configured. Its changes show as staged. A repository the Trial made inside it loses its `.git` before the diff is taken and before the Grader runs: its files are in the diff like any other. A submodule of the Case commit is an empty folder.
 
@@ -296,5 +296,7 @@ The model's own process is never confined, so a Subscription Provider's login wo
 - A tunnel to a listed host is not looked into: whatever that host forwards or serves can be reached through it.
 - CPU, memory and disk are not limited.
 - The Linux sandbox is not yet tried on a real machine.
+
+**Measuring one Setup, comparing later.** `POST /api/benchmark-runs` with a `workflowId` (and no `baseline` or `candidate`) measures one Setup: K Trials on every Case, no verdict. When it finishes it keeps a small summary, `.telemachus/benchmark-results/<workflow>/<id>.json` (the Setup's hash, the Benchmark, each Case's grades and pass rate, what the Runs measured, the hash of each Case and Grader), which may be committed; the Trials stay in the local record. `POST /api/benchmark-comparisons` sets two of them of the same Benchmark side by side (`GET /api/benchmark-results?workflow=<id>` lists them), with the Margin (0.1 by default) and Guardrails given then. It pairs only Cases and Graders whose hashes match on both sides, lists the rest as `excluded` (`case-changed`, `grader-changed`, `only-baseline`, `only-candidate`), and says can't tell (`tooFewPairs`) when fewer than two Cases are left. A Comparison is kept in `.telemachus/benchmark-results/<candidate workflow>/comparisons/`, and one made again with other values leaves the earlier one. Nothing under `.telemachus/benchmark-results/` is laid into a Trial repository. A Benchmark Run that started with two sides stays readable as a legacy one.
 
 Results are kept in `.telemachus/benchmark-runs/` and Trial repositories in `.telemachus/trials/`, both git-ignored. Each record keeps the report's validity notes: an uncalibrated judge, Trials it could not grade, infrastructure errors, suspect Cases, Cases every Trial passed, Cases without a reference, and Cases that started from Starting Files.

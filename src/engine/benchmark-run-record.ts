@@ -8,8 +8,11 @@ import type { ResolvedModel } from "./model-profile.js";
 import type { Cost } from "./provider-catalog.js";
 import type { Comparison, GuardrailLimits } from "./verdict.js";
 
-export type Side = "baseline" | "candidate";
-export const SIDES: readonly Side[] = ["baseline", "candidate"];
+/** The two sides of a legacy Benchmark Run, which measured two Setups and compared them as it went. */
+export type CompareSide = "baseline" | "candidate";
+export const SIDES: readonly CompareSide[] = ["baseline", "candidate"];
+/** Which Setup of a Benchmark Run a Trial ran: `setup` is the one a Benchmark Run measures alone. */
+export type Side = CompareSide | "setup";
 
 /** One side of a comparison: a Workflow, measured as the working copy has it (a Setup). */
 export interface BenchmarkSide {
@@ -36,6 +39,22 @@ export interface BenchmarkCheck extends GraderCheck {
   unconfinable?: string;
   /** How far the judges can be trusted, by the Calibration Labels, when a Case has a Judge Grader. */
   calibration?: Calibration;
+}
+
+/** What measures one Setup: a Benchmark Run that compares nothing. A Comparison is made later, from two of them. */
+export interface MeasureRequest {
+  benchmark: string;
+  /** The Workflow, measured as the working copy has it, committed or not. */
+  workflowId: string;
+  /** Trials per Benchmark Case; 5 by default. */
+  k?: number;
+  /** How many Trials run at once, 1 to 8; 2 by default. */
+  concurrency?: number;
+  /** In USD, as `BenchmarkRunRequest.budget`. */
+  budget?: number;
+  keepTrialRepositories?: boolean;
+  unconfined?: boolean;
+  collectLabels?: boolean;
 }
 
 export interface BenchmarkRunRequest {
@@ -150,13 +169,17 @@ export interface BenchmarkRunRecord {
   benchmark: string;
   /** The commit the Benchmark was read at. */
   benchmarkCommit: string;
-  baseline: MeasuredSide;
-  candidate: MeasuredSide;
+  /** The Setup a Benchmark Run measured alone. Absent in a legacy Benchmark Run, which has two sides. */
+  measured?: MeasuredSide;
+  /** The sides of a legacy Benchmark Run, which compared two Setups as it went. Absent when `measured` is there. */
+  baseline?: MeasuredSide;
+  candidate?: MeasuredSide;
   /** The hashes of each Benchmark Case and its Grader, by Case id, as they were when it started. */
   caseHashes?: Record<string, CaseHashes>;
   /** Trials per side per Benchmark Case. K, the margin and the concurrency are fixed at the start. */
   k: number;
-  margin: number;
+  /** Absent in a Benchmark Run that measured one Setup: a Comparison chooses its own. */
+  margin?: number;
   /**
    * `wins`: the verdict rests on the win score, and the margin is one. Absent in a Benchmark Run recorded before that:
    * its verdict rests on the mean grades, and its margin is on their scale.
@@ -210,4 +233,11 @@ export interface BenchmarkRunRecord {
 export interface BenchmarkRunHandle {
   id: string;
   done: Promise<BenchmarkRunRecord>;
+}
+
+/** The Setup a Trial of a Benchmark Run ran. */
+export function sideOf(record: BenchmarkRunRecord, side: Side): MeasuredSide {
+  const found = side === "setup" ? record.measured : record[side];
+  if (!found) throw new Error(`Benchmark Run ${record.id} has no ${side}`);
+  return found;
 }

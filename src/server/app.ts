@@ -60,6 +60,8 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "incompatible-benchmark-run": 409,
   "unenforceable-budget": 400,
   "benchmark-run-not-active": 409,
+  "unknown-benchmark-result": 404,
+  "invalid-comparison": 400,
   "biased-judge": 409,
   "uncalibrated-judge": 409,
   "invalid-calibration-label": 400,
@@ -374,7 +376,7 @@ export function createApp(engine: Engine): Hono {
   };
   // Runs the Grader check, and for the sides given that they match the Benchmark. It spends nothing.
   app.post("/api/benchmarks/:id/check", async (c) => {
-    const { baseline, candidate, unconfined } = await given(c);
+    const { baseline, candidate, setup, unconfined } = await given(c);
     return guarded(c, async () =>
       c.json(
         await engine.checkGraders(
@@ -382,6 +384,7 @@ export function createApp(engine: Engine): Hono {
           {
             ...(baseline === undefined ? {} : { baseline: side(baseline) }),
             ...(candidate === undefined ? {} : { candidate: side(candidate) }),
+            ...(setup === undefined ? {} : { setup: side(setup) }),
           },
           { unconfined: unconfined === true },
         ),
@@ -391,6 +394,20 @@ export function createApp(engine: Engine): Hono {
   app.post("/api/benchmark-runs", async (c) => {
     const body = await given(c);
     return guarded(c, async () => {
+      // A `workflowId` measures one Setup, which compares nothing; two sides start a legacy Benchmark Run.
+      if (body.workflowId !== undefined) {
+        const run = await engine.measureBenchmark({
+          benchmark: String(body.benchmark ?? ""),
+          workflowId: String(body.workflowId),
+          ...(body.k === undefined ? {} : { k: body.k as number }),
+          ...(body.concurrency === undefined ? {} : { concurrency: body.concurrency as number }),
+          ...(body.budget === undefined ? {} : { budget: body.budget as number }),
+          keepTrialRepositories: body.keepTrialRepositories === true,
+          unconfined: body.unconfined === true,
+          collectLabels: body.collectLabels === true,
+        });
+        return c.json({ id: run.id }, 202);
+      }
       const run = await engine.startBenchmarkRun({
         benchmark: String(body.benchmark ?? ""),
         baseline: side(body.baseline),
@@ -423,8 +440,35 @@ export function createApp(engine: Engine): Hono {
   app.get("/api/benchmark-runs/:id/setup/:side", async (c) => {
     const side = c.req.param("side");
     const setup =
-      (side === "baseline" || side === "candidate") && (await engine.benchmarkRunSetup(c.req.param("id"), side));
+      (side === "baseline" || side === "candidate" || side === "setup") &&
+      (await engine.benchmarkRunSetup(c.req.param("id"), side));
     return setup ? c.json(setup) : c.json({ error: "No Setup was kept for this side" }, 404);
+  });
+  // The summaries of finished Benchmark Runs of one Setup, newest first; `?workflow=` limits them to one Workflow.
+  app.get("/api/benchmark-results", async (c) => c.json(await engine.benchmarkResults(c.req.query("workflow"))));
+  app.get("/api/benchmark-results/:id", async (c) => {
+    const result = await engine.benchmarkResult(c.req.param("id"));
+    return result ? c.json(result) : c.json({ error: "No such stored Benchmark Run" }, 404);
+  });
+  // A Comparison of two stored Benchmark Runs, made now with the Margin and Guardrails given, and kept.
+  app.post("/api/benchmark-comparisons", async (c) => {
+    const body = await given(c);
+    return guarded(c, async () =>
+      c.json(
+        await engine.compareBenchmarkRuns({
+          baseline: String(body.baseline ?? ""),
+          candidate: String(body.candidate ?? ""),
+          ...(body.margin === undefined ? {} : { margin: body.margin as number }),
+          ...(body.guardrails === undefined ? {} : { guardrails: body.guardrails as object }),
+        }),
+        201,
+      ),
+    );
+  });
+  app.get("/api/benchmark-comparisons", async (c) => c.json(await engine.benchmarkComparisons()));
+  app.get("/api/benchmark-comparisons/:id", async (c) => {
+    const comparison = await engine.benchmarkComparison(c.req.param("id"));
+    return comparison ? c.json(comparison) : c.json({ error: "No such Comparison" }, 404);
   });
   // No more Trials start; running ones finish, and the verdict covers the completed ones.
   app.post("/api/benchmark-runs/:id/stop", (c) =>

@@ -5,6 +5,10 @@ import type {
   BenchmarkSettingsDoc,
   BenchmarkRunRecord,
   BenchmarkRunRequest,
+  BenchmarkResult,
+  GuardrailLimits,
+  MeasureRequest,
+  StoredComparison,
   Calibration,
   LabelGrade,
   TrialKey,
@@ -243,8 +247,11 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
        * Runs a committed Benchmark's Grader check, confined unless `unconfined`, and checks that the sides given match
        * it.
        */
-      check: (id: string, sides: Partial<Record<"baseline" | "candidate", BenchmarkSide>>, unconfined = false) =>
-        request<BenchmarkCheck>("POST", `/api/benchmarks/${enc(id)}/check`, { ...sides, unconfined }),
+      check: (
+        id: string,
+        sides: Partial<Record<"baseline" | "candidate" | "setup", BenchmarkSide>>,
+        unconfined = false,
+      ) => request<BenchmarkCheck>("POST", `/api/benchmarks/${enc(id)}/check`, { ...sides, unconfined }),
       get: (id: string) => request<BenchmarkDraft>("GET", `/api/benchmarks/${enc(id)}`),
       /** Each change writes files of the Workspace, for the Designer to commit. */
       create: (benchmark: NewBenchmark) => request<BenchmarkDraft>("POST", "/api/benchmarks", benchmark),
@@ -276,6 +283,18 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
     },
     benchmarkRuns: {
       start: (run: BenchmarkRunRequest) => request<{ id: string }>("POST", "/api/benchmark-runs", run),
+      /** Starts a Benchmark Run of one Setup, which compares nothing. */
+      measure: (run: MeasureRequest) => request<{ id: string }>("POST", "/api/benchmark-runs", run),
+      /** The summaries of finished Benchmark Runs of one Setup, newest first; one Workflow's when it is given. */
+      results: (workflowId?: string) =>
+        request<BenchmarkResult[]>(
+          "GET",
+          `/api/benchmark-results${workflowId === undefined ? "" : `?workflow=${enc(workflowId)}`}`,
+        ),
+      /** Sets two stored Benchmark Runs side by side, and keeps the Comparison. */
+      compare: (comparison: { baseline: string; candidate: string; margin?: number; guardrails?: GuardrailLimits }) =>
+        request<StoredComparison>("POST", "/api/benchmark-comparisons", comparison),
+      comparisons: () => request<StoredComparison[]>("GET", "/api/benchmark-comparisons"),
       /** Starts no more Trials; running ones finish. */
       stop: (id: string) => request<BenchmarkRunRecord>("POST", `/api/benchmark-runs/${enc(id)}/stop`),
       /** What the judges of one Trial were shown. */

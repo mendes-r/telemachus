@@ -44,9 +44,9 @@ it("gives two starts with identical files the same Setup hash, and changes it wi
   const first = await measure(opened);
   const second = await measure(opened);
 
-  expect(first.baseline.setup).toMatch(/^[0-9a-f]{64}$/);
-  expect(first.candidate.setup).toBe(first.baseline.setup);
-  expect(second.baseline.setup).toBe(first.baseline.setup);
+  expect(first.baseline!.setup).toMatch(/^[0-9a-f]{64}$/);
+  expect(first.candidate!.setup).toBe(first.baseline!.setup);
+  expect(second.baseline!.setup).toBe(first.baseline!.setup);
 
   const edits: [string, string][] = [
     [WORKFLOW_FILE, STYLED.replace("Write the file.", "Write it well.")],
@@ -55,19 +55,19 @@ it("gives two starts with identical files the same Setup hash, and changes it wi
     // The Provider or model of the Model Profile the Step names.
     [".telemachus/model-profiles.yaml", profiles().replace("model: fast", "model: faster")],
   ];
-  const seen = new Set([first.baseline.setup]);
+  const seen = new Set([first.baseline!.setup]);
   for (const [path, content] of edits) {
     const before = readFileSyncOr(join(ws.dir, path));
     ws.write({ [path]: content });
     const run = await measure(opened);
-    expect(seen.has(run.baseline.setup!), path).toBe(false);
-    seen.add(run.baseline.setup!);
+    expect(seen.has(run.baseline!.setup!), path).toBe(false);
+    seen.add(run.baseline!.setup!);
     if (before === undefined) rmSync(join(ws.dir, path));
     else ws.write({ [path]: before });
   }
   // What no Step names is not part of the Setup.
   ws.write({ ".telemachus/model-profiles.yaml": profiles().replace("model: x", "model: y") });
-  expect((await measure(opened)).baseline.setup).toBe(first.baseline.setup);
+  expect((await measure(opened)).baseline!.setup).toBe(first.baseline!.setup);
 }, 60_000);
 
 function readFileSyncOr(path: string) {
@@ -83,19 +83,19 @@ it("measures uncommitted files, and marks a Setup that matches a commit as its W
   const { ws, engine } = opened;
   const committed = await measure(opened);
   const [latest] = await engine.workflowVersions("writer");
-  expect(committed.baseline.version).toBe(latest!.commit);
+  expect(committed.baseline!.version).toBe(latest!.commit);
 
   ws.write({ ".claude/skills/style/SKILL.md": skill("draft") });
   const draft = await measure(opened);
   expect(draft.status).toBe("finished");
-  expect(draft.baseline.version).toBeUndefined();
-  expect(draft.baseline.setup).not.toBe(committed.baseline.setup);
+  expect(draft.baseline!.version).toBeUndefined();
+  expect(draft.baseline!.setup).not.toBe(committed.baseline!.setup);
 
   // Committed, it is a Workflow Version again.
   commit(ws, { ".claude/skills/style/SKILL.md": skill("draft") });
   const again = await measure(opened);
-  expect(again.baseline.version).toBe((await engine.workflowVersions("writer"))[0]!.commit);
-  expect(again.baseline.setup).toBe(draft.baseline.setup);
+  expect(again.baseline!.version).toBe((await engine.workflowVersions("writer"))[0]!.commit);
+  expect(again.baseline!.setup).toBe(draft.baseline!.setup);
 });
 
 it("keeps edits made while it runs from its Trials, which see the Setup as it was when it started", async () => {
@@ -135,7 +135,7 @@ it("keeps a snapshot of each side's Setup that can be opened later", async () =>
 
   const snapshot = (await engine.benchmarkRunSetup(run.id, "baseline"))!;
 
-  expect(snapshot.hash).toBe(run.baseline.setup);
+  expect(snapshot.hash).toBe(run.baseline!.setup);
   expect(snapshot.workflowFile).toBe(WORKFLOW_FILE);
   expect(snapshot.files.map((f) => f.path)).toEqual([
     ".claude/skills/style/SKILL.md",
@@ -143,7 +143,7 @@ it("keeps a snapshot of each side's Setup that can be opened later", async () =>
     WORKFLOW_FILE,
   ]);
   expect(snapshot.files.find((f) => f.path.endsWith("SKILL.md"))!.content).toContain("MEASURED");
-  expect(await engine.benchmarkRunSetup(run.id, "candidate")).toMatchObject({ hash: run.candidate.setup });
+  expect(await engine.benchmarkRunSetup(run.id, "candidate")).toMatchObject({ hash: run.candidate!.setup });
   expect(await engine.benchmarkRunSetup("missing", "baseline")).toBeUndefined();
 });
 

@@ -5,7 +5,6 @@
 import type { BenchmarkRunRecord } from "./benchmark-run-record.js";
 import { calibrationNotes } from "./calibration.js";
 
-const SIDES = ["baseline", "candidate"] as const;
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
 /** Why Trials were left out, once the Benchmark Run is over. */
@@ -24,7 +23,8 @@ export function validityNotes(run: BenchmarkRunRecord): string[] {
   const retried = trials.filter((t) => t.retried).length;
   const saturated = [...new Set(trials.map((t) => t.case))].sort().filter((id) => {
     const graded = trials.filter((t) => t.case === id && t.grade !== undefined);
-    return SIDES.every((side) => graded.some((t) => t.side === side)) && graded.every((t) => t.grade === 1);
+    const sides = new Set(trials.map((t) => t.side));
+    return [...sides].every((side) => graded.some((t) => t.side === side)) && graded.every((t) => t.grade === 1);
   });
   const broken = trials.filter((t) => t.status === "ungraded" && t.errorKind === "infrastructure").length;
   const unjudged = trials.filter((t) => t.status === "ungraded" && t.errorKind === "judge").length;
@@ -46,7 +46,7 @@ export function validityNotes(run: BenchmarkRunRecord): string[] {
       : []),
     ...(suspect.length
       ? [
-          `Suspect Benchmark Cases, failed by every Trial on both sides: ${suspect.join(", ")}. Check them before blaming a Workflow.`,
+          `Suspect Benchmark Cases, failed by every Trial${run.measured ? "" : " on both sides"}: ${suspect.join(", ")}. Check them before blaming a Workflow.`,
         ]
       : []),
     ...(broken && twice
@@ -71,7 +71,9 @@ export function validityNotes(run: BenchmarkRunRecord): string[] {
       ? [`${count(retried, "Trial")} ${retried === 1 ? "was" : "were"} run again after an infrastructure failure.`]
       : []),
     ...(saturated.length
-      ? [`Passed by every Trial on both sides, so they can show no difference: ${saturated.join(", ")}.`]
+      ? [
+          `Passed by every Trial${run.measured ? "" : " on both sides"}, so they can show no difference: ${saturated.join(", ")}.`,
+        ]
       : []),
     ...(unreferenced.length
       ? [`Without a reference, so nothing shows they can be solved: ${unreferenced.join(", ")}.`]

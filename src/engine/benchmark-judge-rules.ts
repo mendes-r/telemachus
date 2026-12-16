@@ -13,11 +13,12 @@ interface Evidence {
   catalog: Pick<ProviderCatalog, "modelUsability">;
 }
 
-function biased(judges: ResolvedModel[], setups: Record<Side, Setup>): string[] {
-  if (judges.length === 0) return [];
+function biased(judges: ResolvedModel[], setups: Partial<Record<Side, Setup>>): string[] {
+  // A leaning toward one side's Provider only means something with two sides.
+  if (judges.length === 0 || !setups.baseline || !setups.candidate) return [];
   const used = new Map<Side, Set<string>>();
   for (const side of SIDES) {
-    const models = modelsAt(setups[side]);
+    const models = modelsAt(setups[side]!);
     used.set(side, new Set(models.flatMap(([, model]) => (model ? [model.provider] : []))));
   }
   return judges.flatMap(({ profile, provider }) => {
@@ -41,7 +42,7 @@ async function unusable({ catalog }: Evidence, judges: ResolvedModel[]): Promise
 export async function judgeMismatches(
   evidence: Evidence,
   judges: ResolvedModel[],
-  setups: Record<Side, Setup>,
+  setups: Partial<Record<Side, Setup>>,
 ): Promise<string[]> {
   return [...biased(judges, setups), ...(await unusable(evidence, judges))];
 }
@@ -49,7 +50,7 @@ export async function judgeMismatches(
 export async function checkJudges(
   evidence: Evidence,
   judges: ResolvedModel[],
-  setups: Record<Side, Setup>,
+  setups: Partial<Record<Side, Setup>>,
 ): Promise<void> {
   const refuse = (code: "biased-judge" | "provider-unusable", problems: string[]) => {
     if (problems.length > 0) throw new EngineError(code, `Nothing was run. ${problems.join("; ")}`, problems);

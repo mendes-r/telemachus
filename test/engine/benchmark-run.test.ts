@@ -345,7 +345,7 @@ it("lays the Setup's Workflow, skills and Model Profiles over the Case commit, a
   const record = (await engine.getRun(run.trials[0]!.runId!))!;
   models.push(...Object.values(record.models!).map((m) => m.model));
   expect(models).toEqual(["version-model"]);
-  expect(record.workflowVersion).toBe(run.baseline.version);
+  expect(record.workflowVersion).toBe(run.baseline!.version);
 
   const kept = join(ws.dir, run.trials[0]!.repository!);
   expect(readFileSync(join(kept, ".claude/skills/style/extra.txt"), "utf8")).toBe("EXTRA\n");

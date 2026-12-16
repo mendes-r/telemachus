@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 import { createApp } from "../../src/server/app.js";
 import { AIMessage } from "@langchain/core/messages";
-import { BENCHMARK, benchmarkWorkspace, toolCall, writesAnswer } from "../support/benchmark-fixture.js";
+import { ANSWER_CASE, BENCHMARK, benchmarkWorkspace, toolCall, writesAnswer } from "../support/benchmark-fixture.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
 let open: Awaited<ReturnType<typeof benchmarkWorkspace>> | undefined;
@@ -186,4 +186,38 @@ it("labels a Trial of a judged Benchmark Run, and keeps what judges were shown o
   expect((await send(`/api/benchmark-runs/${id}/labels`, { ...trial, label: "maybe" })).status).toBe(400);
   expect((await send("/api/benchmark-runs/none/labels", { ...trial, label: "pass" })).status).toBe(404);
   expect((await app.request("/api/benchmarks/none/calibration")).status).toBe(404);
+});
+
+it("measures one Setup, lists its stored result, and compares two stored results later", async () => {
+  open = await benchmarkWorkspace({ cases: { a: ANSWER_CASE, b: ANSWER_CASE } });
+  const app = createApp(open.engine);
+  const measure = async () => {
+    const res = await post(app, { benchmark: "answers", workflowId: "writer", k: 2, concurrency: 1 });
+    expect(res.status).toBe(202);
+    await open!.engine.idle();
+    return ((await res.json()) as { id: string }).id;
+  };
+  const [first, second] = [await measure(), await measure()];
+
+  const results = (await (await app.request("/api/benchmark-results?workflow=writer")).json()) as { id: string }[];
+  expect(results.map((r) => r.id).sort()).toEqual([first, second].sort());
+  expect((await app.request(`/api/benchmark-results/${first}`)).status).toBe(200);
+  expect((await app.request("/api/benchmark-results/none")).status).toBe(404);
+
+  const made = await app.request("/api/benchmark-comparisons", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ baseline: first, candidate: second, margin: 0.2 }),
+  });
+  expect(made.status).toBe(201);
+  const comparison = (await made.json()) as { id: string };
+  expect(comparison).toMatchObject({ margin: 0.2, excluded: [], comparison: { cases: 2 } });
+  expect(await (await app.request("/api/benchmark-comparisons")).json()).toMatchObject([{ id: comparison.id }]);
+  expect((await app.request(`/api/benchmark-comparisons/${comparison.id}`)).status).toBe(200);
+  const refused = await app.request("/api/benchmark-comparisons", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ baseline: first, candidate: "none" }),
+  });
+  expect(refused.status).toBe(404);
 });

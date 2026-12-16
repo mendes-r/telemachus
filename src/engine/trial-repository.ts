@@ -20,7 +20,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { BENCHMARK_RUNS_DIR, BENCHMARKS_DIR, type CaseStart } from "./benchmarks.js";
+import { BENCHMARK_RESULTS_DIR, BENCHMARK_RUNS_DIR, BENCHMARKS_DIR, type CaseStart } from "./benchmarks.js";
 import type { Confinement } from "./confinement.js";
 import { MODEL_PROFILES_FILE } from "./model-profiles-file.js";
 import type { SetupFile } from "./setup.js";
@@ -30,7 +30,14 @@ import { git, WORKTREES_DIR, type TreeFile, type WorkspaceGit } from "./workspac
 export const TRIALS_DIR = ".telemachus/trials";
 
 /** What of the Case's starting tree a Trial never gets. */
-const LEFT_OUT = [BENCHMARKS_DIR, BENCHMARK_RUNS_DIR, ".telemachus/runs", TRIALS_DIR, WORKTREES_DIR];
+const LEFT_OUT = [
+  BENCHMARKS_DIR,
+  BENCHMARK_RUNS_DIR,
+  BENCHMARK_RESULTS_DIR,
+  ".telemachus/runs",
+  TRIALS_DIR,
+  WORKTREES_DIR,
+];
 
 /** The commit of a submodule, which is not a file of the repository. */
 const SUBMODULE = "160000";

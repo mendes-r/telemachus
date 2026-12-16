@@ -5,6 +5,14 @@ import { compare } from "./verdict.js";
 
 /** Gives the Benchmark Run its comparison and its suspect Cases, from the grades it has. */
 export function conclude(record: BenchmarkRunRecord, benchmark: Benchmark) {
+  // A Benchmark Run of one Setup compares nothing; a Comparison does, later, from the results it keeps.
+  if (record.measured) {
+    record.suspect = benchmark.cases
+      .map((c) => ({ case: c.id, graded: record.trials.filter((t) => t.case === c.id && t.grade !== undefined) }))
+      .filter((c) => c.graded.length > 0 && c.graded.every((t) => t.grade === 0))
+      .map((c) => c.case);
+    return;
+  }
   const grades = benchmark.cases.map((c) => {
     // Every planned Trial is in the record, so in their order by number the two sides' Trial i are at the same place.
     const trials = (side: Side) =>
@@ -21,7 +29,7 @@ export function conclude(record: BenchmarkRunRecord, benchmark: Benchmark) {
     };
   });
   // No verdict from a judge that was let through only to have something to label.
-  if (!record.collectingLabels) record.comparison = compare(grades, record);
+  if (!record.collectingLabels) record.comparison = compare(grades, { ...record, margin: record.margin! });
   record.suspect = grades
     .map((g) => ({
       case: g.case,

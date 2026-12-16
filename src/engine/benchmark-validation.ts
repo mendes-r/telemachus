@@ -19,7 +19,9 @@ const MAX_CONCURRENCY = 8;
 const GUARDRAIL_NAMES: readonly GuardrailName[] = ["cost", "turns", "duration", "visits"];
 
 /** The settings of a request with their defaults. Refuses any out of range, listing each. */
-export function settingsOf(request: BenchmarkRunRequest) {
+export function settingsOf(
+  request: Pick<BenchmarkRunRequest, "k" | "margin" | "concurrency" | "budget" | "guardrails">,
+) {
   const { k = DEFAULT_K, margin = DEFAULT_MARGIN, concurrency = DEFAULT_CONCURRENCY } = request;
   const { budget } = request;
   const problems = [
@@ -57,7 +59,7 @@ export interface SideEvidence {
 
 /** How a side is named in what refuses it. */
 const sideName = (side: Side, { workflowId }: BenchmarkSide) =>
-  `${side === "baseline" ? "Baseline" : "Candidate"} "${workflowId}"`;
+  `${side === "baseline" ? "Baseline" : side === "candidate" ? "Candidate" : "Workflow"} "${workflowId}"`;
 
 /** The Setup of one side's Workflow, as the working copy has it now. */
 export async function sideSetup(
@@ -72,12 +74,12 @@ export async function sideSetup(
 /** Refuses the start with every way in which a side's Workflow doesn't match the Benchmark. */
 export function checkSides(
   benchmark: Benchmark,
-  request: Record<Side, BenchmarkSide>,
-  setups: Record<Side, Setup>,
+  request: Partial<Record<Side, BenchmarkSide>>,
+  setups: Partial<Record<Side, Setup>>,
 ): void {
-  const mismatched = SIDES.flatMap((side) =>
-    incompatibilities(benchmark, request[side].workflowId, setups[side]).map(
-      (problem) => `${sideName(side, request[side])}: ${problem}`,
+  const mismatched = (Object.keys(setups) as Side[]).flatMap((side) =>
+    incompatibilities(benchmark, request[side]!.workflowId, setups[side]!).map(
+      (problem) => `${sideName(side, request[side]!)}: ${problem}`,
     ),
   );
   if (mismatched.length > 0)
@@ -95,7 +97,7 @@ export async function sideMismatches(
   sides: Partial<Record<Side, BenchmarkSide>>,
 ): Promise<string[]> {
   const mismatches: string[] = [];
-  for (const side of SIDES) {
+  for (const side of [...SIDES, "setup"] as Side[]) {
     const chosen = sides[side];
     if (!chosen) continue;
     try {

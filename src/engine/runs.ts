@@ -281,6 +281,8 @@ export type EngineErrorCode =
   | "incompatible-benchmark-run"
   | "unenforceable-budget"
   | "benchmark-run-not-active"
+  | "unknown-benchmark-result"
+  | "invalid-comparison"
   | "grader-check-failed"
   | "biased-judge"
   | "uncalibrated-judge"
