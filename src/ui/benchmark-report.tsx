@@ -13,13 +13,13 @@ import {
   pauseOf,
   progressOf,
   reliabilityOf,
+  short,
   SIDE_NAMES,
   splitsOf,
   stripsOf,
 } from "./benchmark-report-model.js";
 import { CalibrationSummary, LabelTrial } from "./calibration.js";
 import { when } from "./format.js";
-import { short } from "./new-benchmark-run.js";
 import { useFetched } from "./use-fetched.js";
 
 function Headline({ run }: { run: BenchmarkRunRecord }) {

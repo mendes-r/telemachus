@@ -383,6 +383,15 @@ export function estimateOf(
   return `Estimated cost, from past Runs: ${parts.join(", ")}${sum}.`;
 }
 
+/** What the Trials of one Setup are likely to cost, from past Runs of the Workflow Version it matches. */
+export function estimateOfSetup(performance: Performance, side: MeasuredSide, trials: number): string {
+  const past = side.version ? pastRun(performance, side) : undefined;
+  if (!past) return "Estimated cost, from past Runs: none of this Setup.";
+  const estimate = { ...past.mean };
+  for (const unit of COST_UNITS) estimate[unit] = past.mean[unit] * trials;
+  return `Estimated cost, from past Runs: ${cost(estimate)} (${count(past.runCount, "Run")}).`;
+}
+
 /** What each judge said of a Trial. */
 export function judgementsOf({ judgements = [] }: TrialRecord): { said: string; reasoning?: string }[] {
   return judgements.map(({ judge, grade, reasoning }) => ({
@@ -452,3 +461,6 @@ export function labelledSoFar({ passes, fails }: Pick<Calibration, "passes" | "f
   const labelled = `${passes} ${passes === 1 ? "pass" : "passes"} and ${count(fails, "fail")}`;
   return `Labelled so far: ${labelled}. Label plenty of fails: only they show up a lenient judge.`;
 }
+
+/** A commit as shown: its first seven characters, or "draft" for a Setup that matches none. */
+export const short = (commit: string | undefined) => (commit ? commit.slice(0, 7) : "draft");

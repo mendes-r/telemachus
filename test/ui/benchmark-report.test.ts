@@ -13,6 +13,7 @@ import {
   calibrationLines,
   chipOf,
   estimateOf,
+  estimateOfSetup,
   guardrailsOf,
   headlineOf,
   judgementsOf,
@@ -628,5 +629,19 @@ describe("a Judge Panel", () => {
       "Otto: 34 labels, κ = 0.70.",
       "Zoe: 34 labels, κ = 0.20.",
     ]);
+  });
+});
+
+describe("the cost estimate before measuring one Setup", () => {
+  it("is its Workflow Version's mean past Run, times the Trials", () => {
+    const past = performance(versionOf("v1", { costUsd: 0.1 }, 3));
+
+    expect(estimateOfSetup(past, side("v1"), 10)).toBe("Estimated cost, from past Runs: $1.00 (3 Runs).");
+  });
+
+  it("says there is none for a Setup that matches no past Run", () => {
+    expect(estimateOfSetup(performance(versionOf("v1", { costUsd: 0.1 })), { workflowId: "writer" }, 10)).toBe(
+      "Estimated cost, from past Runs: none of this Setup.",
+    );
   });
 });

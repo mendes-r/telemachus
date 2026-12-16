@@ -9,7 +9,7 @@ import { Benchmarks } from "./benchmarks.js";
 import { Dock } from "./dock.js";
 import { WorkflowCanvas } from "./editor/canvas.js";
 import { withLayout } from "./editor/geometry.js";
-import { NewBenchmarkRun } from "./new-benchmark-run.js";
+import { MeasureWizard } from "./measure-wizard.js";
 import { useBenchmarkRuns } from "./use-live-data.js";
 import { WorkflowsBand } from "./workflows-band.js";
 
@@ -21,9 +21,8 @@ const svgIcon = (path: string) => (
 const WorkflowsIcon = svgIcon("M3 4h7v6H3zM14 14h7v6h-7zM10 7h7v7");
 const BenchmarksIcon = svgIcon("M4 4h16v5H4zM4 15h16v5H4z");
 const HistoryIcon = svgIcon("M4 6h16M4 12h16M4 18h16");
-const NewIcon = svgIcon("M12 5v14M5 12h14");
 
-type Band = "workflows" | "benchmarks" | "benchmark-runs" | "new-benchmark-run";
+type Band = "workflows" | "benchmarks" | "benchmark-runs";
 
 export function BenchmarkMode({
   workflows,
@@ -48,6 +47,7 @@ export function BenchmarkMode({
 }) {
   const runs = useBenchmarkRuns();
   const [band, setBand] = useState<Band | null>(null);
+  const [measuring, setMeasuring] = useState(false);
   const [openedId, setOpenedId] = useState<string | null>(null);
   // None until one is opened: with none, the main view is the open Workflow.
   const opened = openedId ? runs.find((r) => r.id === openedId) : undefined;
@@ -87,12 +87,6 @@ export function BenchmarkMode({
             icon: HistoryIcon,
             panel: <BenchmarkHistory runs={runs} openId={opened?.id} onOpen={open} />,
           },
-          {
-            id: "new-benchmark-run",
-            label: "New Benchmark Run",
-            icon: NewIcon,
-            panel: <NewBenchmarkRun workflowId={openId} onStarted={open} />,
-          },
         ]}
         openId={band}
         onChange={setBand}
@@ -106,7 +100,9 @@ export function BenchmarkMode({
               <>
                 <WorkflowCanvas key={entry.id} workflow={shown} readOnly />
                 <ActionBar label="Benchmark actions" title={shown.name}>
-                  {null}
+                  <button type="button" className="action-pill" onClick={() => setMeasuring(true)}>
+                    Measure
+                  </button>
                 </ActionBar>
               </>
             ) : (
@@ -119,6 +115,16 @@ export function BenchmarkMode({
           </section>
         )}
       </div>
+      {measuring && openId && (
+        <MeasureWizard
+          workflowId={openId}
+          onClose={() => setMeasuring(false)}
+          onStarted={(id) => {
+            setMeasuring(false);
+            open(id);
+          }}
+        />
+      )}
       {/* Builder mode has the Guide's tab here. Keeping its width means the graph does not move on a mode switch. */}
       {!opened && <div className="side-panel hidden" aria-hidden="true" />}
     </div>
