@@ -11,11 +11,12 @@ import { ModeToggle, type Mode } from "./mode-toggle.js";
 import { RunMode } from "./run-mode.js";
 import { SettingsButton } from "./settings/settings-button.js";
 import { SettingsView } from "./settings/settings-view.js";
-import { useApprovals } from "./use-live-data.js";
+import { useApprovals, useLoadedWorkflows } from "./use-live-data.js";
 
 function App() {
   const [mode, setMode] = useState<Mode>("builder");
   const approvals = useApprovals();
+  const loadedWorkflows = useLoadedWorkflows();
   // The Run that Benchmark mode asked to be shown, until the mode is switched by hand.
   const [linkedRun, setLinkedRun] = useState<string | null>(null);
   const openRun = (id: string) => {
@@ -35,9 +36,24 @@ function App() {
         {mode === "builder" ? (
           <WorkflowEditor doc={doc} guide={guide} />
         ) : mode === "run" ? (
-          <RunMode approvals={approvals} openWorkflowId={doc.id} openLayout={doc.draft?.layout} openRunId={linkedRun} />
+          <RunMode
+            approvals={approvals}
+            openWorkflowId={doc.id}
+            openLayout={doc.draft?.layout}
+            openRunId={linkedRun}
+            dirty={doc.dirty}
+            onOpenWorkflow={doc.open}
+          />
         ) : (
-          <BenchmarkMode onOpenRun={openRun} />
+          <BenchmarkMode
+            workflows={loadedWorkflows ?? []}
+            loaded={!!loadedWorkflows}
+            openId={doc.id}
+            openLayout={doc.draft?.layout}
+            dirty={doc.dirty}
+            onOpenWorkflow={doc.open}
+            onOpenRun={openRun}
+          />
         )}
       </main>
       <SettingsButton />

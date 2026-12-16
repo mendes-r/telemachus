@@ -5,40 +5,29 @@ import { api, errorMessage } from "./api.js";
 import { calibrationLines, estimateOf, LIMIT_NAMES, setupOf } from "./benchmark-report-model.js";
 import { when } from "./format.js";
 import { useFetched } from "./use-fetched.js";
-import { useWorkflows } from "./use-live-data.js";
 
 const sideOf = ({ workflowId, version }: BenchmarkSide) => ({ workflowId, version });
 
 export const short = (commit: string) => commit.slice(0, 7);
 
-/** One side of the comparison: a Workflow, and one of its Workflow Versions. */
-function usePickedSide() {
-  const workflows = useWorkflows();
-  const [picked, setPicked] = useState({ workflowId: "", version: "" });
-  const workflowId = picked.workflowId || workflows[0]?.id || "";
+/** One side of the comparison: one of the open Workflow's Workflow Versions. */
+function usePickedSide(workflowId: string) {
+  const [picked, setPicked] = useState({ workflowId, version: "" });
+  // A pick belongs to the Workflow it was made for.
+  const version0 = picked.workflowId === workflowId ? picked.version : "";
   const versions = useFetched<WorkflowVersion[]>(workflowId, () =>
     workflowId ? api.workflows.versions(workflowId) : Promise.resolve([]),
   );
   /** Empty while there is none to pick. */
-  const version = picked.version || versions.value?.[0]?.commit || "";
-  return { workflows, workflowId, version, versions, setPicked };
+  const version = version0 || versions.value?.[0]?.commit || "";
+  return { workflowId, version, versions, setPicked };
 }
 
 function SidePicker({ label, side }: { label: string; side: ReturnType<typeof usePickedSide> }) {
-  const { workflows, workflowId, version, versions, setPicked } = side;
+  const { workflowId, version, versions, setPicked } = side;
   return (
     <fieldset>
       <legend>{label}</legend>
-      <label>
-        {label} Workflow
-        <select value={workflowId} onChange={(e) => setPicked({ workflowId: e.target.value, version: "" })}>
-          {workflows.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.workflow?.name ?? w.id}
-            </option>
-          ))}
-        </select>
-      </label>
       <label>
         {label} Workflow Version
         <select value={version} onChange={(e) => setPicked({ workflowId, version: e.target.value })}>
@@ -98,12 +87,12 @@ function CheckResults({ check }: { check: BenchmarkCheck }) {
   );
 }
 
-export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) {
+export function NewBenchmarkRun({ workflowId, onStarted }: { workflowId: string | null; onStarted(id: string): void }) {
   const benchmarks = useFetched("benchmarks", api.benchmarks.list);
   const [chosen, setChosen] = useState("");
   const benchmark = benchmarks.value?.find((b) => b.id === chosen) ?? benchmarks.value?.[0];
-  const baseline = usePickedSide();
-  const candidate = usePickedSide();
+  const baseline = usePickedSide(workflowId ?? "");
+  const candidate = usePickedSide(workflowId ?? "");
   const [k, setK] = useState("5");
   /** In pairs out of 100: 10 is a margin of 0.1. */
   const [margin, setMargin] = useState("10");
@@ -178,7 +167,9 @@ export function NewBenchmarkRun({ onStarted }: { onStarted(id: string): void }) 
   return (
     <section aria-label="New Benchmark Run">
       {benchmarks.error && <p role="alert">{benchmarks.error}</p>}
-      {benchmarks.value?.length === 0 ? (
+      {!workflowId ? (
+        <p role="status">No Workflow is open. Open a Workflow in Builder mode to measure it.</p>
+      ) : benchmarks.value?.length === 0 ? (
         <p>No Benchmarks yet. Create one under Benchmarks, then commit it.</p>
       ) : (
         <form onSubmit={start}>

@@ -946,13 +946,30 @@ test("Start from lists Blank first, and a Workflow made from the Review loop ope
   expect(file).toContain("verdict");
 });
 
+test("Benchmark mode opens with no Workflow, and a Workflow opened in any mode is open in all", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Benchmark", exact: true }).click();
+  const view = page.getByRole("region", { name: "Benchmark view" });
+  await expect(view).toContainText("Open a Workflow in Builder mode");
+  await page.getByRole("button", { name: "Workflows", exact: true }).click();
+  await page.getByRole("region", { name: "Workflows panel" }).getByRole("button", { name: "Answer" }).click();
+  await expect(view.getByText("Answer", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Workflows", exact: true }).click();
+  await page.getByRole("region", { name: "Workflows panel" }).getByRole("button", { name: "Approved" }).click();
+  await page.getByRole("button", { name: "Builder", exact: true }).click();
+  await page.getByRole("button", { name: "Workflows", exact: true }).click();
+  await expect(
+    page.getByRole("group", { name: "Workflows" }).getByRole("button", { name: "Approved", exact: true }),
+  ).toHaveAttribute("aria-current", "true");
+});
+
 test("Benchmark mode runs K Trials per side, shows a verdict and opens a Trial in the Run view", async ({ page }) => {
   await page.goto("/");
+  await openWorkflow(page, "Answer");
   await page.getByRole("button", { name: "Benchmark", exact: true }).click();
   await page.getByRole("button", { name: "New Benchmark Run" }).click();
   const form = page.getByRole("region", { name: "New Benchmark Run panel" });
-  await form.getByRole("combobox", { name: "Baseline Workflow", exact: true }).selectOption({ label: "Answer" });
-  await form.getByRole("combobox", { name: "Candidate Workflow", exact: true }).selectOption({ label: "Answer" });
   await form.getByRole("spinbutton", { name: "Trials per side per Benchmark Case (K)" }).fill("2");
   await expect(form.getByText("4 Trials.", { exact: false })).toBeVisible();
   await expect(form.getByText("Estimated cost, from past Runs:", { exact: false })).toBeVisible();
@@ -992,11 +1009,10 @@ test("Benchmark mode runs K Trials per side, shows a verdict and opens a Trial i
 
 test("a Benchmark Run can be run unconfined, and is marked so in its report and history", async ({ page }) => {
   await page.goto("/");
+  await openWorkflow(page, "Answer");
   await page.getByRole("button", { name: "Benchmark", exact: true }).click();
   await page.getByRole("button", { name: "New Benchmark Run" }).click();
   const form = page.getByRole("region", { name: "New Benchmark Run panel" });
-  await form.getByRole("combobox", { name: "Baseline Workflow", exact: true }).selectOption({ label: "Answer" });
-  await form.getByRole("combobox", { name: "Candidate Workflow", exact: true }).selectOption({ label: "Answer" });
   await form.getByRole("spinbutton", { name: "Trials per side per Benchmark Case (K)" }).fill("1");
   await form.getByRole("checkbox", { name: "Run unconfined" }).check();
   await form.getByRole("button", { name: "Start Benchmark Run" }).click();
@@ -1012,12 +1028,11 @@ test("a judged Trial's result is labelled in the report, and counted towards the
   page,
 }) => {
   await page.goto("/");
+  await openWorkflow(page, "Answer");
   await page.getByRole("button", { name: "Benchmark", exact: true }).click();
   await page.getByRole("button", { name: "New Benchmark Run" }).click();
   const form = page.getByRole("region", { name: "New Benchmark Run panel" });
   await form.getByRole("combobox", { name: "Benchmark", exact: true }).selectOption("judged");
-  await form.getByRole("combobox", { name: "Baseline Workflow", exact: true }).selectOption({ label: "Answer" });
-  await form.getByRole("combobox", { name: "Candidate Workflow", exact: true }).selectOption({ label: "Answer" });
   await form.getByRole("spinbutton", { name: "Trials per side per Benchmark Case (K)" }).fill("1");
   await expect(form.getByText("grading: 0 labels", { exact: false })).toBeVisible();
   await form.getByRole("button", { name: "Start Benchmark Run" }).click();
