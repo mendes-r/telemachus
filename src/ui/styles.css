@@ -2561,6 +2561,45 @@ button.primary:disabled:hover {
   margin-left: 0.5rem;
 }
 
+/* Measure sheet (Benchmark mode) */
+.measure-sheet {
+  position: fixed;
+  left: 50%;
+  bottom: 1rem;
+  transform: translateX(-50%);
+  width: min(40rem, calc(100vw - 2rem));
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card, 0.75rem);
+  background: var(--surface, var(--frame));
+  color: inherit;
+  z-index: 20;
+  box-shadow: 0 0.5rem 2rem rgb(0 0 0 / 40%);
+}
+.measure-steps {
+  display: flex;
+  gap: 1rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+.measure-steps li {
+  opacity: 0.6;
+}
+.measure-steps li[aria-current="step"] {
+  opacity: 1;
+  font-weight: 600;
+  border-bottom: 2px solid var(--primary-fill);
+}
+.measure-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
 /* Compare sheet */
 .compare-sheet {
   position: absolute;

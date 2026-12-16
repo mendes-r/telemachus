@@ -964,40 +964,39 @@ test("Benchmark mode opens with no Workflow, and a Workflow opened in any mode i
   ).toHaveAttribute("aria-current", "true");
 });
 
-test("Benchmark mode runs K Trials per side, shows a verdict and opens a Trial in the Run view", async ({ page }) => {
+/** Opens the Measure sheet on Effort, with Trials per Benchmark Case set. */
+async function openMeasure(page: Page, trials: string, benchmark?: string) {
+  await page.getByRole("button", { name: "Benchmark", exact: true }).click();
+  await page.getByRole("button", { name: "Measure", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Measure" });
+  if (benchmark) await sheet.getByRole("combobox", { name: "Benchmark", exact: true }).selectOption(benchmark);
+  await sheet.getByRole("button", { name: "Next" }).click();
+  await sheet.getByRole("spinbutton", { name: "Trials per Benchmark Case" }).fill(trials);
+  return sheet;
+}
+
+test("Benchmark mode measures one Setup with K Trials per Case and opens a Trial in the Run view", async ({ page }) => {
   await page.goto("/");
   await openWorkflow(page, "Answer");
-  await page.getByRole("button", { name: "Benchmark", exact: true }).click();
-  await page.getByRole("button", { name: "New Benchmark Run" }).click();
-  const form = page.getByRole("region", { name: "New Benchmark Run panel" });
-  await form.getByRole("spinbutton", { name: "Trials per side per Benchmark Case (K)" }).fill("2");
-  await expect(form.getByText("4 Trials.", { exact: false })).toBeVisible();
-  await expect(form.getByText("Estimated cost, from past Runs:", { exact: false })).toBeVisible();
-  await form.getByRole("spinbutton", { name: "At most % more Turns" }).fill("20");
-  await form.getByRole("button", { name: "Check Graders" }).click();
-  await expect(form.getByRole("list", { name: "Grader check" })).toContainText("forty-two: ready");
-  await form.getByRole("button", { name: "Start Benchmark Run" }).click();
+  const sheet = await openMeasure(page, "2");
+  await sheet.getByRole("button", { name: "Next" }).click();
+  await expect(sheet.getByText("2 per Benchmark Case, 2 in all")).toBeVisible();
+  await expect(sheet.getByText("Estimated cost, from past Runs:", { exact: false })).toBeVisible();
+  await expect(sheet.getByRole("list", { name: "Grader check" })).toContainText("forty-two: ready");
+  await sheet.getByRole("button", { name: "Start" }).click();
 
   const run = page.getByRole("article", { name: "Benchmark Run of answers" });
   await expect(run.getByRole("heading", { level: 2 })).toContainText("finished", { timeout: 15_000 });
-  await expect(run.getByText("4 of 4 Trials done")).toBeVisible();
-  // One Benchmark Case has no spread to judge by.
-  await expect(run.getByRole("region", { name: "Verdict" })).toContainText("Can't tell");
-  // Both sides pass every Trial, so every pair ties.
-  await expect(run.getByRole("region", { name: "Verdict" })).toContainText("Ties100%");
-  await expect(run.getByRole("region", { name: "Verdict" })).toContainText("Mean grade: baseline 100%");
-  await expect(run.getByRole("table", { name: "Reliability" })).toContainText("pass^2");
-  await expect(run.getByRole("row", { name: /^Turns per Run/ })).toContainText("At most 20% more: within");
-  const strip = run.getByRole("region", { name: "Strip of forty-two" });
-  await expect(strip.getByRole("button", { name: /Trial \d of forty-two: pass/ })).toHaveCount(4);
+  await expect(run.getByText("2 of 2 Trials done")).toBeVisible();
   await run.getByText("Every Trial, with its Grader output").click();
-  await expect(run.getByRole("row", { name: /forty-two 1 Baseline 1/ })).toBeVisible();
-  await expect(run.getByRole("row", { name: /forty-two 2 Candidate 1/ })).toBeVisible();
-  await expect(run.getByRole("list", { name: "Validity notes" })).toContainText("no git history");
+  await expect(run.getByRole("row", { name: /forty-two \d Setup/ })).toHaveCount(2);
   await page.getByRole("button", { name: "Benchmark Runs" }).click();
-  await expect(page.getByRole("region", { name: "Benchmark Run history" })).toContainText("Can't tell");
+  await expect(page.getByRole("region", { name: "Benchmark Run history" })).toContainText("answers");
 
-  await strip.getByRole("button", { name: "Baseline Trial 1 of forty-two: pass" }).click();
+  await run
+    .getByRole("row", { name: /forty-two 1 Setup/ })
+    .getByRole("button", { name: "Open in Run view" })
+    .click();
   const view = page.getByRole("region", { name: "Run view" });
   await expect(view.getByText("succeeded", { exact: true })).toBeVisible();
   await expect(page.getByText("Its changes are kept with the Benchmark Run.", { exact: false })).toBeVisible();
@@ -1010,12 +1009,11 @@ test("Benchmark mode runs K Trials per side, shows a verdict and opens a Trial i
 test("a Benchmark Run can be run unconfined, and is marked so in its report and history", async ({ page }) => {
   await page.goto("/");
   await openWorkflow(page, "Answer");
-  await page.getByRole("button", { name: "Benchmark", exact: true }).click();
-  await page.getByRole("button", { name: "New Benchmark Run" }).click();
-  const form = page.getByRole("region", { name: "New Benchmark Run panel" });
-  await form.getByRole("spinbutton", { name: "Trials per side per Benchmark Case (K)" }).fill("1");
-  await form.getByRole("checkbox", { name: "Run unconfined" }).check();
-  await form.getByRole("button", { name: "Start Benchmark Run" }).click();
+  const sheet = await openMeasure(page, "1");
+  await sheet.getByText("More", { exact: true }).click();
+  await sheet.getByRole("checkbox", { name: "Run unconfined" }).check();
+  await sheet.getByRole("button", { name: "Next" }).click();
+  await sheet.getByRole("button", { name: "Start" }).click();
 
   const run = page.getByRole("article", { name: "Benchmark Run of answers" });
   await expect(run.getByRole("heading", { level: 2 })).toContainText("finished · unconfined", { timeout: 15_000 });
@@ -1029,23 +1027,24 @@ test("a judged Trial's result is labelled in the report, and counted towards the
 }) => {
   await page.goto("/");
   await openWorkflow(page, "Answer");
-  await page.getByRole("button", { name: "Benchmark", exact: true }).click();
-  await page.getByRole("button", { name: "New Benchmark Run" }).click();
-  const form = page.getByRole("region", { name: "New Benchmark Run panel" });
-  await form.getByRole("combobox", { name: "Benchmark", exact: true }).selectOption("judged");
-  await form.getByRole("spinbutton", { name: "Trials per side per Benchmark Case (K)" }).fill("1");
-  await expect(form.getByText("grading: 0 labels", { exact: false })).toBeVisible();
-  await form.getByRole("button", { name: "Start Benchmark Run" }).click();
-  await expect(form.getByRole("alert")).toContainText("needs at least 30");
-  await form.getByRole("checkbox", { name: "Only collect results to label" }).check();
-  await form.getByRole("button", { name: "Start Benchmark Run" }).click();
+  const sheet = await openMeasure(page, "1", "judged");
+  await sheet.getByText("Judge Panel", { exact: true }).click();
+  await expect(sheet.getByText("grading: 0 labels", { exact: false })).toBeVisible();
+  await sheet.getByRole("button", { name: "Next" }).click();
+  await sheet.getByRole("button", { name: "Start" }).click();
+  await expect(sheet.getByRole("alert")).toContainText("needs at least 30");
+  await sheet.getByRole("button", { name: "Back" }).click();
+  await sheet.getByText("Judge Panel", { exact: true }).click();
+  await sheet.getByRole("checkbox", { name: "Only collect results to label" }).check();
+  await sheet.getByRole("button", { name: "Next" }).click();
+  await sheet.getByRole("button", { name: "Start" }).click();
 
   const run = page.getByRole("article", { name: "Benchmark Run of judged" });
   await expect(run.getByRole("heading", { level: 2 })).toContainText("finished", { timeout: 15_000 });
   const calibration = run.getByRole("region", { name: "Calibration" });
   await expect(calibration).toContainText("Labelled so far: 0 passes and 0 fails.");
   await run.getByText("Every Trial, with its Grader output").click();
-  const row = run.getByRole("row", { name: /forty-two 1 Baseline/ });
+  const row = run.getByRole("row", { name: /forty-two 1 Setup/ });
   await row.getByRole("button", { name: "Label this result" }).click();
   await expect(row.getByRole("group", { name: "Your label" })).toContainText("The answer is 42.");
   await row.getByRole("button", { name: "Fail", exact: true }).click();

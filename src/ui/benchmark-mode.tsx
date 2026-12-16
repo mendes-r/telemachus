@@ -14,8 +14,8 @@ import { CompareSheet } from "./compare-sheet.js";
 import { Dock } from "./dock.js";
 import { WorkflowCanvas } from "./editor/canvas.js";
 import { withLayout } from "./editor/geometry.js";
-import { NewBenchmarkRun } from "./new-benchmark-run.js";
 import { benchmarksChanged, useFetched } from "./use-fetched.js";
+import { MeasureWizard } from "./measure-wizard.js";
 import { useBenchmarkRuns } from "./use-live-data.js";
 import { WorkflowsBand } from "./workflows-band.js";
 
@@ -28,9 +28,8 @@ const WorkflowsIcon = svgIcon("M3 4h7v6H3zM14 14h7v6h-7zM10 7h7v7");
 const BenchmarksIcon = svgIcon("M4 4h16v5H4zM4 15h16v5H4z");
 const HistoryIcon = svgIcon("M4 6h16M4 12h16M4 18h16");
 const ComparisonsIcon = svgIcon("M4 5h7v14H4zM13 5h7v14h-7z");
-const NewIcon = svgIcon("M12 5v14M5 12h14");
 
-type Band = "workflows" | "benchmarks" | "benchmark-runs" | "comparisons" | "new-benchmark-run";
+type Band = "workflows" | "benchmarks" | "benchmark-runs" | "comparisons";
 
 export function BenchmarkMode({
   workflows,
@@ -55,6 +54,7 @@ export function BenchmarkMode({
 }) {
   const runs = useBenchmarkRuns();
   const [band, setBand] = useState<Band | null>(null);
+  const [measuring, setMeasuring] = useState(false);
   /** The Compare sheet is open, with these Benchmark Runs preselected. */
   const [comparing, setComparing] = useState<{ ids?: string[] } | null>(null);
   const [openedId, setOpenedId] = useState<string | null>(null);
@@ -106,6 +106,7 @@ export function BenchmarkMode({
                 runs={runsOfWorkflow(runs, openId).map((r) => r.run)}
                 openId={opened?.id}
                 onOpen={open}
+                onCompare={(ids) => setComparing({ ids })}
               />
             ),
           },
@@ -114,12 +115,6 @@ export function BenchmarkMode({
             label: "Comparisons",
             icon: ComparisonsIcon,
             panel: <BenchmarkComparisons comparisons={comparisons} openId={openedId ?? undefined} onOpen={open} />,
-          },
-          {
-            id: "new-benchmark-run",
-            label: "New Benchmark Run",
-            icon: NewIcon,
-            panel: <NewBenchmarkRun workflowId={openId} onStarted={open} />,
           },
         ]}
         openId={band}
@@ -136,6 +131,9 @@ export function BenchmarkMode({
               <>
                 <WorkflowCanvas key={entry.id} workflow={shown} readOnly />
                 <ActionBar label="Benchmark actions" title={shown.name}>
+                  <button type="button" className="action-pill" onClick={() => setMeasuring(true)}>
+                    Measure
+                  </button>
                   <button type="button" className="action-pill" onClick={() => setComparing({})}>
                     Compare
                   </button>
@@ -151,6 +149,16 @@ export function BenchmarkMode({
           </section>
         )}
       </div>
+      {measuring && openId && (
+        <MeasureWizard
+          workflowId={openId}
+          onClose={() => setMeasuring(false)}
+          onStarted={(id) => {
+            setMeasuring(false);
+            open(id);
+          }}
+        />
+      )}
       {comparing && (
         <CompareSheet
           workflowId={openId}
