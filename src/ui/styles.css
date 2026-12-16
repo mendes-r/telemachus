@@ -18,9 +18,8 @@
   --dock-head: 44px;
 }
 
-/* Builder and Benchmark mode: GitHub light high contrast. */
-:root[data-mode="builder"],
-:root[data-mode="benchmark"] {
+/* Builder mode: GitHub light high contrast. */
+:root[data-mode="builder"] {
   color-scheme: light;
   --work-area: #ffffff;
   --text: #0e1116;
@@ -40,6 +39,30 @@
   --status-waiting: #744500;
   --status-succeeded: #055d20;
   --status-failed: #a0111f;
+}
+
+/* Benchmark mode: GitHub dark dimmed, with a purple accent. Every text colour is checked to WCAG AA against the
+   grounds it sits on by test/ui/benchmark-palette.test.ts. */
+:root[data-mode="benchmark"] {
+  color-scheme: dark;
+  --work-area: #22272e;
+  --text: #adbac7;
+  --text-secondary: #a0acb9;
+  --frame: #2d333b;
+  --frame-muted: #373e47;
+  --on-frame: #adbac7;
+  --border: #768390;
+  --line: #768390;
+  --surface: #373e47;
+  --accent: #c4a0f5;
+  --edge: #768390;
+  --primary-fill: #b083f0;
+  --on-primary: #22272e;
+  --status-not-started: #a0acb9;
+  --status-running: #6cb6ff;
+  --status-waiting: #daaa3f;
+  --status-succeeded: #6bc46d;
+  --status-failed: #ff938a;
 }
 
 /* Run mode: GitHub dark. */
@@ -104,7 +127,8 @@ h3 {
 
 /* Run mode is light text on dark: the reading panel gets a touch more leading
    and tracking. The canvas does not, so its nodes keep their size across modes. */
-:root[data-mode="run"] .side-panel {
+:root[data-mode="run"] .side-panel,
+:root[data-mode="benchmark"] .side-panel {
   line-height: 1.5;
   letter-spacing: 0.01em;
 }
@@ -1157,10 +1181,10 @@ button.icon-only.settings-gear:hover {
   background: var(--text);
   transition: translate 200ms ease;
 }
-.mode-toggle[data-mode="run"]::before {
+.mode-toggle[data-mode="benchmark"]::before {
   translate: 100% 0;
 }
-.mode-toggle[data-mode="benchmark"]::before {
+.mode-toggle[data-mode="run"]::before {
   translate: 200% 0;
 }
 .mode-toggle button {
@@ -1706,7 +1730,8 @@ button.icon-only.settings-gear:hover {
   right: 15px;
   z-index: 6;
 }
-:root[data-mode="run"] .problems-popup {
+:root[data-mode="run"] .problems-popup,
+:root[data-mode="benchmark"] .problems-popup {
   --sign-text: #ff4d6d;
 }
 .problems-popup .warning-sign-body {
@@ -2004,7 +2029,8 @@ button.primary:disabled:hover {
 .run-paused-note {
   color: var(--status-waiting);
 }
-:root[data-mode="run"] ::placeholder {
+:root[data-mode="run"] ::placeholder,
+:root[data-mode="benchmark"] ::placeholder {
   color: var(--text-secondary);
 }
 /* Cancel ends the Run for good, so it is marked as destructive. */

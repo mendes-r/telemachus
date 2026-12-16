@@ -8,6 +8,7 @@ import { failureOf, OpenSettingsButton, UnusableModelProfiles, type Failure } fr
 import { PerformanceScreen } from "./performance.js";
 import { ProblemsPopup } from "./problems-popup.js";
 import { RunView } from "./run-view.js";
+import { WorkflowsBand } from "./workflows-band.js";
 import type { PendingApproval, RunRecord, WorkflowEntry } from "../engine/index.js";
 import { isFinished } from "../engine/run-state.js";
 import type { Workflow } from "../engine/workflow-schema.js";
@@ -214,6 +215,8 @@ export function RunMode({
   openWorkflowId = null,
   openLayout,
   openRunId = null,
+  dirty = false,
+  onOpenWorkflow,
 }: {
   approvals: PendingApproval[];
   /** The Workflow open in Builder mode, already selected here. */
@@ -222,11 +225,16 @@ export function RunMode({
   openLayout?: Workflow["layout"];
   /** A Run to show at once, such as a Trial opened from Benchmark mode. */
   openRunId?: string | null;
+  /** The open Workflow has edits that are not saved. */
+  dirty?: boolean;
+  /** Opens a Workflow in every mode. */
+  onOpenWorkflow(id: string): void;
 }) {
   const loadedWorkflows = useLoadedWorkflows();
   const workflows = loadedWorkflows ?? [];
   const history = useLoadedRuns();
-  const [selected, setSelected] = useState<string | null>(openWorkflowId);
+  // The Workflow open is the one shared by every mode.
+  const selected = openWorkflowId;
   // `nth` counts the openings, so a Run opened again is read afresh: a finished one then shows all its details.
   const [opened, setOpened] = useState<{ id: string; nth: number } | null>(
     openRunId ? { id: openRunId, nth: 1 } : null,
@@ -245,31 +253,17 @@ export function RunMode({
   );
 
   const workflowsPanel = (
-    <div className="workflow-list">
-      {workflows.length === 0 && (
-        <p className="field-note" role="status">
-          {loadedWorkflows ? "No Workflows yet. Create one in Builder mode." : "Loading Workflows…"}
-        </p>
-      )}
-      <ul>
-        {workflows.map((w) => (
-          <li key={w.id}>
-            {/* A Workflow with problems is listed and shown too, so the Operator sees what to fix; it just can't start. */}
-            <button
-              aria-current={w.id === selected}
-              onClick={() => {
-                setSelected(w.id);
-                // Back to the Workflow itself, where its start button is.
-                setOpened(null);
-              }}
-            >
-              {w.workflow?.name ?? w.id}
-              {!w.valid && <small> (has problems)</small>}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <WorkflowsBand
+      workflows={workflows}
+      loaded={!!loadedWorkflows}
+      openId={selected}
+      dirty={dirty}
+      onOpen={(id) => {
+        onOpenWorkflow(id);
+        // Back to the Workflow itself, where its start button is.
+        setOpened(null);
+      }}
+    />
   );
 
   const runsPanel = (
