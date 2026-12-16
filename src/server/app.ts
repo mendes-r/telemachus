@@ -14,6 +14,7 @@ import {
   type RunEvent,
 } from "../engine/index.js";
 import { streamIsOver } from "../engine/run-state.js";
+import { storedWorkflow } from "../engine/setup.js";
 
 /** HTTP status of every typed engine error. Adding an error code without a status is a compile error. */
 const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
@@ -443,6 +444,15 @@ export function createApp(engine: Engine): Hono {
       (side === "baseline" || side === "candidate" || side === "setup") &&
       (await engine.benchmarkRunSetup(c.req.param("id"), side));
     return setup ? c.json(setup) : c.json({ error: "No Setup was kept for this side" }, 404);
+  });
+  // The Workflow a stored Setup holds, parsed, so it can be drawn.
+  app.get("/api/benchmark-runs/:id/setup/:side/workflow", async (c) => {
+    const side = c.req.param("side");
+    const stored =
+      (side === "baseline" || side === "candidate" || side === "setup") &&
+      (await engine.benchmarkRunSetup(c.req.param("id"), side));
+    const entry = stored ? storedWorkflow(stored) : undefined;
+    return entry ? c.json(entry) : c.json({ error: "No Setup was kept for this side" }, 404);
   });
   // The summaries of finished Benchmark Runs of one Setup, newest first; `?workflow=` limits them to one Workflow.
   app.get("/api/benchmark-results", async (c) => c.json(await engine.benchmarkResults(c.req.query("workflow"))));

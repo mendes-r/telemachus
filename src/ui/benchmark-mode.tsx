@@ -3,13 +3,18 @@ import { useState } from "react";
 import type { WorkflowEntry } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { ActionBar } from "./action-bar.js";
+import { api } from "./api.js";
+import { runsOfWorkflow } from "./benchmark-bands-model.js";
+import { BenchmarkComparisons } from "./benchmark-comparisons.js";
 import { BenchmarkHistory } from "./benchmark-history.js";
 import { BenchmarkReport } from "./benchmark-report.js";
 import { Benchmarks } from "./benchmarks.js";
+import { ComparisonReport } from "./comparison-report.js";
 import { Dock } from "./dock.js";
 import { WorkflowCanvas } from "./editor/canvas.js";
 import { withLayout } from "./editor/geometry.js";
 import { NewBenchmarkRun } from "./new-benchmark-run.js";
+import { useFetched } from "./use-fetched.js";
 import { useBenchmarkRuns } from "./use-live-data.js";
 import { WorkflowsBand } from "./workflows-band.js";
 
@@ -21,9 +26,10 @@ const svgIcon = (path: string) => (
 const WorkflowsIcon = svgIcon("M3 4h7v6H3zM14 14h7v6h-7zM10 7h7v7");
 const BenchmarksIcon = svgIcon("M4 4h16v5H4zM4 15h16v5H4z");
 const HistoryIcon = svgIcon("M4 6h16M4 12h16M4 18h16");
+const ComparisonsIcon = svgIcon("M4 5h7v14H4zM13 5h7v14h-7z");
 const NewIcon = svgIcon("M12 5v14M5 12h14");
 
-type Band = "workflows" | "benchmarks" | "benchmark-runs" | "new-benchmark-run";
+type Band = "workflows" | "benchmarks" | "benchmark-runs" | "comparisons" | "new-benchmark-run";
 
 export function BenchmarkMode({
   workflows,
@@ -49,8 +55,13 @@ export function BenchmarkMode({
   const runs = useBenchmarkRuns();
   const [band, setBand] = useState<Band | null>(null);
   const [openedId, setOpenedId] = useState<string | null>(null);
+  // Read again when a Comparison is made (`benchmarksChanged`) and when the window is focused.
+  const comparisons = useFetched("comparisons", api.benchmarkRuns.comparisons).value ?? [];
+  const legacy = runs.filter((r) => r.baseline && r.candidate);
   // None until one is opened: with none, the main view is the open Workflow.
+  const openedComparison = openedId ? comparisons.find((c) => c.id === openedId) : undefined;
   const opened = openedId ? runs.find((r) => r.id === openedId) : undefined;
+  const reporting = !!(opened ?? openedComparison);
   const open = (id: string) => {
     setOpenedId(id);
     setBand(null);
@@ -85,7 +96,26 @@ export function BenchmarkMode({
             id: "benchmark-runs",
             label: "Benchmark Runs",
             icon: HistoryIcon,
-            panel: <BenchmarkHistory runs={runs} openId={opened?.id} onOpen={open} />,
+            panel: (
+              <BenchmarkHistory
+                runs={runsOfWorkflow(runs, openId).map((r) => r.run)}
+                openId={opened?.id}
+                onOpen={open}
+              />
+            ),
+          },
+          {
+            id: "comparisons",
+            label: "Comparisons",
+            icon: ComparisonsIcon,
+            panel: (
+              <BenchmarkComparisons
+                comparisons={comparisons}
+                legacy={legacy}
+                openId={openedId ?? undefined}
+                onOpen={open}
+              />
+            ),
           },
           {
             id: "new-benchmark-run",
@@ -98,7 +128,9 @@ export function BenchmarkMode({
         onChange={setBand}
       />
       <div className="dock-content">
-        {opened ? (
+        {openedComparison ? (
+          <ComparisonReport key={openedComparison.id} comparison={openedComparison} />
+        ) : opened ? (
           <BenchmarkReport key={opened.id} run={opened} onOpenRun={onOpenRun} />
         ) : (
           <section aria-label="Benchmark view">
@@ -120,7 +152,7 @@ export function BenchmarkMode({
         )}
       </div>
       {/* Builder mode has the Guide's tab here. Keeping its width means the graph does not move on a mode switch. */}
-      {!opened && <div className="side-panel hidden" aria-hidden="true" />}
+      {!reporting && <div className="side-panel hidden" aria-hidden="true" />}
     </div>
   );
 }

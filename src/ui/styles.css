@@ -284,6 +284,11 @@ code {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent);
 }
+/* A Step the other side of a Comparison has otherwise: a dashed ring, so colour is not all that says it. */
+.step-node.step-changed {
+  outline: 2px dashed var(--accent);
+  outline-offset: 3px;
+}
 .step-node.has-problems {
   border-color: var(--status-failed);
 }
@@ -2422,6 +2427,36 @@ button.primary:disabled:hover {
 .dock-content > .benchmark-report {
   max-width: 48rem;
   padding: 1rem 0 5rem;
+}
+/* Show Workflows: the two stored Setups side by side, filling the window under the verdict. */
+.dock-content > .benchmark-report.splitting {
+  max-width: none;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 4rem;
+}
+.comparison-split {
+  flex: 1;
+  min-height: 20rem;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+.comparison-split > figure {
+  margin: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.comparison-split .canvas {
+  flex: 1;
+  height: auto;
+  border: 1px solid var(--border);
+}
+.draft-tag {
+  font-weight: 400;
+  color: var(--text-secondary);
 }
 .benchmark-report table {
   width: 100%;

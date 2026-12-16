@@ -274,8 +274,8 @@ export function BenchmarkReport({ run, onOpenRun }: { run: BenchmarkRunRecord; o
         </p>
       ) : (
         <p>
-          Setup of <code>{run.measured?.workflowId}</code> at <code>{short(run.measured?.version)}</code>. K = {run.k},{" "}
-          {run.concurrency} at once.
+          Setup {run.measured?.setup?.slice(0, 7)} of <code>{run.measured?.workflowId}</code> at{" "}
+          <code>{short(run.measured?.version)}</code>. K = {run.k}, {run.concurrency} at once.
         </p>
       )}
       {judgingOf(run) && <p>{judgingOf(run)}</p>}

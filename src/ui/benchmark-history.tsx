@@ -16,7 +16,7 @@ export function BenchmarkHistory({
     <section aria-label="Benchmark Run history">
       {runs.length === 0 && (
         <p className="field-note" role="status">
-          No Benchmark Runs yet.
+          No Benchmark Runs of this Workflow yet.
         </p>
       )}
       <ul className="run-history">
@@ -31,7 +31,10 @@ export function BenchmarkHistory({
                   aria-current={run.id === openId}
                   onClick={() => onOpen(run.id)}
                 >
-                  <strong>{run.benchmark}</strong>
+                  <strong>
+                    {run.benchmark}
+                    {!run.measured?.version && run.measured && <small className="draft-tag"> draft</small>}
+                  </strong>
                   <small>
                     {when(run.startedAt)} ·{" "}
                     <span className="run-status" data-status={chip.status}>

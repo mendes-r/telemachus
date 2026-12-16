@@ -5,9 +5,10 @@
  */
 import { createHash } from "node:crypto";
 import { chmod, lstat, mkdir, readdir, readFile, readlink, symlink, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { findModelProfile, type ModelProfile } from "./model-profile.js";
 import { MODEL_PROFILES_FILE, parseModelProfiles } from "./model-profiles-file.js";
+import { parseWorkflow, type WorkflowEntry } from "./workflows.js";
 import { KNOWN_SKILL_LOCATIONS } from "./skill-editing.js";
 import {
   declaredBy,
@@ -42,6 +43,14 @@ export interface StoredSetup {
   /** The Workflow Version it matches, if it matches one. */
   version?: string;
   files: { path: string; mode: string; content: string }[];
+}
+
+/** The Workflow a stored Setup holds, read with the Model Profiles it holds; undefined if its file can't be read. */
+export function storedWorkflow(stored: StoredSetup): WorkflowEntry | undefined {
+  const files = stored.files.map((f): SetupFile => ({ ...f, content: Buffer.from(f.content) }));
+  const { source, profiles } = workflowOf(files, stored.workflowFile);
+  if (source === undefined) return undefined;
+  return parseWorkflow(basename(stored.workflowFile).replace(/\.[^.]+$/, ""), source, profiles);
 }
 
 const SYMLINK = "120000";

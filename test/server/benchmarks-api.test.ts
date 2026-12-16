@@ -203,6 +203,12 @@ it("measures one Setup, lists its stored result, and compares two stored results
   expect(results.map((r) => r.id).sort()).toEqual([first, second].sort());
   expect((await app.request(`/api/benchmark-results/${first}`)).status).toBe(200);
   expect((await app.request("/api/benchmark-results/none")).status).toBe(404);
+  // The Setup kept with it, read as the Workflow it holds, to be drawn.
+  const drawn = (await (await app.request(`/api/benchmark-runs/${first}/setup/setup/workflow`)).json()) as {
+    workflow: { steps: unknown[] };
+  };
+  expect(drawn.workflow.steps.length).toBeGreaterThan(0);
+  expect((await app.request(`/api/benchmark-runs/${first}/setup/baseline/workflow`)).status).toBe(404);
 
   const made = await app.request("/api/benchmark-comparisons", {
     method: "POST",

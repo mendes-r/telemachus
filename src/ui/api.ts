@@ -285,6 +285,9 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       start: (run: BenchmarkRunRequest) => request<{ id: string }>("POST", "/api/benchmark-runs", run),
       /** Starts a Benchmark Run of one Setup, which compares nothing. */
       measure: (run: MeasureRequest) => request<{ id: string }>("POST", "/api/benchmark-runs", run),
+      /** The Workflow a Benchmark Run's stored Setup holds, to be drawn. */
+      setupWorkflow: (id: string, side: "setup" | "baseline" | "candidate" = "setup") =>
+        request<WorkflowEntry>("GET", `/api/benchmark-runs/${enc(id)}/setup/${side}/workflow`),
       /** The summaries of finished Benchmark Runs of one Setup, newest first; one Workflow's when it is given. */
       results: (workflowId?: string) =>
         request<BenchmarkResult[]>(
