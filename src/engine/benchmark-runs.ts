@@ -24,6 +24,7 @@ import {
   BenchmarkResultStore,
   compareResults,
   comparisonSettings,
+  legacyComparison,
   summarize,
   type BenchmarkResult,
   type StoredComparison,
@@ -275,12 +276,17 @@ export class BenchmarkRuns {
     return stored;
   }
 
-  benchmarkComparisons(): Promise<StoredComparison[]> {
-    return this.results.comparisons();
+  /** The stored Comparisons and the legacy two-sided Benchmark Runs, newest first. */
+  async benchmarkComparisons(): Promise<StoredComparison[]> {
+    const legacy = (await this.list()).flatMap((r) => legacyComparison(r) ?? []);
+    return [...(await this.results.comparisons()), ...legacy].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
-  benchmarkComparison(id: string): Promise<StoredComparison | undefined> {
-    return this.results.comparison(id);
+  async benchmarkComparison(id: string): Promise<StoredComparison | undefined> {
+    const stored = await this.results.comparison(id);
+    if (stored) return stored;
+    const run = await this.get(id);
+    return run && legacyComparison(run);
   }
 
   /** What one side of a Benchmark Run measured, as it was kept when it started; undefined when nothing was kept. */

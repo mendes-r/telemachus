@@ -153,3 +153,30 @@ it("never lays results into a Trial repository, even when the Case's commit hold
   expect(existsSync(join(repository, "keep.txt"))).toBe(true);
   expect(existsSync(join(repository, ".telemachus/benchmark-results"))).toBe(false);
 });
+
+it("lists a legacy two-sided Benchmark Run as a legacy Comparison with its Verdict, and never compares it again", async () => {
+  const made = await workspace();
+  const side = await made.side();
+  const legacy = await (
+    await made.engine.startBenchmarkRun({ benchmark: "answers", baseline: side, candidate: side, k: 2 })
+  ).done;
+  const measured = await measure(made);
+
+  const all = await made.engine.benchmarkComparisons();
+  const found = all.find((c) => c.id === legacy.id)!;
+
+  expect(found).toMatchObject({
+    legacy: true,
+    benchmark: "answers",
+    margin: legacy.margin,
+    excluded: [],
+    comparison: { verdict: legacy.comparison!.verdict },
+    baseline: { workflowId: "writer", setup: legacy.baseline!.setup },
+    candidate: { workflowId: "writer", setup: legacy.candidate!.setup },
+  });
+  expect(await made.engine.benchmarkComparison(legacy.id)).toEqual(found);
+  expect(all.every((c) => c.id !== measured.id)).toBe(true);
+  await expect(made.engine.compareBenchmarkRuns({ baseline: legacy.id, candidate: measured.id })).rejects.toMatchObject(
+    { code: "unknown-benchmark-result" },
+  );
+}, 60_000);

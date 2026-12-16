@@ -6,6 +6,7 @@ import { ActionBar } from "./action-bar.js";
 import { BenchmarkHistory } from "./benchmark-history.js";
 import { BenchmarkReport } from "./benchmark-report.js";
 import { Benchmarks } from "./benchmarks.js";
+import { CompareSheet } from "./compare-sheet.js";
 import { Dock } from "./dock.js";
 import { WorkflowCanvas } from "./editor/canvas.js";
 import { withLayout } from "./editor/geometry.js";
@@ -48,6 +49,8 @@ export function BenchmarkMode({
   const runs = useBenchmarkRuns();
   const [band, setBand] = useState<Band | null>(null);
   const [measuring, setMeasuring] = useState(false);
+  /** The Compare sheet is open, with these Benchmark Runs preselected. */
+  const [comparing, setComparing] = useState<{ ids?: string[] } | null>(null);
   const [openedId, setOpenedId] = useState<string | null>(null);
   // None until one is opened: with none, the main view is the open Workflow.
   const opened = openedId ? runs.find((r) => r.id === openedId) : undefined;
@@ -103,6 +106,9 @@ export function BenchmarkMode({
                   <button type="button" className="action-pill" onClick={() => setMeasuring(true)}>
                     Measure
                   </button>
+                  <button type="button" className="action-pill" onClick={() => setComparing({})}>
+                    Compare
+                  </button>
                 </ActionBar>
               </>
             ) : (
@@ -123,6 +129,14 @@ export function BenchmarkMode({
             setMeasuring(false);
             open(id);
           }}
+        />
+      )}
+      {comparing && (
+        <CompareSheet
+          workflowId={openId}
+          preselected={comparing.ids}
+          onCompared={() => {}}
+          onClose={() => setComparing(null)}
         />
       )}
       {/* Builder mode has the Guide's tab here. Keeping its width means the graph does not move on a mode switch. */}
