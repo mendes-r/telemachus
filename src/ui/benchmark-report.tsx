@@ -123,6 +123,7 @@ function Strips({ run, onOpenRun }: { run: BenchmarkRunRecord; onOpenRun(id: str
           <h3>
             {strip.case}
             {strip.suspect && <small> suspect</small>}
+            {strip.mean && <small> {strip.mean}</small>}
           </h3>
           {strip.sides.map((side) => (
             <div key={side.name} className="strip-side">

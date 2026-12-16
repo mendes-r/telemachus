@@ -321,6 +321,8 @@ export interface StripTrial {
 export interface Strip {
   case: string;
   suspect: boolean;
+  /** What a Benchmark Run of one Setup came to on the Case; absent in a legacy one, which compares sides. */
+  mean?: string;
   sides: { name: string; trials: StripTrial[] }[];
 }
 
@@ -330,12 +332,22 @@ function resultOf({ status, grade }: TrialRecord): Pick<StripTrial, "result" | "
   return { result: gradeWords(grade!), tone: grade === 1 ? "pass" : grade === 0 ? "fail" : "part" };
 }
 
+/** The mean grade of a Case's graded Trials, in words. */
+function meanOf(trials: TrialRecord[]): { mean?: string } {
+  const graded = trials.flatMap((t) => (t.grade === undefined ? [] : [t.grade]));
+  if (graded.length === 0) return { mean: "no graded Trial" };
+  const mean = graded.reduce((a, b) => a + b, 0) / graded.length;
+  return { mean: `mean grade ${points(mean)}% of ${count(graded.length, "graded Trial")}` };
+}
+
 /** A strip for each Benchmark Case: its Trials on both sides, in their order. */
-export function stripsOf({ trials, suspect = [] }: BenchmarkRunRecord): Strip[] {
+export function stripsOf({ trials, suspect = [], measured }: BenchmarkRunRecord): Strip[] {
+  const sides = measured ? (["setup"] as const) : SIDES;
   return [...new Set(trials.map((t) => t.case))].sort().map((id) => ({
     case: id,
     suspect: suspect.includes(id),
-    sides: SIDES.map((side) => ({
+    ...(measured ? meanOf(trials.filter((t) => t.case === id)) : {}),
+    sides: sides.map((side) => ({
       name: SIDE_NAMES[side],
       trials: trials
         .filter((t) => t.case === id && t.side === side)

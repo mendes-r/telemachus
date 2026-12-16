@@ -388,6 +388,23 @@ it("makes a strip of each Benchmark Case: every Trial's result on both sides, wi
   expect(stopped[0]!.sides[0]!.trials[0]).toMatchObject({ result: "not run", tone: "none" });
 });
 
+it("makes a strip of one Setup's Trials only, with the mean grade of each Benchmark Case", () => {
+  const strips = stripsOf(
+    run({
+      measured: { workflowId: "w" },
+      trials: [
+        trial({ case: "a", side: "setup", number: 1, grade: 1, runId: "r1" }),
+        trial({ case: "a", side: "setup", number: 2, grade: 0.5, runId: "r2" }),
+        trial({ case: "a", side: "setup", number: 3, status: "ungraded", grade: undefined }),
+      ],
+    }),
+  );
+  expect(strips[0]!.sides.map((s) => [s.name, s.trials.map((t) => t.result)])).toEqual([
+    ["Setup", ["pass", "0.5", "no grade"]],
+  ]);
+  expect(strips[0]!.mean).toBe("mean grade 75% of 2 graded Trials");
+});
+
 it("notes the Cases that pass everywhere, and the Trials run again", () => {
   const notes = notesOf(
     run({
