@@ -11,7 +11,7 @@ export class BenchmarkRunStore {
     this.dir = join(workspaceDir, BENCHMARK_RUNS_DIR);
   }
 
-  /** Where the snapshot of one side's Setup is kept, beside the record. */
+  /** Where the copy of one side's Setup is kept, beside the record. */
   setupDir(id: string, side: Side): string {
     return join(this.dir, id, side);
   }

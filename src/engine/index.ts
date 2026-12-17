@@ -43,7 +43,6 @@ import {
   type Clock,
   type BenchmarkRunHandle,
   type BenchmarkRunRecord,
-  type BenchmarkRunRequest,
   type MeasureRequest,
   type BenchmarkCheck,
   type BenchmarkSide,
@@ -370,15 +369,10 @@ export interface Engine {
   /** The newest commits of the Workspace, for picking the one a Benchmark Case starts from. */
   recentCommits(): Promise<Commit[]>;
   /**
-   * Starts a Benchmark Run in the background: K Trials per side on every Benchmark Case. Throws EngineError for a
-   * Benchmark that is unknown, not committed or invalid, a side that is not a Workflow Version or does not match the
-   * Benchmark, a budget that could not be enforced, or a Grader that fails the Grader check.
-   */
-  startBenchmarkRun(request: BenchmarkRunRequest): Promise<BenchmarkRunHandle>;
-  /**
    * Starts a Benchmark Run of one Setup in the background: K Trials on every Benchmark Case, the Workflow as the working
    * copy has it, committed or not. It compares nothing. When it finishes it keeps a summary under
-   * `.telemachus/benchmark-results/<workflow>/`, for `compareBenchmarkRuns`. Refusals are those of `startBenchmarkRun`.
+   * `.telemachus/benchmark-results/<workflow>/`, for `compareBenchmarkRuns`. Throws EngineError for a Benchmark that is unknown, not committed or invalid, a Workflow that does not match the
+   * Benchmark, a budget that could not be enforced, or a Grader that fails the Grader check.
    */
   measureBenchmark(request: MeasureRequest): Promise<BenchmarkRunHandle>;
   /** The summaries of finished Benchmark Runs of one Setup, newest first: one Workflow's, or every Workflow's. */
@@ -850,7 +844,6 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       caseFromRun(workspaceDir, git, benchmarkId, await runs.get(runId), runId, options),
     startingFilesFromRun: async (runId) => startingFilesFromRun(git, await runs.get(runId), runId),
     recentCommits: () => git.commitsTouching(["."], 50),
-    startBenchmarkRun: (request) => benchmarkRuns.start(request),
     measureBenchmark: (request) => benchmarkRuns.measure(request),
     benchmarkResults: (workflowId) => benchmarkRuns.benchmarkResults(workflowId),
     benchmarkResult: (id) => benchmarkRuns.benchmarkResult(id),

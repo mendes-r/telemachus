@@ -52,13 +52,24 @@ describe("Compare sheet", () => {
   async function open(onCompared = vi.fn()) {
     const host = document.createElement("div");
     document.body.append(host);
+    const onClose = vi.fn();
     await act(async () =>
-      createRoot(host).render(createElement(CompareSheet, { workflowId: "flow", onCompared, onClose: () => {} })),
+      createRoot(host).render(createElement(CompareSheet, { workflowId: "flow", onCompared, onClose })),
     );
-    return { host, onCompared };
+    return { host, onCompared, onClose };
   }
   const select = (host: HTMLElement, label: string) =>
     [...host.querySelectorAll("label")].find((l) => l.textContent?.startsWith(label))!.querySelector("select")!;
+
+  it("closes on Escape", async () => {
+    const { host, onClose } = await open();
+    await act(async () => {
+      host
+        .querySelector("[role='dialog']")!
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(onClose).toHaveBeenCalled();
+  });
 
   it("offers only runs of the candidate's Benchmark as baseline", async () => {
     const { host } = await open();

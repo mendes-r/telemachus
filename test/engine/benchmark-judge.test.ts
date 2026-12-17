@@ -10,6 +10,7 @@ import {
   WRITER,
   writesAnswer,
   type BenchmarkSetup,
+  measureOne,
 } from "../support/benchmark-fixture.js";
 import { fakeClock } from "../support/fake-clock.js";
 import { FakeHost } from "../support/fake-host.js";
@@ -56,11 +57,10 @@ async function judged(judge: ScriptItem[], setup: BenchmarkSetup = {}) {
 
 async function benchmarked(made: Opened, more: Record<string, unknown> = {}) {
   const side = await made.side();
-  const handle = await made.engine.startBenchmarkRun({
+  const handle = await measureOne(made.engine, {
     benchmark: "answers",
-    baseline: side,
-    candidate: side,
-    k: 1,
+    setup: side,
+    k: 2,
     concurrency: 1,
     ...more,
   });
@@ -142,14 +142,10 @@ async function sidesOn(judge: string, candidate = "openai") {
   return { ...made, sides };
 }
 
-it("refuses a judge from a provider that only one side uses, naming the judge and the side", async () => {
+// The check still looks at two Setups, as a Comparison will.
+it("says in the check that a judge is from a provider that only one side uses, naming the judge and the side", async () => {
   const made = await sidesOn("openai");
 
-  await expect(made.engine.startBenchmarkRun({ benchmark: "answers", ...made.sides, k: 1 })).rejects.toMatchObject({
-    code: "biased-judge",
-    message: 'Nothing was run. Judge "Grading" is from openai, a Provider that only the candidate uses',
-  });
-  expect(await made.engine.listBenchmarkRuns()).toEqual([]);
   expect((await made.engine.checkGraders("answers", made.sides)).mismatches).toEqual([
     'Judge "Grading" is from openai, a Provider that only the candidate uses',
   ]);
@@ -158,7 +154,8 @@ it("refuses a judge from a provider that only one side uses, naming the judge an
 it("allows a judge from a provider that neither side uses", async () => {
   const made = await sidesOn("azure-openai", "anthropic");
 
-  const run = await (await made.engine.startBenchmarkRun({ benchmark: "answers", ...made.sides, k: 1 })).done;
+  expect((await made.engine.checkGraders("answers", made.sides)).mismatches).toEqual([]);
+  const run = await (await measureOne(made.engine, { benchmark: "answers", setup: made.sides.baseline, k: 2 })).done;
 
   expect(run.trials.map((t) => t.grade)).toEqual([1, 1]);
 });
@@ -262,11 +259,10 @@ it("waits out a judge's subscription limit and asks the judge again, without run
 
   const side = await made.side();
   // One Trial at once: none is running, against its time limit, while the clock is moved.
-  const handle = await made.engine.startBenchmarkRun({
+  const handle = await measureOne(made.engine, {
     benchmark: "answers",
-    baseline: side,
-    candidate: side,
-    k: 1,
+    setup: side,
+    k: 2,
     concurrency: 1,
   });
   await vi.waitFor(
@@ -292,11 +288,10 @@ it("keeps what a Trial did when stopped while its judge waits for a limit, witho
   });
 
   const side = await made.side();
-  const handle = await made.engine.startBenchmarkRun({
+  const handle = await measureOne(made.engine, {
     benchmark: "answers",
-    baseline: side,
-    candidate: side,
-    k: 1,
+    setup: side,
+    k: 2,
     concurrency: 1,
   });
   await vi.waitFor(async () => expect((await made.engine.getBenchmarkRun(handle.id))!.pause).toBeDefined(), {

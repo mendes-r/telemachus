@@ -4,7 +4,7 @@
  * it, committed or not.
  */
 import { incompatibilities } from "./benchmark-compatibility.js";
-import { SIDES, type BenchmarkRunRequest, type BenchmarkSide, type Side } from "./benchmark-run-record.js";
+import { ALL_SIDES, type BenchmarkRunRequest, type BenchmarkSide, type Side } from "./benchmark-run-record.js";
 import type { Benchmark } from "./benchmarks.js";
 import { EngineError } from "./runs.js";
 import type { GuardrailName } from "./verdict.js";
@@ -97,7 +97,7 @@ export async function sideMismatches(
   sides: Partial<Record<Side, BenchmarkSide>>,
 ): Promise<string[]> {
   const mismatches: string[] = [];
-  for (const side of [...SIDES, "setup"] as Side[]) {
+  for (const side of ALL_SIDES) {
     const chosen = sides[side];
     if (!chosen) continue;
     try {

@@ -66,7 +66,13 @@ export function CompareSheet({ workflowId, preselected, onCompared, onClose }: C
   }
 
   return (
-    <form className="compare-sheet" role="dialog" aria-label="Compare Benchmark Runs" onSubmit={compare}>
+    <form
+      className="compare-sheet"
+      role="dialog"
+      aria-label="Compare Benchmark Runs"
+      onSubmit={compare}
+      onKeyDown={(e) => e.key === "Escape" && onClose()}
+    >
       <header>
         <h2>Compare</h2>
         <button type="button" className="icon-only" aria-label="Close compare" onClick={onClose}>

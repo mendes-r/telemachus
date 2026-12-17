@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { afterEach, expect, it } from "vitest";
-import { openEngine, type BenchmarkRunRequest, type RunEvent } from "../../src/engine/index.js";
+import { openEngine, type RunEvent } from "../../src/engine/index.js";
 import {
   ANSWER_CASE,
   benchmarkWorkspace,
@@ -14,6 +14,8 @@ import {
   writesAnswer,
   benchmarkFiles,
   type CaseFiles,
+  measureOne,
+  type MeasureOneRequest,
 } from "../support/benchmark-fixture.js";
 import { createFixtureWorkspace, fixtureServer } from "../support/fixture-workspace.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
@@ -27,13 +29,12 @@ afterEach(async () => {
   open = undefined;
 });
 
-it("runs one Trial per side on a Case in a repository of its own, grades each and keeps its diff", async () => {
+it("runs one Trial on a Case in a repository of its own, grades each and keeps its diff", async () => {
   const { ws, engine, side } = await workspace();
 
-  const started = await engine.startBenchmarkRun({
+  const started = await measureOne(engine, {
     benchmark: "answers",
-    baseline: await side(),
-    candidate: await side(),
+    setup: await side(),
     k: 1,
     concurrency: 1,
     // Keeps the two sides in their order.
@@ -42,10 +43,7 @@ it("runs one Trial per side on a Case in a repository of its own, grades each an
 
   expect(run).toMatchObject({ status: "finished", benchmark: "answers", k: 1 });
   expect(run.benchmarkCommit).toBe(git(ws.dir, "rev-parse", "HEAD"));
-  expect(run.trials.map((t) => [t.case, t.side, t.status, t.grade])).toEqual([
-    ["forty-two", "baseline", "graded", 1],
-    ["forty-two", "candidate", "graded", 1],
-  ]);
+  expect(run.trials.map((t) => [t.case, t.side, t.status, t.grade])).toEqual([["forty-two", "setup", "graded", 1]]);
   for (const trial of run.trials) {
     expect(trial.diff).toContain("+42");
     expect(trial.diff).not.toContain("check/answer.sh");
@@ -56,22 +54,22 @@ it("runs one Trial per side on a Case in a repository of its own, grades each an
   // Trial repositories are deleted, no branch is made, and the Workspace's working copy is untouched.
   expect(readdirSync(join(ws.dir, ".telemachus/trials")).filter((n) => n !== ".gitignore")).toEqual([]);
   expect(git(ws.dir, "branch", "--format=%(refname:short)")).toBe("main");
-  expect(git(ws.dir, "status", "--porcelain")).toBe("");
+  // Only the summary a Comparison needs is kept, where it may be committed.
+  expect(git(ws.dir, "status", "--porcelain")).toBe("?? .telemachus/benchmark-results/");
   expect(existsSync(join(ws.dir, "answer.txt"))).toBe(false);
 });
 
-/** Runs the Benchmark with the newest Workflow Version of one Workflow on both sides. */
-async function benchmarked(opened: NonNullable<typeof open>, more: Partial<BenchmarkRunRequest> = {}) {
+/** Runs the Benchmark on the Workflow as it is now, "writer" unless `setup` names another. */
+async function benchmarked(opened: NonNullable<typeof open>, more: Partial<MeasureOneRequest> = {}) {
   const { engine, side } = opened;
   const request = {
     benchmark: "answers",
-    baseline: more.baseline ?? (await side()),
-    candidate: more.candidate ?? (await side()),
+    setup: await side(),
     k: 1,
     concurrency: 1,
     ...more,
   };
-  return (await engine.startBenchmarkRun(request)).done;
+  return (await measureOne(engine, request)).done;
 }
 
 const graded = (run: string, more: Partial<CaseFiles> = {}): CaseFiles => ({
@@ -97,7 +95,7 @@ it("grades with exit code 0 as pass and any other as fail, unless the last line 
 
   const run = await benchmarked(opened);
 
-  const baseline = run.trials.filter((t) => t.side === "baseline");
+  const baseline = run.trials;
   expect(baseline.map((t) => [t.case, t.status, t.grade])).toEqual([
     ["a-pass", "graded", 1],
     ["b-fail", "graded", 0],
@@ -123,9 +121,9 @@ it("runs the Grader's setup first and ends a Grader that runs past its timeout",
 
   const run = await benchmarked(opened);
 
-  expect(run.trials.map((t) => t.grade)).toEqual([1, 1, 0, 0]);
-  expect(run.trials[2]!.graderOutput).toContain("started");
-  expect(run.trials[2]!.graderOutput).toContain("timed out after 0.5s");
+  expect(run.trials.map((t) => t.grade)).toEqual([1, 0]);
+  expect(run.trials[1]!.graderOutput).toContain("started");
+  expect(run.trials[1]!.graderOutput).toContain("timed out after 0.5s");
 });
 
 it("refuses a Benchmark with uncommitted files, naming them, and starts nothing", async () => {
@@ -165,7 +163,7 @@ it("refuses a Benchmark that can't be read, and a side that is not a Workflow", 
   });
 
   commit(opened.ws, { ".telemachus/benchmarks/answers/cases/bad.yaml": `commit: ${opened.base}\n${ANSWER_CASE.yaml}` });
-  await expect(benchmarked(opened, { candidate: { workflowId: "nothing" } })).rejects.toMatchObject({
+  await expect(benchmarked(opened, { setup: { workflowId: "nothing" } })).rejects.toMatchObject({
     code: "unknown-workflow",
   });
   await expect(benchmarked(opened, { benchmark: "none" })).rejects.toMatchObject({ code: "unknown-benchmark" });
@@ -177,7 +175,7 @@ it("keeps the validity notes in the Benchmark Run record", async () => {
   const { id } = await benchmarked(opened);
 
   expect((await opened.engine.getBenchmarkRun(id))!.validityNotes).toEqual([
-    "Passed by every Trial on both sides, so they can show no difference: forty-two.",
+    "Passed by every Trial, so they can show no difference: forty-two.",
     "Without a reference, so nothing shows they can be solved: forty-two.",
     "Operator Questions in Trials went unanswered.",
     "Approval Guards were approved automatically.",
@@ -220,7 +218,6 @@ it.each([
 
     expect(run.trials.map((t) => [t.status, t.grade, t.errorKind, t.retried])).toEqual([
       ["graded", grade, errorKind, undefined],
-      ["graded", grade, errorKind, undefined],
     ]);
     // What it changed can no longer be told, and the record says why.
     expect(run.trials[0]!.diff).toBeUndefined();
@@ -260,8 +257,7 @@ it("seals a Trial: one commit with no parent, and no Benchmark files, Run record
   git(opened.ws.dir, "checkout", "-q", "main");
 
   const run = await benchmarked(opened, {
-    baseline: await opened.side("snoop"),
-    candidate: await opened.side("snoop"),
+    setup: await opened.side("snoop"),
   });
 
   const record = (await opened.engine.getRun(run.trials[0]!.runId!))!;
@@ -328,31 +324,30 @@ it("lays the Setup's Workflow, skills and Model Profiles over the Case commit, a
   ];
 
   const run = await (
-    await engine.startBenchmarkRun({
+    await measureOne(engine, {
       benchmark: "answers",
-      baseline: version,
-      candidate: version,
+      setup: version,
       k: 1,
       concurrency: 1,
       keepTrialRepositories: true,
     })
   ).done;
 
-  expect(run.trials.map((t) => t.grade)).toEqual([1, 1]);
+  expect(run.trials.map((t) => t.grade)).toEqual([1]);
   const prompt = seen[0]!;
   for (const text of ["CASE-AGENTS", "VERSION-INSTRUCTION", "VERSION-SKILL"]) expect(prompt).toContain(text);
   for (const text of ["NEWER-AGENTS", "CASE-SKILL", "OLD-INSTRUCTION"]) expect(prompt).not.toContain(text);
   const record = (await engine.getRun(run.trials[0]!.runId!))!;
   models.push(...Object.values(record.models!).map((m) => m.model));
   expect(models).toEqual(["version-model"]);
-  expect(record.workflowVersion).toBe(run.baseline!.version);
+  expect(record.workflowVersion).toBe(run.measured!.version);
 
   const kept = join(ws.dir, run.trials[0]!.repository!);
   expect(readFileSync(join(kept, ".claude/skills/style/extra.txt"), "utf8")).toBe("EXTRA\n");
   expect(existsSync(join(kept, ".agents/skills/style"))).toBe(false);
   expect(readFileSync(join(kept, ".mcp.json"), "utf8")).toContain('"case"');
   expect(git(kept, "rev-list", "--all", "--count")).toBe("1");
-  expect(git(ws.dir, "status", "--porcelain")).toBe("");
+  expect(git(ws.dir, "status", "--porcelain")).toBe("?? .telemachus/benchmark-results/");
 });
 
 const GUARDED = `
@@ -384,11 +379,10 @@ it("runs a Trial unattended: questions go unanswered and Guards are approved by 
   });
 
   const run = await benchmarked(opened, {
-    baseline: await opened.side("guarded"),
-    candidate: await opened.side("guarded"),
+    setup: await opened.side("guarded"),
   });
 
-  expect(run.trials.map((t) => t.grade)).toEqual([1, 1]);
+  expect(run.trials.map((t) => t.grade)).toEqual([1]);
   const record = (await opened.engine.getRun(run.trials[0]!.runId!))!;
   expect(record.status).toBe("succeeded");
   expect(record.approvals).toMatchObject([{ step: "ask", decision: "approved", by: "benchmark-run" }]);
@@ -436,14 +430,10 @@ it("starts the MCP servers the Case commit configures, not the ones the Workspac
   commit(opened.ws, { ".mcp.json": JSON.stringify({ mcpServers: {} }) });
 
   const run = await benchmarked(opened, {
-    baseline: await opened.side("tooled"),
-    candidate: await opened.side("tooled"),
+    setup: await opened.side("tooled"),
   });
 
-  expect(run.trials.map((t) => [t.error, t.grade])).toEqual([
-    [undefined, 1],
-    [undefined, 1],
-  ]);
+  expect(run.trials.map((t) => [t.error, t.grade])).toEqual([[undefined, 1]]);
 });
 
 const NUMBERED = `
@@ -465,11 +455,10 @@ it("cancels a Trial whose Step ran out of attempts, since nothing will resume it
   });
 
   const run = await benchmarked(opened, {
-    baseline: await opened.side("numbered"),
-    candidate: await opened.side("numbered"),
+    setup: await opened.side("numbered"),
   });
 
-  expect(run.trials.map((t) => t.status)).toEqual(["graded", "graded"]);
+  expect(run.trials.map((t) => t.status)).toEqual(["graded"]);
   expect((await opened.engine.getRun(run.trials[0]!.runId!))!.status).toBe("cancelled");
 });
 
@@ -492,20 +481,16 @@ it("works when the Workspace is a folder of its repository", async () => {
   const version = { workflowId: "writer", version: (await engine.workflowVersions("writer"))[0]!.commit };
 
   const run = await (
-    await engine.startBenchmarkRun({
+    await measureOne(engine, {
       benchmark: "answers",
-      baseline: version,
-      candidate: version,
+      setup: version,
       k: 1,
       concurrency: 1,
       keepTrialRepositories: true,
     })
   ).done;
 
-  expect(run.trials.map((t) => [t.error, t.grade])).toEqual([
-    [undefined, 1],
-    [undefined, 1],
-  ]);
+  expect(run.trials.map((t) => [t.error, t.grade])).toEqual([[undefined, 1]]);
   const kept = join(dir, run.trials[0]!.repository!);
   expect(existsSync(join(kept, "README.md"))).toBe(true);
   expect(existsSync(join(kept, "outside.txt"))).toBe(false);
@@ -525,7 +510,7 @@ it("fails a Benchmark Run that a stopped Telemachus left going, and removes its 
       pid: process.pid,
       startedAt: "2026-01-01T00:00:00.000Z",
       keepTrialRepositories: false,
-      trials: [{ case: "forty-two", side: "baseline", status: "running", repository: ".telemachus/trials/lost" }],
+      trials: [{ case: "forty-two", side: "setup", status: "running", repository: ".telemachus/trials/lost" }],
     }),
   );
 
@@ -542,8 +527,8 @@ it("fails a Benchmark Run that a stopped Telemachus left going, and removes its 
 it("settles when the engine is closed in the middle of a Benchmark Run, and starts no more Trials", async () => {
   const opened = await workspace();
   const side = await opened.side();
-  const request = { benchmark: "answers", baseline: side, candidate: side, k: 1, concurrency: 1 };
-  const started = await opened.engine.startBenchmarkRun(request);
+  const request = { benchmark: "answers", setup: side, k: 2, concurrency: 1 };
+  const started = await measureOne(opened.engine, request);
 
   await opened.engine.close();
   const run = await started.done;
@@ -596,7 +581,7 @@ it("keeps the diff of a Trial that removed its own .git", async () => {
 
   const run = await benchmarked(opened);
 
-  expect(run.trials.map((t) => t.diffError)).toEqual([undefined, undefined]);
+  expect(run.trials.map((t) => t.diffError)).toEqual([undefined]);
   for (const trial of run.trials) expect(trial.diff).toContain("+42");
 });
 
@@ -614,9 +599,6 @@ it("takes the diff of a Trial that made its repository read-only, and removes it
   const run = await benchmarked(opened);
 
   expect(run.status).toBe("finished");
-  expect(run.trials.map((t) => [t.grade, t.diffError])).toEqual([
-    [1, undefined],
-    [1, undefined],
-  ]);
+  expect(run.trials.map((t) => [t.grade, t.diffError])).toEqual([[1, undefined]]);
   expect(readdirSync(join(opened.ws.dir, ".telemachus/trials")).filter((n) => !n.startsWith("."))).toEqual([]);
 });

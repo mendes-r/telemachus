@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { ANSWER_CASE, benchmarkWorkspace, commit, WRITER } from "../support/benchmark-fixture.js";
@@ -154,29 +154,58 @@ it("never lays results into a Trial repository, even when the Case's commit hold
   expect(existsSync(join(repository, ".telemachus/benchmark-results"))).toBe(false);
 });
 
+/** A finished Benchmark Run as the version that measured two Setups and compared them as it went kept it. */
+const LEGACY = {
+  id: "legacy-1",
+  benchmark: "answers",
+  benchmarkCommit: "abc",
+  baseline: { workflowId: "writer", workflowFile: FILE, setup: "a".repeat(64) },
+  candidate: { workflowId: "writer", workflowFile: FILE, setup: "b".repeat(64) },
+  k: 2,
+  margin: 0.2,
+  concurrency: 1,
+  verdictBy: "wins",
+  keepTrialRepositories: false,
+  status: "finished",
+  startedAt: "2026-01-01T00:00:00.000Z",
+  finishedAt: "2026-01-01T00:05:00.000Z",
+  trials: [],
+  comparison: { verdict: "better", cases: 1 },
+};
+
 it("lists a legacy two-sided Benchmark Run as a legacy Comparison with its Verdict, and never compares it again", async () => {
   const made = await workspace();
-  const side = await made.side();
-  const legacy = await (
-    await made.engine.startBenchmarkRun({ benchmark: "answers", baseline: side, candidate: side, k: 2 })
-  ).done;
+  mkdirSync(join(made.ws.dir, ".telemachus/benchmark-runs"), { recursive: true });
+  writeFileSync(join(made.ws.dir, ".telemachus/benchmark-runs/legacy-1.json"), JSON.stringify(LEGACY));
   const measured = await measure(made);
 
   const all = await made.engine.benchmarkComparisons();
-  const found = all.find((c) => c.id === legacy.id)!;
+  const found = all.find((c) => c.id === LEGACY.id)!;
 
   expect(found).toMatchObject({
     legacy: true,
     benchmark: "answers",
-    margin: legacy.margin,
+    margin: 0.2,
     excluded: [],
-    comparison: { verdict: legacy.comparison!.verdict },
-    baseline: { workflowId: "writer", setup: legacy.baseline!.setup },
-    candidate: { workflowId: "writer", setup: legacy.candidate!.setup },
+    comparison: { verdict: "better" },
+    baseline: { workflowId: "writer", setup: LEGACY.baseline.setup },
+    candidate: { workflowId: "writer", setup: LEGACY.candidate.setup },
   });
-  expect(await made.engine.benchmarkComparison(legacy.id)).toEqual(found);
+  expect(await made.engine.benchmarkComparison(LEGACY.id)).toEqual(found);
   expect(all.every((c) => c.id !== measured.id)).toBe(true);
-  await expect(made.engine.compareBenchmarkRuns({ baseline: legacy.id, candidate: measured.id })).rejects.toMatchObject(
+  expect(await made.engine.benchmarkResults("writer")).toHaveLength(1);
+  await expect(made.engine.compareBenchmarkRuns({ baseline: LEGACY.id, candidate: measured.id })).rejects.toMatchObject(
     { code: "unknown-benchmark-result" },
   );
 }, 60_000);
+
+it("refuses a guardrail limit below 0 or of no known measurement when comparing", async () => {
+  const made = await workspace();
+  const [first, second] = [await measure(made), await measure(made)];
+
+  for (const guardrails of [{ cost: -0.1 }, { turns: Number.NaN }, { tokens: 1 } as object])
+    await expect(
+      made.engine.compareBenchmarkRuns({ baseline: first.id, candidate: second.id, guardrails }),
+    ).rejects.toMatchObject({ code: "invalid-comparison" });
+  expect(await made.engine.benchmarkComparisons()).toEqual([]);
+});

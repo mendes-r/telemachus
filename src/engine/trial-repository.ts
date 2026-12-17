@@ -80,7 +80,7 @@ export const carriedIntoTrials = ({ mode, path }: TreeFile) =>
 export interface TrialContent {
   /** The commit whose tree it starts from, or the Starting Files that are the tree. */
   start: CaseStart;
-  /** The Setup laid over it, as it was snapshotted. Absent in a repository made to check a Grader. */
+  /** The Setup laid over it, as it was when the Benchmark Run started. Absent in a repository made to check a Grader. */
   overlay?: { files: readonly SetupFile[]; workflowFile: string };
 }
 
@@ -232,7 +232,7 @@ async function build(workspaceDir: string, dir: string, files: TrialFile[]) {
     blobs.map((b) => `${b}\n`).join(""),
   );
   await inTrial(dir, ["unpack-objects", "-q"], pack);
-  // A Setup's files come from the snapshot, not from the Workspace's repository.
+  // A Setup's files come from the kept copy, not from the Workspace's repository.
   const ids = new Map<TrialFile, string>();
   for (const f of held)
     if (hasContent(f)) ids.set(f, (await inTrial(dir, ["hash-object", "-w", "--stdin"], f.content)).trim());

@@ -1,8 +1,7 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { AIMessage } from "@langchain/core/messages";
 import { afterEach, expect, it } from "vitest";
-import type { BenchmarkRunRecord, BenchmarkRunRequest } from "../../src/engine/index.js";
+import type { BenchmarkRunRecord } from "../../src/engine/index.js";
 import {
   ANSWER_CASE,
   benchmarkWorkspace,
@@ -11,6 +10,8 @@ import {
   toolCall,
   writesAnswer,
   type CaseFiles,
+  measureOne,
+  type MeasureOneRequest,
 } from "../support/benchmark-fixture.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
@@ -29,12 +30,8 @@ afterEach(async () => {
   }
 });
 
-async function request(made: Opened, more: Partial<BenchmarkRunRequest> = {}): Promise<BenchmarkRunRequest> {
-  const side = await made.side();
-  return { benchmark: "answers", baseline: side, candidate: side, ...more };
-}
-const benchmarked = async (made: Opened, more: Partial<BenchmarkRunRequest> = {}) =>
-  (await made.engine.startBenchmarkRun(await request(made, more))).done;
+const benchmarked = async (made: Opened, more: Partial<MeasureOneRequest> = {}) =>
+  (await measureOne(made.engine, { benchmark: "answers", ...more })).done;
 
 /** A fixed stream of numbers from 0 to 1, the same for the same seed. */
 function seeded(seed: number) {
@@ -43,30 +40,24 @@ function seeded(seed: number) {
     return seed / 2147483647;
   };
 }
-const orderOf = (run: BenchmarkRunRecord) => run.trials.map((t) => `${t.case} ${t.number} ${t.side}`);
+const orderOf = (run: BenchmarkRunRecord) => run.trials.map((t) => `${t.case} ${t.number}`);
 const TWO = { a: ANSWER_CASE, b: ANSWER_CASE };
 
-it("plans Cases × 2 × K Trials, 5 per side by default, and records what was fixed at the start", async () => {
+it("plans Cases × K Trials, 5 by default, and records what was fixed at the start", async () => {
   const made = await workspace({ cases: { a: ANSWER_CASE, b: ANSWER_CASE } });
 
   const run = await benchmarked(made);
 
-  expect(run).toMatchObject({ status: "finished", k: 5, margin: 0.1, verdictBy: "wins", concurrency: 2 });
-  expect(run.trials).toHaveLength(20);
-  expect(new Set(orderOf(run)).size).toBe(20);
-  expect(run.models).toMatchObject({ baseline: { write: { model: "m" } }, candidate: { write: { model: "m" } } });
-  expect(run.comparison).toMatchObject({
-    cases: 2,
-    baseline: 1,
-    candidate: 1,
-    difference: 0,
-    wins: { pairs: 10, won: 0, lost: 0, tied: 1, score: 0, interval: [0, 0], pValue: 1 },
-    verdict: "no-meaningful-difference",
-  });
+  expect(run).toMatchObject({ status: "finished", k: 5, concurrency: 2, measured: { workflowId: "writer" } });
+  expect(run.trials).toHaveLength(10);
+  expect(new Set(orderOf(run)).size).toBe(10);
+  expect(run.trials.every((t) => t.side === "setup")).toBe(true);
+  expect(run.models).toMatchObject({ setup: { write: { model: "m" } } });
+  expect(run.comparison).toBeUndefined();
   expect(run.suspect).toEqual([]);
 });
 
-it("orders Trials by the injected random source, each next to the other side's Trial of the same Case", async () => {
+it("orders Trials by the injected random source", async () => {
   const run = async (seed: number) =>
     benchmarked(await workspace({ cases: TWO, options: { random: seeded(seed) } }), { k: 3, concurrency: 1 });
 
@@ -75,20 +66,14 @@ it("orders Trials by the injected random source, each next to the other side's T
 
   expect(orderOf(again)).toEqual(orderOf(first));
   expect(orderOf(other)).not.toEqual(orderOf(first));
-  for (let i = 0; i < first.trials.length; i += 2) {
-    const [x, y] = [first.trials[i]!, first.trials[i + 1]!];
-    expect([y.case, y.number]).toEqual([x.case, x.number]);
-    expect([x.side, y.side].sort()).toEqual(["baseline", "candidate"]);
-  }
-  // Both the Cases and which side goes first are shuffled.
-  expect(new Set(first.trials.map((t) => t.case).slice(0, 6)).size).toBeGreaterThan(1);
-  expect(new Set(first.trials.filter((_, i) => i % 2 === 0).map((t) => t.side)).size).toBe(2);
+  // The Cases are shuffled among the Trials.
+  expect(new Set(first.trials.map((t) => t.case).slice(0, 3)).size).toBeGreaterThan(1);
 }, 60_000);
 
-it("refuses a K, margin or concurrency out of range, and starts nothing", async () => {
+it("refuses a K or concurrency out of range, and starts nothing", async () => {
   const made = await workspace();
 
-  for (const bad of [{ k: 0 }, { k: 1.5 }, { margin: -0.1 }, { margin: 2 }, { concurrency: 0 }, { concurrency: 9 }])
+  for (const bad of [{ k: 0 }, { k: 1.5 }, { concurrency: 0 }, { concurrency: 9 }])
     await expect(benchmarked(made, bad)).rejects.toMatchObject({ code: "invalid-benchmark-run" });
   expect(await made.engine.listBenchmarkRuns()).toEqual([]);
 });
@@ -108,7 +93,7 @@ function counted() {
 }
 
 it("runs as many Trials at once as the concurrency allows, 2 by default", async () => {
-  const most = async (more: Partial<BenchmarkRunRequest>) => {
+  const most = async (more: Partial<MeasureOneRequest>) => {
     const { count, options } = counted();
     const run = await benchmarked(await workspace({ options }), { k: 4, ...more });
     expect(run.trials.every((t) => t.status === "graded")).toBe(true);
@@ -251,10 +236,7 @@ it("grades a Trial whose Step ran out of attempts as 0, without running the Grad
 
   const run = await benchmarked(made, { k: 1 });
 
-  expect(run.trials.map((t) => [t.status, t.grade, t.errorKind])).toEqual([
-    ["graded", 0, "exhausted"],
-    ["graded", 0, "exhausted"],
-  ]);
+  expect(run.trials.map((t) => [t.status, t.grade, t.errorKind])).toEqual([["graded", 0, "exhausted"]]);
   expect(run.trials[0]!.error).toContain("ran out of attempts");
   expect(run.trials[0]!.graderOutput).toBeUndefined();
   expect(run.trials[0]!.retried).toBeUndefined();
@@ -269,10 +251,7 @@ it("grades a Trial whose Run fails by its own doing as 0", async () => {
 
   const run = await benchmarked(made, { k: 1 });
 
-  expect(run.trials.map((t) => [t.status, t.grade, t.errorKind])).toEqual([
-    ["graded", 0, "failed"],
-    ["graded", 0, "failed"],
-  ]);
+  expect(run.trials.map((t) => [t.status, t.grade, t.errorKind])).toEqual([["graded", 0, "failed"]]);
   expect(run.trials[0]!.error).toContain("used all 1 Turns");
   expect(run.trials[0]!.diff).toContain("+42");
   expect(run.trials[0]!.retried).toBeUndefined();
@@ -280,10 +259,10 @@ it("grades a Trial whose Run fails by its own doing as 0", async () => {
 
 it("retries a Trial that fails for an infrastructure reason, once", async () => {
   let made = 0;
-  // The first model made fails; the retry and the other side get a working one.
+  // The first model made fails; the retry gets a working one.
   const opened = await workspace({ script: () => (made++ === 0 ? [overloaded] : writesAnswer()) });
 
-  const run = await benchmarked(opened, { k: 1, concurrency: 1 });
+  const run = await benchmarked(opened, { k: 2, concurrency: 1 });
 
   expect(run.trials.map((t) => [t.status, t.grade])).toEqual([
     ["graded", 1],
@@ -305,7 +284,7 @@ it("reports a Trial that fails for an infrastructure reason twice apart, with no
   // Every model of the first Trial and its retry fails.
   const opened = await workspace({ script: () => (made++ < 2 ? [overloaded] : writesAnswer()) });
 
-  const run = await benchmarked(opened, { k: 1, concurrency: 1 });
+  const run = await benchmarked(opened, { k: 2, concurrency: 1 });
 
   expect(run.status).toBe("finished");
   expect(run.trials.map((t) => [t.status, t.grade, t.errorKind])).toEqual([
@@ -313,64 +292,18 @@ it("reports a Trial that fails for an infrastructure reason twice apart, with no
     ["graded", 1, undefined],
   ]);
   expect(run.trials[0]!.error).toContain("529 overloaded");
-  expect(run.comparison).toMatchObject({ cases: 0, verdict: "cant-tell" });
   expect(run.suspect).toEqual([]);
   expect(readdirSync(join(opened.ws.dir, ".telemachus/trials"))).toEqual([".gitignore"]);
 });
 
-it("pairs Trial i of one side with Trial i of the other, and leaves out one whose partner has no grade", async () => {
-  // In planned order: the baseline's Trial 1 and its retry fail; both sides then pass, except the candidate's Trial 2.
-  const wrong = () => [toolCall("write_file", { path: "answer.txt", content: "41" }), new AIMessage("done")];
-  const scripts = [[overloaded], [overloaded], writesAnswer(), writesAnswer(), wrong()];
-  let made = 0;
-  const opened = await workspace({ script: () => scripts[made++]! });
-
-  const run = await benchmarked(opened, { k: 2, concurrency: 1 });
-
-  expect(run.trials.map((t) => [t.side, t.number, t.grade])).toEqual([
-    ["baseline", 1, undefined],
-    ["candidate", 1, 1],
-    ["baseline", 2, 1],
-    ["candidate", 2, 0],
-  ]);
-  // Only Trial 2 is a pair, and the baseline won it. The candidate's Trial 1 still counts in its mean grade.
-  expect(run.verdictBy).toBe("wins");
-  expect(run.comparison).toMatchObject({ cases: 1, wins: { pairs: 1, score: -1 }, baseline: 1, candidate: 0.5 });
-});
-
-it("saves and announces the record after every Trial, with no verdict until the last", async () => {
+it("saves and announces the record after every Trial", async () => {
   const made = await workspace();
-  const seen: { graded: number; verdict: boolean }[] = [];
-  made.engine.onBenchmarkRunsChange(([run]) =>
-    seen.push({ graded: run!.trials.filter((t) => t.status === "graded").length, verdict: !!run!.comparison }),
-  );
+  const seen: number[] = [];
+  made.engine.onBenchmarkRunsChange(([run]) => seen.push(run!.trials.filter((t) => t.status === "graded").length));
 
   await benchmarked(made, { k: 2, concurrency: 1 });
   await made.engine.idle();
 
-  expect([...new Set(seen.map((s) => s.graded))]).toEqual([0, 1, 2, 3, 4]);
-  expect(seen.filter((s) => s.verdict).every((s) => s.graded === 4)).toBe(true);
-  expect(seen.at(-1)).toEqual({ graded: 4, verdict: true });
-});
-
-it("measures the guardrails over the graded Trials, against the limits fixed at the start", async () => {
-  const made = await workspace({ cases: TWO });
-  const plain = await workspace({ cases: TWO });
-
-  const run = await benchmarked(made, { k: 1, guardrails: { turns: 0.2 } });
-  const unlimited = await benchmarked(plain, { k: 1 });
-
-  expect(run.guardrails).toEqual({ turns: 0.2 });
-  const turns = run.comparison!.guardrails!.find((g) => g.measure === "turns")!;
-  expect(turns).toMatchObject({ baseline: 2, candidate: 2, difference: 0, limit: 0.2, broken: false });
-  expect(run.comparison!.guardrails!.map((g) => g.measure)).toEqual(["turns", "latencyMs", "visits"]);
-  expect(unlimited.guardrails).toBeUndefined();
-});
-
-it("refuses a guardrail limit below 0 or of no known measurement", async () => {
-  const made = await workspace();
-
-  for (const guardrails of [{ cost: -0.1 }, { turns: Number.NaN }, { tokens: 1 } as object])
-    await expect(benchmarked(made, { guardrails })).rejects.toMatchObject({ code: "invalid-benchmark-run" });
-  expect(await made.engine.listBenchmarkRuns()).toEqual([]);
+  expect([...new Set(seen)]).toEqual([0, 1, 2]);
+  expect(seen.at(-1)).toBe(2);
 });

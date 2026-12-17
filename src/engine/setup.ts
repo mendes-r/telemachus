@@ -1,6 +1,6 @@
 /**
  * A Setup (ADR 0018): the Workflow file, the whole folder of each skill its Steps declare and the Model Profiles they
- * name, as the working copy has them, identified by a hash of their content. A Benchmark Run keeps a snapshot of it, so
+ * name, as the working copy has them, identified by a hash of their content. A Benchmark Run keeps a copy of it, so
  * what was measured can be opened later and no edit made while it runs reaches its Trials.
  */
 import { createHash } from "node:crypto";
@@ -55,7 +55,7 @@ export function storedWorkflow(stored: StoredSetup): WorkflowEntry | undefined {
 
 const SYMLINK = "120000";
 
-/** Where a Setup's files can be had from: the working copy, a commit or a stored snapshot. */
+/** Where a Setup's files can be had from: the working copy, a commit or the copy a Benchmark Run kept. */
 type Source = Map<string, { mode: string; read(): Promise<Buffer> }>;
 
 /** The text of a file of a Setup, or undefined if it has none such. */
@@ -168,7 +168,7 @@ export async function matchingVersion(
   return undefined;
 }
 
-/** Writes a Setup's files under `dir`, as the snapshot of what was measured. */
+/** Writes a Setup's files under `dir`, as the kept copy of what was measured. */
 export async function writeSetup(dir: string, files: readonly SetupFile[]): Promise<void> {
   await mkdir(dir, { recursive: true });
   for (const { path, mode, content } of files) {

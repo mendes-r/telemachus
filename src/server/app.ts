@@ -14,6 +14,7 @@ import {
   type RunEvent,
 } from "../engine/index.js";
 import { streamIsOver } from "../engine/run-state.js";
+import { isSide } from "../engine/benchmark-run-record.js";
 import { storedWorkflow } from "../engine/setup.js";
 
 /** HTTP status of every typed engine error. Adding an error code without a status is a compile error. */
@@ -395,29 +396,12 @@ export function createApp(engine: Engine): Hono {
   app.post("/api/benchmark-runs", async (c) => {
     const body = await given(c);
     return guarded(c, async () => {
-      // A `workflowId` measures one Setup, which compares nothing; two sides start a legacy Benchmark Run.
-      if (body.workflowId !== undefined) {
-        const run = await engine.measureBenchmark({
-          benchmark: String(body.benchmark ?? ""),
-          workflowId: String(body.workflowId),
-          ...(body.k === undefined ? {} : { k: body.k as number }),
-          ...(body.concurrency === undefined ? {} : { concurrency: body.concurrency as number }),
-          ...(body.budget === undefined ? {} : { budget: body.budget as number }),
-          keepTrialRepositories: body.keepTrialRepositories === true,
-          unconfined: body.unconfined === true,
-          collectLabels: body.collectLabels === true,
-        });
-        return c.json({ id: run.id }, 202);
-      }
-      const run = await engine.startBenchmarkRun({
+      // A Benchmark Run measures one Setup: it compares nothing.
+      const run = await engine.measureBenchmark({
         benchmark: String(body.benchmark ?? ""),
-        baseline: side(body.baseline),
-        candidate: side(body.candidate),
-        // The engine refuses a value out of range, or of the wrong kind.
+        workflowId: String(body.workflowId ?? ""),
         ...(body.k === undefined ? {} : { k: body.k as number }),
-        ...(body.margin === undefined ? {} : { margin: body.margin as number }),
         ...(body.concurrency === undefined ? {} : { concurrency: body.concurrency as number }),
-        ...(body.guardrails === undefined ? {} : { guardrails: body.guardrails as object }),
         ...(body.budget === undefined ? {} : { budget: body.budget as number }),
         keepTrialRepositories: body.keepTrialRepositories === true,
         unconfined: body.unconfined === true,
@@ -440,17 +424,13 @@ export function createApp(engine: Engine): Hono {
   // What one side measured, as it was kept when the Benchmark Run started.
   app.get("/api/benchmark-runs/:id/setup/:side", async (c) => {
     const side = c.req.param("side");
-    const setup =
-      (side === "baseline" || side === "candidate" || side === "setup") &&
-      (await engine.benchmarkRunSetup(c.req.param("id"), side));
+    const setup = isSide(side) && (await engine.benchmarkRunSetup(c.req.param("id"), side));
     return setup ? c.json(setup) : c.json({ error: "No Setup was kept for this side" }, 404);
   });
   // The Workflow a stored Setup holds, parsed, so it can be drawn.
   app.get("/api/benchmark-runs/:id/setup/:side/workflow", async (c) => {
     const side = c.req.param("side");
-    const stored =
-      (side === "baseline" || side === "candidate" || side === "setup") &&
-      (await engine.benchmarkRunSetup(c.req.param("id"), side));
+    const stored = isSide(side) && (await engine.benchmarkRunSetup(c.req.param("id"), side));
     const entry = stored ? storedWorkflow(stored) : undefined;
     return entry ? c.json(entry) : c.json({ error: "No Setup was kept for this side" }, 404);
   });

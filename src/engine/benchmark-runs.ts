@@ -18,7 +18,8 @@ import {
   type MeasureRequest,
   type MeasuredSide,
   type Side,
-  SIDES,
+  ALL_SIDES,
+  sideKey,
 } from "./benchmark-run-record.js";
 import {
   BenchmarkResultStore,
@@ -113,12 +114,11 @@ export class BenchmarkRuns {
     const { baseline, candidate, setup } = sides;
     if (((baseline && candidate) || setup) && mismatches.length === 0) {
       const setups: Partial<Record<Side, Setup>> = {};
-      for (const side of [...SIDES, "setup"] as Side[])
-        if (sides[side]) setups[side] = await sideSetup(this.deps, sides[side]);
+      for (const side of ALL_SIDES) if (sides[side]) setups[side] = await sideSetup(this.deps, sides[side]);
       mismatches.push(...(await judgeMismatches(this.deps, benchmark.judges, setups)));
     }
     const uncommitted: BenchmarkCheck["uncommitted"] = {};
-    for (const side of [...SIDES, "setup"] as Side[]) {
+    for (const side of ALL_SIDES) {
       const file = sides[side] && (await this.deps.workflow(sides[side].workflowId))?.file;
       if (file) uncommitted[side] = await this.deps.uncommitted(file);
     }
@@ -136,11 +136,6 @@ export class BenchmarkRuns {
       ...(calibration ? { calibration } : {}),
       ...(unconfinable === undefined ? {} : { unconfinable }),
     };
-  }
-
-  /** Starts a legacy Benchmark Run, which measures two Setups and compares them as it goes. */
-  start(request: BenchmarkRunRequest): Promise<BenchmarkRunHandle> {
-    return this.begin(request, { baseline: request.baseline, candidate: request.candidate }, settingsOf(request));
   }
 
   /** Starts a Benchmark Run of one Setup: it compares nothing, and keeps a summary to be compared with later. */
@@ -204,7 +199,7 @@ export class BenchmarkRuns {
       };
     };
     const kept: Pick<BenchmarkRunRecord, "baseline" | "candidate" | "measured"> = {};
-    for (const side of names) kept[side === "setup" ? "measured" : side] = await measured(side);
+    for (const side of names) kept[sideKey(side)] = await measured(side);
     const record: BenchmarkRunRecord = {
       id,
       benchmark: benchmark.id,
@@ -292,7 +287,7 @@ export class BenchmarkRuns {
   /** What one side of a Benchmark Run measured, as it was kept when it started; undefined when nothing was kept. */
   async setup(id: string, side: Side): Promise<StoredSetup | undefined> {
     const record = await this.get(id);
-    const measured = side === "setup" ? record?.measured : record?.[side];
+    const measured = record?.[sideKey(side)];
     if (!measured?.workflowFile || !measured.setup) return undefined;
     const kept = await readStoredSetup(this.store.setupDir(id, side), measured.workflowFile);
     if (!kept) return undefined;

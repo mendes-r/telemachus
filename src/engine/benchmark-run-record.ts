@@ -13,6 +13,11 @@ export type CompareSide = "baseline" | "candidate";
 export const SIDES: readonly CompareSide[] = ["baseline", "candidate"];
 /** Which Setup of a Benchmark Run a Trial ran: `setup` is the one a Benchmark Run measures alone. */
 export type Side = CompareSide | "setup";
+/** Every side a Benchmark Run or a check can name. */
+export const ALL_SIDES: readonly Side[] = [...SIDES, "setup"];
+export const isSide = (name: string): name is Side => (ALL_SIDES as readonly string[]).includes(name);
+/** The field of a Benchmark Run's record that keeps one side: the one Setup it measures is `measured`. */
+export const sideKey = (side: Side): "baseline" | "candidate" | "measured" => (side === "setup" ? "measured" : side);
 
 /** One side of a comparison: a Workflow, measured as the working copy has it (a Setup). */
 export interface BenchmarkSide {
@@ -237,7 +242,7 @@ export interface BenchmarkRunHandle {
 
 /** The Setup a Trial of a Benchmark Run ran. */
 export function sideOf(record: BenchmarkRunRecord, side: Side): MeasuredSide {
-  const found = side === "setup" ? record.measured : record[side];
+  const found = record[sideKey(side)];
   if (!found) throw new Error(`Benchmark Run ${record.id} has no ${side}`);
   return found;
 }

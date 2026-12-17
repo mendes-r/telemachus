@@ -2,7 +2,14 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { afterEach, expect, it } from "vitest";
-import { benchmarkWorkspace, commit, toolCall, WRITER, writesAnswer } from "../support/benchmark-fixture.js";
+import {
+  benchmarkWorkspace,
+  commit,
+  toolCall,
+  WRITER,
+  writesAnswer,
+  measureOne,
+} from "../support/benchmark-fixture.js";
 
 let open: Awaited<ReturnType<typeof benchmarkWorkspace>> | undefined;
 const workspace = async (...args: Parameters<typeof benchmarkWorkspace>) => (open = await benchmarkWorkspace(...args));
@@ -24,14 +31,13 @@ const files = {
   ".telemachus/model-profiles.yaml": profiles(),
 };
 
-/** Measures the working copy with both sides the same, and returns the finished Benchmark Run. */
+/** Measures the working copy, and returns the finished Benchmark Run. */
 async function measure(opened: Awaited<ReturnType<typeof benchmarkWorkspace>>) {
   const side = { workflowId: "writer" };
   return (
-    await opened.engine.startBenchmarkRun({
+    await measureOne(opened.engine, {
       benchmark: "answers",
-      baseline: side,
-      candidate: side,
+      setup: side,
       k: 1,
       concurrency: 1,
     })
@@ -44,9 +50,8 @@ it("gives two starts with identical files the same Setup hash, and changes it wi
   const first = await measure(opened);
   const second = await measure(opened);
 
-  expect(first.baseline!.setup).toMatch(/^[0-9a-f]{64}$/);
-  expect(first.candidate!.setup).toBe(first.baseline!.setup);
-  expect(second.baseline!.setup).toBe(first.baseline!.setup);
+  expect(first.measured!.setup).toMatch(/^[0-9a-f]{64}$/);
+  expect(second.measured!.setup).toBe(first.measured!.setup);
 
   const edits: [string, string][] = [
     [WORKFLOW_FILE, STYLED.replace("Write the file.", "Write it well.")],
@@ -55,19 +60,19 @@ it("gives two starts with identical files the same Setup hash, and changes it wi
     // The Provider or model of the Model Profile the Step names.
     [".telemachus/model-profiles.yaml", profiles().replace("model: fast", "model: faster")],
   ];
-  const seen = new Set([first.baseline!.setup]);
+  const seen = new Set([first.measured!.setup]);
   for (const [path, content] of edits) {
     const before = readFileSyncOr(join(ws.dir, path));
     ws.write({ [path]: content });
     const run = await measure(opened);
-    expect(seen.has(run.baseline!.setup!), path).toBe(false);
-    seen.add(run.baseline!.setup!);
+    expect(seen.has(run.measured!.setup!), path).toBe(false);
+    seen.add(run.measured!.setup!);
     if (before === undefined) rmSync(join(ws.dir, path));
     else ws.write({ [path]: before });
   }
   // What no Step names is not part of the Setup.
   ws.write({ ".telemachus/model-profiles.yaml": profiles().replace("model: x", "model: y") });
-  expect((await measure(opened)).baseline!.setup).toBe(first.baseline!.setup);
+  expect((await measure(opened)).measured!.setup).toBe(first.measured!.setup);
 }, 60_000);
 
 function readFileSyncOr(path: string) {
@@ -83,19 +88,19 @@ it("measures uncommitted files, and marks a Setup that matches a commit as its W
   const { ws, engine } = opened;
   const committed = await measure(opened);
   const [latest] = await engine.workflowVersions("writer");
-  expect(committed.baseline!.version).toBe(latest!.commit);
+  expect(committed.measured!.version).toBe(latest!.commit);
 
   ws.write({ ".claude/skills/style/SKILL.md": skill("draft") });
   const draft = await measure(opened);
   expect(draft.status).toBe("finished");
-  expect(draft.baseline!.version).toBeUndefined();
-  expect(draft.baseline!.setup).not.toBe(committed.baseline!.setup);
+  expect(draft.measured!.version).toBeUndefined();
+  expect(draft.measured!.setup).not.toBe(committed.measured!.setup);
 
   // Committed, it is a Workflow Version again.
   commit(ws, { ".claude/skills/style/SKILL.md": skill("draft") });
   const again = await measure(opened);
-  expect(again.baseline!.version).toBe((await engine.workflowVersions("writer"))[0]!.commit);
-  expect(again.baseline!.setup).toBe(draft.baseline!.setup);
+  expect(again.measured!.version).toBe((await engine.workflowVersions("writer"))[0]!.commit);
+  expect(again.measured!.setup).toBe(draft.measured!.setup);
 });
 
 it("keeps edits made while it runs from its Trials, which see the Setup as it was when it started", async () => {
@@ -118,33 +123,32 @@ it("keeps edits made while it runs from its Trials, which see the Setup as it wa
 
   const run = await measure(opened);
 
-  expect(run.trials.map((t) => t.status)).toEqual(["graded", "graded"]);
-  expect(seen).toHaveLength(2);
+  expect(run.trials.map((t) => t.status)).toEqual(["graded"]);
+  expect(seen).toHaveLength(1);
   for (const prompt of seen) {
     expect(prompt).toContain("STARTED-SKILL");
     expect(prompt).not.toContain("EDITED");
   }
 });
 
-it("keeps a snapshot of each side's Setup that can be opened later", async () => {
+it("keeps the Setup it measured, to be opened later", async () => {
   const opened = await workspace({ workflows: { writer: STYLED }, files, script: writesAnswer });
   const { ws, engine } = opened;
   ws.write({ ".claude/skills/style/SKILL.md": skill("MEASURED") });
   const run = await measure(opened);
   ws.write({ ".claude/skills/style/SKILL.md": skill("CHANGED-AFTER") });
 
-  const snapshot = (await engine.benchmarkRunSetup(run.id, "baseline"))!;
+  const kept = (await engine.benchmarkRunSetup(run.id, "setup"))!;
 
-  expect(snapshot.hash).toBe(run.baseline!.setup);
-  expect(snapshot.workflowFile).toBe(WORKFLOW_FILE);
-  expect(snapshot.files.map((f) => f.path)).toEqual([
+  expect(kept.hash).toBe(run.measured!.setup);
+  expect(kept.workflowFile).toBe(WORKFLOW_FILE);
+  expect(kept.files.map((f) => f.path)).toEqual([
     ".claude/skills/style/SKILL.md",
     ".telemachus/model-profiles.yaml",
     WORKFLOW_FILE,
   ]);
-  expect(snapshot.files.find((f) => f.path.endsWith("SKILL.md"))!.content).toContain("MEASURED");
-  expect(await engine.benchmarkRunSetup(run.id, "candidate")).toMatchObject({ hash: run.candidate!.setup });
-  expect(await engine.benchmarkRunSetup("missing", "baseline")).toBeUndefined();
+  expect(kept.files.find((f) => f.path.endsWith("SKILL.md"))!.content).toContain("MEASURED");
+  expect(await engine.benchmarkRunSetup("missing", "setup")).toBeUndefined();
 });
 
 it("hashes each Benchmark Case and its Grader, so a changed one can be told", async () => {

@@ -4,7 +4,6 @@ import type {
   BenchmarkDraft,
   BenchmarkSettingsDoc,
   BenchmarkRunRecord,
-  BenchmarkRunRequest,
   BenchmarkResult,
   GuardrailLimits,
   MeasureRequest,
@@ -282,7 +281,6 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       commits: () => request<Commit[]>("GET", "/api/commits"),
     },
     benchmarkRuns: {
-      start: (run: BenchmarkRunRequest) => request<{ id: string }>("POST", "/api/benchmark-runs", run),
       /** Starts a Benchmark Run of one Setup, which compares nothing. */
       measure: (run: MeasureRequest) => request<{ id: string }>("POST", "/api/benchmark-runs", run),
       /** The Workflow a Benchmark Run's stored Setup holds, to be drawn. */

@@ -12,7 +12,7 @@ import {
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { parse } from "yaml";
-import { BENCHMARK, benchmarkWorkspace, commit, git, WRITER } from "../support/benchmark-fixture.js";
+import { BENCHMARK, benchmarkWorkspace, commit, git, WRITER, measureOne } from "../support/benchmark-fixture.js";
 
 let open: Awaited<ReturnType<typeof benchmarkWorkspace>> | undefined;
 const workspace = async (...args: Parameters<typeof benchmarkWorkspace>) => (open = await benchmarkWorkspace(...args));
@@ -43,17 +43,17 @@ it("makes a Benchmark Case from a Run's base commit and Run Inputs, for the Desi
   expect((await engine.benchmarks())[0]!.uncommitted).toEqual([`.telemachus/benchmarks/answers/cases/${made.id}.yaml`]);
 
   commit(ws, {}, "case without a Grader");
-  const request = { benchmark: "answers", baseline: await side(), candidate: await side(), k: 1 };
-  await expect(engine.startBenchmarkRun(request)).rejects.toMatchObject({
+  const request = { benchmark: "answers", setup: await side(), k: 1 };
+  await expect(measureOne(engine, request)).rejects.toMatchObject({
     code: "invalid-benchmark",
     message: expect.stringContaining(`cases/${made.id}.yaml: it has no Grader yet`),
   });
 
   await engine.saveBenchmarkCase("answers", made.id, { commit: head, inputs: { text: "7" }, grader: ANSWER_GRADER });
   commit(ws, {}, "give it a Grader");
-  const run = await (await engine.startBenchmarkRun(request)).done;
+  const run = await (await measureOne(engine, request)).done;
   expect(run.status).toBe("finished");
-  expect(run.trials.filter((t) => t.case === made.id).map((t) => t.grade)).toEqual([1, 1]);
+  expect(run.trials.filter((t) => t.case === made.id).map((t) => t.grade)).toEqual([1]);
 });
 
 it("writes a Benchmark and its Cases as plain YAML and reads back what was written", async () => {
@@ -115,9 +115,9 @@ it("writes a Benchmark and its Cases as plain YAML and reads back what was writt
     grader: { type: "command", run: "test -f answer.txt" },
   });
   commit(ws, {}, "benchmark");
-  const request = { benchmark: "parser-fixes", baseline: await side(), candidate: await side(), k: 1 };
-  const run = await (await engine.startBenchmarkRun(request)).done;
-  expect(run.trials.map((t) => t.grade)).toEqual([1, 1]);
+  const request = { benchmark: "parser-fixes", setup: await side(), k: 1 };
+  const run = await (await measureOne(engine, request)).done;
+  expect(run.trials.map((t) => t.grade)).toEqual([1]);
 
   await engine.deleteBenchmarkCase("parser-fixes", "quoting");
   expect((await engine.benchmark("parser-fixes")).cases).toEqual([]);
@@ -187,8 +187,8 @@ it("says what is wrong with a hand-written Case instead of leaving it out", asyn
 
 it("makes no Benchmark Case from a Trial, an unknown Run, or one whose Run Inputs the Benchmark does not take", async () => {
   const { engine, side } = await workspace();
-  const request = { benchmark: "answers", baseline: await side(), candidate: await side(), k: 1 };
-  const benchmarkRun = await (await engine.startBenchmarkRun(request)).done;
+  const request = { benchmark: "answers", setup: await side(), k: 1 };
+  const benchmarkRun = await (await measureOne(engine, request)).done;
 
   await expect(engine.addBenchmarkCaseFromRun("answers", benchmarkRun.trials[0]!.runId!)).rejects.toMatchObject({
     code: "run-is-trial",
@@ -346,15 +346,15 @@ it("copies the files a Run started from into a portable Case, after saying how m
   // Saving the Case again leaves its Starting Files as they are, and the Benchmark runs on them once committed.
   await engine.saveBenchmarkCase("answers", made.id, { inputs: { text: "7" }, grader: ANSWER_GRADER });
   commit(ws, {}, "portable case");
-  const request = { benchmark: "answers", baseline: await side(), candidate: await side(), k: 1 };
-  const run = await (await engine.startBenchmarkRun(request)).done;
-  expect(run.trials.filter((t) => t.case === made.id).map((t) => t.grade)).toEqual([1, 1]);
+  const request = { benchmark: "answers", setup: await side(), k: 1 };
+  const run = await (await measureOne(engine, request)).done;
+  expect(run.trials.filter((t) => t.case === made.id).map((t) => t.grade)).toEqual([1]);
 });
 
 it("refuses to copy Starting Files into a Case that can't take the Run, copying nothing", async () => {
   const { ws, engine, side } = await workspace();
-  const request = { benchmark: "answers", baseline: await side(), candidate: await side(), k: 1 };
-  const trial = (await (await engine.startBenchmarkRun(request)).done).trials[0]!.runId!;
+  const request = { benchmark: "answers", setup: await side(), k: 1 };
+  const trial = (await (await measureOne(engine, request)).done).trials[0]!.runId!;
   await expect(engine.startingFilesFromRun(trial)).rejects.toMatchObject({ code: "run-is-trial" });
   await expect(engine.startingFilesFromRun("none")).rejects.toMatchObject({ code: "unknown-run" });
 
