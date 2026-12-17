@@ -275,6 +275,7 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
         request<{ files: number; bytes: number }>("GET", `/api/runs/${enc(run)}/starting-files`),
       saveCase: (id: string, caseId: string, doc: BenchmarkCaseDoc) =>
         request<BenchmarkCaseDraft>("PUT", `/api/benchmarks/${enc(id)}/cases/${enc(caseId)}`, doc),
+      remove: async (id: string) => void (await request("DELETE", `/api/benchmarks/${enc(id)}`)),
       removeCase: async (id: string, caseId: string) =>
         void (await request("DELETE", `/api/benchmarks/${enc(id)}/cases/${enc(caseId)}`)),
       /** The newest commits of the Workspace. */

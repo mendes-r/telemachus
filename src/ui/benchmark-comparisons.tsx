@@ -17,7 +17,7 @@ export function BenchmarkComparisons({
     <section aria-label="Comparisons">
       {comparisons.length === 0 && (
         <p className="field-note" role="status">
-          No Comparisons yet. Compare two Benchmark Runs of a Benchmark.
+          No Comparisons yet. Press Compare to set two Benchmark Runs of a Benchmark side by side.
         </p>
       )}
       <ul className="run-history">

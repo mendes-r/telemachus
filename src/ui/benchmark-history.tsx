@@ -22,13 +22,18 @@ export function BenchmarkHistory({
     <section aria-label="Benchmark Run history">
       {runs.length === 0 && (
         <p className="field-note" role="status">
-          No Benchmark Runs of this Workflow yet.
+          No Benchmark Runs of this Workflow yet. Press Measure to make one.
         </p>
       )}
       {onCompare && runs.length >= 2 && (
         <p>
-          <button type="button" disabled={pair.length !== 2} onClick={() => onCompare([pair[0]!, pair[1]!])}>
-            Compare ticked
+          <button
+            type="button"
+            disabled={pair.length !== 2}
+            title={pair.length === 2 ? undefined : "Tick two Benchmark Runs to compare them."}
+            onClick={() => onCompare([pair[0]!, pair[1]!])}
+          >
+            Compare ticked Runs
           </button>
         </p>
       )}

@@ -17,12 +17,13 @@ import {
   SIDE_NAMES,
   splitsOf,
   stripsOf,
+  trialsPerCase,
 } from "./benchmark-report-model.js";
 import { CalibrationSummary, LabelTrial } from "./calibration.js";
 import { when } from "./format.js";
 import { useFetched } from "./use-fetched.js";
 
-function Headline({ run }: { run: BenchmarkRunRecord }) {
+export function Headline({ run }: { run: BenchmarkRunRecord }) {
   const headline = headlineOf(run);
   if (!headline) return null;
   const { verdict, label, detail, figures, notes } = headline;
@@ -42,10 +43,28 @@ function Headline({ run }: { run: BenchmarkRunRecord }) {
           ))}
         </dl>
       )}
-      {notes.map((note) => (
-        <p key={note}>{note}</p>
-      ))}
+      {notes.length > 0 && (
+        <details>
+          <summary>How it was worked out</summary>
+          {notes.map((note) => (
+            <p key={note}>{note}</p>
+          ))}
+        </details>
+      )}
     </section>
+  );
+}
+
+/** Reliability and Guardrails: what the verdict already says in words, with the figures behind it. */
+export function Figures({ run }: { run: BenchmarkRunRecord }) {
+  const { rows, notes } = guardrailsOf(run);
+  if (reliabilityOf(run).length === 0 && rows.length === 0 && notes.length === 0) return null;
+  return (
+    <details>
+      <summary>Reliability and Guardrails</summary>
+      <Reliability run={run} />
+      <Guardrails run={run} />
+    </details>
   );
 }
 
@@ -122,12 +141,12 @@ function Strips({ run, onOpenRun }: { run: BenchmarkRunRecord; onOpenRun(id: str
         <section key={strip.case} className="strip" aria-label={`Strip of ${strip.case}`}>
           <h3>
             {strip.case}
-            {strip.suspect && <small> suspect</small>}
+            {strip.suspect && <small className="strip-suspect"> suspect</small>}
             {strip.mean && <small> {strip.mean}</small>}
           </h3>
           {strip.sides.map((side) => (
             <div key={side.name} className="strip-side">
-              <span>{side.name}</span>
+              {strip.sides.length > 1 && <span>{side.name}</span>}
               <ol>
                 {side.trials.map((t) => (
                   <li key={t.number}>
@@ -246,6 +265,22 @@ function Stop({ run }: { run: BenchmarkRunRecord }) {
   );
 }
 
+/** What to have in mind reading the verdict: folded away while the Benchmark Run is going, since they are provisional. */
+function ValidityNotes({ run }: { run: BenchmarkRunRecord }) {
+  const notes = notesOf(run);
+  if (notes.length === 0) return null;
+  return (
+    <details key={String(run.status === "running")} open={run.status !== "running"}>
+      <summary>Validity notes ({notes.length})</summary>
+      <ul aria-label="Validity notes">
+        {notes.map((note) => (
+          <li key={note}>{note}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export function BenchmarkReport({ run, onOpenRun }: { run: BenchmarkRunRecord; onOpenRun(id: string): void }) {
   // As the Benchmark's labels stand now, which may be further than the Benchmark Run had them.
   const calibration = useFetched<Calibration | undefined>(run.judges ? run.benchmark : "", () =>
@@ -253,15 +288,22 @@ export function BenchmarkReport({ run, onOpenRun }: { run: BenchmarkRunRecord; o
   );
   return (
     <article className="benchmark-report" aria-label={`Benchmark Run of ${run.benchmark}`}>
-      <h2>
-        {run.benchmark} · {when(run.startedAt)} · {run.status}
+      <h2>{run.benchmark}</h2>
+      <p role="status">
+        Status:{" "}
+        <strong className="run-status" data-status={run.status}>
+          {run.status}
+        </strong>
         {run.unconfined && " · unconfined"}
-      </h2>
-      <p role="status">{progressOf(run)}</p>
+        {" · "}
+        {when(run.startedAt)}
+        {" · "}
+        {progressOf(run)}
+      </p>
       {pauseOf(run) && <p role="status">{pauseOf(run)}</p>}
       {run.budget !== undefined && (
         <p>
-          Spent ${(run.spentUsd ?? 0).toFixed(2)} of the ${run.budget.toFixed(2)} budget.
+          Budget: ${(run.spentUsd ?? 0).toFixed(2)} of ${run.budget.toFixed(2)} spent.
         </p>
       )}
       <Stop run={run} />
@@ -270,26 +312,21 @@ export function BenchmarkReport({ run, onOpenRun }: { run: BenchmarkRunRecord; o
       {run.baseline && run.candidate ? (
         <p>
           Baseline <code>{run.baseline.workflowId}</code> at <code>{short(run.baseline.version)}</code>, candidate{" "}
-          <code>{run.candidate.workflowId}</code> at <code>{short(run.candidate.version)}</code>. K = {run.k},{" "}
-          {marginOf(run)}, {run.concurrency} at once.
+          <code>{run.candidate.workflowId}</code> at <code>{short(run.candidate.version)}</code>. {trialsPerCase(run)},{" "}
+          {marginOf(run)}, {run.concurrency} at a time.
         </p>
       ) : (
         <p>
           Setup {run.measured?.setup?.slice(0, 7)} of <code>{run.measured?.workflowId}</code> at{" "}
-          <code>{short(run.measured?.version)}</code>. K = {run.k}, {run.concurrency} at once.
+          <code>{short(run.measured?.version)}</code>. {trialsPerCase(run)}, {run.concurrency} at a time.
         </p>
       )}
       {judgingOf(run) && <p>{judgingOf(run)}</p>}
       {run.judges && <CalibrationSummary calibration={calibration.value} error={calibration.error} />}
       <Splits run={run} calibration={calibration.value} />
-      <Reliability run={run} />
-      <Guardrails run={run} />
+      <Figures run={run} />
       <Strips run={run} onOpenRun={onOpenRun} />
-      <ul aria-label="Validity notes">
-        {notesOf(run).map((note) => (
-          <li key={note}>{note}</li>
-        ))}
-      </ul>
+      <ValidityNotes run={run} />
       <details>
         <summary>Every Trial, with its Grader output</summary>
         <table>

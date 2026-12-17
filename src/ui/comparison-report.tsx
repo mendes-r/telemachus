@@ -4,7 +4,8 @@ import type { BenchmarkRunRecord, ResultRef, StoredComparison } from "../engine/
 import type { Viewport } from "@xyflow/react";
 import { api } from "./api.js";
 import { comparisonHighlights, comparisonTitle } from "./benchmark-bands-model.js";
-import { guardrailsOf, headlineOf, reliabilityOf } from "./benchmark-report-model.js";
+import { Figures, Headline } from "./benchmark-report.js";
+import { headlineOf } from "./benchmark-report-model.js";
 import { WorkflowCanvas } from "./editor/canvas.js";
 import { withLayout } from "./editor/geometry.js";
 import { when } from "./format.js";
@@ -75,8 +76,6 @@ export function ComparisonReport({ comparison }: { comparison: StoredComparison 
   const [showing, setShowing] = useState(false);
   const run = asRecord(comparison);
   const headline = headlineOf(run);
-  const { rows, notes } = guardrailsOf(run);
-  const reliability = reliabilityOf(run);
   return (
     <article
       className={`benchmark-report${showing ? " splitting" : ""}`}
@@ -101,76 +100,9 @@ export function ComparisonReport({ comparison }: { comparison: StoredComparison 
         <Split comparison={comparison} />
       ) : (
         <>
-          {headline && (
-            <section aria-label="Verdict">
-              <p className="verdict run-status" data-status={headline.verdict}>
-                {headline.label}
-              </p>
-              <p>{headline.detail}</p>
-              {headline.figures.length > 0 && (
-                <dl className="perf-figures large">
-                  {headline.figures.map(({ name, value }) => (
-                    <div key={name}>
-                      <dt>{name}</dt>
-                      <dd>{value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-              {[...headline.notes, ...notes].map((note) => (
-                <p key={note}>{note}</p>
-              ))}
-            </section>
-          )}
+          <Headline run={run} />
           {comparison.tooFewPairs && <p role="status">Too few Benchmark Cases could be paired for any verdict.</p>}
-          {reliability.length > 0 && (
-            <table aria-label="Reliability">
-              <caption>Reliability</caption>
-              <thead>
-                <tr>
-                  <th>Figure</th>
-                  <th>Baseline</th>
-                  <th>Candidate</th>
-                </tr>
-              </thead>
-              <tbody>
-                {reliability.map((row) => (
-                  <tr key={row.name}>
-                    <th scope="row">{row.name}</th>
-                    <td>{row.baseline}</td>
-                    <td>{row.candidate}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          {rows.length > 0 && (
-            <table aria-label="Guardrails">
-              <caption>Guardrails, failed Trials included</caption>
-              <thead>
-                <tr>
-                  <th>Figure</th>
-                  <th>Baseline</th>
-                  <th>Candidate</th>
-                  <th>Paired difference</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.name}>
-                    <th scope="row">{row.name}</th>
-                    <td>{row.baseline}</td>
-                    <td>{row.candidate}</td>
-                    <td>
-                      {row.difference}
-                      {row.interval && <small>95% interval {row.interval}</small>}
-                      {row.limit && <small>{row.limit}</small>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          <Figures run={run} />
           {comparison.excluded.length > 0 && (
             <section aria-label="Excluded Benchmark Cases">
               <h3>Left out</h3>

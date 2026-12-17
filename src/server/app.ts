@@ -20,6 +20,7 @@ import { storedWorkflow } from "../engine/setup.js";
 /** HTTP status of every typed engine error. Adding an error code without a status is a compile error. */
 const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "invalid-connection": 400,
+  "benchmark-running": 409,
   "invalid-question": 400,
   "provider-unusable": 400,
   "limit-reached": 429,
@@ -364,6 +365,12 @@ export function createApp(engine: Engine): Hono {
       c.json(await engine.saveBenchmarkCase(c.req.param("id")!, c.req.param("case")!, doc)),
     );
   });
+  app.delete("/api/benchmarks/:id", (c) =>
+    guarded(c, async () => {
+      await engine.deleteBenchmark(c.req.param("id"));
+      return c.json({ ok: true });
+    }),
+  );
   app.delete("/api/benchmarks/:id/cases/:case", (c) =>
     guarded(c, async () => {
       await engine.deleteBenchmarkCase(c.req.param("id"), c.req.param("case"));

@@ -67,7 +67,7 @@ export function CompareSheet({ workflowId, preselected, onCompared, onClose }: C
 
   return (
     <form
-      className="compare-sheet"
+      className="measure-sheet compare-sheet"
       role="dialog"
       aria-label="Compare Benchmark Runs"
       onSubmit={compare}

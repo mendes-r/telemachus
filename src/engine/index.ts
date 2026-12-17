@@ -22,6 +22,7 @@ import {
   addBenchmarkCase,
   caseFromRun,
   createBenchmark,
+  deleteBenchmark,
   deleteBenchmarkCase,
   readBenchmarkDraft,
   saveBenchmarkCase,
@@ -353,6 +354,11 @@ export interface Engine {
   addBenchmarkCase(benchmarkId: string, benchmarkCase: BenchmarkCaseDoc & { id: string }): Promise<BenchmarkCaseDraft>;
   /** Rewrites a Benchmark Case's file, and its Starting Files as `startingFileChanges` says. Hidden files stay. */
   saveBenchmarkCase(benchmarkId: string, caseId: string, doc: BenchmarkCaseDoc): Promise<BenchmarkCaseDraft>;
+  /**
+   * Deletes a Benchmark with all its Benchmark Cases and Calibration Labels. Its Benchmark Runs are kept. Throws
+   * EngineError if one of them is still running.
+   */
+  deleteBenchmark(benchmarkId: string): Promise<void>;
   /** Deletes a Benchmark Case, its hidden files and its Starting Files. */
   deleteBenchmarkCase(benchmarkId: string, caseId: string): Promise<void>;
   /**
@@ -839,6 +845,15 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       labelTrial(workspaceDir, git, await benchmarkRuns.get(runId), runId, trial, label),
     addBenchmarkCase: (benchmarkId, benchmarkCase) => addBenchmarkCase(workspaceDir, git, benchmarkId, benchmarkCase),
     saveBenchmarkCase: (benchmarkId, caseId, doc) => saveBenchmarkCase(workspaceDir, git, benchmarkId, caseId, doc),
+    deleteBenchmark: async (benchmarkId) => {
+      const going = (await benchmarkRuns.list()).some((r) => r.benchmark === benchmarkId && r.status === "running");
+      if (going)
+        throw new EngineError(
+          "benchmark-running",
+          `A Benchmark Run of "${benchmarkId}" is still running: stop it before deleting the Benchmark.`,
+        );
+      await deleteBenchmark(workspaceDir, benchmarkId);
+    },
     deleteBenchmarkCase: (benchmarkId, caseId) => deleteBenchmarkCase(workspaceDir, benchmarkId, caseId),
     addBenchmarkCaseFromRun: async (benchmarkId, runId, options) =>
       caseFromRun(workspaceDir, git, benchmarkId, await runs.get(runId), runId, options),

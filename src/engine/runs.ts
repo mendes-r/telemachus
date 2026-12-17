@@ -253,6 +253,7 @@ export interface RunHandle {
 }
 
 export type EngineErrorCode =
+  | "benchmark-running"
   | "invalid-connection"
   | "unknown-workflow"
   | "unknown-workflow-template"

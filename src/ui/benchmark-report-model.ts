@@ -85,6 +85,9 @@ export interface Headline {
 const marginWords = ({ verdictBy, margin }: BenchmarkRunRecord) =>
   verdictBy === "wins" ? `Margin of ${points(margin ?? 0)} pairs in 100` : `${points(margin ?? 0)}-point margin`;
 
+/** How many Trials each Benchmark Case got, per side. */
+export const trialsPerCase = ({ k }: BenchmarkRunRecord) => `${count(k, "Trial")} per Benchmark Case`;
+
 /** The margin among the settings fixed at the start. */
 export const marginOf = ({ verdictBy, margin }: BenchmarkRunRecord) =>
   verdictBy === "wins" ? `Margin ${points(margin ?? 0)} pairs in 100` : `margin ${points(margin ?? 0)} points`;
@@ -337,7 +340,7 @@ function meanOf(trials: TrialRecord[]): { mean?: string } {
   const graded = trials.flatMap((t) => (t.grade === undefined ? [] : [t.grade]));
   if (graded.length === 0) return { mean: "no graded Trial" };
   const mean = graded.reduce((a, b) => a + b, 0) / graded.length;
-  return { mean: `mean grade ${points(mean)}% of ${count(graded.length, "graded Trial")}` };
+  return { mean: `mean grade ${points(mean)}%, ${count(graded.length, "graded Trial")}` };
 }
 
 /** A strip for each Benchmark Case: its Trials on both sides, in their order. */

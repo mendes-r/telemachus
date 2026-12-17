@@ -143,7 +143,7 @@ export function BenchmarkMode({
               <p className="field-note" role="status">
                 {entry
                   ? `${entry.id} can't be shown. Fix it in Builder mode.`
-                  : "No Workflow is open. Open a Workflow in Builder mode to measure it."}
+                  : "No Workflow is open. Open one from the Workflows band to measure it."}
               </p>
             )}
           </section>

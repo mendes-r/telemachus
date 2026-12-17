@@ -125,6 +125,16 @@ it("writes a Benchmark and its Cases as plain YAML and reads back what was writt
   expect(existsSync(join(ws.dir, ".telemachus/benchmarks/parser-fixes/cases/quoting.yaml"))).toBe(false);
 });
 
+it("deletes a Benchmark with its Cases, and says plainly when none is there", async () => {
+  const { ws, engine, base } = await workspace();
+  await engine.createBenchmark({ name: "Parser fixes", inputs: [{ name: "text", type: "string", required: true }] });
+  await engine.addBenchmarkCase("parser-fixes", { id: "quoting", commit: base, inputs: { text: "8" } });
+  await engine.deleteBenchmark("parser-fixes");
+  expect(existsSync(join(ws.dir, ".telemachus/benchmarks/parser-fixes"))).toBe(false);
+  expect((await engine.benchmarks()).map((b) => b.id)).toEqual(["answers"]);
+  await expect(engine.deleteBenchmark("parser-fixes")).rejects.toMatchObject({ code: "unknown-benchmark" });
+});
+
 it("refuses what a Benchmark Run would not take, and writes nothing", async () => {
   const { ws, engine, base } = await workspace();
   const good = { commit: base, inputs: { text: "1" } };

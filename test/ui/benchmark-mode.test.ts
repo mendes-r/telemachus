@@ -28,7 +28,7 @@ describe("Benchmark mode", () => {
         }),
       ),
     );
-    expect(host.textContent).toContain("Open a Workflow in Builder mode");
+    expect(host.textContent).toContain("Open one from the Workflows band");
     expect(host.querySelector(".canvas")).toBeNull();
   });
 });

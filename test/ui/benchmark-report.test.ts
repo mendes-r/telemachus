@@ -403,7 +403,7 @@ it("makes a strip of one Setup's Trials only, with the mean grade of each Benchm
   expect(strips[0]!.sides.map((s) => [s.name, s.trials.map((t) => t.result)])).toEqual([
     ["Setup", ["pass", "0.5", "no grade"]],
   ]);
-  expect(strips[0]!.mean).toBe("mean grade 75% of 2 graded Trials");
+  expect(strips[0]!.mean).toBe("mean grade 75%, 2 graded Trials");
 });
 
 it("notes the Cases that pass everywhere, and the Trials run again", () => {

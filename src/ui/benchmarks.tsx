@@ -161,6 +161,45 @@ function CaseItem({
   );
 }
 
+/** Deletes the open Benchmark, after asking: its Cases and labels go with it, its Benchmark Runs stay. */
+function DeleteBenchmark({ benchmark }: { benchmark: BenchmarkDraft }) {
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function remove() {
+    try {
+      await api.benchmarks.remove(benchmark.id);
+      benchmarksChanged();
+    } catch (e) {
+      setConfirming(false);
+      setError(failureOf(e).message);
+    }
+  }
+
+  return (
+    <>
+      {confirming ? (
+        <span role="group" aria-label="Confirm delete Benchmark">
+          <span>
+            Delete {benchmark.name}, its Benchmark Cases and its Calibration Labels? Its Benchmark Runs are kept.
+          </span>
+          <button type="button" className="danger" onClick={() => void remove()}>
+            Delete
+          </button>
+          <button type="button" autoFocus onClick={() => setConfirming(false)}>
+            Cancel
+          </button>
+        </span>
+      ) : (
+        <button type="button" onClick={() => setConfirming(true)}>
+          Delete Benchmark
+        </button>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
+
 function OpenBenchmark({ id, uncommitted }: { id: string; uncommitted: string[] }) {
   const benchmark = useFetched<BenchmarkDraft>(id, () => api.benchmarks.get(id));
   const commits = useFetched<Commit[]>("commits", api.benchmarks.commits).value ?? [];
@@ -198,6 +237,7 @@ function OpenBenchmark({ id, uncommitted }: { id: string; uncommitted: string[] 
           Add Benchmark Case
         </button>
       )}
+      <DeleteBenchmark benchmark={draft} />
     </section>
   );
 }

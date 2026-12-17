@@ -334,6 +334,12 @@ export async function saveBenchmarkCase(
   return readCase(git, workspaceDir, found, caseId, path);
 }
 
+/** Deletes a Benchmark's folder: its Cases, Starting Files, hidden files and Calibration Labels. Nothing is committed. */
+export async function deleteBenchmark(workspaceDir: string, benchmarkId: string): Promise<void> {
+  const { folder } = await readBenchmarkFile(workspaceDir, benchmarkId);
+  await rm(folder, { recursive: true });
+}
+
 export async function deleteBenchmarkCase(workspaceDir: string, benchmarkId: string, caseId: string): Promise<void> {
   const folder = folderOf(workspaceDir, benchmarkId);
   await rm(await caseFile(folder, benchmarkId, caseId));
