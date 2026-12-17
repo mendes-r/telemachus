@@ -3,7 +3,7 @@ maxTurns: unlimited
 layout:
   Grill:
     x: -620
-    y: -360
+    y: -320
   Implementer:
     x: 260
     y: -360
@@ -15,7 +15,7 @@ layout:
     y: -500
   to Tickets:
     x: -240
-    y: -360
+    y: -320
   Retro:
     x: -40
     y: -500
