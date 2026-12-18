@@ -16,6 +16,9 @@ vi.mock("../../src/ui/api.js", async (original) => ({
       list: () => list(),
       check: (...args: unknown[]) => check(...args),
       calibration: async () => ({ judges: [] }),
+      commits: async () => [
+        { commit: "abc1234567", parents: [], date: "2026-01-02T00:00:00Z", message: "Tighten the review" },
+      ],
     },
     benchmarkRuns: { measure: (...args: unknown[]) => measure(...args) },
     performance: { get: async () => ({ runs: [], guards: [], workflows: [] }) },
@@ -54,7 +57,7 @@ beforeEach(() => {
 describe("the Measure sheet", () => {
   it("shows the choices and what they run on one screen, for the Benchmark of the open Workflow", async () => {
     const { host } = await mount();
-    expect(host.querySelector("select")).toBeNull();
+    expect(host.querySelector("select:not([aria-label='Setup from'])")).toBeNull();
     expect(host.textContent).toContain("10 Trials · 5 on each of 2 Benchmark Cases");
     expect(check).toHaveBeenCalledWith("writer", { setup: { workflowId: "writer" } }, false);
   });
@@ -91,6 +94,28 @@ describe("the Measure sheet", () => {
     });
     await click(host, "Start");
     expect(measure).toHaveBeenCalledWith(expect.objectContaining({ workflowId: "writer", k: 3, unconfined: false }));
+    expect(onStarted).toHaveBeenCalledWith("run-1");
+  });
+
+  it("offers the working copy or a commit as where the Setup comes from, and measures what is chosen", async () => {
+    const onSave = vi.fn();
+    const { host, onStarted } = await mount({ dirty: true, onSave });
+    const source = host.querySelector<HTMLSelectElement>("select[aria-label='Setup from']")!;
+    expect(source.value).toBe("");
+    expect(source.options[0]!.textContent).toBe("Working copy");
+    expect(source.options[1]!.textContent).toBe("abc1234 Tighten the review");
+
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(source, "abc1234567");
+      source.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await flush();
+    expect(check).toHaveBeenLastCalledWith("writer", { setup: { workflowId: "writer", commit: "abc1234567" } }, false);
+    // Unsaved edits are not what is measured, so they are neither saved nor mentioned.
+    expect(host.textContent).not.toContain("unsaved edits");
+    await click(host, "Start");
+    expect(onSave).not.toHaveBeenCalled();
+    expect(measure).toHaveBeenCalledWith(expect.objectContaining({ workflowId: "writer", commit: "abc1234567" }));
     expect(onStarted).toHaveBeenCalledWith("run-1");
   });
 

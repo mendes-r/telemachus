@@ -1,13 +1,13 @@
 /**
  * What refuses a Benchmark Run before anything is spent, besides the Grader check and the budget: a setting out of
  * range, and a side that is not a Workflow or does not match the Benchmark. A side is measured as the working copy has
- * it, committed or not.
+ * it, committed or not, or as a commit has it.
  */
 import { incompatibilities } from "./benchmark-compatibility.js";
 import { ALL_SIDES, type BenchmarkSide, type MeasureRequest, type Side } from "./benchmark-run-record.js";
 import type { Benchmark } from "./benchmarks.js";
 import { EngineError } from "./runs.js";
-import { readSetup, type Setup } from "./setup.js";
+import { readSetup, setupAt, type Setup } from "./setup.js";
 import type { WorkflowEntry } from "./workflows.js";
 import type { WorkspaceGit } from "./workspace-git.js";
 
@@ -42,14 +42,19 @@ export interface SideEvidence {
 /** How a side is named in what refuses it. */
 const sideName = (_side: Side, { workflowId }: BenchmarkSide) => `Workflow "${workflowId}"`;
 
-/** The Setup of one side's Workflow, as the working copy has it now. */
+/** The Setup of one side's Workflow, as the working copy has it now, or as the commit chosen has it, never checked out. */
 export async function sideSetup(
-  { workflow, workspaceDir }: SideEvidence,
-  { workflowId }: BenchmarkSide,
+  { workflow, workspaceDir, git }: SideEvidence,
+  { workflowId, commit }: BenchmarkSide,
 ): Promise<Setup> {
   const entry = await workflow(workflowId);
   if (!entry?.file) throw new EngineError("unknown-workflow", `No Workflow "${workflowId}" in this Workspace`);
-  return readSetup(workspaceDir, entry.file);
+  if (commit === undefined) return readSetup(workspaceDir, entry.file);
+  const resolved = await git.resolveCommit(commit);
+  if (!resolved) throw new EngineError("unknown-commit", `No commit "${commit}" in this Workspace`);
+  if (!(await git.filesAt(resolved, [entry.file])).length)
+    throw new EngineError("unknown-workflow", `No Workflow "${workflowId}" at commit ${resolved.slice(0, 7)}`);
+  return setupAt(git, resolved, entry.file);
 }
 
 /** Refuses the start with every way in which a side's Workflow doesn't match the Benchmark. */

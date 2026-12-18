@@ -88,7 +88,7 @@ export function validityNotes(run: BenchmarkRunRecord): string[] {
     ...(unreferenced.length
       ? [`Without a reference, so nothing shows they can be solved: ${unreferenced.join(", ")}.`]
       : []),
-    "Operator Questions in Trials went unanswered.",
+    "Operator Questions in Trials were answered by the Simulated Operator, not a person.",
     "Approval Guards were approved automatically.",
     "Trials had no git history.",
   ];

@@ -4,11 +4,11 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The **Benchmark** settings form in **Benchmark mode** has a **Simulated Operator** **Model Profile**; a **Benchmark Run** is refused without one when a **Step** may ask
-- [ ] In a **Trial**, a **Step** that asks gets the **Simulated Operator**'s reply as an answered **Answer**
-- [ ] A **Simulated Operator** failure marks the **Trial** as an infrastructure failure
-- [ ] Leaks audit test: across a **Trial** that asks a question, runs tools and has a tool call fail, nothing the scripted model received (system text, tool descriptions, tool results, error texts, paths) contains benchmark, trial, grader or judge vocabulary, `.telemachus/trials`, or the no-Operator text
-- [ ] **Guards** of a **Trial** are still approved automatically, invisibly to its **Steps**
-- [ ] `docs/benchmarks.md` and `guide-know-how.md` updated; `npm run check` passes
+- [x] The **Benchmark** settings form in **Benchmark mode** has a **Simulated Operator** **Model Profile**; a **Benchmark Run** is refused without one when a **Step** may ask
+- [x] In a **Trial**, a **Step** that asks gets the **Simulated Operator**'s reply as an answered **Answer**
+- [x] A **Simulated Operator** failure marks the **Trial** as an infrastructure failure
+- [x] Leaks audit test: across a **Trial** that asks a question, runs tools and has a tool call fail, nothing the scripted model received (system text, tool descriptions, tool results, error texts, paths) contains benchmark, trial, grader or judge vocabulary, `.telemachus/trials`, or the no-Operator text
+- [x] **Guards** of a **Trial** are still approved automatically, invisibly to its **Steps**
+- [x] `docs/benchmarks.md` and `guide-know-how.md` updated; `npm run check` passes

@@ -66,6 +66,8 @@ export const BenchmarkSchema = z.strictObject({
   timeLimitMinutes: z.number().positive().default(DEFAULT_TIME_LIMIT_MINUTES),
   /** The Model Profiles, by name, that grade every Case with a Judge Grader: one judge, or a Judge Panel. */
   judges: z.array(z.string().min(1)).min(1).optional(),
+  /** The Model Profile, by name, that answers the Operator Questions of a Trial: the Simulated Operator. */
+  simulatedOperator: z.string().min(1).optional(),
   /** How far its judges must agree with its Calibration Labels, when stricter than the defaults. */
   calibration: ThresholdsSchema.optional(),
 });
@@ -156,6 +158,8 @@ export interface Benchmark {
   cases: BenchmarkCase[];
   /** The judges of its Judge Grader Cases, as their Model Profiles were at HEAD; empty when no Case has one. */
   judges: ResolvedModel[];
+  /** The Simulated Operator, as its Model Profile was at `commit`; absent when the Benchmark names none. */
+  simulatedOperator?: ResolvedModel;
   /** Its Calibration Labels, when a Case has a Judge Grader. */
   labels: CalibrationLabelFile[];
   thresholds: CalibrationThresholds;
@@ -249,16 +253,13 @@ function panelProblems(members: ModelProfile[]): string[] {
     : [];
 }
 
-/**
- * The judges as committed at HEAD. Refused while a judge's Model Profile differs in the working copy: the Designer
- * would be judged by another model than the one they see.
- */
-async function readJudges(
+/** The Model Profiles as committed at `commit`, and which of `names` the working copy has changed. */
+async function committedProfiles(
   workspaceDir: string,
   git: WorkspaceGit,
-  names: readonly string[] | undefined,
-): Promise<ResolvedModel[]> {
-  const commit = (await git.resolveCommit("HEAD")) ?? "HEAD";
+  commit: string,
+  names: readonly string[],
+): Promise<{ committed: ModelProfile[]; changed: string[] }> {
   const committed = parseModelProfiles((await git.fileAt(commit, MODEL_PROFILES_FILE)) ?? "").profiles;
   const current = parseModelProfiles(
     await readFile(join(workspaceDir, MODEL_PROFILES_FILE), "utf8").catch(() => ""),
@@ -267,7 +268,20 @@ async function readJudges(
     const [a, b] = [findModelProfile(committed, name), findModelProfile(current, name)];
     return a?.provider === b?.provider && a?.model === b?.model;
   };
-  const changed = (names ?? []).filter((name) => !same(name));
+  return { committed, changed: names.filter((name) => !same(name)) };
+}
+
+/**
+ * The judges as committed at `commit`, the Workspace's HEAD. Refused while a judge's Model Profile differs in the
+ * working copy: the Designer would be judged by another model than the one they see.
+ */
+async function readJudges(
+  workspaceDir: string,
+  git: WorkspaceGit,
+  commit: string,
+  names: readonly string[] | undefined,
+): Promise<ResolvedModel[]> {
+  const { committed, changed } = await committedProfiles(workspaceDir, git, commit, names ?? []);
   if (changed.length > 0) {
     const problems = changed.map((name) => `the judge's Model Profile "${name}" has uncommitted changes`);
     throw new EngineError(
@@ -280,6 +294,34 @@ async function readJudges(
   if (problems.length > 0)
     throw new EngineError("invalid-benchmark", `The Judge Grader can't be used: ${problems.join("; ")}`, problems);
   return names!.map((name) => resolvedProfile(findModelProfile(committed, name)!));
+}
+
+/** The Simulated Operator's Model Profile as committed at `commit`, refused for the same reasons as a judge's. */
+async function readSimulatedOperator(
+  workspaceDir: string,
+  git: WorkspaceGit,
+  commit: string,
+  name: string,
+): Promise<ResolvedModel> {
+  const { committed, changed } = await committedProfiles(workspaceDir, git, commit, [name]);
+  if (changed.length > 0) {
+    const problems = [`the Simulated Operator's Model Profile "${name}" has uncommitted changes`];
+    throw new EngineError(
+      "uncommitted-benchmark",
+      `Commit ${MODEL_PROFILES_FILE}, then start again: ${problems.join("; ")}`,
+      problems,
+    );
+  }
+  const profile = findModelProfile(committed, name);
+  if (!profile) {
+    const problems = [`there is no Model Profile "${name}" for its Simulated Operator`];
+    throw new EngineError(
+      "invalid-benchmark",
+      `The Simulated Operator can't be used: ${problems.join("; ")}`,
+      problems,
+    );
+  }
+  return resolvedProfile(profile);
 }
 
 /** Why a Benchmark Run would refuse a Case, given the commit its `commit` resolves to. */
@@ -316,6 +358,7 @@ export async function readBenchmark(source: BenchmarkSource, id: string): Promis
   const text = async (path: string) => branch.text(files.get(path)!.id);
   const {
     judges: named,
+    simulatedOperator: operatorName,
     calibration,
     ...settings
   } = parseAs(BenchmarkSchema, files.has(SETTINGS_FILE) ? await text(SETTINGS_FILE) : "", `${root}/${SETTINGS_FILE}`);
@@ -352,9 +395,22 @@ export async function readBenchmark(source: BenchmarkSource, id: string): Promis
   }
   if (cases.length === 0) throw new EngineError("invalid-benchmark", `The Benchmark of "${id}" has no Benchmark Cases`);
   const judged = cases.some((c) => c.grader.type === "judge");
-  const judges = judged ? await readJudges(workspaceDir, git, named) : [];
+  const head = (await git.resolveCommit("HEAD")) ?? "HEAD";
+  const judges = judged ? await readJudges(workspaceDir, git, head, named) : [];
   const labels: CalibrationLabelFile[] = [];
   for (const path of judged ? [...files.keys()].filter((p) => LABEL_FILE.test(p)).sort() : [])
     labels.push(parseAs(LabelSchema, await text(path), `${root}/${path}`));
-  return { id, ...settings, commit, cases, judges, labels, thresholds: thresholdsOf(calibration) };
+  const simulatedOperator = operatorName
+    ? await readSimulatedOperator(workspaceDir, git, head, operatorName)
+    : undefined;
+  return {
+    id,
+    ...settings,
+    commit,
+    cases,
+    judges,
+    ...(simulatedOperator ? { simulatedOperator } : {}),
+    labels,
+    thresholds: thresholdsOf(calibration),
+  };
 }

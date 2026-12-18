@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { BenchmarkRunRecord, Side } from "./benchmark-run-record.js";
+import type { BenchmarkRunRecord } from "./benchmark-run-record.js";
 
 /** Where the full record of each Benchmark Run is kept, on this machine only. */
 export const MEASUREMENTS_DIR = ".telemachus/measurements";
@@ -11,11 +11,6 @@ export class BenchmarkRunStore {
   private readonly dir: string;
   constructor(workspaceDir: string) {
     this.dir = join(workspaceDir, MEASUREMENTS_DIR);
-  }
-
-  /** Where the copy of one side's Setup is kept, beside the record. */
-  setupDir(id: string, side: Side): string {
-    return join(this.dir, id, side);
   }
 
   async save(record: BenchmarkRunRecord): Promise<void> {

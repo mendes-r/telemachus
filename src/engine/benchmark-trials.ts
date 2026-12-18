@@ -10,6 +10,7 @@ import { sideOf, type TrialErrorKind, type TrialRecord } from "./benchmark-run-r
 import type { BenchmarkCase, JudgeGrader } from "./benchmarks.js";
 import type { Confinement } from "./confinement.js";
 import { grade, readHiddenFiles } from "./grader.js";
+import { COST_UNITS } from "./measurements.js";
 import { judgeShown } from "./judge-grader.js";
 import type { ResolvedModel } from "./model-profile.js";
 import { runState } from "./run-state.js";
@@ -23,6 +24,7 @@ import {
   type TrialRepository,
 } from "./trial-repository.js";
 import type { Setup } from "./setup.js";
+import { askSimulatedOperator, briefOf } from "./simulated-operator.js";
 import type { WorkspaceGit } from "./workspace-git.js";
 import type { SubscriptionLimit } from "./host.js";
 
@@ -30,6 +32,8 @@ import type { SubscriptionLimit } from "./host.js";
 export interface TrialHost extends JudgingHost {
   /** The judges of the Benchmark's Judge Grader Cases. */
   judges: ResolvedModel[];
+  /** The Benchmark's Simulated Operator, which answers its Trials' Operator Questions. */
+  simulatedOperator?: ResolvedModel;
   workspaceDir: string;
   git: WorkspaceGit;
   runs: Runs;
@@ -155,6 +159,22 @@ async function runOnce(
     trial.repository = repository.path;
     confinement = await host.confine?.(join(workspaceDir, repository.path));
     const handle = await runs.startTrial({
+      ...(host.simulatedOperator
+        ? {
+            operator: async (question, signal) => {
+              const { text, cost } = await askSimulatedOperator(
+                host.catalog,
+                host.simulatedOperator!,
+                briefOf(benchmarkCase.inputs),
+                question,
+                signal,
+              );
+              const spent = (trial.operatorCost ??= { costUsd: 0, estimatedCostUsd: 0, credits: 0 });
+              for (const unit of COST_UNITS) spent[unit] += cost[unit];
+              return text;
+            },
+          }
+        : {}),
       id: runId,
       workflowId,
       version,

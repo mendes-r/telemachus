@@ -67,6 +67,11 @@ export interface OperatorQuestionsOptions {
   /** The wall-clock time a question was asked, for `askedAt`. Defaults to the system time. */
   wallClock?: () => Date;
   newId?: () => string;
+  /**
+   * Answers every question at once, in place of a person, so nobody waits and the Step never learns that no one is
+   * there. A failure of it is the Run's to fail with: it is not given to the Step.
+   */
+  answerer?: (question: string, signal: AbortSignal) => Promise<string>;
 }
 
 /** The Operator Questions of one Run: the queue of waiting questions, the answering switch and the events. */
@@ -213,10 +218,29 @@ export class OperatorQuestions {
   }): Promise<Settled> {
     const { step, attempt, question, startedMs } = q;
     const { emit } = this.options;
-    return new Promise<Settled>((resolve) => {
+    return new Promise<Settled>((resolve, reject) => {
       const askedAt = this.wallClock().toISOString();
       const questionId = this.newId();
       const asked = () => emit({ type: "question-asked", step, attempt, question, askedAt, questionId });
+      const { answerer } = this.options;
+      if (answerer && !q.refuse) {
+        asked();
+        answerer(question, this.options.signal).then((answer) => {
+          emit({
+            type: "question-answered",
+            step,
+            attempt,
+            question,
+            answer,
+            outcome: "answered",
+            askedAt,
+            waitedMs: Math.round(this.now() - startedMs),
+            questionId,
+          });
+          resolve({ text: answer, outcome: "answered", endedMs: this.now() });
+        }, reject);
+        return;
+      }
       if (q.refuse || !this.answeringNow) {
         // Nobody is answering: the Step is told at once, and no time is spent waiting.
         const outcome = q.refuse ? "refused" : "no-operator";

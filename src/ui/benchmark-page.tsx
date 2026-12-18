@@ -8,7 +8,7 @@ import type { RunInputDecl } from "../engine/workflow-schema.js";
 import { api } from "./api.js";
 import { CaseEditor } from "./benchmark-case-editor.js";
 import { GRADER_KINDS } from "./benchmark-case-form.js";
-import { BenchmarkSettingsForm, JudgesForm } from "./benchmark-settings.js";
+import { BenchmarkSettingsForm, JudgesForm, SimulatedOperatorForm } from "./benchmark-settings.js";
 import { failureOf } from "./model-profile-refusal.js";
 import { SidePanel } from "./side-panel.js";
 import { benchmarksChanged } from "./use-fetched.js";
@@ -195,9 +195,10 @@ export function BenchmarkPage({
       <details className="benchmark-settings">
         <summary>
           <h3>Settings</h3>
-          <small>Judges and Trial Confinement</small>
+          <small>Judges, Simulated Operator and Trial Confinement</small>
         </summary>
         <JudgesForm key={JSON.stringify(benchmark.judges)} benchmark={benchmark} />
+        <SimulatedOperatorForm key={benchmark.simulatedOperator ?? ""} benchmark={benchmark} />
         <BenchmarkSettingsForm benchmark={benchmark} />
       </details>
       <p className="page-footer">

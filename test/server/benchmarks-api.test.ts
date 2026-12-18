@@ -48,6 +48,30 @@ it("lists Benchmarks, starts a Benchmark Run, and reads it and the history back"
   expect((await app.request("/api/benchmark-runs/none")).status).toBe(404);
 });
 
+it("measures a Setup from a commit, and opens the Setup it kept from the Benchmark Run", async () => {
+  open = await benchmarkWorkspace();
+  const app = createApp(open.engine);
+
+  const res = await post(app, { workflowId: "writer", commit: open.base, k: 1, concurrency: 1 });
+  expect(res.status).toBe(202);
+  const { id } = (await res.json()) as { id: string };
+  await open.engine.idle();
+  expect(await (await app.request(`/api/benchmark-runs/${id}`)).json()).toMatchObject({
+    measured: { commit: open.base },
+  });
+  const setup = await app.request(`/api/benchmark-runs/${id}/setup/setup`);
+  expect(setup.status).toBe(200);
+  expect(await setup.json()).toMatchObject({ workflowFile: ".telemachus/workflows/writer.yaml", version: open.base });
+  expect((await post(app, { workflowId: "writer", commit: "nope" })).status).toBe(404);
+
+  const check = await app.request("/api/benchmarks/writer/check", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ setup: { workflowId: "writer", commit: open.base } }),
+  });
+  expect(await check.json()).toMatchObject({ mismatches: [], uncommitted: {} });
+});
+
 it("answers a refused Benchmark Run with the reason, and a Workflow with no Benchmark with 404", async () => {
   open = await benchmarkWorkspace({ workflows: { writer: WRITER, bare: WRITER } });
   const app = createApp(open.engine);

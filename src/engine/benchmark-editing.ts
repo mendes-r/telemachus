@@ -61,10 +61,17 @@ export interface BenchmarkDraft {
   allowedHosts: string[];
   allowedEnv: string[];
   timeLimitMinutes: number;
+  /** The Model Profile that answers its Trials' Operator Questions, as its settings name it. */
+  simulatedOperator?: string;
   cases: BenchmarkCaseDraft[];
 }
 
-const SettingsSchema = BenchmarkSchema.pick({ allowedHosts: true, allowedEnv: true, timeLimitMinutes: true });
+const SettingsSchema = BenchmarkSchema.pick({
+  allowedHosts: true,
+  allowedEnv: true,
+  timeLimitMinutes: true,
+  simulatedOperator: true,
+});
 
 /** A Benchmark's Trial Confinement settings as they are given to be written: one left out is its default. */
 export type BenchmarkSettingsDoc = z.input<typeof SettingsSchema>;
@@ -160,12 +167,26 @@ async function readCase(
 /** A Workflow's Benchmark as the branch has it; with no Cases and every setting its default while it has none. */
 export async function readBenchmarkDraft(source: BenchmarkSource, id: string): Promise<BenchmarkDraft> {
   const found = await caseFiles(source, id);
-  const { judges = [], allowedHosts, allowedEnv, timeLimitMinutes } = await readSettings(source.branch, id);
+  const {
+    judges = [],
+    allowedHosts,
+    allowedEnv,
+    timeLimitMinutes,
+    simulatedOperator,
+  } = await readSettings(source.branch, id);
   const header = { inputs: await source.inputsOf(id), judges };
   const cases = await Promise.all(
     [...found.cases].map(([caseId, blob]) => readCase(source, header, caseId, blob, found.hidden.get(caseId) ?? [])),
   );
-  return { id, judges, allowedHosts, allowedEnv, timeLimitMinutes, cases };
+  return {
+    id,
+    judges,
+    allowedHosts,
+    allowedEnv,
+    timeLimitMinutes,
+    ...(simulatedOperator ? { simulatedOperator } : {}),
+    cases,
+  };
 }
 
 /** Writes a Benchmark's settings file, leaving the rest of the file as it is. */
@@ -177,6 +198,8 @@ async function changeSettings(
 ): Promise<BenchmarkDraft> {
   const root = benchmarkFolder(id);
   const doc = parseDocument((await source.branch.read(`${root}/${SETTINGS_FILE}`)) ?? "");
+  // A file with only comments has no map to change yet.
+  if (doc.contents === null) doc.contents = doc.createNode({}) as unknown as null;
   change(doc);
   await source.branch.write({ put: { [`${root}/${SETTINGS_FILE}`]: doc.toString() } }, message);
   return readBenchmarkDraft(source, id);
@@ -193,14 +216,20 @@ export async function setBenchmarkSettings(
     const problems = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
     throw new EngineError("invalid-benchmark", `The settings can't be saved: ${problems.join("; ")}`, problems);
   }
+  const { simulatedOperator } = parsed.data;
+  if (simulatedOperator && !findModelProfile(await savedProfiles(source.workspaceDir), simulatedOperator)) {
+    const problems = [`there is no Model Profile "${simulatedOperator}" for its Simulated Operator`];
+    throw new EngineError("invalid-benchmark", `The settings can't be saved: ${problems.join("; ")}`, problems);
+  }
   const defaults = SettingsSchema.parse({});
   return changeSettings(
     source,
     id,
     (doc) => {
-      for (const [key, value] of Object.entries(parsed.data)) {
-        // What is only the default is left out of the file.
-        if (JSON.stringify(value) === JSON.stringify(defaults[key as keyof typeof defaults])) doc.delete(key);
+      for (const key of Object.keys(SettingsSchema.shape) as (keyof typeof defaults)[]) {
+        const value = parsed.data[key];
+        // What is only the default, or left out, is left out of the file.
+        if (JSON.stringify(value) === JSON.stringify(defaults[key])) doc.delete(key);
         else doc.set(key, doc.createNode(value));
       }
     },

@@ -13,10 +13,10 @@ import {
   pauseOf,
   progressOf,
   reliabilityOf,
-  short,
   SIDE_NAMES,
   splitsOf,
   stripsOf,
+  measuredAs,
   trialsPerCase,
 } from "./benchmark-report-model.js";
 import { attentionOf, summaryLine } from "./benchmark-overview-model.js";
@@ -303,10 +303,7 @@ function ValidityNotes({ run }: { run: BenchmarkRunRecord }) {
 /** What was measured, in words: the Workflow, as committed or with changes that were not. */
 function measuredText(run: BenchmarkRunRecord): string {
   const side = run.measured;
-  const as = side.version
-    ? `as committed at ${short(side.version)}`
-    : "with changes that were not committed, so it is a draft";
-  return `Measured ${side.workflowId} ${as}. ${trialsPerCase(run)}, ${run.concurrency} at a time.`;
+  return `Measured ${side.workflowId} ${measuredAs(side)}. ${trialsPerCase(run)}, ${run.concurrency} at a time.`;
 }
 
 export function BenchmarkReport({
