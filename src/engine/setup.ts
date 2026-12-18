@@ -1,11 +1,12 @@
 /**
  * A Setup (ADR 0018): the Workflow file, the whole folder of each skill its Steps declare and the Model Profiles they
- * name, as the working copy has them, identified by a hash of their content. A Benchmark Run keeps a copy of it, so
- * what was measured can be opened later and no edit made while it runs reaches its Trials.
+ * name, as the working copy has them, identified by a hash of their content. A Benchmark Run keeps it, so
+ * what was measured can be opened later and no edit made while it runs reaches its Trials. One read from a commit is
+ * kept as that commit's id; one read from the working copy is kept in git as a tree under `refs/telemachus/setups`.
  */
 import { createHash } from "node:crypto";
-import { chmod, lstat, mkdir, readdir, readFile, readlink, symlink, writeFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { lstat, readdir, readFile, readlink } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { findModelProfile, type ModelProfile } from "./model-profile.js";
 import { MODEL_PROFILES_FILE, parseModelProfiles } from "./model-profiles-file.js";
 import { parseWorkflow, type WorkflowEntry } from "./workflows.js";
@@ -55,7 +56,7 @@ export function storedWorkflow(stored: StoredSetup): WorkflowEntry | undefined {
 
 const SYMLINK = "120000";
 
-/** Where a Setup's files can be had from: the working copy, a commit or the copy a Benchmark Run kept. */
+/** Where a Setup's files can be had from: the working copy, a commit or the tree a Benchmark Run kept. */
 type Source = Map<string, { mode: string; read(): Promise<Buffer> }>;
 
 /** The text of a file of a Setup, or undefined if it has none such. */
@@ -168,24 +169,20 @@ export async function matchingVersion(
   return undefined;
 }
 
-/** Writes a Setup's files under `dir`, as the kept copy of what was measured. */
-export async function writeSetup(dir: string, files: readonly SetupFile[]): Promise<void> {
-  await mkdir(dir, { recursive: true });
-  for (const { path, mode, content } of files) {
-    const target = join(dir, path);
-    await mkdir(dirname(target), { recursive: true });
-    if (mode === SYMLINK) await symlink(content.toString("utf8"), target);
-    else {
-      await writeFile(target, content);
-      await chmod(target, mode === "100755" ? 0o755 : 0o644);
-    }
-  }
+/** The ref that keeps the git tree of a Setup read from the working copy. */
+export const setupRef = (hash: string) => `refs/telemachus/setups/${hash}`;
+
+/** Writes a Setup read from the working copy into git as a tree under its ref, so that it can be opened later. */
+export async function keepSetup(git: Pick<WorkspaceGit, "keepTree">, setup: Setup): Promise<void> {
+  await git.keepTree(setup.files, setupRef(setup.hash));
 }
 
-/** A Setup stored under `dir` by `writeSetup`, or undefined when there is none. */
-export async function readStoredSetup(dir: string, workflowFile: string): Promise<Setup | undefined> {
-  const paths: string[] = [];
-  for (const top of [".telemachus", ...KNOWN_SKILL_LOCATIONS]) await walk(dir, top, paths);
-  const source = await diskSource(dir, paths);
-  return source.has(workflowFile) ? made(workflowFile, source) : undefined;
+/** A Setup kept by `keepSetup`, or undefined when there is none. */
+export async function keptSetup(
+  git: Pick<WorkspaceGit, "filesAt" | "blobBytes" | "resolveObject">,
+  hash: string,
+  workflowFile: string,
+): Promise<Setup | undefined> {
+  const tree = await git.resolveObject(setupRef(hash));
+  return tree ? setupAt(git, tree, workflowFile).catch(() => undefined) : undefined;
 }

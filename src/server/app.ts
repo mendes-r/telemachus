@@ -27,6 +27,7 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "limit-reached": 429,
   "model-failed": 502,
   "unknown-workflow": 404,
+  "unknown-commit": 404,
   "unknown-workflow-template": 404,
   "unknown-run": 404,
   "invalid-workflow": 400,
@@ -393,8 +394,8 @@ export function createApp(engine: Engine): Hono {
   // The commits a Benchmark Case can start from, newest first.
   app.get("/api/commits", async (c) => c.json(await engine.recentCommits()));
   const side = (value: unknown) => {
-    const { workflowId } = (value ?? {}) as Record<string, unknown>;
-    return { workflowId: String(workflowId ?? "") };
+    const { workflowId, commit } = (value ?? {}) as Record<string, unknown>;
+    return { workflowId: String(workflowId ?? ""), ...(typeof commit === "string" && commit ? { commit } : {}) };
   };
   // Runs the Grader check, and for the sides given that they match the Benchmark. It spends nothing.
   app.post("/api/benchmarks/:id/check", async (c) => {
@@ -420,6 +421,7 @@ export function createApp(engine: Engine): Hono {
       const run = await engine.measureBenchmark({
         benchmark: String(body.benchmark ?? ""),
         workflowId: String(body.workflowId ?? ""),
+        ...(typeof body.commit === "string" && body.commit ? { commit: body.commit } : {}),
         ...(body.k === undefined ? {} : { k: body.k as number }),
         ...(body.concurrency === undefined ? {} : { concurrency: body.concurrency as number }),
         ...(body.budget === undefined ? {} : { budget: body.budget as number }),

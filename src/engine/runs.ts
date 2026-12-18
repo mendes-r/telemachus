@@ -261,6 +261,7 @@ export type EngineErrorCode =
   | "benchmark-running"
   | "invalid-connection"
   | "unknown-workflow"
+  | "unknown-commit"
   | "unknown-workflow-template"
   | "invalid-workflow"
   | "invalid-inputs"

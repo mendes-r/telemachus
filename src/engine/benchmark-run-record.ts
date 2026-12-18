@@ -22,6 +22,8 @@ export const sideKey = (side: Side): "baseline" | "candidate" | "measured" => (s
 /** One side of a comparison: a Workflow, measured as the working copy has it (a Setup). */
 export interface BenchmarkSide {
   workflowId: string;
+  /** Reads the Setup from this commit, with no checkout, instead of from the working copy. */
+  commit?: string;
 }
 
 /** A side as a Benchmark Run kept it. */
@@ -30,7 +32,12 @@ export interface MeasuredSide extends BenchmarkSide {
   workflowFile?: string;
   /** The hash of its Setup. Absent in a Benchmark Run recorded before Setups. */
   setup?: string;
-  /** The commit of the Workflow Version the Setup matches, as `workflowVersions` lists it; absent for a draft Setup. */
+  /** Set when the Setup was read from this commit instead of the working copy; the Setup is kept as this id. */
+  commit?: string;
+  /**
+   * The commit of the Workflow Version the Setup matches, as `workflowVersions` lists it; absent for a draft Setup.
+   * For a Setup read from a commit, that commit.
+   */
   version?: string;
 }
 
@@ -49,8 +56,10 @@ export interface BenchmarkCheck extends GraderCheck {
 /** What measures one Setup: a Benchmark Run that compares nothing. A Comparison is made later, from two of them. */
 export interface MeasureRequest {
   benchmark: string;
-  /** The Workflow, measured as the working copy has it, committed or not. */
+  /** The Workflow, measured as the working copy has it, committed or not, or as `commit` has it. */
   workflowId: string;
+  /** Reads the Setup from this commit, which is not checked out, instead of from the working copy. */
+  commit?: string;
   /** Trials per Benchmark Case; 5 by default. */
   k?: number;
   /** How many Trials run at once, 1 to 8; 2 by default. */

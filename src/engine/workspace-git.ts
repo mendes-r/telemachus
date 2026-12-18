@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
@@ -36,6 +37,20 @@ export const git = async (cwd: string, ...args: string[]) =>
       maxBuffer: 64 * 1024 * 1024,
     })
   ).stdout;
+
+/** Runs git in `cwd` with `input` on its standard input, and returns what it printed. */
+const gitInput = (cwd: string, args: string[], input: Buffer, env?: NodeJS.ProcessEnv) =>
+  new Promise<string>((resolve, reject) => {
+    const child = execFile(
+      "git",
+      ["-c", "user.name=Telemachus", "-c", "user.email=telemachus@localhost", ...args],
+      { cwd, maxBuffer: 64 * 1024 * 1024, ...(env ? { env } : {}) },
+      (error, stdout) => (error ? reject(error) : resolve(stdout)),
+    );
+    // A command that reads no input may be gone before it is written; its exit says what went wrong.
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(input);
+  });
 
 /** One file of a commit: its git mode, the id of its content, and its path relative to the Workspace. */
 export interface TreeFile {
@@ -156,6 +171,37 @@ export class WorkspaceGit {
       path,
     );
     return out.split("\0").filter(Boolean);
+  }
+
+  /** The full id of the object (a commit or a tree) a ref names, or undefined if it names none. */
+  async resolveObject(ref: string): Promise<string | undefined> {
+    try {
+      return (await git(this.workspaceDir, "rev-parse", "--verify", "--quiet", "--end-of-options", ref)).trim();
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Writes these files into git as a tree of their own, with git's plumbing and an index of its own: the working
+   * copy, index and HEAD are not touched. A ref is made to name the tree, so that it is kept. Returns the tree's id.
+   */
+  async keepTree(files: readonly { path: string; mode: string; content: Buffer }[], ref: string): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), "telemachus-tree-"));
+    try {
+      const lines: string[] = [];
+      for (const { path, mode, content } of files) {
+        const id = (await gitInput(this.workspaceDir, ["hash-object", "-w", "--stdin"], content)).trim();
+        lines.push(`${mode} ${id}\t${path}\n`);
+      }
+      const env = { ...process.env, GIT_INDEX_FILE: join(dir, "index") };
+      await gitInput(this.workspaceDir, ["update-index", "--add", "--index-info"], Buffer.from(lines.join("")), env);
+      const tree = (await gitInput(this.workspaceDir, ["write-tree"], Buffer.alloc(0), env)).trim();
+      await git(this.workspaceDir, "update-ref", ref, tree);
+      return tree;
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   }
 
   /** The content with this id, byte for byte. */

@@ -18,6 +18,7 @@ import {
   headlineOf,
   judgementsOf,
   judgingOf,
+  measuredAs,
   labelledSoFar,
   marginOf,
   notesOf,
@@ -661,4 +662,10 @@ describe("the cost estimate before measuring one Setup", () => {
       "Estimated cost, from past Runs: none of this Setup.",
     );
   });
+});
+
+it("names a Setup by the commit it was read from, the Workflow Version it matches, or as a draft", () => {
+  expect(measuredAs({ commit: "abc1234567", version: "abc1234567" })).toBe("as commit abc1234 has it");
+  expect(measuredAs({ version: "def4567890" })).toBe("as committed at def4567");
+  expect(measuredAs({})).toBe("with changes that were not committed, so it is a draft");
 });
