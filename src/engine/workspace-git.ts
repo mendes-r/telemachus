@@ -44,6 +44,8 @@ const gitInput = (cwd: string, args: string[], input: Buffer, env?: NodeJS.Proce
       { cwd, maxBuffer: 64 * 1024 * 1024, ...(env ? { env } : {}) },
       (error, stdout) => (error ? reject(error) : resolve(stdout)),
     );
+    // A command that reads no input may be gone before it is written; its exit says what went wrong.
+    child.stdin?.on("error", () => {});
     child.stdin?.end(input);
   });
 
