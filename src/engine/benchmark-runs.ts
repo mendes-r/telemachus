@@ -41,7 +41,7 @@ import { calibrationOf, calibrationProblems, type Calibration } from "./calibrat
 import { checkGraders } from "./grader-check.js";
 import type { ProviderCatalog } from "./provider-catalog.js";
 import { EngineError, type Runs } from "./runs.js";
-import { matchingVersion, readStoredSetup, writeSetup, type Setup, type StoredSetup } from "./setup.js";
+import { keepSetup, keptSetup, matchingVersion, setupAt, type Setup, type StoredSetup } from "./setup.js";
 import { MISSING_SHELL_MESSAGE } from "./shell-tool.js";
 import { validityNotes } from "./validity-notes.js";
 
@@ -119,7 +119,8 @@ export class BenchmarkRuns {
     }
     const uncommitted: BenchmarkCheck["uncommitted"] = {};
     for (const side of ALL_SIDES) {
-      const file = sides[side] && (await this.deps.workflow(sides[side].workflowId))?.file;
+      const file =
+        sides[side] && sides[side].commit === undefined && (await this.deps.workflow(sides[side].workflowId))?.file;
       if (file) uncommitted[side] = await this.deps.uncommitted(file);
     }
     const calibration = calibrationFor(benchmark);
@@ -140,8 +141,12 @@ export class BenchmarkRuns {
 
   /** Starts a Benchmark Run of one Setup: it compares nothing, and keeps a summary to be compared with later. */
   measure(request: MeasureRequest): Promise<BenchmarkRunHandle> {
-    const { workflowId } = request;
-    return this.begin(request, { setup: { workflowId } }, settingsOf(request));
+    const { workflowId, commit } = request;
+    return this.begin(
+      request,
+      { setup: { workflowId, ...(commit === undefined ? {} : { commit }) } },
+      settingsOf(request),
+    );
   }
 
   private async begin(
@@ -190,11 +195,15 @@ export class BenchmarkRuns {
     const id = randomUUID();
     const measured = async (side: Side): Promise<MeasuredSide> => {
       const setup = setups[side]!;
-      const version = await matchingVersion(this.deps.git, setup);
+      const { commit } = sides[side]!;
+      // A Setup read from a commit is that commit's, whether or not the commit changed the Workflow file.
+      const version =
+        commit === undefined ? await matchingVersion(this.deps.git, setup) : await this.deps.git.resolveCommit(commit);
       return {
         workflowId: sides[side]!.workflowId,
         workflowFile: setup.workflowFile,
         setup: setup.hash,
+        ...(version && commit !== undefined ? { commit: version } : {}),
         ...(version ? { version } : {}),
       };
     };
@@ -220,7 +229,8 @@ export class BenchmarkRuns {
       pid: process.pid,
       trials: planTrials(benchmark, settings.k, this.deps.random, names),
     };
-    for (const side of names) await writeSetup(this.store.setupDir(id, side), setups[side]!.files);
+    // What a commit holds is kept by git already; the working copy's is written in as a tree, once for identical files.
+    for (const side of names) if (sides[side]!.commit === undefined) await keepSetup(this.deps.git, setups[side]!);
     await this.store.save(record);
     const going: Going = { record, halt: new AbortController(), guesses: 0 };
     this.live.set(record.id, going);
@@ -289,7 +299,9 @@ export class BenchmarkRuns {
     const record = await this.get(id);
     const measured = record?.[sideKey(side)];
     if (!measured?.workflowFile || !measured.setup) return undefined;
-    const kept = await readStoredSetup(this.store.setupDir(id, side), measured.workflowFile);
+    const kept = measured.commit
+      ? await setupAt(this.deps.git, measured.commit, measured.workflowFile).catch(() => undefined)
+      : await keptSetup(this.deps.git, measured.setup, measured.workflowFile);
     if (!kept) return undefined;
     return {
       workflowFile: kept.workflowFile,

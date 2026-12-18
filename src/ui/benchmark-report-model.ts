@@ -479,3 +479,11 @@ export function labelledSoFar({ passes, fails }: Pick<Calibration, "passes" | "f
 
 /** A commit as shown: its first seven characters, or "draft" for a Setup that matches none. */
 export const short = (commit: string | undefined) => (commit ? commit.slice(0, 7) : "draft");
+
+/** How a measured Setup is named: a commit it was read from, the commit it matches, or a draft of the working copy. */
+export const measuredAs = ({ commit, version }: { commit?: string; version?: string }) =>
+  commit
+    ? `as commit ${short(commit)} has it`
+    : version
+      ? `as committed at ${short(version)}`
+      : "with changes that were not committed, so it is a draft";
