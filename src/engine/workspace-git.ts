@@ -6,6 +6,9 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 
 export const WORKTREES_DIR = ".telemachus/worktrees";
+/** The branch of the Run with this id, and where its worktree lies, relative to the Workspace root. */
+export const runBranch = (runId: string) => `telemachus/run-${runId}`;
+export const runWorktree = (runId: string) => `${WORKTREES_DIR}/run-${runId}`;
 
 export interface RunWorktree {
   branch: string;
@@ -172,8 +175,8 @@ export class WorkspaceGit {
   }
 
   async createWorktree(runId: string): Promise<RunWorktree> {
-    const branch = `telemachus/run-${runId}`;
-    const worktree = `${WORKTREES_DIR}/run-${runId}`;
+    const branch = runBranch(runId);
+    const worktree = runWorktree(runId);
     await mkdir(join(this.workspaceDir, WORKTREES_DIR), { recursive: true });
     await writeFile(join(this.workspaceDir, WORKTREES_DIR, ".gitignore"), "*\n");
     const baseCommit = (await git(this.workspaceDir, "rev-parse", "HEAD")).trim();
