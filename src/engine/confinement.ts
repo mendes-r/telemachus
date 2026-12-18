@@ -37,8 +37,10 @@ export interface Confinement {
 export interface ConfinedTrial {
   /** The Workspace, of which nothing but the Trial repository can be read. */
   workspaceDir: string;
-  /** The Trial repository, which is read and written. It has a folder to itself, where its `HOME` is made. */
+  /** The Trial repository, which is read and written. */
   repository: string;
+  /** Where its `HOME` is made, if not beside the repository. */
+  folder?: string;
   /** A path the repository was moved from, left as a link to it, by which it can still be named. */
   alias?: string;
   /** The hosts that can be reached, each a name, held to one port by `name:port`. */
@@ -352,10 +354,11 @@ const onPath = (name: string) =>
 async function confine(platform: PlatformSandbox, trial: ConfinedTrial): Promise<Confinement> {
   const workspace = await realpath(trial.workspaceDir);
   const repository = await realpath(trial.repository);
-  const folder = dirname(repository);
+  const folder = trial.folder ? await realpath(trial.folder) : dirname(repository);
   // Made anew for each confinement, so that a Grader finds nothing its Trial left in its HOME.
   const home = await mkdtemp(join(folder, "home-"));
-  await writeFile(join(folder, "package.json"), "{}\n");
+  // Node looks for one above the repository, and fails on one it may not read.
+  await writeFile(join(dirname(repository), "package.json"), "{}\n");
   // Short, so that a unix socket's path fits in it: under the Workspace it would not.
   const scratch = await realpath(await mkdtemp("/tmp/telemachus-"));
   const tmp = join(scratch, "tmp");

@@ -4,12 +4,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] In a **Trial**, `git log` shows the **Workspace**'s history up to the case's commit
-- [ ] No later commit, no `telemachus/run-*` branch, no `telemachus/benchmarks` and no other ref is present, and an object of a later commit cannot be read by its id
-- [ ] The repository's path and branch name follow those of an ordinary **Run**; the **Setup**'s files show as uncommitted changes
-- [ ] `.telemachus/runs/` is not in the tree
-- [ ] A **Trial**'s Run record is still kept apart from ordinary Run records and does not appear in **Run mode**
-- [ ] The existing confinement tests still pass
-- [ ] ADR 0015 deleted; `docs/benchmarks.md` and the comments that cite ADR 0015 point at ADR 0020; `npm run check` passes
+- [x] In a **Trial**, `git log` shows the **Workspace**'s history up to the case's commit
+- [x] No later commit, no `telemachus/run-*` branch, no `telemachus/benchmarks` and no other ref is present, and an object of a later commit cannot be read by its id
+- [x] The repository's path and branch name follow those of an ordinary **Run**; the **Setup**'s files show as uncommitted changes
+- [x] `.telemachus/runs/` is not in the tree
+- [x] A **Trial**'s Run record is still kept apart from ordinary Run records and does not appear in **Run mode**
+- [x] The existing confinement tests still pass
+- [x] ADR 0015 deleted; `docs/benchmarks.md` and the comments that cite ADR 0015 point at ADR 0020; `npm run check` passes

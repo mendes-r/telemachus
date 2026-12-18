@@ -570,7 +570,7 @@ setTimeout(() => {
       let trials = "";
       const running = inTrials(
         (made) => {
-          trials = join(made.ws.dir, ".telemachus", "trials");
+          trials = join(made.ws.dir, ".telemachus", "worktrees");
           return ["touch started; sleep 60; echo late > late"];
         },
         { settings: "timeLimitMinutes: 5\n", options: { sandbox: systemSandbox(), clock } },
@@ -581,8 +581,8 @@ setTimeout(() => {
       const running60s = new Set<string>();
       while (!finished) {
         await new Promise((r) => setTimeout(r, 50));
-        for (const id of existsSync(trials) ? readdirSync(trials) : [])
-          if (!running60s.has(id) && existsSync(join(trials, id, "repository", "started"))) {
+        for (const id of existsSync(trials) ? readdirSync(trials).filter((n) => /^run-[0-9a-f-]{36}$/.test(n)) : [])
+          if (!running60s.has(id) && existsSync(join(trials, id, "started"))) {
             running60s.add(id);
             clock.advance(5 * 60_000);
           }
@@ -608,7 +608,7 @@ setTimeout(() => {
 describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
   `Trial Confinement of Graders${unavailable ? ` (skipped: ${unavailable})` : ""}`,
   () => {
-    /** Out of `.telemachus/trials/<id>/repository`, to the Workspace's own files. */
+    /** Out of `.telemachus/trials/<id>/repository-<hex>`, to the Workspace's own files. */
     const WORKSPACE = "../../../..";
 
     it("holds a Grader, at the check and in a Trial, to the repository, the listed hosts and variables", async () => {
