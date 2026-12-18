@@ -6,10 +6,8 @@ import { useState, type FormEvent } from "react";
 import type { BenchmarkDraft } from "../engine/index.js";
 import { DEFAULT_TIME_LIMIT_MINUTES } from "../engine/grader-kinds.js";
 import { PANEL } from "../engine/judge-panel.js";
-import type { RunInputDecl } from "../engine/workflow-schema.js";
 import { api } from "./api.js";
 import { ModelProfileSelect } from "./model-profile-select.js";
-import { RunInputsFields } from "./run-inputs-fields.js";
 import { settingsDoc, settingsForm, type SettingsForm } from "./benchmark-settings-form.js";
 import { failureOf } from "./model-profile-refusal.js";
 import { benchmarksChanged } from "./use-fetched.js";
@@ -104,29 +102,6 @@ function useSetting<T>(stored: T, write: (value: T) => Promise<unknown>) {
       }
     },
   };
-}
-
-export function RunInputsForm({ benchmark }: { benchmark: BenchmarkDraft }) {
-  const setting = useSetting<RunInputDecl[]>(benchmark.inputs, (inputs) =>
-    api.benchmarks.setInputs(benchmark.id, inputs),
-  );
-  return (
-    <form aria-label="Run Inputs" onSubmit={(e) => void setting.save(e)}>
-      <fieldset>
-        <legend>Run Inputs</legend>
-        <p className="field-note">
-          What each Benchmark Case gives the Workflow when a Trial starts. A Workflow measured on this Benchmark must
-          declare them too. A Benchmark Case whose values no longer match says so until you change it.
-        </p>
-        <RunInputsFields inputs={setting.value} onChange={setting.set} />
-        <button type="submit" disabled={!setting.changed}>
-          Save Run Inputs
-        </button>
-        {setting.saved && <p role="status">Saved.</p>}
-        {setting.error && <p role="alert">{setting.error}</p>}
-      </fieldset>
-    </form>
-  );
 }
 
 /** The Benchmark's one judge, or the members of its Judge Panel. */

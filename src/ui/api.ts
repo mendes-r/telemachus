@@ -24,7 +24,6 @@ import type {
   Inventory,
   ModelProfileChanges,
   ModelProfiles,
-  NewBenchmark,
   NewModelProfile,
   PendingApproval,
   Performance,
@@ -38,7 +37,7 @@ import type {
   WorkflowTemplate,
   WorkflowVersion,
 } from "../engine/index.js";
-import type { RunInputDecl, Workflow } from "../engine/workflow-schema.js";
+import type { Workflow } from "../engine/workflow-schema.js";
 import type { GuideLine } from "../server/app.js";
 
 /** A request the server refused. `code` is the engine's typed error when the failure was one. */
@@ -248,36 +247,23 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
        * Runs a committed Benchmark's Grader check, confined unless `unconfined`, and checks that the sides given match
        * it.
        */
-      check: (
-        id: string,
-        sides: Partial<Record<"baseline" | "candidate" | "setup", BenchmarkSide>>,
-        unconfined = false,
-      ) => request<BenchmarkCheck>("POST", `/api/benchmarks/${enc(id)}/check`, { ...sides, unconfined }),
+      check: (id: string, sides: Partial<Record<"setup", BenchmarkSide>>, unconfined = false) =>
+        request<BenchmarkCheck>("POST", `/api/benchmarks/${enc(id)}/check`, { ...sides, unconfined }),
       get: (id: string) => request<BenchmarkDraft>("GET", `/api/benchmarks/${enc(id)}`),
-      /** Each change writes files of the Workspace, for the Designer to commit. */
-      create: (benchmark: NewBenchmark) => request<BenchmarkDraft>("POST", "/api/benchmarks", benchmark),
+      /** Each change is one commit on the Benchmarks branch. */
       addCase: (id: string, doc: BenchmarkCaseDoc & { id: string }) =>
         request<BenchmarkCaseDraft>("POST", `/api/benchmarks/${enc(id)}/cases`, doc),
       /** Names the Model Profiles that grade its Judge Grader Cases. */
       setJudges: (id: string, judges: string[]) =>
         request<BenchmarkDraft>("PUT", `/api/benchmarks/${enc(id)}/judges`, { judges }),
-      /** Declares its Run Inputs in `benchmark.yaml`. Its Cases are not changed. */
-      setInputs: (id: string, inputs: RunInputDecl[]) =>
-        request<BenchmarkDraft>("PUT", `/api/benchmarks/${enc(id)}/inputs`, { inputs }),
-      /** Writes its Trial Confinement settings into `benchmark.yaml`. */
+      /** Writes its Trial Confinement settings. */
       setSettings: (id: string, settings: BenchmarkSettingsDoc) =>
         request<BenchmarkDraft>("PUT", `/api/benchmarks/${enc(id)}/settings`, settings),
       /** How far its judges can be trusted, by its Calibration Labels. */
       calibration: (id: string) => request<Calibration>("GET", `/api/benchmarks/${enc(id)}/calibration`),
-      /**
-       * A Case with the Run's base commit and Run Inputs, and no Grader yet. With `startingFiles`, that commit's files
-       * are copied into the Case instead.
-       */
-      addCaseFromRun: (id: string, run: string, startingFiles = false) =>
-        request<BenchmarkCaseDraft>("POST", `/api/benchmarks/${enc(id)}/cases`, { run, startingFiles }),
-      /** How many files, and how many bytes, such a copy would be. */
-      startingFilesFromRun: (run: string) =>
-        request<{ files: number; bytes: number }>("GET", `/api/runs/${enc(run)}/starting-files`),
+      /** A Case with the Run's base commit and Run Inputs, and no Grader yet. */
+      addCaseFromRun: (id: string, run: string) =>
+        request<BenchmarkCaseDraft>("POST", `/api/benchmarks/${enc(id)}/cases`, { run }),
       saveCase: (id: string, caseId: string, doc: BenchmarkCaseDoc) =>
         request<BenchmarkCaseDraft>("PUT", `/api/benchmarks/${enc(id)}/cases/${enc(caseId)}`, doc),
       remove: async (id: string) => void (await request("DELETE", `/api/benchmarks/${enc(id)}`)),
@@ -290,7 +276,7 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Starts a Benchmark Run of one Setup, which compares nothing. */
       measure: (run: MeasureRequest) => request<{ id: string }>("POST", "/api/benchmark-runs", run),
       /** The Workflow a Benchmark Run's stored Setup holds, to be drawn. */
-      setupWorkflow: (id: string, side: "setup" | "baseline" | "candidate" = "setup") =>
+      setupWorkflow: (id: string, side: "setup" = "setup") =>
         request<WorkflowEntry>("GET", `/api/benchmark-runs/${enc(id)}/setup/${side}/workflow`),
       /** The summaries of finished Benchmark Runs of one Setup, newest first; one Workflow's when it is given. */
       results: (workflowId?: string) =>

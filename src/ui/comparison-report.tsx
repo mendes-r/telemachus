@@ -1,27 +1,22 @@
 /** One Comparison: its Verdict and figures, or, with Show Workflows on, the two Setups it set side by side. */
 import { useState } from "react";
-import type { BenchmarkRunRecord, ResultRef, StoredComparison } from "../engine/index.js";
+import type { ResultRef, StoredComparison } from "../engine/index.js";
 import type { Viewport } from "@xyflow/react";
 import { api } from "./api.js";
 import { comparisonHighlights, comparisonTitle } from "./benchmark-bands-model.js";
 import { Figures, Headline } from "./benchmark-report.js";
-import { headlineOf } from "./benchmark-report-model.js";
+import { headlineOf, type Verdicted } from "./benchmark-report-model.js";
 import { WorkflowCanvas } from "./editor/canvas.js";
 import { withLayout } from "./editor/geometry.js";
 import { when } from "./format.js";
 import { useFetched } from "./use-fetched.js";
 
-/** The Comparison as the record the report model reads: it needs only the verdict, margin and Guardrails. */
-const asRecord = (c: StoredComparison) =>
-  ({
-    id: c.id,
-    benchmark: c.benchmark,
-    comparison: c.comparison,
-    margin: c.margin,
-    verdictBy: "wins",
-    guardrails: c.guardrails,
-    trials: [],
-  }) as unknown as BenchmarkRunRecord;
+/** The Comparison as the report model reads it: its verdict, Margin and Guardrails. */
+const asRecord = (c: StoredComparison): Verdicted => ({
+  comparison: c.comparison,
+  margin: c.margin,
+  ...(c.guardrails ? { guardrails: c.guardrails } : {}),
+});
 
 const REASONS = {
   "case-changed": "the Benchmark Case changed between the two",
@@ -34,11 +29,8 @@ const sideName = (ref: ResultRef) => `${ref.workflowId} at ${ref.version ? ref.v
 
 function Split({ comparison }: { comparison: StoredComparison }) {
   const [view, setView] = useState<Viewport>();
-  // A legacy Comparison is one Benchmark Run with two Setups; a stored one pairs two Benchmark Runs of one Setup each.
-  const of = (side: "baseline" | "candidate") =>
-    comparison.legacy
-      ? api.benchmarkRuns.setupWorkflow(comparison.id, side)
-      : api.benchmarkRuns.setupWorkflow(comparison[side].id);
+  // A Comparison pairs two Benchmark Runs of one Setup each.
+  const of = (side: "baseline" | "candidate") => api.benchmarkRuns.setupWorkflow(comparison[side].id);
   const left = useFetched(`${comparison.id} baseline`, () => of("baseline"));
   const right = useFetched(`${comparison.id} candidate`, () => of("candidate"));
   const [a, b] = [left.value?.workflow, right.value?.workflow];
@@ -81,10 +73,7 @@ export function ComparisonReport({ comparison }: { comparison: StoredComparison 
       className={`benchmark-report${showing ? " splitting" : ""}`}
       aria-label={`Comparison of ${comparison.benchmark}`}
     >
-      <h2>
-        {comparisonTitle(comparison)}
-        {comparison.legacy && " · legacy"}
-      </h2>
+      <h2>{comparisonTitle(comparison)}</h2>
       <p>
         Made {when(comparison.createdAt)}. Margin {Math.round(comparison.margin * 100)} pairs in 100.
       </p>

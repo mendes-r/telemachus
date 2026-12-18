@@ -19,22 +19,12 @@ export function incompatibilities(benchmark: Benchmark, workflowId: string, setu
   return [...inputMismatches(benchmark, workflow), ...fieldMismatches(benchmark.cases, workflow)];
 }
 
-function inputMismatches({ inputs, cases }: Benchmark, workflow: Workflow): string[] {
-  const declared = new Map(workflow.inputs.map((input) => [input.name, input]));
-  return [
-    ...inputs.flatMap(({ name, type }) => {
-      const found = declared.get(name);
-      if (!found) return [`it does not declare the Benchmark's Run Input "${name}"`];
-      return found.type === type
-        ? []
-        : [`its Run Input "${name}" is a ${found.type}, and the Benchmark's is a ${type}`];
-    }),
-    // A Run Input the Workflow can do without may be its own; one it requires has to come from every Case.
-    ...workflow.inputs.flatMap(({ name, required }) => {
-      const without = required && cases.find((c) => c.inputs[name] === undefined || c.inputs[name] === "");
-      return without ? [`it requires Run Input "${name}", which Benchmark Case "${without.id}" does not give`] : [];
-    }),
-  ];
+/** A Run Input the Workflow requires has to come from every Case. */
+function inputMismatches({ cases }: Benchmark, workflow: Workflow): string[] {
+  return workflow.inputs.flatMap(({ name, required }) => {
+    const without = required && cases.find((c) => c.inputs[name] === undefined || c.inputs[name] === "");
+    return without ? [`it requires Run Input "${name}", which Benchmark Case "${without.id}" does not give`] : [];
+  });
 }
 
 /** The Steps a Run can end on: those no Transition leaves. */

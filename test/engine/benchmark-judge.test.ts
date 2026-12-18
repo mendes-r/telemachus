@@ -1,10 +1,9 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   BENCHMARK,
   benchmarkWorkspace,
+  readOnBranch,
   labelFiles,
   toolCall,
   WRITER,
@@ -58,7 +57,6 @@ async function judged(judge: ScriptItem[], setup: BenchmarkSetup = {}) {
 async function benchmarked(made: Opened, more: Record<string, unknown> = {}) {
   const side = await made.side();
   const handle = await measureOne(made.engine, {
-    benchmark: "answers",
     setup: side,
     k: 2,
     concurrency: 1,
@@ -127,44 +125,7 @@ it("shows the judge the rubric, the diff, the changed files and the Output, and 
   expect(shownTo(first!.messages)).toContain(run.trials[0]!.judgeShown!);
 });
 
-const writerOn = (provider: string) =>
-  WRITER.replace("model: { name: m }", `model: { provider: ${provider}, name: m }`);
 const profile = (provider: string) => `profiles:\n  - { name: Grading, provider: ${provider}, model: m-judge }\n`;
-const KEYS = { ANTHROPIC_API_KEY: "k", OPENAI_API_KEY: "k", AZURE_OPENAI_API_KEY: "k" };
-
-async function sidesOn(judge: string, candidate = "openai") {
-  const made = await judged([passes(), passes()], {
-    workflows: { writer: writerOn("anthropic"), other: writerOn(candidate) },
-    files: { ".telemachus/model-profiles.yaml": profile(judge) },
-    options: { env: KEYS },
-  });
-  const sides = { baseline: await made.side("writer"), candidate: await made.side("other") };
-  return { ...made, sides };
-}
-
-// The check still looks at two Setups, as a Comparison will.
-it("says in the check that a judge is from a provider that only one side uses, naming the judge and the side", async () => {
-  const made = await sidesOn("openai");
-
-  expect((await made.engine.checkGraders("answers", made.sides)).mismatches).toEqual([
-    'Judge "Grading" is from openai, a Provider that only the candidate uses',
-  ]);
-});
-
-it("allows a judge from a provider that neither side uses", async () => {
-  const made = await sidesOn("azure-openai", "anthropic");
-
-  expect((await made.engine.checkGraders("answers", made.sides)).mismatches).toEqual([]);
-  const run = await (await measureOne(made.engine, { benchmark: "answers", setup: made.sides.baseline, k: 2 })).done;
-
-  expect(run.trials.map((t) => t.grade)).toEqual([1, 1]);
-});
-
-it("allows a judge from a provider that both sides use", async () => {
-  const made = await sidesOn("anthropic", "anthropic");
-
-  expect((await made.engine.checkGraders("answers", made.sides)).mismatches).toEqual([]);
-});
 
 const broken: ScriptItem = () => {
   throw new Error("503 overloaded");
@@ -260,7 +221,6 @@ it("waits out a judge's subscription limit and asks the judge again, without run
   const side = await made.side();
   // One Trial at once: none is running, against its time limit, while the clock is moved.
   const handle = await measureOne(made.engine, {
-    benchmark: "answers",
     setup: side,
     k: 2,
     concurrency: 1,
@@ -289,7 +249,6 @@ it("keeps what a Trial did when stopped while its judge waits for a limit, witho
 
   const side = await made.side();
   const handle = await measureOne(made.engine, {
-    benchmark: "answers",
     setup: side,
     k: 2,
     concurrency: 1,
@@ -323,7 +282,7 @@ it("is refused when the Benchmark names no judge, or one that is not a Model Pro
     code: "invalid-benchmark",
     problems: ["its Benchmark names no judge"],
   });
-  expect((await none.engine.benchmark("answers")).cases[0]!.problems).toEqual(["its Benchmark names no judge"]);
+  expect((await none.engine.benchmark("writer")).cases[0]!.problems).toEqual(["its Benchmark names no judge"]);
 
   await none.engine.close();
   none.ws.cleanup();
@@ -336,17 +295,17 @@ it("is refused when the Benchmark names no judge, or one that is not a Model Pro
 it("names the Benchmark's judge as asked, keeping the rest of the file", async () => {
   const made = await judged([], { benchmark: `# Ours.\n${BENCHMARK}` });
 
-  await expect(made.engine.setBenchmarkJudges("answers", ["Nobody"])).rejects.toMatchObject({
+  await expect(made.engine.setBenchmarkJudges("writer", ["Nobody"])).rejects.toMatchObject({
     code: "invalid-benchmark",
   });
-  await expect(made.engine.setBenchmarkJudges("answers", ["Grading", "Grading"])).rejects.toMatchObject({
+  await expect(made.engine.setBenchmarkJudges("writer", ["Grading", "Grading"])).rejects.toMatchObject({
     code: "invalid-benchmark",
   });
-  const draft = await made.engine.setBenchmarkJudges("answers", ["grading"]);
+  const draft = await made.engine.setBenchmarkJudges("writer", ["grading"]);
 
   expect(draft.judges).toEqual(["Grading"]);
   expect(draft.cases[0]!.problems).toEqual([]);
-  const file = readFileSync(join(made.ws.dir, ".telemachus/benchmarks/answers/benchmark.yaml"), "utf8");
+  const file = (await readOnBranch(made.ws, "writer/settings.yaml"))!;
   expect(file).toContain("# Ours.");
   expect(file).toContain("judges:");
 });
@@ -354,7 +313,7 @@ it("names the Benchmark's judge as asked, keeping the rest of the file", async (
 it("tries no Judge Grader in the Grader check", async () => {
   const made = await judged([passes(), passes()]);
 
-  expect((await made.engine.checkGraders("answers")).cases).toEqual([
+  expect((await made.engine.checkGraders("writer")).cases).toEqual([
     { case: "forty-two", referenced: false, unchecked: true, problems: [] },
   ]);
   const run = await benchmarked(made);

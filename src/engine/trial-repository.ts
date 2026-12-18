@@ -20,7 +20,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { BENCHMARK_RESULTS_DIR, BENCHMARK_RUNS_DIR, BENCHMARKS_DIR, type CaseStart } from "./benchmarks.js";
+import type { CaseStart } from "./benchmarks.js";
 import type { Confinement } from "./confinement.js";
 import { MODEL_PROFILES_FILE } from "./model-profiles-file.js";
 import type { SetupFile } from "./setup.js";
@@ -31,9 +31,10 @@ export const TRIALS_DIR = ".telemachus/trials";
 
 /** What of the Case's starting tree a Trial never gets. */
 const LEFT_OUT = [
-  BENCHMARKS_DIR,
-  BENCHMARK_RUNS_DIR,
-  BENCHMARK_RESULTS_DIR,
+  // Benchmarks were once committed here, and a commit from then still holds them.
+  ".telemachus/benchmarks",
+  ".telemachus/benchmark-runs",
+  ".telemachus/benchmark-results",
   ".telemachus/runs",
   TRIALS_DIR,
   WORKTREES_DIR,
@@ -78,7 +79,7 @@ export const carriedIntoTrials = ({ mode, path }: TreeFile) =>
 
 /** What a Trial repository holds. */
 export interface TrialContent {
-  /** The commit whose tree it starts from, or the Starting Files that are the tree. */
+  /** The commit whose tree it starts from. */
   start: CaseStart;
   /** The Setup laid over it, as it was when the Benchmark Run started. Absent in a repository made to check a Grader. */
   overlay?: { files: readonly SetupFile[]; workflowFile: string };
@@ -90,12 +91,12 @@ type TrialFile = TreeFile | (Omit<TreeFile, "id"> & { content: Buffer });
 const hasContent = (file: TrialFile): file is Extract<TrialFile, { content: Buffer }> => "content" in file;
 
 /**
- * The files of a Trial: the Case commit's or its Starting Files, with the Setup's Workflow file, declared skills (each
+ * The files of a Trial: the Case commit's, with the Setup's Workflow file, declared skills (each
  * its whole folder) and Model Profiles file laid over them, and without the Benchmarks and Run records.
  */
 async function trialFiles(workspace: WorkspaceGit, { start, overlay }: TrialContent): Promise<TrialFile[]> {
   const byPath = <T extends { path: string }>(files: T[]) => new Map(files.map((f) => [f.path, f]));
-  const files = byPath<TrialFile>("files" in start ? start.files : await workspace.filesAt(start.commit));
+  const files = byPath<TrialFile>(await workspace.filesAt(start.commit));
   const drop = (folder: string) => {
     for (const path of files.keys()) if (under(path, folder)) files.delete(path);
   };

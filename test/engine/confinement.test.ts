@@ -97,7 +97,7 @@ it.each([
     made.ws.cleanup();
   });
 
-  await expect(made.engine.checkGraders("answers")).rejects.toMatchObject({
+  await expect(made.engine.checkGraders("writer")).rejects.toMatchObject({
     code: "invalid-benchmark",
     message: expect.stringContaining(field),
   });

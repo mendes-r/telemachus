@@ -1,14 +1,14 @@
 /**
- * A Benchmark's page in Benchmark mode: its Benchmark Cases at a glance, its settings, and the editor of one Case in a
- * panel beside it. Every change writes files of the Workspace, for the Designer to commit.
+ * A Workflow's Benchmark page in Benchmark mode: its Benchmark Cases at a glance, its settings, and the editor of one
+ * Case in a panel beside it. Every change is one commit on the branch `telemachus/benchmarks`.
  */
 import { useState } from "react";
 import type { BenchmarkCaseDraft, BenchmarkDraft, Commit } from "../engine/index.js";
+import type { RunInputDecl } from "../engine/workflow-schema.js";
 import { api } from "./api.js";
 import { CaseEditor } from "./benchmark-case-editor.js";
 import { GRADER_KINDS } from "./benchmark-case-form.js";
-import { BenchmarkSettingsForm, JudgesForm, RunInputsForm } from "./benchmark-settings.js";
-import { listed } from "./format.js";
+import { BenchmarkSettingsForm, JudgesForm } from "./benchmark-settings.js";
 import { failureOf } from "./model-profile-refusal.js";
 import { SidePanel } from "./side-panel.js";
 import { benchmarksChanged } from "./use-fetched.js";
@@ -71,7 +71,6 @@ function ConfirmDelete({
 
 /** What a Case starts from, in a few words. */
 function startOf(found: BenchmarkCaseDraft, commits: Commit[]) {
-  if (found.startingFiles.length > 0) return filesText(found.startingFiles.length, "Starting File");
   if (!found.commit) return "–";
   const from = commits.find((c) => c.commit === found.commit);
   return (
@@ -109,7 +108,7 @@ function CaseRow({
       </td>
       <td>
         <span className="case-state" data-ready={ready}>
-          {ready ? "Ready" : found.unreadable ? `Fix cases/${found.id}.yaml by hand` : "Needs work"}
+          {ready ? "Ready" : found.unreadable ? `Fix cases/${found.id}.yaml on the branch by hand` : "Needs work"}
         </span>
         {found.problems.map((problem) => (
           <small key={problem}>{problem}</small>
@@ -121,42 +120,46 @@ function CaseRow({
 
 export function BenchmarkPage({
   benchmark,
-  uncommitted,
+  name,
+  inputs,
   commits,
   editing,
   onEdit,
+  onDeleted,
 }: {
   benchmark: BenchmarkDraft;
-  /** Its files that are not committed. */
-  uncommitted: string[];
+  /** Its Workflow's name. */
+  name: string;
+  /** Its Workflow's Run Inputs, which are the Benchmark's. */
+  inputs: RunInputDecl[];
   commits: Commit[];
   /** The Case open in the editor: an id, "" for a new one, or undefined for none. */
   editing?: string;
   /** Opens a Case in the editor, a new one without an id. */
   onEdit(caseId?: string): void;
+  /** The Benchmark was deleted: leave its page. */
+  onDeleted(): void;
 }) {
   const { cases } = benchmark;
   const needWork = cases.filter((c) => c.problems.length > 0).length;
   return (
-    <article className="benchmark-page" aria-label={`Benchmark ${benchmark.name}`}>
+    <article className="benchmark-page" aria-label={`Benchmark of ${name}`}>
       <header>
-        <h2>{benchmark.name}</h2>
+        <h2>Benchmark of {name}</h2>
         <p className="field-note">
           {casesText(cases.length)}
-          {needWork > 0 && ` · ${needWork} ${needWork === 1 ? "needs" : "need"} work`} · Run Inputs:{" "}
-          {benchmark.inputs.length === 0 ? "none" : benchmark.inputs.map((i) => `${i.name} (${i.type})`).join(", ")}
+          {needWork > 0 && ` · ${needWork} ${needWork === 1 ? "needs" : "need"} work`} · Run Inputs, the
+          Workflow&apos;s: {inputs.length === 0 ? "none" : inputs.map((i) => `${i.name} (${i.type})`).join(", ")}
+        </p>
+        <p className="field-note">
+          Kept on the branch <code>telemachus/benchmarks</code>: saving a change here makes one commit there, and your
+          working copy is not touched.
         </p>
         <p className="page-actions">
           <button type="button" className="primary" onClick={() => onEdit()}>
             Add Benchmark Case
           </button>
         </p>
-        {uncommitted.length > 0 && (
-          <p role="status" className="callout">
-            Not committed: commit these files yourself before measuring, so that a Benchmark Run can be repeated.{" "}
-            {listed(uncommitted)}
-          </p>
-        )}
       </header>
       <section aria-label="Benchmark Cases">
         <h3>Benchmark Cases</h3>
@@ -192,19 +195,19 @@ export function BenchmarkPage({
       <details className="benchmark-settings">
         <summary>
           <h3>Settings</h3>
-          <small>Run Inputs, judges and Trial Confinement</small>
+          <small>Judges and Trial Confinement</small>
         </summary>
-        <RunInputsForm key={JSON.stringify(benchmark.inputs)} benchmark={benchmark} />
         <JudgesForm key={JSON.stringify(benchmark.judges)} benchmark={benchmark} />
         <BenchmarkSettingsForm benchmark={benchmark} />
       </details>
       <p className="page-footer">
         <ConfirmDelete
           label="Delete Benchmark"
-          question={`Delete ${benchmark.name}, its Benchmark Cases and its Calibration Labels? Its Benchmark Runs are kept.`}
+          question={`Delete the Benchmark of ${name}, with its Benchmark Cases, Calibration Labels and Benchmark Run summaries?`}
           onDelete={async () => {
             await api.benchmarks.remove(benchmark.id);
             benchmarksChanged();
+            onDeleted();
           }}
         />
       </p>
@@ -215,11 +218,13 @@ export function BenchmarkPage({
 /** The editor of one Benchmark Case, in a panel beside the Benchmark's page. */
 export function CasePanel({
   benchmark,
+  inputs,
   caseId,
   commits,
   onClose,
 }: {
   benchmark: BenchmarkDraft;
+  inputs: RunInputDecl[];
   /** The Case to change; "" for a new one. */
   caseId: string;
   commits: Commit[];
@@ -239,13 +244,14 @@ export function CasePanel({
       <div className="case-panel">
         {stored?.unreadable ? (
           <p>
-            Its file can&apos;t be read, so it can&apos;t be edited here. Fix <code>cases/{stored.id}.yaml</code> by
-            hand.
+            Its file can&apos;t be read, so it can&apos;t be edited here. Fix <code>cases/{stored.id}.yaml</code> on the
+            branch by hand.
           </p>
         ) : (
           <CaseEditor
             key={caseId}
             benchmark={benchmark}
+            inputs={inputs}
             stored={stored}
             commits={commits}
             onSaved={() => {
@@ -259,11 +265,7 @@ export function CasePanel({
           <p className="page-footer">
             <ConfirmDelete
               label="Delete Benchmark Case"
-              question={
-                stored.startingFiles.length > 0
-                  ? "Delete this Benchmark Case, its hidden files and its Starting Files?"
-                  : "Delete this Benchmark Case and its hidden files?"
-              }
+              question="Delete this Benchmark Case and its hidden files?"
               onDelete={async () => {
                 await api.benchmarks.removeCase(benchmark.id, stored.id);
                 benchmarksChanged();

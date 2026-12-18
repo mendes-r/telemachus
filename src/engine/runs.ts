@@ -285,7 +285,6 @@ export type EngineErrorCode =
   | "unknown-benchmark-result"
   | "invalid-comparison"
   | "grader-check-failed"
-  | "biased-judge"
   | "uncalibrated-judge"
   | "invalid-calibration-label"
   | "missing-shell"

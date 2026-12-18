@@ -10,7 +10,7 @@ export interface RunRow {
 
 const short = (commit: string | undefined) => (commit ? commit.slice(0, 7) : "draft");
 
-/** The Benchmark Runs of one Workflow's Setups, newest first. Legacy two-sided records are Comparisons. */
+/** The Benchmark Runs of one Workflow's Setups, newest first. */
 export function runsOfWorkflow(runs: readonly BenchmarkRunRecord[], workflowId: string | null): RunRow[] {
   return runs
     .filter((run) => workflowId !== null && run.measured?.workflowId === workflowId)

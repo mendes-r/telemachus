@@ -21,12 +21,6 @@ describe("Benchmark Runs band", () => {
         run("old", "a", "2026-01-01T00:00:00Z", "abc1234def"),
         run("other", "b", "2026-01-03T00:00:00Z"),
         run("new", "a", "2026-01-02T00:00:00Z"),
-        {
-          id: "legacy",
-          benchmark: "b",
-          startedAt: "2026-01-04T00:00:00Z",
-          baseline: { workflowId: "a" },
-        } as BenchmarkRunRecord,
       ],
       "a",
     );

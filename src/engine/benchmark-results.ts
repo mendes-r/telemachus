@@ -1,14 +1,12 @@
 /**
  * What a Benchmark Run keeps beyond its local record (ADR 0018), and what a Comparison of two of them keeps: small
- * files under `.telemachus/benchmark-results/<workflow>/`, which the Designer may commit. The Trials stay in the
- * Benchmark Run's own record, and nothing here is ever laid into a Trial repository.
+ * files in the Workflow's folder on the Benchmarks branch (ADR 0019). The Trials stay in the Benchmark Run's own
+ * record, and nothing here is ever laid into a Trial repository.
  */
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { benchmarkFolder, FOLDER_NAME, type BenchmarkBranch } from "./benchmark-branch.js";
 import type { CaseHashes } from "./benchmark-hashes.js";
-import type { BenchmarkRunRecord, MeasuredSide } from "./benchmark-run-record.js";
-import { BENCHMARK_RESULTS_DIR } from "./benchmarks.js";
+import type { BenchmarkRunRecord } from "./benchmark-run-record.js";
 import type { Measure, Measurements } from "./measurements.js";
 import { EngineError } from "./runs.js";
 import { compare, type Comparison, type GuardrailLimits, type GuardrailName } from "./verdict.js";
@@ -73,12 +71,9 @@ export interface StoredComparison {
   excluded: { case: string; reason: ExclusionReason }[];
   /** Too few Benchmark Cases were paired for any verdict: the Verdict is can't tell. */
   tooFewPairs?: true;
-  /** Set on a Benchmark Run recorded with two sides: kept as it was, never compared again. Its `id` is the Benchmark Run's. */
-  legacy?: true;
   comparison: Comparison;
 }
 
-const FOLDER = /^[\w][\w.-]*$/;
 const GUARDRAIL_NAMES: readonly GuardrailName[] = ["cost", "turns", "duration", "visits"];
 
 /** The summary of a finished Benchmark Run of one Setup. */
@@ -171,32 +166,6 @@ export function compareResults(
   };
 }
 
-/** A legacy two-sided Benchmark Run as a Comparison; undefined while it has no Verdict (running, failed, collecting). */
-export function legacyComparison(run: BenchmarkRunRecord): StoredComparison | undefined {
-  const { baseline, candidate, comparison } = run;
-  if (!baseline || !candidate || !comparison || run.status !== "finished") return undefined;
-  const ref = (side: MeasuredSide): ResultRef => ({
-    id: run.id,
-    workflowId: side.workflowId,
-    setup: side.setup ?? "",
-    ...(side.version ? { version: side.version } : {}),
-    startedAt: run.startedAt,
-  });
-  return {
-    id: run.id,
-    benchmark: run.benchmark,
-    baseline: ref(baseline),
-    candidate: ref(candidate),
-    margin: run.margin ?? 0.1,
-    ...(run.guardrails ? { guardrails: run.guardrails } : {}),
-    createdAt: run.finishedAt ?? run.startedAt,
-    excluded: [],
-    ...(comparison.verdict === "cant-tell" ? { tooFewPairs: true as const } : {}),
-    legacy: true,
-    comparison,
-  };
-}
-
 /** The margin and Guardrails of a Comparison, with the default Margin; refuses any out of range. */
 export function comparisonSettings(request: { margin?: number; guardrails?: GuardrailLimits }) {
   const { margin = 0.1, guardrails = {} } = request;
@@ -212,49 +181,36 @@ export function comparisonSettings(request: { margin?: number; guardrails?: Guar
   return { margin, guardrails };
 }
 
-/** The results and Comparisons of a Workspace, a JSON file each, in a folder per Workflow. */
+/** The results and Comparisons of a Workspace, a JSON file each, in the folder of their Workflow on the branch. */
 export class BenchmarkResultStore {
-  private readonly dir: string;
-  constructor(workspaceDir: string) {
-    this.dir = join(workspaceDir, BENCHMARK_RESULTS_DIR);
-  }
-
-  private async write(folder: string, id: string, value: unknown): Promise<void> {
-    await mkdir(folder, { recursive: true });
-    const file = join(folder, `${id}.json`);
-    const tmp = `${file}.${randomUUID()}.tmp`;
-    await writeFile(tmp, JSON.stringify(value, null, 2));
-    await rename(tmp, file);
-  }
+  constructor(private readonly branch: BenchmarkBranch) {}
 
   private async readAll<T>(folder: string): Promise<T[]> {
-    const names = await readdir(folder).catch(() => []);
+    const files = (await this.branch.files(`${folder}/`)).filter((f) => f.path.endsWith(".json"));
     const read = await Promise.all(
-      names
-        .filter((n) => n.endsWith(".json"))
-        .map((n) =>
-          readFile(join(folder, n), "utf8")
-            .then((text) => [JSON.parse(text) as T])
-            .catch(() => []),
-        ),
+      files.map((f) =>
+        this.branch
+          .text(f.id)
+          .then((text) => [JSON.parse(text) as T])
+          .catch(() => []),
+      ),
     );
     return read.flat();
   }
 
-  private async workflows(): Promise<string[]> {
-    const entries = await readdir(this.dir, { withFileTypes: true }).catch(() => []);
-    return entries.filter((e) => e.isDirectory() && FOLDER.test(e.name)).map((e) => e.name);
-  }
-
   async saveResult(result: BenchmarkResult): Promise<void> {
-    if (!FOLDER.test(result.workflowId)) return;
-    await this.write(join(this.dir, result.workflowId), result.id, result);
+    if (!FOLDER_NAME.test(result.workflowId)) return;
+    await this.branch.write(
+      { put: { [`${benchmarkFolder(result.workflowId)}/runs/${result.id}.json`]: JSON.stringify(result, null, 2) } },
+      `Measured ${result.workflowId} (Benchmark Run ${result.id.slice(0, 8)})`,
+    );
   }
 
   /** Newest first; the results of one Workflow, or every Workflow's. */
   async results(workflowId?: string): Promise<BenchmarkResult[]> {
-    const folders = workflowId === undefined ? await this.workflows() : FOLDER.test(workflowId) ? [workflowId] : [];
-    const all = (await Promise.all(folders.map((w) => this.readAll<BenchmarkResult>(join(this.dir, w))))).flat();
+    const folders =
+      workflowId === undefined ? await this.branch.folders() : FOLDER_NAME.test(workflowId) ? [workflowId] : [];
+    const all = (await Promise.all(folders.map((w) => this.readAll<BenchmarkResult>(`${w}/runs`)))).flat();
     return all.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   }
 
@@ -264,14 +220,25 @@ export class BenchmarkResultStore {
 
   /** A Comparison is kept with the results of its candidate's Workflow. */
   async saveComparison(comparison: StoredComparison): Promise<void> {
-    if (!FOLDER.test(comparison.candidate.workflowId)) return;
-    await this.write(join(this.dir, comparison.candidate.workflowId, "comparisons"), comparison.id, comparison);
+    if (!FOLDER_NAME.test(comparison.candidate.workflowId)) return;
+    await this.branch.write(
+      {
+        put: {
+          [`${benchmarkFolder(comparison.candidate.workflowId)}/comparisons/${comparison.id}.json`]: JSON.stringify(
+            comparison,
+            null,
+            2,
+          ),
+        },
+      },
+      `Compared two Benchmark Runs of ${comparison.candidate.workflowId}`,
+    );
   }
 
   /** Newest first. */
   async comparisons(): Promise<StoredComparison[]> {
     const all = await Promise.all(
-      (await this.workflows()).map((w) => this.readAll<StoredComparison>(join(this.dir, w, "comparisons"))),
+      (await this.branch.folders()).map((w) => this.readAll<StoredComparison>(`${w}/comparisons`)),
     );
     return all.flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }

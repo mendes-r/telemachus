@@ -14,8 +14,8 @@ import { systemSandbox, type Sandbox } from "../../src/engine/index.js";
 import {
   BENCHMARK,
   benchmarkWorkspace,
-  commit,
   git,
+  onBranch,
   toolCall,
   type BenchmarkSetup,
   measureOne,
@@ -99,7 +99,7 @@ async function inTrials(
     request?: Partial<MeasureOneRequest>;
     tool?: string;
     /** Called with the Workspace before the Benchmark Run starts. */
-    onWorkspace?(made: Opened): void;
+    onWorkspace?(made: Opened): void | Promise<void>;
   } = {},
 ) {
   const said: string[][] = [];
@@ -128,11 +128,10 @@ async function inTrials(
   });
   opened.push(made);
   lines = typeof commands === "function" ? commands(made) : commands;
-  onWorkspace?.(made);
+  await onWorkspace?.(made);
   const side = await made.side();
   const run = await (
     await measureOne(made.engine, {
-      benchmark: "answers",
       setup: side,
       k: 1,
       concurrency: 1,
@@ -149,7 +148,7 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
       const { said, run } = await inTrials((made) => [
         "cat README.md && echo written > new.txt && cat new.txt",
         `cat ${join(made.ws.dir, "README.md")}`,
-        `ls ${made.ws.dir}/.telemachus/benchmarks`,
+        `git -C ${made.ws.dir} log telemachus/benchmarks`,
         "cat ../../../../README.md",
       ]);
 
@@ -161,33 +160,6 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
           // Refused on macOS; on Linux it is not there at all.
           expect(outside).toMatch(/Operation not permitted|No such file or directory/);
           expect(outside).not.toContain("hello");
-        }
-      }
-    });
-
-    it("confines a Trial built from Starting Files as one built from a commit", async () => {
-      const { said } = await inTrials(
-        (made) => [
-          "cat seed.txt && echo written > new.txt && cat new.txt",
-          `cat ${join(made.ws.dir, ".telemachus/benchmarks/answers/cases/one.start/seed.txt")}`,
-          `cat ${join(made.ws.dir, "README.md")}`,
-        ],
-        {
-          cases: {
-            one: {
-              yaml: "inputs: { text: x }\ngrader: { type: command, run: exit 1 }\n",
-              start: { "seed.txt": "seeded\n" },
-            },
-          },
-        },
-      );
-
-      expect(said).toHaveLength(1);
-      for (const [inside, ...outside] of said) {
-        expect(inside).toContain("seeded\nwritten\nExit code: 0");
-        for (const refused of outside) {
-          expect(refused).toMatch(/Operation not permitted|No such file or directory/);
-          expect(refused).not.toMatch(/seeded|hello/);
         }
       }
     });
@@ -399,14 +371,14 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
           };
           return [next, next];
         },
-        onWorkspace: (made) => {
+        onWorkspace: async (made) => {
           canary = join(made.ws.dir, "escaped");
           mkdirSync(join(made.ws.dir, "vendored"));
           git(made.ws.dir, "update-index", "--add", "--cacheinfo", `160000,${made.base},vendored`);
           git(made.ws.dir, "commit", "-q", "-m", "submodule");
           const withSubmodule = git(made.ws.dir, "rev-parse", "HEAD");
-          commit(made.ws, {
-            ".telemachus/benchmarks/answers/cases/one.yaml": `commit: ${withSubmodule}\ninputs: { text: x }\ngrader: { type: command, run: exit 1 }\n`,
+          await onBranch(made.ws, {
+            "writer/cases/one.yaml": `commit: ${withSubmodule}\ninputs: { text: x }\ngrader: { type: command, run: exit 1 }\n`,
           });
           // The nested repository says it is at the submodule's commit, so that git looks inside it for changes.
           command = `${trap(canary, "vendored")}; echo ${made.base} > vendored/.git/HEAD`;
@@ -651,7 +623,7 @@ reference:
           },
         });
 
-        const { cases } = await engine.checkGraders("answers");
+        const { cases } = await engine.checkGraders("writer");
         expect(cases.flatMap((c) => c.problems)).toEqual([]);
         expect(run.trials.map((t) => [t.grade, t.graderOutput])).toEqual(
           Array(1).fill([1, expect.stringContaining("listed-value")]),
@@ -833,7 +805,6 @@ describe("Trial Confinement where there is no sandbox", () => {
     return {
       ...made,
       starting: measureOne(made.engine, {
-        benchmark: "answers",
         setup: side,
         k: 1,
         ...request,
@@ -872,11 +843,11 @@ describe("Trial Confinement where there is no sandbox", () => {
     });
     opened.push(made);
 
-    const check = await made.engine.checkGraders("answers");
+    const check = await made.engine.checkGraders("writer");
 
     expect(check.unconfinable).toContain("bubblewrap");
     expect(check.cases).toEqual([{ case: "one", referenced: false, problems: [], untried: true }]);
-    const unconfined = await made.engine.checkGraders("answers", {}, { unconfined: true });
+    const unconfined = await made.engine.checkGraders("writer", {}, { unconfined: true });
     expect(unconfined.cases[0]!.problems).toEqual([expect.stringContaining("passes on the untouched")]);
   });
 });

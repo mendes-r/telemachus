@@ -1,25 +1,23 @@
 /**
- * The form of one Benchmark Case: what it starts from (a commit or its Starting Files), its Run Inputs, its Grader and
- * its reference.
+ * The form of one Benchmark Case: the commit it starts from, its Run Inputs, its Grader and its reference.
  */
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { BenchmarkCaseDraft, BenchmarkDraft, Commit } from "../engine/index.js";
 import { DEFAULT_GRADER_TIMEOUT_SECONDS } from "../engine/grader-kinds.js";
+import type { RunInputDecl } from "../engine/workflow-schema.js";
 import { api } from "./api.js";
 import {
   caseDoc,
   caseForm,
   GRADER_KINDS,
   usesReference,
-  withStart,
   type CaseForm,
   type GraderForms,
   type ReferenceKind,
-  type StartKind,
 } from "./benchmark-case-form.js";
 import { when } from "./format.js";
 import { failureOf, type Failure } from "./model-profile-refusal.js";
-import { entryStarted, NO_ENTRY, StartingFilesField } from "./starting-files-field.js";
+import { entryStarted, HiddenFilesField, NO_ENTRY } from "./hidden-files-field.js";
 
 const COMMITS = "benchmark-commits";
 
@@ -163,12 +161,15 @@ function GraderFieldset({
 
 export function CaseEditor({
   benchmark,
+  inputs,
   stored,
   commits,
   onSaved,
   onCancel,
 }: {
   benchmark: BenchmarkDraft;
+  /** The Run Inputs of the Workflow the Benchmark is of: what each Case gives it. */
+  inputs: RunInputDecl[];
   /** The Case being changed; without it, a new one is added. */
   stored?: BenchmarkCaseDraft;
   commits: Commit[];
@@ -179,18 +180,12 @@ export function CaseEditor({
   const [form, setForm] = useState(() => caseForm(stored ?? { commit: commits[0]?.commit ?? "" }));
   const [failure, setFailure] = useState<Failure | null>(null);
   const [saving, setSaving] = useState(false);
-  const [entry, setEntry] = useState(NO_ENTRY);
   const [hiddenEntry, setHiddenEntry] = useState(NO_ENTRY);
-  const startingFiles = stored?.startingFiles.length ?? 0;
   const reference = (changes: Partial<CaseForm["reference"]>) =>
     setForm({ ...form, reference: { ...form.reference, ...changes } });
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (form.start === "files" && entryStarted(entry)) {
-      setFailure({ message: "Add the Starting File you have begun, or clear it, then save." });
-      return;
-    }
     if (entryStarted(hiddenEntry)) {
       setFailure({ message: "Add the hidden file you have begun, or clear it, then save." });
       return;
@@ -198,7 +193,7 @@ export function CaseEditor({
     setSaving(true);
     setFailure(null);
     try {
-      const doc = caseDoc(benchmark.inputs, form);
+      const doc = caseDoc(inputs, form);
       if (stored) await api.benchmarks.saveCase(benchmark.id, stored.id, doc);
       else await api.benchmarks.addCase(benchmark.id, { ...doc, id });
       onSaved();
@@ -223,28 +218,8 @@ export function CaseEditor({
           <input type="text" required value={id} onChange={(e) => setId(e.target.value)} />
         </label>
       )}
-      <label>
-        Starts from
-        <select value={form.start} onChange={(e) => setForm(withStart(form, e.target.value as StartKind))}>
-          <option value="commit">A commit</option>
-          <option value="files">Starting Files</option>
-        </select>
-      </label>
-      {form.start === "commit" ? (
-        <>
-          <CommitField label="Commit" value={form.commit} onChange={(commit) => setForm({ ...form, commit })} />
-          {startingFiles > 0 && (
-            <p role="status">
-              Saving deletes this Benchmark Case's {startingFiles === 1 ? "Starting File" : "Starting Files"} (
-              {startingFiles}).
-            </p>
-          )}
-        </>
-      ) : (
-        // Reading a file takes a moment, in which the form may change.
-        <StartingFilesField form={form} onChange={setForm} entry={entry} onEntry={setEntry} />
-      )}
-      {benchmark.inputs.map((input) => {
+      <CommitField label="Commit" value={form.commit} onChange={(commit) => setForm({ ...form, commit })} />
+      {inputs.map((input) => {
         const value = form.values[input.name];
         const set = (next: string | boolean) => setForm({ ...form, values: { ...form.values, [input.name]: next } });
         return input.type === "boolean" ? (
@@ -273,13 +248,7 @@ export function CaseEditor({
       })}
       <GraderFieldset form={form} onChange={setForm} judges={benchmark.judges} />
       {usesReference(form.kind) && (
-        <StartingFilesField
-          which="hidden"
-          form={form}
-          onChange={setForm}
-          entry={hiddenEntry}
-          onEntry={setHiddenEntry}
-        />
+        <HiddenFilesField form={form} onChange={setForm} entry={hiddenEntry} onEntry={setHiddenEntry} />
       )}
       {usesReference(form.kind) && (
         <fieldset>
@@ -288,7 +257,7 @@ export function CaseEditor({
             Reference
             <select value={form.reference.kind} onChange={(e) => reference({ kind: e.target.value as ReferenceKind })}>
               <option value="none">None</option>
-              {form.start === "commit" && <option value="commit">A commit</option>}
+              <option value="commit">A commit</option>
               <option value="patch">A patch</option>
             </select>
           </label>

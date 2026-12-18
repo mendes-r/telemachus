@@ -85,13 +85,4 @@ describe("Comparison report", () => {
     await toggle(host);
     expect(canvases.slice(-2).map((c) => c.changed)).toEqual([undefined, undefined]);
   });
-
-  it("reads a legacy Comparison's two Setups from its one Benchmark Run, and says it is legacy", async () => {
-    const legacy = { ...comparison("w"), id: "old", legacy: true } as StoredComparison;
-    const host = await show(legacy);
-    expect(host.textContent).toContain("legacy");
-    await toggle(host);
-    expect(asked.sort()).toEqual(["old baseline", "old candidate"]);
-    expect(canvases.slice(-2).map((c) => c.name)).toEqual(["Before", "After"]);
-  });
 });
