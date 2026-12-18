@@ -1,13 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  caseDoc,
-  caseForm,
-  filesOf,
-  putFile,
-  removeFile,
-  toBase64,
-  withStart,
-} from "../../src/ui/benchmark-case-form.js";
+import { caseDoc, caseForm, filesOf, putFile, removeFile, toBase64 } from "../../src/ui/benchmark-case-form.js";
 
 const inputs = [
   { name: "issue", type: "string" as const, required: true },
@@ -72,56 +64,10 @@ describe("the Benchmark Case form", () => {
   });
 });
 
-describe("the start of a Benchmark Case", () => {
+describe("the hidden files of a Benchmark Case", () => {
   const grader = { type: "command" as const, run: "true" };
 
-  it("is a commit unless the Case has Starting Files", () => {
-    expect(caseForm({ commit: "abc", startingFiles: [] }).start).toBe("commit");
-    expect(caseForm({}).start).toBe("commit");
-    expect(caseForm({ startingFiles: ["a.txt"] }).start).toBe("files");
-    // One that declares both keeps its files: the other choice would delete them.
-    expect(caseForm({ commit: "abc", startingFiles: ["a.txt"] }).start).toBe("files");
-  });
-
-  it("leaves the commit out of a Case with Starting Files, and writes only what was changed", () => {
-    let form = caseForm({ grader, startingFiles: ["a.txt", "b.txt", "c.txt"] });
-    expect(caseDoc([], form)).toEqual({ inputs: {}, grader });
-
-    form = putFile(form, "files", "b.txt", "Yg==");
-    form = putFile(form, "files", "src/new.js", "bg==");
-    form = removeFile(form, "files", "c.txt");
-    expect(filesOf(form, "files")).toEqual([
-      { path: "a.txt" },
-      { path: "b.txt", change: "replaced" },
-      { path: "src/new.js", change: "added" },
-    ]);
-    expect(caseDoc([], form).startingFileChanges).toEqual({
-      write: [
-        { path: "b.txt", content: "Yg==" },
-        { path: "src/new.js", content: "bg==" },
-      ],
-      remove: ["c.txt"],
-    });
-  });
-
-  it("forgets an added file that is removed, and takes back a removal that is written over", () => {
-    let form = caseForm({ startingFiles: ["a.txt"] });
-    form = removeFile(putFile(form, "files", "new.txt", "bg=="), "files", "new.txt");
-    form = putFile(removeFile(form, "files", "a.txt"), "files", "a.txt", "YQ==");
-    expect(caseDoc([], form).startingFileChanges).toEqual({ write: [{ path: "a.txt", content: "YQ==" }], remove: [] });
-  });
-
-  it("removes every Starting File of a Case that is changed to start from a commit", () => {
-    let form = putFile(caseForm({ startingFiles: ["a.txt"] }), "files", "new.txt", "bg==");
-    form = { ...withStart(form, "commit"), commit: "abc" };
-    expect(caseDoc([], form)).toEqual({
-      commit: "abc",
-      inputs: {},
-      startingFileChanges: { write: [], remove: ["a.txt"] },
-    });
-  });
-
-  it("writes and removes hidden files whatever the Case starts from", () => {
+  it("writes and removes hidden files as the Case is saved", () => {
     let form = caseForm({ commit: "abc", grader, hidden: ["check/a.sh"] });
     expect(filesOf(form, "hidden")).toEqual([{ path: "check/a.sh" }]);
     form = removeFile(putFile(form, "hidden", "check/b.sh", "Yg=="), "hidden", "check/a.sh");
@@ -131,15 +77,6 @@ describe("the start of a Benchmark Case", () => {
       grader,
       hiddenFileChanges: { write: [{ path: "check/b.sh", content: "Yg==" }], remove: ["check/a.sh"] },
     });
-  });
-
-  it("takes a patch as the reference of a Case with Starting Files", () => {
-    const form = withStart(caseForm({ commit: "abc", grader, reference: { commit: "def" } }), "files");
-    expect(form.reference.kind).toBe("patch");
-    form.reference.patch = "--- a\n";
-    expect(caseDoc([], form)).toEqual({ inputs: {}, grader, reference: { patch: "--- a\n" } });
-    // No reference stays none, and a patch stays a patch.
-    expect(withStart(caseForm({}), "files").reference.kind).toBe("none");
   });
 
   it("encodes a file's bytes for sending, whatever they are and however many", () => {

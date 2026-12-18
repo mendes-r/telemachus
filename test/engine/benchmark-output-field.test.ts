@@ -42,7 +42,7 @@ const expecting = (grader: string): CaseFiles => ({
 });
 
 async function benchmarked(made: Opened) {
-  return (await measureOne(made.engine, { benchmark: "answers", workflowId: "judge", k: 1 })).done;
+  return (await measureOne(made.engine, { workflowId: "judge", k: 1 })).done;
 }
 
 it("grades a choice, yes/no, number or text field of the Output by exact match, and text also by pattern", async () => {
@@ -148,7 +148,7 @@ it("tries nothing on the untouched commit or the reference of an Output Field Gr
     },
   });
 
-  const check = await made.engine.checkGraders("answers");
+  const check = await made.engine.checkGraders("judge");
   expect(check.cases).toEqual([
     { case: "plain", referenced: false, unchecked: true, problems: [] },
     { case: "referenced", referenced: true, unchecked: true, problems: [] },
@@ -162,7 +162,7 @@ it("tries nothing on the untouched commit or the reference of an Output Field Gr
 it("refuses an Output Field Grader without exactly one of `equals` and `pattern`, or with a broken pattern", async () => {
   const made = await workspace({ workflows: { judge: JUDGE }, script: judged });
   const add = (grader: Record<string, unknown>) =>
-    made.engine.addBenchmarkCase("answers", {
+    made.engine.addBenchmarkCase("judge", {
       id: "new",
       commit: made.base,
       inputs: { text: "hi" },

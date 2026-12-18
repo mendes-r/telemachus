@@ -23,7 +23,7 @@ const files = {
 
 type Opened = Awaited<ReturnType<typeof benchmarkWorkspace>>;
 const measure = async ({ engine }: Opened, extra: { commit?: string } = {}) =>
-  (await measureOne(engine, { benchmark: "answers", k: 1, concurrency: 1, ...extra })).done;
+  (await measureOne(engine, { k: 1, concurrency: 1, ...extra })).done;
 
 it("measures a Setup from a commit, whatever the working copy has, without touching it", async () => {
   const seen: string[] = [];
@@ -46,7 +46,7 @@ it("measures a Setup from a commit, whatever the working copy has, without touch
   });
   writeFileSync(join(ws.dir, FILE), STYLED.replace("Write the file.", "DRAFT-INSTRUCTION"));
   const head = git(ws.dir, "rev-parse", "HEAD");
-  const status = git(ws.dir, "status", "--porcelain", "--", ".", ":!.telemachus/benchmark-results");
+  const status = git(ws.dir, "status", "--porcelain", "--", ".");
 
   const run = await measure(opened, { commit: old });
 
@@ -55,11 +55,11 @@ it("measures a Setup from a commit, whatever the working copy has, without touch
   expect(seen[0]).not.toMatch(/NEW-INSTRUCTION|DRAFT-INSTRUCTION/);
   expect(run.measured).toMatchObject({ commit: old, version: old });
   expect(git(ws.dir, "rev-parse", "HEAD")).toBe(head);
-  expect(git(ws.dir, "status", "--porcelain", "--", ".", ":!.telemachus/benchmark-results")).toBe(status);
+  expect(git(ws.dir, "status", "--porcelain", "--", ".")).toBe(status);
   expect(readFileSync(join(ws.dir, FILE), "utf8")).toContain("DRAFT-INSTRUCTION");
   // A commit is stored as its id: no tree of its own, and no copy of its files.
   expect(git(ws.dir, "for-each-ref", "refs/telemachus/setups")).toBe("");
-  expect(existsSync(join(ws.dir, ".telemachus/benchmark-runs", run.id))).toBe(false);
+  expect(existsSync(join(ws.dir, ".telemachus/measurements", run.id))).toBe(false);
   const stored = await opened.engine.benchmarkRunSetup(run.id, "setup");
   expect(stored?.hash).toBe(run.measured!.setup);
   expect(stored?.files.find((f) => f.path === FILE)?.content).toContain("OLD-INSTRUCTION");
@@ -88,7 +88,7 @@ it("stores a working-copy Setup as a git tree under its hash, once, and opens it
   expect(git(ws.dir, "ls-tree", "-r", "--name-only", ref).split("\n")).toEqual(
     [FILE, ".claude/skills/style/SKILL.md", ".telemachus/model-profiles.yaml"].sort(),
   );
-  for (const run of [first, second]) expect(existsSync(join(ws.dir, ".telemachus/benchmark-runs", run.id))).toBe(false);
+  for (const run of [first, second]) expect(existsSync(join(ws.dir, ".telemachus/measurements", run.id))).toBe(false);
 
   // Edited since: what was measured still opens.
   writeFileSync(join(ws.dir, FILE), STYLED);

@@ -70,9 +70,6 @@ export const usesReference = (kind: Kind) => TRIABLE_ON_A_COMMIT[kind];
 
 export type ReferenceKind = "none" | "commit" | "patch";
 
-/** What a Case starts from: a commit of the Workspace, or its own Starting Files. */
-export type StartKind = "commit" | "files";
-
 /** Files of a Case as its form has them: those stored, and what saving it is to write and remove. */
 export interface FileSet {
   stored: string[];
@@ -80,14 +77,11 @@ export interface FileSet {
   removed: string[];
 }
 
-/** Which of a Case's files: its Starting Files, or the hidden files its Grader reads. */
-export type FileKind = "files" | "hidden";
+/** Which of a Case's files: the hidden files its Grader reads. */
+export type FileKind = "hidden";
 
 export interface CaseForm {
-  start: StartKind;
   commit: string;
-  /** Its Starting Files. */
-  files: FileSet;
   /** Its hidden files, such as tests, which only its Grader sees. */
   hidden: FileSet;
   values: TypedValues;
@@ -104,13 +98,9 @@ const fieldsOf = <K extends Kind>(kind: K, grader?: GraderDoc): GraderForms[K] =
 const graderOf = <K extends Kind>(kind: K, graders: GraderForms) => GRADER_KINDS[kind].grader(graders[kind]);
 
 /** The form of a stored Case, or of a new one. */
-export function caseForm(
-  stored: Partial<BenchmarkCaseDoc> & { startingFiles?: string[]; hidden?: string[] } = {},
-): CaseForm {
-  const { commit = "", inputs = {}, grader, reference, startingFiles = [], hidden = [] } = stored;
+export function caseForm(stored: Partial<BenchmarkCaseDoc> & { hidden?: string[] } = {}): CaseForm {
+  const { commit = "", inputs = {}, grader, reference, hidden = [] } = stored;
   const form: CaseForm = {
-    start: "commit",
-    files: { stored: startingFiles, written: {}, removed: [] },
     hidden: { stored: hidden, written: {}, removed: [] },
     commit,
     values: Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, typeof v === "boolean" ? v : String(v)])),
@@ -126,19 +116,10 @@ export function caseForm(
       patch: reference && "patch" in reference ? reference.patch : "",
     },
   };
-  // One that declares both keeps its files: the other choice would delete them.
-  return startingFiles.length > 0 ? withStart(form, "files") : form;
+  return form;
 }
 
-/** The form with another start. A Case with Starting Files takes its reference as a patch only. */
-export function withStart(form: CaseForm, start: StartKind): CaseForm {
-  const { reference } = form;
-  return start === "files" && reference.kind === "commit"
-    ? { ...form, start, reference: { ...reference, kind: "patch" } }
-    : { ...form, start };
-}
-
-/** The Starting Files or hidden files the Case has once saved, each with how saving changes it. */
+/** The hidden files the Case has once saved, each with how saving changes it. */
 export function filesOf(form: CaseForm, which: FileKind) {
   const { stored, written, removed } = form[which];
   const kept = stored.filter((path) => !removed.includes(path));
@@ -181,23 +162,20 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-/** What saving is to do to a set of files: none when it is to keep none, every stored one removed. */
-function changesOf({ stored, written, removed }: FileSet, keep: boolean) {
-  const write = keep ? Object.entries(written).map(([path, content]) => ({ path, content })) : [];
-  const remove = keep ? removed : stored;
+/** What saving is to do to a set of files. */
+function changesOf({ written, removed }: FileSet) {
+  const write = Object.entries(written).map(([path, content]) => ({ path, content }));
+  const remove = removed;
   return write.length > 0 || remove.length > 0 ? { write, remove } : undefined;
 }
 
-/** The Case the form says, for the Run Inputs its Benchmark declares. */
+/** The Case the form says, for the Run Inputs its Workflow declares. */
 export function caseDoc(declared: RunInputDecl[], form: CaseForm) {
-  const { start, commit, values, kind, graders, reference } = form;
+  const { commit, values, kind, graders, reference } = form;
   const grader = graderOf(kind, graders);
-  // A Case that starts from a commit keeps no Starting Files.
-  const changes = changesOf(form.files, start === "files");
-  const hidden = changesOf(form.hidden, true);
+  const hidden = changesOf(form.hidden);
   const doc: BenchmarkCaseDoc = {
-    ...(start === "commit" ? { commit: commit.trim() } : {}),
-    ...(changes ? { startingFileChanges: changes } : {}),
+    commit: commit.trim(),
     ...(hidden ? { hiddenFileChanges: hidden } : {}),
     inputs: typedInputs(declared, values),
     ...(grader ? { grader } : {}),

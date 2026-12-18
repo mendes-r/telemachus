@@ -1,8 +1,8 @@
 /**
- * A Case's Starting Files, or its hidden files, in its form: the list of them, and adding, replacing and removing one.
+ * A Case's hidden files in its form: the list of them, and adding, replacing and removing one.
  */
 import { useRef } from "react";
-import { filesOf, putFile, removeFile, toBase64, type CaseForm, type FileKind } from "./benchmark-case-form.js";
+import { filesOf, putFile, removeFile, toBase64, type CaseForm } from "./benchmark-case-form.js";
 
 /** The file being added: where it goes, and a file chosen or text pasted for its content. */
 export interface FileEntry {
@@ -16,37 +16,27 @@ export const NO_ENTRY: FileEntry = { path: "", file: null, text: "" };
 /** Something has been typed or chosen that is not yet in the list. */
 export const entryStarted = ({ path, file, text }: FileEntry) => !!(path || file || text);
 
-const WORDS: Record<FileKind, { legend: string; one: string; none: string; note: string; example: string }> = {
-  files: {
-    legend: "Starting Files",
-    one: "Starting File",
-    none: "None yet. A Benchmark Case needs at least one.",
-    note: "What the Trial starts from instead of a commit.",
-    example: "src/index.js",
-  },
-  hidden: {
-    legend: "Hidden files",
-    one: "hidden file",
-    none: "None.",
-    note: "What the Grader reads but the Trial must never see, such as tests: copied into the Trial repository once the Trial is over.",
-    example: "check/answer.test.js",
-  },
+const WORDS = {
+  legend: "Hidden files",
+  one: "hidden file",
+  none: "None.",
+  note: "What the Grader reads but the Trial must never see, such as tests: copied into the Trial repository once the Trial is over.",
+  example: "check/answer.test.js",
 };
 
-export function StartingFilesField({
-  which = "files",
+export function HiddenFilesField({
   form,
   onChange,
   entry,
   onEntry,
 }: {
-  which?: FileKind;
   form: CaseForm;
   onChange(change: (form: CaseForm) => CaseForm): void;
   entry: FileEntry;
   onEntry(entry: FileEntry): void;
 }) {
-  const words = WORDS[which];
+  const words = WORDS;
+  const which = "hidden";
   const pathInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const files = filesOf(form, which);
@@ -69,7 +59,7 @@ export function StartingFilesField({
       {files.length === 0 ? (
         <p>{words.none}</p>
       ) : (
-        <ul className="starting-files">
+        <ul className="hidden-files">
           {files.map((f) => (
             <li key={f.path}>
               <code>{f.path}</code>
@@ -135,7 +125,7 @@ export function StartingFilesField({
       <button type="button" onClick={() => void add()}>
         {replaces ? `Replace ${words.one}` : `Add ${words.one}`}
       </button>
-      <small>Written into the Benchmark&apos;s folder when you save the Benchmark Case, for you to commit.</small>
+      <small>Kept on the Benchmarks branch when you save the Benchmark Case.</small>
     </fieldset>
   );
 }

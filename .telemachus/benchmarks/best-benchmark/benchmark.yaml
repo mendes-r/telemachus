@@ -1,4 +1,0 @@
-name: best-benchmark
-inputs:
-  - { name: task, type: string }
-timeLimitMinutes: 20

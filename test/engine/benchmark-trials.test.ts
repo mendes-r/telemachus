@@ -5,6 +5,7 @@ import type { BenchmarkRunRecord } from "../../src/engine/index.js";
 import {
   ANSWER_CASE,
   benchmarkWorkspace,
+  onBranch,
   commit,
   git,
   toolCall,
@@ -31,7 +32,7 @@ afterEach(async () => {
 });
 
 const benchmarked = async (made: Opened, more: Partial<MeasureOneRequest> = {}) =>
-  (await measureOne(made.engine, { benchmark: "answers", ...more })).done;
+  (await measureOne(made.engine, { ...more })).done;
 
 /** A fixed stream of numbers from 0 to 1, the same for the same seed. */
 function seeded(seed: number) {
@@ -53,7 +54,6 @@ it("plans Cases × K Trials, 5 by default, and records what was fixed at the sta
   expect(new Set(orderOf(run)).size).toBe(10);
   expect(run.trials.every((t) => t.side === "setup")).toBe(true);
   expect(run.models).toMatchObject({ setup: { write: { model: "m" } } });
-  expect(run.comparison).toBeUndefined();
   expect(run.suspect).toEqual([]);
 });
 
@@ -134,7 +134,7 @@ it("checks each Grader before any Trial: it must fail on the untouched Case comm
     },
   });
 
-  const check = await made.engine.checkGraders("answers");
+  const check = await made.engine.checkGraders("writer");
 
   expect(check.cases.map((c) => [c.case, c.problems.length > 0, c.referenced])).toEqual([
     ["a-solved", true, false],
@@ -174,7 +174,7 @@ it("blocks the start when a Grader can't get as far as judging the untouched Cas
     },
   });
 
-  const check = await made.engine.checkGraders("answers");
+  const check = await made.engine.checkGraders("writer");
 
   const [missing, setup, hangs, setupHangs, fails] = check.cases.map((c) => c.problems.join(" "));
   expect(missing).toContain("could not be run");
@@ -193,17 +193,17 @@ it("takes a reference commit, and only warns about a Case without a reference", 
   git(made.ws.dir, "checkout", "-q", "-b", "solution");
   const solution = commit(made.ws, { "answer.txt": "42\n" });
   git(made.ws.dir, "checkout", "-q", "main");
-  commit(made.ws, {
-    ".telemachus/benchmarks/answers/cases/solved.yaml": `commit: ${made.base}\n${ANSWER_CASE.yaml}reference: { commit: ${solution} }\n`,
-    ".telemachus/benchmarks/answers/cases/solved/check/answer.sh": ANSWER_CASE.hidden!["check/answer.sh"]!,
+  await onBranch(made.ws, {
+    "writer/cases/solved.yaml": `commit: ${made.base}\n${ANSWER_CASE.yaml}reference: { commit: ${solution} }\n`,
+    "writer/cases/solved/check/answer.sh": ANSWER_CASE.hidden!["check/answer.sh"]!,
   });
 
   const run = await benchmarked(made, { k: 1 });
 
   expect(run.status).toBe("finished");
   expect(run.unreferenced).toEqual(["plain"]);
-  commit(made.ws, {
-    ".telemachus/benchmarks/answers/cases/solved.yaml": `commit: ${made.base}\n${ANSWER_CASE.yaml}reference: { commit: deadbeef01 }\n`,
+  await onBranch(made.ws, {
+    "writer/cases/solved.yaml": `commit: ${made.base}\n${ANSWER_CASE.yaml}reference: { commit: deadbeef01 }\n`,
   });
   await expect(benchmarked(made)).rejects.toMatchObject({
     code: "invalid-benchmark",

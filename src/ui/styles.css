@@ -2583,14 +2583,14 @@ button.primary:disabled:hover {
   padding-left: 1rem;
   overflow-wrap: anywhere;
 }
-/* A Case made from a Run can carry hundreds. */
-.starting-files {
+/* Hidden files. */
+.hidden-files {
   max-height: 16rem;
   overflow: auto;
   padding-left: 1rem;
   overflow-wrap: anywhere;
 }
-.starting-files button {
+.hidden-files button {
   margin-left: 0.5rem;
 }
 

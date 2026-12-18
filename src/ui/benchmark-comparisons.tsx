@@ -30,10 +30,7 @@ export function BenchmarkComparisons({
                 aria-current={c.id === openId}
                 onClick={() => onOpen(c.id)}
               >
-                <strong>
-                  {comparisonTitle(c)}
-                  {c.legacy && <small className="draft-tag"> legacy</small>}
-                </strong>
+                <strong>{comparisonTitle(c)}</strong>
                 <small>
                   {when(c.createdAt)} ·{" "}
                   <span className="run-status" data-status={c.comparison.verdict}>

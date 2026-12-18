@@ -82,7 +82,7 @@ async function asking(
 }
 
 const measure = async (made: Opened, more: Record<string, unknown> = {}) =>
-  (await measureOne(made.engine, { benchmark: "answers", workflowId: "asker", k: 1, concurrency: 1, ...more })).done;
+  (await measureOne(made.engine, { workflowId: "asker", k: 1, concurrency: 1, ...more })).done;
 
 it("answers a Trial's Operator Question with the Simulated Operator's reply, briefed with the task", async () => {
   const made = await asking(() => [new AIMessage("42")]);
@@ -128,10 +128,10 @@ it("refuses a Simulated Operator that is no Model Profile", async () => {
 it("keeps the Simulated Operator in the Benchmark's settings", async () => {
   const made = await asking(() => [new AIMessage("42")], { benchmark: BENCHMARK });
 
-  const draft = await made.engine.setBenchmarkSettings("answers", { simulatedOperator: "Stand-in" });
+  const draft = await made.engine.setBenchmarkSettings("asker", { simulatedOperator: "Stand-in" });
   expect(draft.simulatedOperator).toBe("Stand-in");
-  expect((await made.engine.setBenchmarkSettings("answers", {})).simulatedOperator).toBeUndefined();
-  await expect(made.engine.setBenchmarkSettings("answers", { simulatedOperator: "Nobody" })).rejects.toMatchObject({
+  expect((await made.engine.setBenchmarkSettings("asker", {})).simulatedOperator).toBeUndefined();
+  await expect(made.engine.setBenchmarkSettings("asker", { simulatedOperator: "Nobody" })).rejects.toMatchObject({
     code: "invalid-benchmark",
   });
 });

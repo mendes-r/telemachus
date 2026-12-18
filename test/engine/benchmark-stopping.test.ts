@@ -54,7 +54,6 @@ async function subscribed(script: FakeTurn[], options: Parameters<typeof benchma
 
 async function started(made: Opened, more: Partial<MeasureOneRequest> = {}) {
   return measureOne(made.engine, {
-    benchmark: "answers",
     k: 1,
     concurrency: 1,
     ...more,

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { GUIDE_OPENING } from "../src/engine/guide.js";
+import { BenchmarkBranch } from "../src/engine/benchmark-branch.js";
 import { openEngine, openEnvironment, type SessionRequest } from "../src/engine/index.js";
 import { createApp } from "../src/server/app.js";
 import { FakeHost } from "../test/support/fake-host.js";
@@ -114,6 +115,14 @@ inputs:
 steps:
   - { id: write, instruction: Write the file., model: { name: m-bench }, files: { write: true } }
 `,
+  // Benchmarked with a judge: the same, graded by the judge named in its Benchmark.
+  ".telemachus/workflows/judged.yaml": `
+name: Judged
+inputs:
+  - { name: text, type: string }
+steps:
+  - { id: write, instruction: Write the file., model: { name: m-bench }, files: { write: true } }
+`,
   // Its subscription Provider reaches its limit once.
   ".telemachus/workflows/limited.yaml": `
 name: Limited
@@ -123,26 +132,23 @@ steps:
 });
 writeFileSync(join(tmpdir(), "telemachus-e2e-workspace.txt"), ws.dir);
 
-// Two Benchmarks, committed after the commit their one Case starts from: one graded by a command, one by a judge.
+// Two Benchmarks on the Benchmarks branch, of the Workflows Answer and Judged: one Case each, starting from the commit
+// the Workspace is at, graded by a command and by a judge.
 const git = (...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: ws.dir, encoding: "utf8" });
-const answers = ".telemachus/benchmarks/answers";
-const judged = ".telemachus/benchmarks/judged";
-ws.write({
-  [`${judged}/benchmark.yaml`]: "name: Judged\ninputs:\n  - { name: text, type: string }\njudges: [grading]\n",
-  [`${judged}/cases/forty-two.yaml`]: `commit: ${git("rev-parse", "HEAD").trim()}
-inputs: { text: "42" }
-grader: { type: judge, rubric: The answer is 42. }
-`,
-  [`${answers}/benchmark.yaml`]: "name: Answers\ninputs:\n  - { name: text, type: string }\n",
-  [`${answers}/cases/forty-two.yaml`]: `commit: ${git("rev-parse", "HEAD").trim()}
-inputs: { text: "42" }
-grader: { type: command, run: sh check.sh }
-`,
-  [`${answers}/cases/forty-two/check.sh`]: 'test "$(cat answer.txt)" = 42\n',
-});
-git("add", "-A");
-git("commit", "-q", "-m", "Add the Benchmarks");
+const start = git("rev-parse", "HEAD").trim();
+await new BenchmarkBranch(ws.dir).write(
+  {
+    put: {
+      "judged/settings.yaml": "judges: [grading]\n",
+      "judged/cases/forty-two.yaml": `commit: ${start}\ninputs: { text: "42" }\ngrader: { type: judge, rubric: The answer is 42. }\n`,
+      "answer/settings.yaml": "# Settings of a Benchmark.\n",
+      "answer/cases/forty-two.yaml": `commit: ${start}\ninputs: { text: "42" }\ngrader: { type: command, run: sh check.sh }\n`,
+      "answer/cases/forty-two/check.sh": 'test "$(cat answer.txt)" = 42\n',
+    },
+  },
+  "Add the Benchmarks",
+);
 
 const model = new ScriptedChatModel([new AIMessage("Draft v1"), new AIMessage("published")]);
 const bounded = new ScriptedChatModel([new AIMessage("The plan."), new AIMessage("The build.")]);

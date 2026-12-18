@@ -4,12 +4,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Saving settings, a case or a **Benchmark Run** summary is one commit on `telemachus/benchmarks`; the working copy, index, `HEAD` and every other branch are unchanged
-- [ ] A **Workflow**'s **Benchmark** is found by its **Workflow**; it has no name or input declaration of its own
-- [ ] **Benchmark mode** shows the open **Workflow**'s **Benchmark**, cases and **Benchmark Runs**
-- [ ] **Starting Files**, legacy two-sided records and the old `.telemachus/` folders are gone from code, UI, tests and this repository
-- [ ] Measuring and comparing work end to end with cases stored on the branch
-- [ ] ADR 0018's superseded parts folded in; README and `docs/benchmarks.md` say where **Benchmarks** are kept; `guide-know-how.md` updated
-- [ ] `npm run check` and `npm run test:e2e` pass
+- [x] Saving settings, a case or a **Benchmark Run** summary is one commit on `telemachus/benchmarks`; the working copy, index, `HEAD` and every other branch are unchanged
+- [x] A **Workflow**'s **Benchmark** is found by its **Workflow**; it has no name or input declaration of its own
+- [x] **Benchmark mode** shows the open **Workflow**'s **Benchmark**, cases and **Benchmark Runs**
+- [x] **Starting Files**, legacy two-sided records and the old `.telemachus/` folders are gone from code, UI, tests and this repository
+- [x] Measuring and comparing work end to end with cases stored on the branch
+- [x] ADR 0018's superseded parts folded in; README and `docs/benchmarks.md` say where **Benchmarks** are kept; `guide-know-how.md` updated
+- [x] `npm run check` and `npm run test:e2e` pass

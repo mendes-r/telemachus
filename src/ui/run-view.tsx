@@ -67,7 +67,7 @@ export function RunView({
   const stopped = pause && pause.kind !== "approval" ? pause : undefined;
   // A Trial has no branch of the Workspace. Until the record is read, it isn't known whether this is one.
   const branch = useRunBranch(runId, finished !== undefined && run !== undefined && !run.trial);
-  const makeCase = useMakeBenchmarkCase(runId);
+  const makeCase = useMakeBenchmarkCase(runId, run?.workflowId);
   // A Trial's Case already exists, and a Run that started from no commit can't give one.
   const canMakeCase = !!run?.baseCommit && !run.trial;
   const live = !finished && (pending || question || model.phase === "live" || model.phase === "paused");
