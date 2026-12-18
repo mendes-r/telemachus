@@ -1,0 +1,28 @@
+inputs:
+  task: Add and export groupBy(items, keyFn) to src/collections.js. It returns a Map from each key to the array of the items with that key. Items keep their order within a group, and keys come in the order they are first seen. keyFn is called with the item and its index. Leave chunk as it is.
+grader:
+  type: command
+  run: node --test check/group-by.check.js
+  timeoutSeconds: 120
+reference:
+  patch: |
+    diff --git a/src/collections.js b/src/collections.js
+    index abd0439..1b8b93f 100644
+    --- a/src/collections.js
+    +++ b/src/collections.js
+    @@ -6,3 +6,15 @@ export function chunk(items, size) {
+       }
+       return chunks;
+     }
+    +
+    +/** Groups items by the key keyFn gives each, in the order the keys are first seen. */
+    +export function groupBy(items, keyFn) {
+    +  const groups = new Map();
+    +  items.forEach((item, index) => {
+    +    const key = keyFn(item, index);
+    +    const group = groups.get(key);
+    +    if (group) group.push(item);
+    +    else groups.set(key, [item]);
+    +  });
+    +  return groups;
+    +}

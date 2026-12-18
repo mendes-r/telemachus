@@ -23,6 +23,8 @@ import { findModelProfile, type ModelProfile } from "./model-profile.js";
 import { loadModelProfiles } from "./model-profiles-file.js";
 import {
   filesUnder,
+  hiddenFilesFolder,
+  planHiddenFiles,
   planStartingFiles,
   planStartingFilesCopy,
   StartingFileChangesSchema,
@@ -38,6 +40,8 @@ import type { WorkspaceGit } from "./workspace-git.js";
 export type BenchmarkCaseDoc = z.input<typeof CaseSchema> & {
   /** Made as the Case is saved, so that neither is written without the other. */
   startingFileChanges?: StartingFileChanges;
+  /** The same, for the hidden files its Grader reads, such as tests. */
+  hiddenFileChanges?: StartingFileChanges;
 };
 
 /** A Benchmark Case as the working copy has it. */
@@ -131,7 +135,7 @@ async function readCase(
   id: string,
   path: string,
 ): Promise<BenchmarkCaseDraft> {
-  const hidden = await filesUnder(join(folder, "cases", id));
+  const hidden = await filesUnder(join(folder, hiddenFilesFolder(id)));
   const startingFiles = await filesUnder(join(folder, startingFilesFolder(id)));
   let parsed;
   try {
@@ -204,6 +208,40 @@ export async function setBenchmarkJudges(
   return readBenchmarkDraft(workspaceDir, git, id);
 }
 
+/** Why Run Inputs can't be declared together. */
+const twice = (inputs: RunInputDecl[]) =>
+  inputs.flatMap((input, i, all) =>
+    all.findIndex((other) => other.name === input.name) < i ? [`Run Input "${input.name}" is declared twice`] : [],
+  );
+
+/** Run Inputs as `benchmark.yaml` has them: one that is required, the default, doesn't say so. */
+const asWritten = (inputs: RunInputDecl[]) => inputs.map(({ required, ...i }) => (required ? i : { ...i, required }));
+
+/**
+ * Declares a Benchmark's Run Inputs in its `benchmark.yaml`, leaving the rest of the file as it is. Its Cases are left
+ * as they are: one whose Run Inputs no longer match says so, until it is changed too.
+ */
+export async function setBenchmarkInputs(
+  workspaceDir: string,
+  git: WorkspaceGit,
+  id: string,
+  inputs: z.input<typeof BenchmarkSchema>["inputs"],
+): Promise<BenchmarkDraft> {
+  const { folder } = await readBenchmarkFile(workspaceDir, id);
+  const parsed = BenchmarkSchema.shape.inputs.safeParse(inputs);
+  const problems = parsed.success
+    ? twice(parsed.data)
+    : parsed.error.issues.map((i) => `inputs.${i.path.join(".")}: ${i.message}`);
+  if (!parsed.success || problems.length > 0)
+    throw new EngineError("invalid-benchmark", `The Run Inputs can't be saved: ${problems.join("; ")}`, problems);
+  const path = join(folder, "benchmark.yaml");
+  const doc = parseDocument(await readFile(path, "utf8"));
+  if (parsed.data.length === 0) doc.delete("inputs");
+  else doc.set("inputs", doc.createNode(asWritten(parsed.data)));
+  await writeFile(path, doc.toString());
+  return readBenchmarkDraft(workspaceDir, git, id);
+}
+
 export async function createBenchmark(
   workspaceDir: string,
   git: WorkspaceGit,
@@ -211,9 +249,7 @@ export async function createBenchmark(
 ): Promise<BenchmarkDraft> {
   const parsed = BenchmarkSchema.safeParse({ name: name.trim(), inputs });
   const problems = parsed.success
-    ? parsed.data.inputs.flatMap((input, i, all) =>
-        all.findIndex((other) => other.name === input.name) < i ? [`Run Input "${input.name}" is declared twice`] : [],
-      )
+    ? twice(parsed.data.inputs)
     : parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
   if (!parsed.success || problems.length > 0)
     throw new EngineError("invalid-benchmark", `The Benchmark can't be created: ${problems.join("; ")}`, problems);
@@ -228,9 +264,7 @@ export async function createBenchmark(
   await mkdir(folder, { recursive: true });
   const form = {
     name: parsed.data.name,
-    ...(parsed.data.inputs.length
-      ? { inputs: parsed.data.inputs.map(({ required, ...i }) => (required ? i : { ...i, required })) }
-      : {}),
+    ...(parsed.data.inputs.length ? { inputs: asWritten(parsed.data.inputs) } : {}),
   };
   await writeFile(join(folder, "benchmark.yaml"), stringify(form));
   return readBenchmarkDraft(workspaceDir, git, id);
@@ -239,13 +273,22 @@ export async function createBenchmark(
 const unsaved = (problems: string[]) =>
   new EngineError("invalid-benchmark", `The Benchmark Case can't be saved: ${problems.join("; ")}`, problems);
 
-/** The change to its Starting Files a given Case asks for, checked, and the Case without it. */
-async function planned(folder: string, id: string, { startingFileChanges, ...doc }: BenchmarkCaseDoc) {
-  const changes = StartingFileChangesSchema.safeParse(startingFileChanges ?? {});
-  if (!changes.success) throw unsaved(changes.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
-  const files = await planStartingFiles(folder, id, changes.data);
-  if (files.problems.length > 0) throw unsaved(files.problems);
-  return { doc, files };
+/** The changes to its Starting Files and hidden files a given Case asks for, checked, and the Case without them. */
+async function planned(
+  folder: string,
+  id: string,
+  { startingFileChanges, hiddenFileChanges, ...doc }: BenchmarkCaseDoc,
+) {
+  const parse = (given: StartingFileChanges | undefined) => {
+    const changes = StartingFileChangesSchema.safeParse(given ?? {});
+    if (!changes.success) throw unsaved(changes.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
+    return changes.data;
+  };
+  const files = await planStartingFiles(folder, id, parse(startingFileChanges));
+  const hidden = await planHiddenFiles(folder, id, parse(hiddenFileChanges));
+  const problems = [...files.problems, ...hidden.problems];
+  if (problems.length > 0) throw unsaved(problems);
+  return { doc, files, hidden };
 }
 
 /** Checks a Case, then changes its Starting Files and writes its file, readable and without what is only the default. */
@@ -256,6 +299,7 @@ async function writeCase(
   path: string,
   doc: z.input<typeof CaseSchema>,
   files: PlannedStartingFiles,
+  hidden?: PlannedStartingFiles,
 ) {
   // A branch or HEAD is pinned here: the Case file holds a commit id.
   const pin = async (ref: string) => {
@@ -286,6 +330,7 @@ async function writeCase(
     ...(result.data.reference ? { reference: result.data.reference } : {}),
   };
   await files.apply();
+  await hidden?.apply();
   await mkdir(join(path, ".."), { recursive: true });
   await writeFile(path, stringify(form));
 }
@@ -307,8 +352,8 @@ export async function addBenchmarkCase(
   if ((await caseFiles(folder)).has(id))
     throw new EngineError("benchmark-case-exists", `Benchmark "${benchmarkId}" already has a Benchmark Case "${id}"`);
   const path = join(folder, "cases", `${id}.yaml`);
-  const { doc, files } = await planned(folder, id, given);
-  await writeCase(git, inputs, id, path, doc, files);
+  const { doc, files, hidden } = await planned(folder, id, given);
+  await writeCase(git, inputs, id, path, doc, files, hidden);
   return readCase(git, workspaceDir, found, id, path);
 }
 
@@ -329,9 +374,15 @@ export async function saveBenchmarkCase(
 ): Promise<BenchmarkCaseDraft> {
   const found = await readBenchmarkFile(workspaceDir, benchmarkId);
   const path = await caseFile(found.folder, benchmarkId, caseId);
-  const { doc, files } = await planned(found.folder, caseId, given);
-  await writeCase(git, found.inputs, caseId, path, doc, files);
+  const { doc, files, hidden } = await planned(found.folder, caseId, given);
+  await writeCase(git, found.inputs, caseId, path, doc, files, hidden);
   return readCase(git, workspaceDir, found, caseId, path);
+}
+
+/** Deletes a Benchmark's folder: its Cases, Starting Files, hidden files and Calibration Labels. Nothing is committed. */
+export async function deleteBenchmark(workspaceDir: string, benchmarkId: string): Promise<void> {
+  const { folder } = await readBenchmarkFile(workspaceDir, benchmarkId);
+  await rm(folder, { recursive: true });
 }
 
 export async function deleteBenchmarkCase(workspaceDir: string, benchmarkId: string, caseId: string): Promise<void> {

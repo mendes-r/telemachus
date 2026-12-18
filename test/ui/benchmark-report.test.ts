@@ -13,6 +13,7 @@ import {
   calibrationLines,
   chipOf,
   estimateOf,
+  estimateOfSetup,
   guardrailsOf,
   headlineOf,
   judgementsOf,
@@ -388,6 +389,23 @@ it("makes a strip of each Benchmark Case: every Trial's result on both sides, wi
   expect(stopped[0]!.sides[0]!.trials[0]).toMatchObject({ result: "not run", tone: "none" });
 });
 
+it("makes a strip of one Setup's Trials only, with the mean grade of each Benchmark Case", () => {
+  const strips = stripsOf(
+    run({
+      measured: { workflowId: "w" },
+      trials: [
+        trial({ case: "a", side: "setup", number: 1, grade: 1, runId: "r1" }),
+        trial({ case: "a", side: "setup", number: 2, grade: 0.5, runId: "r2" }),
+        trial({ case: "a", side: "setup", number: 3, status: "ungraded", grade: undefined }),
+      ],
+    }),
+  );
+  expect(strips[0]!.sides.map((s) => [s.name, s.trials.map((t) => t.result)])).toEqual([
+    ["Setup", ["pass", "0.5", "no grade"]],
+  ]);
+  expect(strips[0]!.mean).toBe("mean grade 75%, 2 graded Trials");
+});
+
 it("notes the Cases that pass everywhere, and the Trials run again", () => {
   const notes = notesOf(
     run({
@@ -628,5 +646,19 @@ describe("a Judge Panel", () => {
       "Otto: 34 labels, κ = 0.70.",
       "Zoe: 34 labels, κ = 0.20.",
     ]);
+  });
+});
+
+describe("the cost estimate before measuring one Setup", () => {
+  it("is its Workflow Version's mean past Run, times the Trials", () => {
+    const past = performance(versionOf("v1", { costUsd: 0.1 }, 3));
+
+    expect(estimateOfSetup(past, side("v1"), 10)).toBe("Estimated cost, from past Runs: $1.00 (3 Runs).");
+  });
+
+  it("says there is none for a Setup that matches no past Run", () => {
+    expect(estimateOfSetup(performance(versionOf("v1", { costUsd: 0.1 })), { workflowId: "writer" }, 10)).toBe(
+      "Estimated cost, from past Runs: none of this Setup.",
+    );
   });
 });

@@ -2,6 +2,7 @@
 import { useState, type FormEvent } from "react";
 import type { BenchmarkSummary } from "../engine/index.js";
 import { api, errorMessage } from "./api.js";
+import { showInBenchmarkMode } from "./benchmark-view.js";
 import { fileSize } from "./format.js";
 
 export function useMakeBenchmarkCase(runId: string) {
@@ -9,7 +10,7 @@ export function useMakeBenchmarkCase(runId: string) {
   const [opened, setOpened] = useState<string | null>(null);
   const [benchmarks, setBenchmarks] = useState<BenchmarkSummary[]>();
   const [chosen, setChosen] = useState("");
-  const [made, setMade] = useState<{ id: string; benchmark: string; files: number } | null>(null);
+  const [made, setMade] = useState<{ id: string; benchmarkId: string; benchmark: string; files: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
   const [portable, setPortable] = useState(false);
@@ -52,7 +53,7 @@ export function useMakeBenchmarkCase(runId: string) {
     setError(null);
     try {
       const { id, startingFiles } = await api.benchmarks.addCaseFromRun(benchmark.id, runId, portable);
-      setMade({ id, benchmark: benchmark.name, files: startingFiles.length });
+      setMade({ id, benchmarkId: benchmark.id, benchmark: benchmark.name, files: startingFiles.length });
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -67,11 +68,18 @@ export function useMakeBenchmarkCase(runId: string) {
   const popup = open && (
     <div className="start-popup" onKeyDown={(e) => e.key === "Escape" && setOpened(null)}>
       {made ? (
-        <p role="status">
-          Benchmark Case <code>{made.id}</code> added to {made.benchmark}
-          {made.files > 0 && ` with its Starting Files (${made.files})`}. Set its Grader in Benchmark mode, then commit
-          it.
-        </p>
+        <div role="status">
+          <p>
+            Benchmark Case <code>{made.id}</code> added to {made.benchmark}
+            {made.files > 0 && ` with its Starting Files (${made.files})`}. Give it a Grader, then commit it.
+          </p>
+          <button
+            type="button"
+            onClick={() => showInBenchmarkMode({ kind: "benchmark", id: made.benchmarkId, editing: { case: made.id } })}
+          >
+            Set its Grader in Benchmark mode
+          </button>
+        </div>
       ) : benchmarks?.length === 0 ? (
         <p>No Benchmarks yet. Create one in Benchmark mode, with this Run's Run Inputs.</p>
       ) : (

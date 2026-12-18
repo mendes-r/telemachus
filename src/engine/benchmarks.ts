@@ -24,6 +24,8 @@ import type { TreeFile, WorkspaceGit } from "./workspace-git.js";
 
 export const BENCHMARKS_DIR = ".telemachus/benchmarks";
 export const BENCHMARK_RUNS_DIR = ".telemachus/benchmark-runs";
+/** Where the summaries of Benchmark Runs and the Comparisons of them are kept, by Workflow. */
+export const BENCHMARK_RESULTS_DIR = ".telemachus/benchmark-results";
 
 /** A calibration threshold of a Benchmark: the default, or stricter. */
 const raised = (number: z.ZodNumber, least: number) =>

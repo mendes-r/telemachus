@@ -1,13 +1,14 @@
 /**
  * What refuses a Benchmark Run before anything is spent, besides the Grader check and the budget: a setting out of
- * range, and a side that is not a Workflow Version, has uncommitted changes or does not match the Benchmark.
+ * range, and a side that is not a Workflow or does not match the Benchmark. A side is measured as the working copy has
+ * it, committed or not.
  */
 import { incompatibilities } from "./benchmark-compatibility.js";
-import { SIDES, type BenchmarkRunRequest, type BenchmarkSide, type Side } from "./benchmark-run-record.js";
+import { ALL_SIDES, type BenchmarkRunRequest, type BenchmarkSide, type Side } from "./benchmark-run-record.js";
 import type { Benchmark } from "./benchmarks.js";
 import { EngineError } from "./runs.js";
 import type { GuardrailName } from "./verdict.js";
-import { listWorkflowVersions } from "./workflow-versions.js";
+import { readSetup, type Setup } from "./setup.js";
 import type { WorkflowEntry } from "./workflows.js";
 import type { WorkspaceGit } from "./workspace-git.js";
 
@@ -18,7 +19,9 @@ const MAX_CONCURRENCY = 8;
 const GUARDRAIL_NAMES: readonly GuardrailName[] = ["cost", "turns", "duration", "visits"];
 
 /** The settings of a request with their defaults. Refuses any out of range, listing each. */
-export function settingsOf(request: BenchmarkRunRequest) {
+export function settingsOf(
+  request: Pick<BenchmarkRunRequest, "k" | "margin" | "concurrency" | "budget" | "guardrails">,
+) {
   const { k = DEFAULT_K, margin = DEFAULT_MARGIN, concurrency = DEFAULT_CONCURRENCY } = request;
   const { budget } = request;
   const problems = [
@@ -47,77 +50,38 @@ export function settingsOf(request: BenchmarkRunRequest) {
 
 export interface SideEvidence {
   git: WorkspaceGit;
+  workspaceDir: string;
   /** What of a Workflow is not committed, by its file: empty when all a Workflow Version covers is. */
   uncommitted(file: string): Promise<string[]>;
-  /** The Workflow file of the working copy, which names the Workflow's versions. */
+  /** The Workflow file of the working copy, which names the Workflow's Setup. */
   workflow(id: string): Promise<WorkflowEntry | undefined>;
 }
 
 /** How a side is named in what refuses it. */
 const sideName = (side: Side, { workflowId }: BenchmarkSide) =>
-  `${side === "baseline" ? "Baseline" : "Candidate"} "${workflowId}"`;
+  `${side === "baseline" ? "Baseline" : side === "candidate" ? "Candidate" : "Workflow"} "${workflowId}"`;
 
-/** The Workflow file of one side, once its version is known to be a committed Workflow Version of it. */
-export async function sideFile(
-  { git, workflow }: SideEvidence,
-  { workflowId, version }: BenchmarkSide,
-): Promise<string> {
+/** The Setup of one side's Workflow, as the working copy has it now. */
+export async function sideSetup(
+  { workflow, workspaceDir }: SideEvidence,
+  { workflowId }: BenchmarkSide,
+): Promise<Setup> {
   const entry = await workflow(workflowId);
   if (!entry?.file) throw new EngineError("unknown-workflow", `No Workflow "${workflowId}" in this Workspace`);
-  const versions = await listWorkflowVersions(git, entry.file);
-  if (!versions.some((v) => v.commit === version))
-    throw new EngineError(
-      "unknown-workflow-version",
-      versions.length === 0
-        ? `Workflow "${workflowId}" has no Workflow Version. Commit it, then start again.`
-        : `"${version}" is not a Workflow Version of Workflow "${workflowId}"`,
-    );
-  return entry.file;
+  return readSetup(workspaceDir, entry.file);
 }
 
-/** A side with uncommitted changes: the Workflow Version compared would not be the Workflow as it is. */
-async function uncommittedProblems(
-  evidence: SideEvidence,
-  side: Side,
-  chosen: BenchmarkSide,
-  file: string,
-): Promise<string[]> {
-  const parts = await evidence.uncommitted(file);
-  return parts.length === 0 ? [] : [`${sideName(side, chosen)}: it has uncommitted changes in ${parts.join(", ")}`];
-}
-
-/** Every way in which a side's Workflow doesn't match the Benchmark. */
-async function compatibilityProblems(
-  { git }: SideEvidence,
+/** Refuses the start with every way in which a side's Workflow doesn't match the Benchmark. */
+export function checkSides(
   benchmark: Benchmark,
-  side: Side,
-  chosen: BenchmarkSide,
-  file: string,
-): Promise<string[]> {
-  const found = await incompatibilities(git, benchmark, chosen, file);
-  return found.map((problem) => `${sideName(side, chosen)}: ${problem}`);
-}
-
-/** Refuses the start with every problem of both sides: uncommitted changes first, then mismatches. */
-export async function checkSides(
-  evidence: SideEvidence,
-  benchmark: Benchmark,
-  request: BenchmarkRunRequest,
-  files: Record<Side, string>,
-): Promise<void> {
-  const of = async (problemsOf: (side: Side) => Promise<string[]>) => {
-    const problems: string[] = [];
-    for (const side of SIDES) problems.push(...(await problemsOf(side)));
-    return problems;
-  };
-  const uncommitted = await of((side) => uncommittedProblems(evidence, side, request[side], files[side]));
-  if (uncommitted.length > 0)
-    throw new EngineError(
-      "uncommitted-workflow",
-      `Nothing was run. Commit these changes, then start again. ${uncommitted.join("; ")}`,
-      uncommitted,
-    );
-  const mismatched = await of((side) => compatibilityProblems(evidence, benchmark, side, request[side], files[side]));
+  request: Partial<Record<Side, BenchmarkSide>>,
+  setups: Partial<Record<Side, Setup>>,
+): void {
+  const mismatched = (Object.keys(setups) as Side[]).flatMap((side) =>
+    incompatibilities(benchmark, request[side]!.workflowId, setups[side]!).map(
+      (problem) => `${sideName(side, request[side]!)}: ${problem}`,
+    ),
+  );
   if (mismatched.length > 0)
     throw new EngineError(
       "incompatible-benchmark-run",
@@ -133,14 +97,13 @@ export async function sideMismatches(
   sides: Partial<Record<Side, BenchmarkSide>>,
 ): Promise<string[]> {
   const mismatches: string[] = [];
-  for (const side of SIDES) {
+  for (const side of ALL_SIDES) {
     const chosen = sides[side];
     if (!chosen) continue;
     try {
-      const file = await sideFile(evidence, chosen);
+      const setup = await sideSetup(evidence, chosen);
       mismatches.push(
-        ...(await uncommittedProblems(evidence, side, chosen, file)),
-        ...(await compatibilityProblems(evidence, benchmark, side, chosen, file)),
+        ...incompatibilities(benchmark, chosen.workflowId, setup).map((p) => `${sideName(side, chosen)}: ${p}`),
       );
     } catch (e) {
       if (!(e instanceof EngineError)) throw e;

@@ -6,8 +6,8 @@ const maxWidth = () => Math.max(MIN_WIDTH, window.innerWidth / 2 - 150);
 const clamp = (width: number) => Math.round(Math.min(maxWidth(), Math.max(MIN_WIDTH, width)));
 
 /** A panel's width, which is dragged and the browser remembers. */
-function usePanelWidth(key: string) {
-  const [width, setWidth] = useState(() => clamp(Number(localStorage.getItem(key)) || MIN_WIDTH));
+function usePanelWidth(key: string, fallback = MIN_WIDTH) {
+  const [width, setWidth] = useState(() => clamp(Number(localStorage.getItem(key)) || fallback));
   const set = (next: number) => {
     setWidth(clamp(next));
     localStorage.setItem(key, String(clamp(next)));
@@ -64,6 +64,7 @@ export function SidePanel({
   name,
   title,
   widthKey,
+  defaultWidth,
   hidden,
   onHidden,
   children,
@@ -74,11 +75,13 @@ export function SidePanel({
   title: string;
   /** Where the browser remembers its width. */
   widthKey: string;
+  /** Its width until it is dragged. */
+  defaultWidth?: number;
   hidden: boolean;
   onHidden: (hidden: boolean) => void;
   children: ReactNode;
 }) {
-  const [width, setWidth] = usePanelWidth(widthKey);
+  const [width, setWidth] = usePanelWidth(widthKey, defaultWidth);
   if (hidden)
     return (
       <aside aria-label={name} className="side-panel hidden">

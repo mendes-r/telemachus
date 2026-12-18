@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 import { createApp } from "../../src/server/app.js";
 import { AIMessage } from "@langchain/core/messages";
-import { BENCHMARK, benchmarkWorkspace, toolCall, writesAnswer } from "../support/benchmark-fixture.js";
+import { ANSWER_CASE, BENCHMARK, benchmarkWorkspace, toolCall, writesAnswer } from "../support/benchmark-fixture.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
 let open: Awaited<ReturnType<typeof benchmarkWorkspace>> | undefined;
@@ -26,15 +26,7 @@ it("lists Benchmarks, starts a Benchmark Run, and reads it and the history back"
     { id: "answers", name: "Answers", cases: ["forty-two"], uncommitted: [] },
   ]);
 
-  const side = await open.side();
-  const res = await post(app, {
-    benchmark: "answers",
-    baseline: side,
-    candidate: side,
-    k: 1,
-    margin: 0.1,
-    concurrency: 1,
-  });
+  const res = await post(app, { benchmark: "answers", workflowId: "writer", k: 1, concurrency: 1 });
   expect(res.status).toBe(202);
   const { id } = (await res.json()) as { id: string };
   await open.engine.idle();
@@ -43,10 +35,8 @@ it("lists Benchmarks, starts a Benchmark Run, and reads it and the history back"
     id,
     status: "finished",
     k: 1,
-    margin: 0.1,
     concurrency: 1,
-    trials: [{ grade: 1 }, { grade: 1 }],
-    comparison: { verdict: "cant-tell" },
+    trials: [{ grade: 1 }],
   });
   expect(await (await app.request("/api/benchmark-runs")).json()).toMatchObject([{ id, status: "finished" }]);
   expect(await (await app.request("/api/runs")).json()).toEqual([]);
@@ -57,9 +47,8 @@ it("answers a refused Benchmark Run with the reason, and an empty request with n
   open = await benchmarkWorkspace();
   const app = createApp(open.engine);
   open.ws.write({ ".telemachus/benchmarks/answers/benchmark.yaml": "name: Changed\n" });
-  const side = await open.side();
 
-  const refused = await post(app, { benchmark: "answers", baseline: side, candidate: side });
+  const refused = await post(app, { benchmark: "answers", workflowId: "writer" });
   expect(refused.status).toBe(409);
   expect(await refused.json()).toMatchObject({
     code: "uncommitted-benchmark",
@@ -84,8 +73,7 @@ it("checks a Benchmark's Graders, and refuses settings out of range", async () =
     mismatches: ['Baseline "nobody": No Workflow "nobody" in this Workspace'],
   });
 
-  const side = await open.side();
-  const refused = await post(app, { benchmark: "answers", baseline: side, candidate: side, concurrency: 20 });
+  const refused = await post(app, { benchmark: "answers", workflowId: "writer", concurrency: 20 });
   expect(refused.status).toBe(400);
   expect(await refused.json()).toMatchObject({ code: "invalid-benchmark-run" });
 });
@@ -93,14 +81,13 @@ it("checks a Benchmark's Graders, and refuses settings out of range", async () =
 it("passes a budget to the Benchmark Run, and stops one", async () => {
   open = await benchmarkWorkspace();
   const app = createApp(open.engine);
-  const side = await open.side();
   const stop = (id: string) => app.request(`/api/benchmark-runs/${id}/stop`, { method: "POST" });
 
-  const refused = await post(app, { benchmark: "answers", baseline: side, candidate: side, budget: 1 });
+  const refused = await post(app, { benchmark: "answers", workflowId: "writer", budget: 1 });
   expect(refused.status).toBe(400);
   expect(await refused.json()).toMatchObject({ code: "unenforceable-budget" });
 
-  const res = await post(app, { benchmark: "answers", baseline: side, candidate: side, concurrency: 1 });
+  const res = await post(app, { benchmark: "answers", workflowId: "writer", concurrency: 1 });
   const { id } = (await res.json()) as { id: string };
   const stopped = await stop(id);
   expect(stopped.status).toBe(200);
@@ -161,8 +148,7 @@ it("labels a Trial of a judged Benchmark Run, and keeps what judges were shown o
       body: JSON.stringify(body),
     });
   const calibration = async () => (await app.request("/api/benchmarks/answers/calibration")).json();
-  const side = await open.side();
-  const request = { benchmark: "answers", baseline: side, candidate: side, k: 1, concurrency: 1 };
+  const request = { benchmark: "answers", workflowId: "writer", k: 1, concurrency: 1 };
 
   const refused = await post(app, request);
   expect(refused.status).toBe(409);
@@ -172,8 +158,8 @@ it("labels a Trial of a judged Benchmark Run, and keeps what judges were shown o
   await open.engine.idle();
   expect(await calibration()).toMatchObject({ passes: 0, fails: 0, judges: [{ labels: 0 }] });
 
-  const trial = { case: "forty-two", side: "baseline", number: 1 };
-  const query = "case=forty-two&side=baseline&number=1";
+  const trial = { case: "forty-two", side: "setup", number: 1 };
+  const query = "case=forty-two&side=setup&number=1";
   const shown = await app.request(`/api/benchmark-runs/${id}/shown?${query}`);
   expect(((await shown.json()) as { shown: string }).shown).toContain("It holds it.");
   expect((await app.request(`/api/benchmark-runs/${id}/shown?case=none`)).status).toBe(404);
@@ -186,4 +172,63 @@ it("labels a Trial of a judged Benchmark Run, and keeps what judges were shown o
   expect((await send(`/api/benchmark-runs/${id}/labels`, { ...trial, label: "maybe" })).status).toBe(400);
   expect((await send("/api/benchmark-runs/none/labels", { ...trial, label: "pass" })).status).toBe(404);
   expect((await app.request("/api/benchmarks/none/calibration")).status).toBe(404);
+});
+
+it("measures one Setup, lists its stored result, and compares two stored results later", async () => {
+  open = await benchmarkWorkspace({ cases: { a: ANSWER_CASE, b: ANSWER_CASE } });
+  const app = createApp(open.engine);
+  const measure = async () => {
+    const res = await post(app, { benchmark: "answers", workflowId: "writer", k: 2, concurrency: 1 });
+    expect(res.status).toBe(202);
+    await open!.engine.idle();
+    return ((await res.json()) as { id: string }).id;
+  };
+  const [first, second] = [await measure(), await measure()];
+
+  const results = (await (await app.request("/api/benchmark-results?workflow=writer")).json()) as { id: string }[];
+  expect(results.map((r) => r.id).sort()).toEqual([first, second].sort());
+  expect((await app.request(`/api/benchmark-results/${first}`)).status).toBe(200);
+  expect((await app.request("/api/benchmark-results/none")).status).toBe(404);
+  // The Setup kept with it, read as the Workflow it holds, to be drawn.
+  const drawn = (await (await app.request(`/api/benchmark-runs/${first}/setup/setup/workflow`)).json()) as {
+    workflow: { steps: unknown[] };
+  };
+  expect(drawn.workflow.steps.length).toBeGreaterThan(0);
+  expect((await app.request(`/api/benchmark-runs/${first}/setup/baseline/workflow`)).status).toBe(404);
+
+  const made = await app.request("/api/benchmark-comparisons", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ baseline: first, candidate: second, margin: 0.2 }),
+  });
+  expect(made.status).toBe(201);
+  const comparison = (await made.json()) as { id: string };
+  expect(comparison).toMatchObject({ margin: 0.2, excluded: [], comparison: { cases: 2 } });
+  expect(await (await app.request("/api/benchmark-comparisons")).json()).toMatchObject([{ id: comparison.id }]);
+  expect((await app.request(`/api/benchmark-comparisons/${comparison.id}`)).status).toBe(200);
+  const refused = await app.request("/api/benchmark-comparisons", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ baseline: first, candidate: "none" }),
+  });
+  expect(refused.status).toBe(404);
+});
+
+it("declares a Benchmark's Run Inputs, and gives a Workflow's Setup hash", async () => {
+  open = await benchmarkWorkspace();
+  const app = createApp(open.engine);
+  const put = (inputs: unknown) =>
+    app.request("/api/benchmarks/answers/inputs", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ inputs }),
+    });
+
+  const saved = await put([{ name: "text", type: "string", required: false }]);
+  expect(await saved.json()).toMatchObject({ inputs: [{ name: "text", type: "string", required: false }] });
+  expect((await put("text")).status).toBe(400);
+
+  const setup = await app.request("/api/workflows/writer/setup");
+  expect(await setup.json()).toEqual({ hash: expect.stringMatching(/^[0-9a-f]{16,}$/) });
+  expect((await app.request("/api/workflows/nobody/setup")).status).toBe(404);
 });

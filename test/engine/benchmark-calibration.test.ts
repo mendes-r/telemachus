@@ -10,6 +10,7 @@ import {
   toolCall,
   writesAnswer,
   type BenchmarkSetup,
+  measureOne,
 } from "../support/benchmark-fixture.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
@@ -54,10 +55,9 @@ const labelled = (table: [number, number, number, number], setup: BenchmarkSetup
 
 async function benchmarked(made: Opened, more: Record<string, unknown> = {}) {
   const side = await made.side();
-  const handle = await made.engine.startBenchmarkRun({
+  const handle = await measureOne(made.engine, {
     benchmark: "answers",
-    baseline: side,
-    candidate: side,
+    setup: side,
     k: 1,
     concurrency: 1,
     ...more,
@@ -65,7 +65,7 @@ async function benchmarked(made: Opened, more: Record<string, unknown> = {}) {
   return handle.done;
 }
 
-const firstTrial = { case: "forty-two", side: "baseline" as const, number: 1 };
+const firstTrial = { case: "forty-two", side: "setup" as const, number: 1 };
 const labelsOf = (dir: string) =>
   readdirSync(join(dir, LABELS)).map(
     (file) => parse(readFileSync(join(dir, LABELS, file), "utf8")) as Record<string, unknown>,
@@ -77,10 +77,7 @@ it("runs to collect results to label while the judge is not calibrated, and give
   const run = await benchmarked(made, { collectLabels: true });
 
   expect(run.status).toBe("finished");
-  expect(run.trials.map((t) => [t.grade, t.judgeScale])).toEqual([
-    [1, "pass-fail"],
-    [1, "pass-fail"],
-  ]);
+  expect(run.trials.map((t) => [t.grade, t.judgeScale])).toEqual([[1, "pass-fail"]]);
   expect(run.collectingLabels).toBe(true);
   expect(run.comparison).toBeUndefined();
   expect(run.validityNotes).toContain("Made to collect results to label: it gives no verdict.");
@@ -111,8 +108,7 @@ it("keeps one label per result, so labelling it again changes it", async () => {
   const run = await benchmarked(made, { collectLabels: true });
 
   await made.engine.labelTrial(run.id, firstTrial, "fail");
-  // Both sides wrote the same, so the candidate's Trial is the same result.
-  const calibration = await made.engine.labelTrial(run.id, { ...firstTrial, side: "candidate" }, "pass");
+  const calibration = await made.engine.labelTrial(run.id, firstTrial, "pass");
 
   expect(calibration).toMatchObject({ passes: 1, fails: 0 });
   expect(labelsOf(made.ws.dir).map((l) => l["label"])).toEqual(["pass"]);
@@ -171,7 +167,7 @@ it("runs on a judge not yet fully calibrated, and records and says the state it 
 
   const run = await benchmarked(made);
 
-  expect(run.comparison).toBeDefined();
+  expect(run.status).toBe("finished");
   expect(run.calibration).toMatchObject({ passes: 25, fails: 25, judges: [{ labels: 50, trust: "partial" }] });
   expect(run.validityNotes).toContain("Judge not yet fully calibrated (50 labels, κ = 0.40).");
 });

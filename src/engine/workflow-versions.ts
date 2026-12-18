@@ -44,12 +44,6 @@ export function declaredBy(source: string): { skills: string[]; profiles: string
   };
 }
 
-/** A Workflow's file, if it had one, and the Model Profiles, both as a commit has them. */
-export async function readAtVersion(git: Pick<WorkspaceGit, "fileAt">, commit: string, file: string) {
-  const [source, profiles] = await Promise.all([git.fileAt(commit, file), git.fileAt(commit, MODEL_PROFILES_FILE)]);
-  return { source, profiles: parseModelProfiles(profiles ?? "").profiles };
-}
-
 /**
  * The SKILL.md of every skill among `files` (paths relative to the Workspace), by the name in its frontmatter: of the
  * files naming one skill, the first by path, as a Run picks it.

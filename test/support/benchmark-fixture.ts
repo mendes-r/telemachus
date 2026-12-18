@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
-import { openEngine, type EngineOptions, type Sandbox } from "../../src/engine/index.js";
+import { openEngine, type EngineOptions, type MeasureRequest, type Sandbox } from "../../src/engine/index.js";
 import { sealedEnv } from "../../src/engine/trial-repository.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "./fixture-workspace.js";
 import { ScriptedChatModel, type ScriptItem } from "./scripted-chat-model.js";
@@ -155,10 +155,21 @@ export async function benchmarkWorkspace({
     sandbox: UNCONFINING,
     ...options,
   });
-  /** The newest Workflow Version of a Workflow, as one side of a Benchmark Run. */
-  const side = async (workflowId = "writer") => ({
-    workflowId,
-    version: (await engine.workflowVersions(workflowId))[0]!.commit,
-  });
+  /** A Workflow, as one side of a Benchmark Run: it is measured as its files are now. */
+  const side = async (workflowId = "writer") => ({ workflowId });
   return { ws, engine, base, side, models };
+}
+
+/** What `measureOne` takes: a Benchmark Run's settings, and the Workflow by `workflowId` or as a `setup`. */
+export type MeasureOneRequest = Omit<MeasureRequest, "workflowId"> & {
+  workflowId?: string;
+  setup?: { workflowId: string };
+};
+
+/** Starts a Benchmark Run of one Setup: the Workflow `setup` or `workflowId` names, or "writer". */
+export function measureOne(
+  engine: Pick<Awaited<ReturnType<typeof openEngine>>, "measureBenchmark">,
+  { setup, workflowId, ...rest }: MeasureOneRequest,
+) {
+  return engine.measureBenchmark({ ...rest, workflowId: workflowId ?? setup?.workflowId ?? "writer" });
 }

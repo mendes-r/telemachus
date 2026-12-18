@@ -237,8 +237,8 @@ export interface TrialStart {
   /** The Run's id, which names its Trial repository too. */
   id: string;
   workflowId: string;
-  /** The Workflow Version the Trial repository holds. */
-  version: string;
+  /** The Workflow Version the Trial repository holds; absent when it holds a draft Setup. */
+  version?: string;
   inputs: Record<string, unknown>;
   benchmarkRunId: string;
   /** The Trial repository, relative to the Workspace root. */
@@ -253,6 +253,7 @@ export interface RunHandle {
 }
 
 export type EngineErrorCode =
+  | "benchmark-running"
   | "invalid-connection"
   | "unknown-workflow"
   | "unknown-workflow-template"
@@ -281,6 +282,8 @@ export type EngineErrorCode =
   | "incompatible-benchmark-run"
   | "unenforceable-budget"
   | "benchmark-run-not-active"
+  | "unknown-benchmark-result"
+  | "invalid-comparison"
   | "grader-check-failed"
   | "biased-judge"
   | "uncalibrated-judge"
@@ -517,7 +520,9 @@ export class Runs {
     return this.drive(
       {
         ...this.newRecord(trial.id, trial.workflowId, workflow, profiles, entry.file, trial.inputs),
-        workflowVersion: trial.version,
+        ...(trial.version
+          ? { workflowVersion: trial.version }
+          : { draft: true as const, draftWorkflow: workflow, draftReason: "workflow" as const }),
         answering: false,
         trial: { benchmarkRunId: trial.benchmarkRunId, repository: trial.repository },
       },

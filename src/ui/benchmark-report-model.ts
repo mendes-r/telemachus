@@ -3,7 +3,7 @@ import type {
   Agreement,
   BenchmarkRunRecord,
   Calibration,
-  BenchmarkSide,
+  MeasuredSide,
   Guardrail,
   GuardrailMeasure,
   GuardrailName,
@@ -33,7 +33,7 @@ const signed = (value: number) => `${points(value) > 0 ? "+" : ""}${points(value
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 const gradeWords = (grade: number) => (grade === 1 ? "pass" : grade === 0 ? "fail" : String(Number(grade.toFixed(2))));
 
-export const SIDE_NAMES = { baseline: "Baseline", candidate: "Candidate" } as const;
+export const SIDE_NAMES = { baseline: "Baseline", candidate: "Candidate", setup: "Setup" } as const;
 const SIDES = ["baseline", "candidate"] as const;
 
 const MEASURES: Record<GuardrailMeasure, { name: string; limit: GuardrailName; format(value: number): string }> = {
@@ -83,11 +83,14 @@ export interface Headline {
 
 /** The margin in the words of what the verdict rests on. */
 const marginWords = ({ verdictBy, margin }: BenchmarkRunRecord) =>
-  verdictBy === "wins" ? `Margin of ${points(margin)} pairs in 100` : `${points(margin)}-point margin`;
+  verdictBy === "wins" ? `Margin of ${points(margin ?? 0)} pairs in 100` : `${points(margin ?? 0)}-point margin`;
+
+/** How many Trials each Benchmark Case got, per side. */
+export const trialsPerCase = ({ k }: BenchmarkRunRecord) => `${count(k, "Trial")} per Benchmark Case`;
 
 /** The margin among the settings fixed at the start. */
 export const marginOf = ({ verdictBy, margin }: BenchmarkRunRecord) =>
-  verdictBy === "wins" ? `Margin ${points(margin)} pairs in 100` : `margin ${points(margin)} points`;
+  verdictBy === "wins" ? `Margin ${points(margin ?? 0)} pairs in 100` : `margin ${points(margin ?? 0)} points`;
 
 const pOf = (p: number) => (p < 0.001 ? "p < 0.001" : `p = ${Number(p.toFixed(3))}`);
 /** The level the 95% intervals go by. */
@@ -321,6 +324,8 @@ export interface StripTrial {
 export interface Strip {
   case: string;
   suspect: boolean;
+  /** What a Benchmark Run of one Setup came to on the Case; absent in a legacy one, which compares sides. */
+  mean?: string;
   sides: { name: string; trials: StripTrial[] }[];
 }
 
@@ -330,12 +335,22 @@ function resultOf({ status, grade }: TrialRecord): Pick<StripTrial, "result" | "
   return { result: gradeWords(grade!), tone: grade === 1 ? "pass" : grade === 0 ? "fail" : "part" };
 }
 
+/** The mean grade of a Case's graded Trials, in words. */
+function meanOf(trials: TrialRecord[]): { mean?: string } {
+  const graded = trials.flatMap((t) => (t.grade === undefined ? [] : [t.grade]));
+  if (graded.length === 0) return { mean: "no graded Trial" };
+  const mean = graded.reduce((a, b) => a + b, 0) / graded.length;
+  return { mean: `mean grade ${points(mean)}%, ${count(graded.length, "graded Trial")}` };
+}
+
 /** A strip for each Benchmark Case: its Trials on both sides, in their order. */
-export function stripsOf({ trials, suspect = [] }: BenchmarkRunRecord): Strip[] {
+export function stripsOf({ trials, suspect = [], measured }: BenchmarkRunRecord): Strip[] {
+  const sides = measured ? (["setup"] as const) : SIDES;
   return [...new Set(trials.map((t) => t.case))].sort().map((id) => ({
     case: id,
     suspect: suspect.includes(id),
-    sides: SIDES.map((side) => ({
+    ...(measured ? meanOf(trials.filter((t) => t.case === id)) : {}),
+    sides: sides.map((side) => ({
       name: SIDE_NAMES[side],
       trials: trials
         .filter((t) => t.case === id && t.side === side)
@@ -350,7 +365,7 @@ export function stripsOf({ trials, suspect = [] }: BenchmarkRunRecord): Strip[] 
 }
 
 /** A Workflow Version's mean past Run, if it has one whose whole cost is known. */
-function pastRun(performance: Performance, { workflowId, version }: BenchmarkSide) {
+function pastRun(performance: Performance, { workflowId, version }: MeasuredSide) {
   // Newest first, so the first is how the Version ran last.
   const found = performance.workflows
     .find((w) => w.workflowId === workflowId)
@@ -363,7 +378,7 @@ function pastRun(performance: Performance, { workflowId, version }: BenchmarkSid
 /** What the Trials are likely to cost, from past Runs of each side's Workflow Version. */
 export function estimateOf(
   performance: Performance,
-  sides: Record<(typeof SIDES)[number], BenchmarkSide>,
+  sides: Record<(typeof SIDES)[number], MeasuredSide>,
   trialsPerSide: number,
 ): string {
   const total: Pick<Measure, (typeof COST_UNITS)[number]> = { costUsd: 0, estimatedCostUsd: 0, credits: 0 };
@@ -381,6 +396,15 @@ export function estimateOf(
   });
   const sum = known === SIDES.length ? `, ${cost(total)} in all` : "";
   return `Estimated cost, from past Runs: ${parts.join(", ")}${sum}.`;
+}
+
+/** What the Trials of one Setup are likely to cost, from past Runs of the Workflow Version it matches. */
+export function estimateOfSetup(performance: Performance, side: MeasuredSide, trials: number): string {
+  const past = side.version ? pastRun(performance, side) : undefined;
+  if (!past) return "Estimated cost, from past Runs: none of this Setup.";
+  const estimate = { ...past.mean };
+  for (const unit of COST_UNITS) estimate[unit] = past.mean[unit] * trials;
+  return `Estimated cost, from past Runs: ${cost(estimate)} (${count(past.runCount, "Run")}).`;
 }
 
 /** What each judge said of a Trial. */
@@ -452,3 +476,6 @@ export function labelledSoFar({ passes, fails }: Pick<Calibration, "passes" | "f
   const labelled = `${passes} ${passes === 1 ? "pass" : "passes"} and ${count(fails, "fail")}`;
   return `Labelled so far: ${labelled}. Label plenty of fails: only they show up a lenient judge.`;
 }
+
+/** A commit as shown: its first seven characters, or "draft" for a Setup that matches none. */
+export const short = (commit: string | undefined) => (commit ? commit.slice(0, 7) : "draft");

@@ -20,17 +20,24 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { BENCHMARK_RUNS_DIR, BENCHMARKS_DIR, type CaseStart } from "./benchmarks.js";
+import { BENCHMARK_RESULTS_DIR, BENCHMARK_RUNS_DIR, BENCHMARKS_DIR, type CaseStart } from "./benchmarks.js";
 import type { Confinement } from "./confinement.js";
 import { MODEL_PROFILES_FILE } from "./model-profiles-file.js";
-import { KNOWN_SKILL_LOCATIONS } from "./skill-editing.js";
+import type { SetupFile } from "./setup.js";
 import { declaredBy, skillFilesByName, skillFolder } from "./workflow-versions.js";
 import { git, WORKTREES_DIR, type TreeFile, type WorkspaceGit } from "./workspace-git.js";
 
 export const TRIALS_DIR = ".telemachus/trials";
 
 /** What of the Case's starting tree a Trial never gets. */
-const LEFT_OUT = [BENCHMARKS_DIR, BENCHMARK_RUNS_DIR, ".telemachus/runs", TRIALS_DIR, WORKTREES_DIR];
+const LEFT_OUT = [
+  BENCHMARKS_DIR,
+  BENCHMARK_RUNS_DIR,
+  BENCHMARK_RESULTS_DIR,
+  ".telemachus/runs",
+  TRIALS_DIR,
+  WORKTREES_DIR,
+];
 
 /** The commit of a submodule, which is not a file of the repository. */
 const SUBMODULE = "160000";
@@ -73,27 +80,30 @@ export const carriedIntoTrials = ({ mode, path }: TreeFile) =>
 export interface TrialContent {
   /** The commit whose tree it starts from, or the Starting Files that are the tree. */
   start: CaseStart;
-  /** The Workflow Version laid over it. Absent in a repository made to check a Grader. */
-  overlay?: { version: string; workflowFile: string };
+  /** The Setup laid over it, as it was when the Benchmark Run started. Absent in a repository made to check a Grader. */
+  overlay?: { files: readonly SetupFile[]; workflowFile: string };
 }
 
+/** A file of a Trial repository: one of the Workspace's repository, or a Setup's own, held in memory. */
+type TrialFile = TreeFile | (Omit<TreeFile, "id"> & { content: Buffer });
+
+const hasContent = (file: TrialFile): file is Extract<TrialFile, { content: Buffer }> => "content" in file;
+
 /**
- * The files of a Trial: the Case commit's or its Starting Files, with the Workflow Version's Workflow file, declared skills (each its whole
- * folder) and Model Profiles file laid over them, and without the Benchmarks and Run records.
+ * The files of a Trial: the Case commit's or its Starting Files, with the Setup's Workflow file, declared skills (each
+ * its whole folder) and Model Profiles file laid over them, and without the Benchmarks and Run records.
  */
-async function trialFiles(workspace: WorkspaceGit, { start, overlay }: TrialContent): Promise<TreeFile[]> {
-  const byPath = (files: TreeFile[]) => new Map(files.map((f) => [f.path, f]));
-  const files = byPath("files" in start ? start.files : await workspace.filesAt(start.commit));
+async function trialFiles(workspace: WorkspaceGit, { start, overlay }: TrialContent): Promise<TrialFile[]> {
+  const byPath = <T extends { path: string }>(files: T[]) => new Map(files.map((f) => [f.path, f]));
+  const files = byPath<TrialFile>("files" in start ? start.files : await workspace.filesAt(start.commit));
   const drop = (folder: string) => {
     for (const path of files.keys()) if (under(path, folder)) files.delete(path);
   };
   LEFT_OUT.forEach(drop);
   if (!overlay) return [...files.values()];
 
-  const { version, workflowFile } = overlay;
-  const inOverlay = byPath(
-    await workspace.filesAt(version, [workflowFile, MODEL_PROFILES_FILE, ...KNOWN_SKILL_LOCATIONS]),
-  );
+  const { workflowFile } = overlay;
+  const inOverlay = byPath(overlay.files.map(({ path, mode, content }) => ({ path, mode, content })));
   const lay = (folder: string) => {
     drop(folder);
     for (const [path, file] of inOverlay) if (under(path, folder)) files.set(path, file);
@@ -106,14 +116,17 @@ async function trialFiles(workspace: WorkspaceGit, { start, overlay }: TrialCont
   lay(MODEL_PROFILES_FILE);
 
   const source = inOverlay.get(workflowFile);
-  const declared = source ? declaredBy((await workspace.blob(source.id)).toString()).skills : [];
-  const read = (tree: Map<string, TreeFile>) => (path: string) => workspace.blob(tree.get(path)!.id);
-  // The Case's own copies go first, wherever they are, so none of them is picked over the Workflow Version's.
+  const declared = source ? declaredBy(source.content.toString()).skills : [];
+  const read = (tree: Map<string, TrialFile>) => async (path: string) => {
+    const file = tree.get(path)!;
+    return hasContent(file) ? file.content.toString() : workspace.blob(file.id);
+  };
+  // The Case's own copies go first, wherever they are, so none of them is picked over the Setup's.
   const inCase = await skillFilesByName(files.keys(), read(files));
   for (const name of declared) for (const file of inCase.get(name) ?? []) drop(skillFolder(file));
-  const inVersion = await skillFilesByName(inOverlay.keys(), read(inOverlay));
+  const inSetup = await skillFilesByName(inOverlay.keys(), read(inOverlay));
   for (const name of declared) {
-    const [file] = inVersion.get(name) ?? [];
+    const [file] = inSetup.get(name) ?? [];
     if (file) lay(skillFolder(file));
   }
   return [...files.values()];
@@ -201,7 +214,7 @@ export async function createTrialRepository(
  * submodule is left as an empty folder, and no entry of the repository: git looks inside one for changes, and runs
  * what it finds configured there.
  */
-async function build(workspaceDir: string, dir: string, files: TreeFile[]) {
+async function build(workspaceDir: string, dir: string, files: TrialFile[]) {
   await mkdir(dir, { recursive: true });
   // The Workspace must not pick up the repositories nested in it.
   await writeFile(join(workspaceDir, TRIALS_DIR, ".gitignore"), "*\n");
@@ -212,14 +225,18 @@ async function build(workspaceDir: string, dir: string, files: TreeFile[]) {
   await inTrial(dir, ["config", "user.email", "telemachus@localhost"]);
   // Only the content of these files is copied: no commit, tree or other blob of the Workspace.
   const held = files.filter((f) => f.mode !== SUBMODULE);
-  const blobs = [...new Set(held.map((f) => f.id))];
+  const blobs = [...new Set(held.flatMap((f) => (hasContent(f) ? [] : [f.id])))];
   const pack = await gitWithInput(
     workspaceDir,
     ["pack-objects", "-q", "--stdout"],
     blobs.map((b) => `${b}\n`).join(""),
   );
   await inTrial(dir, ["unpack-objects", "-q"], pack);
-  const index = held.map((f) => `${f.mode} ${f.id}\t${f.path}\0`).join("");
+  // A Setup's files come from the kept copy, not from the Workspace's repository.
+  const ids = new Map<TrialFile, string>();
+  for (const f of held)
+    if (hasContent(f)) ids.set(f, (await inTrial(dir, ["hash-object", "-w", "--stdin"], f.content)).trim());
+  const index = held.map((f) => `${f.mode} ${hasContent(f) ? ids.get(f)! : f.id}\t${f.path}\0`).join("");
   await inTrial(dir, ["update-index", "-z", "--index-info"], index);
   await inTrial(dir, ["commit", "-q", "--allow-empty", "--no-verify", "-m", "Initial commit"]);
   await inTrial(dir, ["checkout-index", "-a", "-f"]);

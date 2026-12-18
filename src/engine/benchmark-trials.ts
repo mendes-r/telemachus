@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { overBudget } from "./benchmark-budget.js";
 import { judgeTrial, type JudgingHost } from "./benchmark-judging.js";
 import { halt, pause, resumed, type Clock, type Going } from "./benchmark-pauses.js";
-import type { TrialErrorKind, TrialRecord } from "./benchmark-run-record.js";
+import { sideOf, type TrialErrorKind, type TrialRecord } from "./benchmark-run-record.js";
 import type { BenchmarkCase, JudgeGrader } from "./benchmarks.js";
 import type { Confinement } from "./confinement.js";
 import { grade, readHiddenFiles } from "./grader.js";
@@ -22,6 +22,7 @@ import {
   trialDiff,
   type TrialRepository,
 } from "./trial-repository.js";
+import type { Setup } from "./setup.js";
 import type { WorkspaceGit } from "./workspace-git.js";
 import type { SubscriptionLimit } from "./host.js";
 
@@ -60,7 +61,7 @@ export async function runTrial(
   going: Going,
   trial: TrialRecord,
   benchmarkCase: BenchmarkCase,
-  workflowFile: string,
+  setup: Setup,
 ): Promise<void> {
   const { record } = going;
   /** Counts what has been spent, and stops the Benchmark Run once that is more than its budget. */
@@ -86,7 +87,7 @@ export async function runTrial(
       return save();
     }
     trial.status = "running";
-    const limit = await runOnce(host, going, trial, benchmarkCase, workflowFile);
+    const limit = await runOnce(host, going, trial, benchmarkCase, setup);
     const { runId, error, measurements, retried, interrupted = [] } = trial;
     cut = !!limit;
     if (limit) {
@@ -125,11 +126,11 @@ async function runOnce(
   going: Going,
   trial: TrialRecord,
   benchmarkCase: BenchmarkCase,
-  workflowFile: string,
+  setup: Setup,
 ): Promise<SubscriptionLimit | undefined> {
   const { workspaceDir, git, runs, shell } = host;
   const { record } = going;
-  const { workflowId, version } = record[trial.side];
+  const { workflowId, version } = sideOf(record, trial.side);
   const runId = randomUUID();
   const ungraded = (errorKind: TrialErrorKind, error: string) => {
     trial.status = "ungraded";
@@ -149,7 +150,7 @@ async function runOnce(
     repository = await createTrialRepository(workspaceDir, git, {
       id: runId,
       start: benchmarkCase.start,
-      overlay: { version, workflowFile },
+      overlay: { files: setup.files, workflowFile: setup.workflowFile },
     });
     trial.repository = repository.path;
     confinement = await host.confine?.(join(workspaceDir, repository.path));

@@ -1,25 +1,19 @@
 /**
- * Whether a Workflow, as one side's Workflow Version has it, can be compared on a Benchmark: it has to take exactly the
+ * Whether a Workflow, as one side's Setup has it, can be compared on a Benchmark: it has to take exactly the
  * problem the Benchmark Cases give, and give what their Output Field Graders read. Checked before anything is spent, so
  * that no Trial fails for a reason that has nothing to do with quality.
  */
 import type { Benchmark, BenchmarkCase, OutputFieldGrader } from "./benchmarks.js";
 import { expectedValue } from "./output-field-grader.js";
 import { transitionsFrom } from "./output-fields.js";
+import { workflowOf, type Setup } from "./setup.js";
 import type { Step, Workflow } from "./workflow-schema.js";
-import { readAtVersion } from "./workflow-versions.js";
 import { parseWorkflow } from "./workflows.js";
-import type { WorkspaceGit } from "./workspace-git.js";
 
-/** Every mismatch between a Benchmark and the Workflow of one Workflow Version; empty when they can be compared. */
-export async function incompatibilities(
-  git: WorkspaceGit,
-  benchmark: Benchmark,
-  { workflowId, version }: { workflowId: string; version: string },
-  file: string,
-): Promise<string[]> {
-  const { source, profiles } = await readAtVersion(git, version, file);
-  if (source === undefined) return [`its Workflow Version has no ${file}`];
+/** Every mismatch between a Benchmark and the Workflow of one Setup; empty when they can be compared. */
+export function incompatibilities(benchmark: Benchmark, workflowId: string, setup: Setup): string[] {
+  const { source, profiles } = workflowOf(setup.files, setup.workflowFile);
+  if (source === undefined) return [`its Setup has no ${setup.workflowFile}`];
   const { valid, workflow, problems = [] } = parseWorkflow(workflowId, source, profiles);
   if (!valid || !workflow) return problems.map((problem) => `it can't be run: ${problem}`);
   return [...inputMismatches(benchmark, workflow), ...fieldMismatches(benchmark.cases, workflow)];

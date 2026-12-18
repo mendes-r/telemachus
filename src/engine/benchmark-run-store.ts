@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { BenchmarkRunRecord } from "./benchmark-run-record.js";
+import type { BenchmarkRunRecord, Side } from "./benchmark-run-record.js";
 import { BENCHMARK_RUNS_DIR } from "./benchmarks.js";
 
 /** Benchmark Run store: one JSON file per Benchmark Run, git-ignored by a `.gitignore` inside its folder. */
@@ -9,6 +9,11 @@ export class BenchmarkRunStore {
   private readonly dir: string;
   constructor(workspaceDir: string) {
     this.dir = join(workspaceDir, BENCHMARK_RUNS_DIR);
+  }
+
+  /** Where the copy of one side's Setup is kept, beside the record. */
+  setupDir(id: string, side: Side): string {
+    return join(this.dir, id, side);
   }
 
   async save(record: BenchmarkRunRecord): Promise<void> {

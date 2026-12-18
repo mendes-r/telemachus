@@ -12,7 +12,7 @@ import {
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { parse } from "yaml";
-import { BENCHMARK, benchmarkWorkspace, commit, git, WRITER } from "../support/benchmark-fixture.js";
+import { BENCHMARK, benchmarkWorkspace, commit, git, WRITER, measureOne } from "../support/benchmark-fixture.js";
 
 let open: Awaited<ReturnType<typeof benchmarkWorkspace>> | undefined;
 const workspace = async (...args: Parameters<typeof benchmarkWorkspace>) => (open = await benchmarkWorkspace(...args));
@@ -43,17 +43,17 @@ it("makes a Benchmark Case from a Run's base commit and Run Inputs, for the Desi
   expect((await engine.benchmarks())[0]!.uncommitted).toEqual([`.telemachus/benchmarks/answers/cases/${made.id}.yaml`]);
 
   commit(ws, {}, "case without a Grader");
-  const request = { benchmark: "answers", baseline: await side(), candidate: await side(), k: 1 };
-  await expect(engine.startBenchmarkRun(request)).rejects.toMatchObject({
+  const request = { benchmark: "answers", setup: await side(), k: 1 };
+  await expect(measureOne(engine, request)).rejects.toMatchObject({
     code: "invalid-benchmark",
     message: expect.stringContaining(`cases/${made.id}.yaml: it has no Grader yet`),
   });
 
   await engine.saveBenchmarkCase("answers", made.id, { commit: head, inputs: { text: "7" }, grader: ANSWER_GRADER });
   commit(ws, {}, "give it a Grader");
-  const run = await (await engine.startBenchmarkRun(request)).done;
+  const run = await (await measureOne(engine, request)).done;
   expect(run.status).toBe("finished");
-  expect(run.trials.filter((t) => t.case === made.id).map((t) => t.grade)).toEqual([1, 1]);
+  expect(run.trials.filter((t) => t.case === made.id).map((t) => t.grade)).toEqual([1]);
 });
 
 it("writes a Benchmark and its Cases as plain YAML and reads back what was written", async () => {
@@ -115,14 +115,24 @@ it("writes a Benchmark and its Cases as plain YAML and reads back what was writt
     grader: { type: "command", run: "test -f answer.txt" },
   });
   commit(ws, {}, "benchmark");
-  const request = { benchmark: "parser-fixes", baseline: await side(), candidate: await side(), k: 1 };
-  const run = await (await engine.startBenchmarkRun(request)).done;
-  expect(run.trials.map((t) => t.grade)).toEqual([1, 1]);
+  const request = { benchmark: "parser-fixes", setup: await side(), k: 1 };
+  const run = await (await measureOne(engine, request)).done;
+  expect(run.trials.map((t) => t.grade)).toEqual([1]);
 
   await engine.deleteBenchmarkCase("parser-fixes", "quoting");
   expect((await engine.benchmark("parser-fixes")).cases).toEqual([]);
   expect(existsSync(join(ws.dir, ".telemachus/benchmarks/parser-fixes/cases/quoting"))).toBe(false);
   expect(existsSync(join(ws.dir, ".telemachus/benchmarks/parser-fixes/cases/quoting.yaml"))).toBe(false);
+});
+
+it("deletes a Benchmark with its Cases, and says plainly when none is there", async () => {
+  const { ws, engine, base } = await workspace();
+  await engine.createBenchmark({ name: "Parser fixes", inputs: [{ name: "text", type: "string", required: true }] });
+  await engine.addBenchmarkCase("parser-fixes", { id: "quoting", commit: base, inputs: { text: "8" } });
+  await engine.deleteBenchmark("parser-fixes");
+  expect(existsSync(join(ws.dir, ".telemachus/benchmarks/parser-fixes"))).toBe(false);
+  expect((await engine.benchmarks()).map((b) => b.id)).toEqual(["answers"]);
+  await expect(engine.deleteBenchmark("parser-fixes")).rejects.toMatchObject({ code: "unknown-benchmark" });
 });
 
 it("refuses what a Benchmark Run would not take, and writes nothing", async () => {
@@ -187,8 +197,8 @@ it("says what is wrong with a hand-written Case instead of leaving it out", asyn
 
 it("makes no Benchmark Case from a Trial, an unknown Run, or one whose Run Inputs the Benchmark does not take", async () => {
   const { engine, side } = await workspace();
-  const request = { benchmark: "answers", baseline: await side(), candidate: await side(), k: 1 };
-  const benchmarkRun = await (await engine.startBenchmarkRun(request)).done;
+  const request = { benchmark: "answers", setup: await side(), k: 1 };
+  const benchmarkRun = await (await measureOne(engine, request)).done;
 
   await expect(engine.addBenchmarkCaseFromRun("answers", benchmarkRun.trials[0]!.runId!)).rejects.toMatchObject({
     code: "run-is-trial",
@@ -346,15 +356,15 @@ it("copies the files a Run started from into a portable Case, after saying how m
   // Saving the Case again leaves its Starting Files as they are, and the Benchmark runs on them once committed.
   await engine.saveBenchmarkCase("answers", made.id, { inputs: { text: "7" }, grader: ANSWER_GRADER });
   commit(ws, {}, "portable case");
-  const request = { benchmark: "answers", baseline: await side(), candidate: await side(), k: 1 };
-  const run = await (await engine.startBenchmarkRun(request)).done;
-  expect(run.trials.filter((t) => t.case === made.id).map((t) => t.grade)).toEqual([1, 1]);
+  const request = { benchmark: "answers", setup: await side(), k: 1 };
+  const run = await (await measureOne(engine, request)).done;
+  expect(run.trials.filter((t) => t.case === made.id).map((t) => t.grade)).toEqual([1]);
 });
 
 it("refuses to copy Starting Files into a Case that can't take the Run, copying nothing", async () => {
   const { ws, engine, side } = await workspace();
-  const request = { benchmark: "answers", baseline: await side(), candidate: await side(), k: 1 };
-  const trial = (await (await engine.startBenchmarkRun(request)).done).trials[0]!.runId!;
+  const request = { benchmark: "answers", setup: await side(), k: 1 };
+  const trial = (await (await measureOne(engine, request)).done).trials[0]!.runId!;
   await expect(engine.startingFilesFromRun(trial)).rejects.toMatchObject({ code: "run-is-trial" });
   await expect(engine.startingFilesFromRun("none")).rejects.toMatchObject({ code: "unknown-run" });
 
@@ -414,4 +424,82 @@ it("refuses Trial Confinement settings that can't be, naming each, and writes no
     message: expect.stringMatching(/allowedHosts.*allowedEnv.*timeLimitMinutes/),
   });
   expect(read(ws.dir, "answers/benchmark.yaml")).toBe(before);
+});
+
+it("writes and removes a Case's hidden files as it saves the Case, inside its own folder", async () => {
+  const { ws, engine } = await workspace();
+  const given = { inputs: { text: "7" }, grader: { type: "command" as const, run: "sh check/answer.sh" } };
+
+  const added = await engine.addBenchmarkCase("answers", {
+    id: "hidden",
+    commit: "HEAD",
+    ...given,
+    hiddenFileChanges: { write: [{ path: "check/answer.sh", content: base64('test "$(cat answer.txt)" = 7\n') }] },
+  });
+  expect(added).toMatchObject({ hidden: ["check/answer.sh"], startingFiles: [], problems: [] });
+  expect(read(ws.dir, "answers/cases/hidden/check/answer.sh")).toContain("= 7");
+
+  await expect(
+    engine.saveBenchmarkCase("answers", "hidden", {
+      commit: "HEAD",
+      ...given,
+      hiddenFileChanges: { write: [{ path: "../hidden.yaml", content: base64("x") }] },
+    }),
+  ).rejects.toMatchObject({ code: "invalid-benchmark", message: expect.stringContaining("hidden file") });
+
+  const saved = await engine.saveBenchmarkCase("answers", "hidden", {
+    commit: "HEAD",
+    ...given,
+    hiddenFileChanges: { remove: ["check/answer.sh"], write: [{ path: "check/other.sh", content: base64("true\n") }] },
+  });
+  expect(saved.hidden).toEqual(["check/other.sh"]);
+  expect(existsSync(join(ws.dir, ".telemachus/benchmarks/answers/cases/hidden/check/answer.sh"))).toBe(false);
+});
+
+it("sets a Benchmark's Run Inputs in its file, keeping the rest, and its Cases then say what no longer matches", async () => {
+  const { ws, engine } = await workspace({ benchmark: `# Ours.\n${BENCHMARK}timeLimitMinutes: 5\n` });
+
+  const draft = await engine.setBenchmarkInputs("answers", [
+    { name: "text", type: "string", required: true },
+    { name: "level", type: "number", required: true },
+  ]);
+
+  expect(draft.inputs.map((i) => i.name)).toEqual(["text", "level"]);
+  expect(read(ws.dir, "answers/benchmark.yaml")).toContain("# Ours.");
+  expect(parse(read(ws.dir, "answers/benchmark.yaml"))).toEqual({
+    name: "Answers",
+    inputs: [
+      { name: "text", type: "string" },
+      { name: "level", type: "number" },
+    ],
+    timeLimitMinutes: 5,
+  });
+  expect(draft.cases[0]!.problems).toContain('Input "level" is required');
+});
+
+it("refuses Run Inputs declared twice or unnamed, and writes nothing", async () => {
+  const { ws, engine } = await workspace();
+  const before = read(ws.dir, "answers/benchmark.yaml");
+  const text = { name: "text", type: "string" as const, required: true };
+
+  await expect(engine.setBenchmarkInputs("answers", [text, text])).rejects.toMatchObject({
+    code: "invalid-benchmark",
+    message: expect.stringContaining('Run Input "text" is declared twice'),
+  });
+  await expect(engine.setBenchmarkInputs("answers", [{ ...text, name: "" }])).rejects.toMatchObject({
+    code: "invalid-benchmark",
+  });
+  expect(read(ws.dir, "answers/benchmark.yaml")).toBe(before);
+});
+
+it("gives the hash of a Workflow's Setup as the working copy has it, the one a Benchmark Run of it measures", async () => {
+  const { ws, engine } = await workspace();
+  const { hash } = await engine.workflowSetup("writer");
+
+  const run = await (await measureOne(engine, { benchmark: "answers", k: 1, concurrency: 1 })).done;
+  expect(run.measured?.setup).toBe(hash);
+
+  writeFileSync(join(ws.dir, ".telemachus/workflows/writer.yaml"), `${WRITER}\n# changed\n`);
+  expect((await engine.workflowSetup("writer")).hash).not.toBe(hash);
+  await expect(engine.workflowSetup("nobody")).rejects.toMatchObject({ code: "unknown-workflow" });
 });

@@ -23,7 +23,7 @@ allowedEnv: [NPM_TOKEN] # none by default
 timeLimitMinutes: 60 # the default
 ```
 
-The last three say what [Trial Confinement](#trial-confinement) lets a Trial reach, and for how long it may run. Edit them by hand, or in Benchmark mode under **Trial Confinement** in the Benchmark, then commit.
+The last three say what [Trial Confinement](#trial-confinement) lets a Trial reach, and for how long it may run. Edit them by hand, or in Benchmark mode under **Settings** on the Benchmark's page, then commit.
 
 A Benchmark Case has what it starts from, its Run Inputs and its Grader. It starts from a commit of the Workspace, or from its own [Starting Files](#starting-files-and-portable-benchmarks):
 
@@ -33,9 +33,9 @@ inputs:
   issue: Quoted fields lose their commas.
 grader:
   type: command
-  setup: npm ci # optional
+  setup: npm ci # optional, a command run before `run`
   run: npx vitest run hidden
-  timeoutSeconds: 600 # the default, for setup and run together
+  timeoutSeconds: 600 # the default, for the setup command and run together
 ```
 
 Instead of a command, a Grader can check a field of the Output. It reads the field from the Step the Trial ended on, and grades 1 or 0:
@@ -58,7 +58,7 @@ grader:
   scale: pass-fail # the default, or: score, from 0 to 1
 ```
 
-The judge is named once, in `benchmark.yaml`, and grades every such Case of the Benchmark, so that both sides and every Benchmark Run are judged alike. It is a list of [Model Profile](adr/0014-model-profiles.md) names: one, or three to five for a [Judge Panel](#judge-panels).
+The judge is named once, in `benchmark.yaml`, and grades every such Case of the Benchmark, so that every Benchmark Run is judged alike. It is a list of [Model Profile](adr/0014-model-profiles.md) names: one, or three to five for a [Judge Panel](#judge-panels).
 
 ```yaml
 name: Release notes
@@ -80,7 +80,7 @@ cases/flags.start/cli.py
 cases/flags/hidden/test_flags.py
 ```
 
-The folder is what declares them: a Case whose YAML has a `commit` and that has the folder too is refused, and so is a Case with neither. Hidden files stay in `cases/<case>/`, and hidden files and grading work as for a Case with a commit. A Trial starts from the Starting Files alone, with the Workflow Version laid over them: its `AGENTS.md` and MCP configuration are theirs, and the Workspace's are not used.
+The folder is what declares them: a Case whose YAML has a `commit` and that has the folder too is refused, and so is a Case with neither. Hidden files stay in `cases/<case>/`, and hidden files and grading work as for a Case with a commit. A Trial starts from the Starting Files alone, with the Setup laid over them: its `AGENTS.md` and MCP configuration are theirs, and the Workspace's are not used.
 
 A Benchmark whose Cases all have Starting Files is portable. To make one:
 
@@ -94,44 +94,40 @@ Git has to take every Starting File. One that a `.gitignore` (the Workspace's, o
 
 ## Making them in Telemachus
 
-In Benchmark mode you create a Benchmark (its name and Run Inputs), and add, change and delete its Benchmark Cases. The Case form offers each kind of Grader; for a Judge Grader it also picks the Benchmark's judge or Judge Panel (**Add a judge**), which writes `judges` in `benchmark.yaml`. **Make a Benchmark Case from this Run**, in the Run view, adds a Case with the commit the Run started from and its Run Inputs, which must be the ones the Benchmark declares. The Case has no `grader` until you give it one, and a Benchmark Run is refused until then. Uncommitted changes to the Workspace were not part of that Run, so they are not part of the Case.
+In Benchmark mode you create a Benchmark (its name and Run Inputs) from the Benchmarks band, and open its page: a table of its Benchmark Cases, each with what it starts from, its Grader and whether it is ready or what it still needs. Clicking a Case, or **Add Benchmark Case**, opens the Case form in a panel beside the table. The page's **Settings** change its Run Inputs (a Case whose values no longer match says so until you change it), its judge or Judge Panel (**Add a judge**), which writes `judges` in `benchmark.yaml` for every Judge Grader Case at once, and its Trial Confinement. **Delete Benchmark**, at the foot of the page, removes its folder with its Cases and Calibration Labels after asking; its Benchmark Runs are kept, and it is refused while one is running. It is not committed: restore it from git if you committed it. The Case form offers each kind of Grader. **Make a Benchmark Case from this Run**, in the Run view, adds a Case with the commit the Run started from and its Run Inputs, which must be the ones the Benchmark declares. The Case has no `grader` until you give it one (**Set its Grader in Benchmark mode** opens it), and a Benchmark Run is refused until then. Uncommitted changes to the Workspace were not part of that Run, so they are not part of the Case.
 
 In the Case form, **Starts from** chooses a commit or Starting Files. With Starting Files you add, replace and remove them one at a time: give each its path in the Trial repository, and take its content from a file or paste it. They are written when you save the Case, and a path can't lead outside the Case's folder. A reference is then a patch. Changing such a Case to start from a commit deletes its Starting Files when you save, and the form says so first. You can also put files in `cases/<case>.start/` yourself.
 
 To make a real problem portable, tick **With Starting Files** under **Make a Benchmark Case from this Run**. It says how many files that copies and their total size, and then copies the files tracked in the commit the Run started from into the new Case, with executable bits and symbolic links, in place of naming the commit. Benchmarks, Run records and submodules are left out. If a `.gitignore` makes git ignore one of the copies, a Benchmark Run is refused until you `git add -f` it.
 
-Telemachus writes the files above, and [Calibration Labels](#calibration), and never commits them. What you give as a commit, such as `HEAD` or a branch, is written as its full id. Saving rewrites the file, so comments in it are lost. Hidden files are not uploaded: put them in their folder yourself. Deleting a Case deletes them and its Starting Files too.
+Telemachus writes the files above, and [Calibration Labels](#calibration), and never commits them. What you give as a commit, such as `HEAD` or a branch, is written as its full id. Saving rewrites the file, so comments in it are lost. Hidden files are added, replaced and removed in the Case form, for a command Grader, the same way as Starting Files, or put in their folder yourself. Deleting a Case deletes them and its Starting Files too.
 
 ## A Benchmark Run
 
-A Benchmark Run compares a baseline and a candidate Workflow Version, of the same Workflow or of two different ones. It runs each K times on every Case (the Trials), in random order, each next to the other side's Trial of the same Case. These are fixed once it starts:
+A Benchmark Run measures one Setup: a Workflow as its files are in the working copy when the run starts, committed or not. It runs it K times on every Case (the Trials), in random order, and gives no verdict. A [Comparison](#the-verdict) of two Benchmark Runs of the same Benchmark gives that, later and as often as you like, with a Margin and Guardrails chosen then. These are fixed once the Benchmark Run starts:
 
-| Setting        | Default | Range                               |
-| -------------- | ------- | ----------------------------------- |
-| K              | 5       | 1 or more                           |
-| Margin         | 10      | 0 to 100; see [below](#the-verdict) |
-| Trials at once | 2       | 1 to 8                              |
-| Guardrails     | none    | 0 or more, see [below](#guardrails) |
-| Budget         | none    | above 0 USD                         |
-| Run unconfined | no      | see [below](#trial-confinement)     |
+| Setting        | Default | Range                           |
+| -------------- | ------- | ------------------------------- |
+| K              | 5       | 1 or more                       |
+| Trials at once | 2       | 1 to 8                          |
+| Budget         | none    | above 0 USD                     |
+| Run unconfined | no      | see [below](#trial-confinement) |
 
 With a Judge Grader, the judge or Judge Panel must also be [calibrated](#calibration) well enough.
 
-The Margin is the smallest gain worth having, as how many more pairs of Trials out of 100 the candidate must win than lose. In the engine and the record it is a share, so 10 is `0.1`.
+**Setup.** A Setup is a Workflow file, the whole folder of each skill its Steps declare and the Model Profiles they name, committed or not ([ADR 0018](adr/0018-benchmark-runs-measure-a-setup-by-content-hash.md)). It is identified by a hash of their content (the Provider and model of the Model Profiles named, not the rest of that file), and a copy of the files is kept with the Benchmark Run in `.telemachus/benchmark-runs/<id>/setup/`, so it can be opened later (`GET /api/benchmark-runs/<id>/setup/setup`). Edits made while it runs do not reach its Trials, which are given the copy. A Setup that is exactly a commit's is marked with that Workflow Version; one that is not is a draft, and _Check Graders_ lists what is uncommitted. The record also keeps a hash of each Benchmark Case and of its Grader (with its hidden files), to tell later whether either changed.
 
-**Committed.** A side is refused while its Workflow has uncommitted changes, so that a verdict is about the Workflow as you have it and can be returned to: its Workflow file, any file in the folder of a skill its Steps declare, or a Model Profile they name. Commit them, then start. (An older Workflow Version can still be picked as a side once the Workflow is committed.)
+**Compatibility.** Nothing is run unless the Workflow can be given the Benchmark's problems and graded on them. It, as its Setup has it, must be runnable, declare every Run Input of the Benchmark with the same type, and require no Run Input that a Case does not give. For an `output-field` Grader, every Step the Workflow can end on (one with no Transition leaving it) must declare the field, with a type and options that can give the expected value. Every mismatch is listed.
 
-**Compatibility.** Nothing is run unless both sides can be given the same problem and graded on it. Each Workflow, as its Workflow Version has it, must be runnable, declare every Run Input of the Benchmark with the same type, and require no Run Input that a Case does not give. For an `output-field` Grader, every Step the Workflow can end on (one with no Transition leaving it) must declare the field, with a type and options that can give the expected value. Every mismatch is listed.
-
-**Grader check.** Before any Trial, each Grader is run on the untouched start of the Case (its commit or Starting Files) and must fail (a grade below 1), and on the reference, if there is one, and must pass (a grade of 1). A setup that fails, a timeout, or a command the shell can't run (exit code 126 or 127, with no printed score) is not a fail: the Grader never judged the start. A Case that fails this blocks the start. A Case without a reference only warns. The check spends no tokens, but it does run your Grader commands, [confined](#trial-confinement) as they are in a Trial (unconfined only with **Run unconfined**; where Trials can't be confined and that is not ticked, _Check Graders_ runs none and says so). It can also be run on its own (_Check Graders_), which also lists, for the sides picked, everything under _Committed_ and _Compatibility_ above that would refuse the start.
+**Grader check.** Before any Trial, each Grader is run on the untouched start of the Case (its commit or Starting Files) and must fail (a grade below 1), and on the reference, if there is one, and must pass (a grade of 1). A setup command that fails, a timeout, or a command the shell can't run (exit code 126 or 127, with no printed score) is not a fail: the Grader never judged the start. A Case that fails this blocks the start. A Case without a reference only warns. The check spends no tokens, but it does run your Grader commands, [confined](#trial-confinement) as they are in a Trial (unconfined only with **Run unconfined**; where Trials can't be confined and that is not ticked, _Check Graders_ runs none and says so). The Measure sheet runs it as soon as a Benchmark is chosen, and it can be run on its own (_Check Graders_), which also lists, for the Workflows picked, everything under _Compatibility_ above that would refuse the start, and what of each Setup is not committed.
 
 An `output-field` Grader is not tried: neither the untouched start nor a reference has an Output to read, so it fails on the one by its nature and could never pass on the other. A Judge Grader is not tried either: there is no Trial on an untouched start to judge. A reference on such a Case is not used, and the Case is not reported as lacking one.
 
-**Judges.** A judge from a Provider that only one side's Steps use is refused, naming the judge and the side, because its leaning toward that Provider could decide the verdict. One from a Provider both sides use, or neither, is allowed. The rule applies to every member of a Judge Panel. A start is also refused when the judge can't be asked here (no key or login), or its Model Profile has uncommitted changes. The judge is the Model Profile as committed with the Benchmark.
+**Judges.** A judge from a Provider that only one of two Workflows' Steps use leans toward it, which could decide a Comparison of them. _Check Graders_, given two Workflows, names such a judge and the Workflow; a Benchmark Run of one Setup is not refused for it. The rule applies to every member of a Judge Panel. A start is refused when the judge can't be asked here (no key or login), or its Model Profile has uncommitted changes. The judge is the Model Profile as committed with the Benchmark.
 
 ## Stopping, budget and limits
 
-**Stop** and an exceeded budget do the same: no more Trials start, running ones finish (with their infrastructure retry, if they need one), and the verdict covers the completed Trials. Trials that were left out are _not run_, and the report says why.
+**Stop** and an exceeded budget do the same: no more Trials start, running ones finish (with their infrastructure retry, if they need one), and what the Benchmark Run reports covers the completed Trials. Trials that were left out are _not run_, and the report says why.
 
 **Budget.** It is compared, after each Run of a Trial ends, with everything the Trials have spent, retried and interrupted Runs included: money, plus the API-equivalent estimate a `claude-code` Step reports. Running Trials still finish, so the total can end above the budget. What the judges spend counts against it too. It is refused at the start when what a Step or a judge spends can't be counted in USD: a `copilot` Step (AI credits), or an API Provider's Step whose model has no price. The `telemachus` command gives no prices, so today only Workflows that run wholly on `claude-code` take a budget; a program that opens the engine can pass `pricing`.
 
@@ -139,7 +135,7 @@ An `output-field` Grader is not tried: neither the untouched start nor a referen
 
 ## Grading
 
-When a Trial succeeds, a command Grader has the Case's hidden files copied into its Trial repository (`cases/quoting/hidden/x.test.ts` becomes `hidden/x.test.ts`), and its `setup` and `run` are run there with a POSIX shell. Exit code 0 is a grade of 1 and any other a grade of 0. A last line of standard output of the form `{"score": 0.5}`, from 0 to 1, overrides the exit code. A failed setup or a timeout is a grade of 0.
+When a Trial succeeds, a command Grader has the Case's hidden files copied into its Trial repository (`cases/quoting/hidden/x.test.ts` becomes `hidden/x.test.ts`), and its `setup` command and `run` are run there with a POSIX shell. Exit code 0 is a grade of 1 and any other a grade of 0. A last line of standard output of the form `{"score": 0.5}`, from 0 to 1, overrides the exit code. A failed setup or a timeout is a grade of 0.
 
 A Trial that does not succeed:
 
@@ -233,7 +229,7 @@ A report of a panel says _Judge Panel not yet fully calibrated (n labels, Îº = â
 
 ## The verdict
 
-The verdict rests on how often the candidate beats the baseline on the same Case. Within a Case, the baseline's Trial _i_ is paired with the candidate's Trial _i_, and the pair is scored +1 when the candidate's grade is higher, -1 when it is lower and 0 when they are equal, whatever the Grader. A Trial whose partner has no grade is left out. The **win score** is the average of these per Case, then over the Cases: the share of pairs the candidate won less the share it lost. It has a 95% interval (Student's t across the Cases), and there is no bootstrap, which is overconfident at these sizes ([research note](research/llm-judge-panels.md#4-from-pairwise-preferences-to-a-verdict-with-a-confidence-interval)). The report shows the win score as a _net, in pairs out of 100_.
+A Comparison of two Benchmark Runs ends in a verdict, which rests on how often the candidate beats the baseline on the same Case. The **Margin**, the smallest gain worth having, is the number of pairs out of 100 the candidate must win more than lose (10 by default; in the engine and the record it is a share, so 10 is `0.1`, from 0 to 100). It is chosen when you compare, and kept with the Comparison. Within a Case, the baseline's Trial _i_ is paired with the candidate's Trial _i_, and the pair is scored +1 when the candidate's grade is higher, -1 when it is lower and 0 when they are equal, whatever the Grader. A Trial whose partner has no grade is left out. The **win score** is the average of these per Case, then over the Cases: the share of pairs the candidate won less the share it lost. It has a 95% interval (Student's t across the Cases), and there is no bootstrap, which is overconfident at these sizes ([research note](research/llm-judge-panels.md#4-from-pairwise-preferences-to-a-verdict-with-a-confidence-interval)). The report shows the win score as a _net, in pairs out of 100_.
 
 | Verdict                       | When the win score's interval                                   |
 | ----------------------------- | --------------------------------------------------------------- |
@@ -259,7 +255,7 @@ The report sets cost, Turns, duration and Visits per Run beside each other, each
 
 Money charged, a subscription's estimate and Copilot AI credits are kept apart. Sides billed in different units are not set against each other. If a Step of any Trial called a model and no cost was counted, because Telemachus has no price for it, no cost is given at all. The command-line `telemachus` sets no prices, so the API Providers (`anthropic`, `openai`, `azure-openai`, `ollama`) have no cost figure.
 
-You may put a limit on each: the most, in percent, the candidate's mean may be above the baseline's (`guardrails` in the engine and record, as shares: `{ turns: 0.2 }`). A limit does not change the verdict's statistics. A better candidate that breaks one is reported as both, such as _Better, but over the Turns guardrail_.
+When you compare, you may put a limit on each: the most, in percent, the candidate's mean may be above the baseline's (`guardrails` in the engine and record, as shares: `{ turns: 0.2 }`). A limit does not change the verdict's statistics. A better candidate that breaks one is reported as both, such as _Better, but over the Turns guardrail_.
 
 ## Before you start
 
@@ -267,7 +263,7 @@ The form states the number of Trials, the smallest effect they can likely detect
 
 ## What a Trial sees
 
-A Trial repository holds one commit: the tree of the Case commit, or the Case's Starting Files, with the Workflow Version's Workflow file, declared skills and Model Profiles laid over it, and without the Benchmarks and Run records. `AGENTS.md` and the MCP configuration are the Case's: its commit's, or its Starting Files'. It has no dependencies installed beyond what is committed. See [ADR 0015](adr/0015-trials-run-in-sealed-history-free-repositories.md).
+A Trial repository holds one commit: the tree of the Case commit, or the Case's Starting Files, with the Setup's Workflow file, declared skills and Model Profiles laid over it, and without the Benchmarks, the Benchmark results and Run records. `AGENTS.md` and the MCP configuration are the Case's: its commit's, or its Starting Files'. It has no dependencies installed beyond what is committed. See [ADR 0015](adr/0015-trials-run-in-sealed-history-free-repositories.md).
 
 The Trial's own commits are not kept: after its diff is taken, the `.git` of a Trial repository is replaced by Telemachus's, so that a kept repository runs nothing the Trial configured. Its changes show as staged. A repository the Trial made inside it loses its `.git` before the diff is taken and before the Grader runs: its files are in the diff like any other. A submodule of the Case commit is an empty folder.
 
@@ -296,5 +292,7 @@ The model's own process is never confined, so a Subscription Provider's login wo
 - A tunnel to a listed host is not looked into: whatever that host forwards or serves can be reached through it.
 - CPU, memory and disk are not limited.
 - The Linux sandbox is not yet tried on a real machine.
+
+**Measuring one Setup, comparing later.** `POST /api/benchmark-runs` with a `workflowId` measures one Setup: K Trials on every Case, no verdict. When it finishes it keeps a small summary, `.telemachus/benchmark-results/<workflow>/<id>.json` (the Setup's hash, the Benchmark, each Case's grades and pass rate, what the Runs measured, the hash of each Case and Grader), which may be committed; the Trials stay in the local record. `POST /api/benchmark-comparisons` sets two of them of the same Benchmark side by side (`GET /api/benchmark-results?workflow=<id>` lists them), with the Margin (0.1 by default) and Guardrails given then. It pairs only Cases and Graders whose hashes match on both sides, lists the rest as `excluded` (`case-changed`, `grader-changed`, `only-baseline`, `only-candidate`), and says can't tell (`tooFewPairs`) when fewer than two Cases are left. A Comparison is kept in `.telemachus/benchmark-results/<candidate workflow>/comparisons/`, and one made again with other values leaves the earlier one. Nothing under `.telemachus/benchmark-results/` is laid into a Trial repository. A Benchmark Run recorded by an earlier version, which measured two Setups and compared them as it went, stays readable and is listed as a legacy Comparison; it can't be started any more.
 
 Results are kept in `.telemachus/benchmark-runs/` and Trial repositories in `.telemachus/trials/`, both git-ignored. Each record keeps the report's validity notes: an uncalibrated judge, Trials it could not grade, infrastructure errors, suspect Cases, Cases every Trial passed, Cases without a reference, and Cases that started from Starting Files.

@@ -3,8 +3,17 @@ import { join } from "node:path";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { afterEach, expect, it } from "vitest";
 import { parse } from "yaml";
-import { openEngine, type BenchmarkRunRequest } from "../../src/engine/index.js";
-import { benchmarkWorkspace, commit, git, WRITER, writesAnswer, type CaseFiles } from "../support/benchmark-fixture.js";
+import { openEngine } from "../../src/engine/index.js";
+import {
+  benchmarkWorkspace,
+  commit,
+  git,
+  WRITER,
+  writesAnswer,
+  type CaseFiles,
+  measureOne,
+  type MeasureOneRequest,
+} from "../support/benchmark-fixture.js";
 import { createFixtureWorkspace } from "../support/fixture-workspace.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
@@ -20,9 +29,9 @@ afterEach(async () => {
 });
 
 /** Runs the Benchmark "answers" with the newest Workflow Version of the Writer on both sides. */
-async function benchmarked({ engine, side }: Opened, more: Partial<BenchmarkRunRequest> = {}) {
-  const request = { benchmark: "answers", baseline: await side(), candidate: await side(), k: 1, concurrency: 1 };
-  return (await engine.startBenchmarkRun({ ...request, ...more })).done;
+async function benchmarked({ engine, side }: Opened, more: Partial<MeasureOneRequest> = {}) {
+  const request = { benchmark: "answers", setup: await side(), k: 1, concurrency: 1 };
+  return (await measureOne(engine, { ...request, ...more })).done;
 }
 
 /** A Case that starts from its own files: the answer is to be written next to them. */
@@ -43,10 +52,7 @@ it("grades a Case that starts from its Starting Files, and records that it did",
   const run = await benchmarked(opened);
 
   expect(run.status).toBe("finished");
-  expect(run.trials.map((t) => [t.case, t.side, t.status, t.grade])).toEqual([
-    ["portable", "baseline", "graded", 1],
-    ["portable", "candidate", "graded", 1],
-  ]);
+  expect(run.trials.map((t) => [t.case, t.side, t.status, t.grade])).toEqual([["portable", "setup", "graded", 1]]);
   for (const trial of run.trials) {
     expect(trial.diff).toContain("+42");
     expect(trial.diff).not.toContain("notes/base.txt");
@@ -93,10 +99,7 @@ it("builds the Trial repository from the Starting Files alone, without Benchmark
 
   const run = await benchmarked(opened);
 
-  expect(run.trials.map((t) => [t.grade, t.graderOutput])).toEqual([
-    [1, expect.anything()],
-    [1, expect.anything()],
-  ]);
+  expect(run.trials.map((t) => [t.grade, t.graderOutput])).toEqual([[1, expect.anything()]]);
   expect(systemPrompts[0]).toContain("Portable rules.");
   expect(systemPrompts[0]).not.toContain("Workspace rules.");
 });
@@ -194,11 +197,11 @@ it("runs a Benchmark folder copied into another Workspace unchanged", async () =
   const opened = await workspace({ cases: { portable: { ...referenced(SOLVED) } } });
   const other = await copiedInto(opened);
   try {
-    const request = { benchmark: "answers", baseline: await other.side(), candidate: await other.side(), k: 1 };
+    const request = { benchmark: "answers", setup: await other.side(), k: 1 };
 
-    const run = await (await other.engine.startBenchmarkRun(request)).done;
+    const run = await (await measureOne(other.engine, request)).done;
 
-    expect(run.trials.map((t) => t.grade)).toEqual([1, 1]);
+    expect(run.trials.map((t) => t.grade)).toEqual([1]);
     expect(run.unreferenced).toEqual([]);
   } finally {
     await other.close();
@@ -210,9 +213,9 @@ it("refuses Starting Files that git ignores here, since the Trials would start w
   const other = await copiedInto(opened, { ".gitignore": "notes/\n" });
   const file = ".telemachus/benchmarks/answers/cases/portable.start/notes/base.txt";
   try {
-    const request = { benchmark: "answers", baseline: await other.side(), candidate: await other.side(), k: 1 };
+    const request = { benchmark: "answers", setup: await other.side(), k: 1 };
 
-    await expect(other.engine.startBenchmarkRun(request)).rejects.toMatchObject({
+    await expect(measureOne(other.engine, request)).rejects.toMatchObject({
       code: "uncommitted-benchmark",
       message: expect.stringContaining(`git add -f`),
       problems: [file],
@@ -221,7 +224,7 @@ it("refuses Starting Files that git ignores here, since the Trials would start w
 
     git(other.ws.dir, "add", "-f", file);
     git(other.ws.dir, "commit", "-q", "-m", "add the ignored Starting File");
-    expect((await (await other.engine.startBenchmarkRun(request)).done).status).toBe("finished");
+    expect((await (await measureOne(other.engine, request)).done).status).toBe("finished");
   } finally {
     await other.close();
   }

@@ -15,17 +15,33 @@ import {
   type BenchmarkRunRecord,
   type BenchmarkRunRequest,
   type BenchmarkSide,
+  type MeasureRequest,
+  type MeasuredSide,
   type Side,
+  ALL_SIDES,
+  sideKey,
 } from "./benchmark-run-record.js";
+import {
+  BenchmarkResultStore,
+  compareResults,
+  comparisonSettings,
+  legacyComparison,
+  summarize,
+  type BenchmarkResult,
+  type StoredComparison,
+} from "./benchmark-results.js";
+import type { GuardrailLimits } from "./verdict.js";
 import { BenchmarkRunStore } from "./benchmark-run-store.js";
+import { caseHashes } from "./benchmark-hashes.js";
 import { messageOf, runTrial, type TrialHost } from "./benchmark-trials.js";
-import { checkSides, settingsOf, sideFile, sideMismatches, type SideEvidence } from "./benchmark-validation.js";
+import { checkSides, settingsOf, sideMismatches, sideSetup, type SideEvidence } from "./benchmark-validation.js";
 import { readBenchmark, type Benchmark } from "./benchmarks.js";
 import type { Sandbox } from "./confinement.js";
 import { calibrationOf, calibrationProblems, type Calibration } from "./calibration.js";
 import { checkGraders } from "./grader-check.js";
 import type { ProviderCatalog } from "./provider-catalog.js";
 import { EngineError, type Runs } from "./runs.js";
+import { matchingVersion, readStoredSetup, writeSetup, type Setup, type StoredSetup } from "./setup.js";
 import { MISSING_SHELL_MESSAGE } from "./shell-tool.js";
 import { validityNotes } from "./validity-notes.js";
 
@@ -38,6 +54,7 @@ export type * from "./benchmark-run-record.js";
 
 export class BenchmarkRuns {
   private readonly store: BenchmarkRunStore;
+  private readonly results: BenchmarkResultStore;
   private live = new Map<string, Going>();
   private closed = false;
   /** The last save asked for, so that Trials finishing together are saved one after another, in order. */
@@ -60,6 +77,7 @@ export class BenchmarkRuns {
     },
   ) {
     this.store = new BenchmarkRunStore(deps.workspaceDir);
+    this.results = new BenchmarkResultStore(deps.workspaceDir);
   }
 
   /** Confines a Trial repository of a Benchmark, for a Trial or its Grader. */
@@ -92,14 +110,17 @@ export class BenchmarkRuns {
     const shell = this.shell();
     const benchmark = await readBenchmark(this.deps.workspaceDir, this.deps.git, id);
     const mismatches = await sideMismatches(this.deps, benchmark, sides);
-    // The rule is about both sides, and is asked once each of them is a side the Benchmark can be run on.
-    const { baseline, candidate } = sides;
-    if (baseline && candidate && mismatches.length === 0) {
-      const files = {
-        baseline: await sideFile(this.deps, baseline),
-        candidate: await sideFile(this.deps, candidate),
-      };
-      mismatches.push(...(await judgeMismatches(this.deps, benchmark.judges, { baseline, candidate }, files)));
+    // The rule is about all the sides asked about, and is asked once each of them is one the Benchmark can be run on.
+    const { baseline, candidate, setup } = sides;
+    if (((baseline && candidate) || setup) && mismatches.length === 0) {
+      const setups: Partial<Record<Side, Setup>> = {};
+      for (const side of ALL_SIDES) if (sides[side]) setups[side] = await sideSetup(this.deps, sides[side]);
+      mismatches.push(...(await judgeMismatches(this.deps, benchmark.judges, setups)));
+    }
+    const uncommitted: BenchmarkCheck["uncommitted"] = {};
+    for (const side of ALL_SIDES) {
+      const file = sides[side] && (await this.deps.workflow(sides[side].workflowId))?.file;
+      if (file) uncommitted[side] = await this.deps.uncommitted(file);
     }
     const calibration = calibrationFor(benchmark);
     const unconfinable = await this.deps.sandbox.unavailable();
@@ -111,13 +132,23 @@ export class BenchmarkRuns {
     return {
       ...(await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark, commands)),
       mismatches,
+      uncommitted,
       ...(calibration ? { calibration } : {}),
       ...(unconfinable === undefined ? {} : { unconfinable }),
     };
   }
 
-  async start(request: BenchmarkRunRequest): Promise<BenchmarkRunHandle> {
-    const settings = settingsOf(request);
+  /** Starts a Benchmark Run of one Setup: it compares nothing, and keeps a summary to be compared with later. */
+  measure(request: MeasureRequest): Promise<BenchmarkRunHandle> {
+    const { workflowId } = request;
+    return this.begin(request, { setup: { workflowId } }, settingsOf(request));
+  }
+
+  private async begin(
+    request: Pick<BenchmarkRunRequest, "benchmark" | "keepTrialRepositories" | "unconfined" | "collectLabels">,
+    sides: Partial<Record<Side, BenchmarkSide>>,
+    settings: ReturnType<typeof settingsOf>,
+  ): Promise<BenchmarkRunHandle> {
     const shell = this.shell();
     const unconfined = request.unconfined === true;
     const unconfinable = unconfined ? undefined : await this.deps.sandbox.unavailable();
@@ -128,12 +159,12 @@ export class BenchmarkRuns {
         [unconfinable],
       );
     const benchmark = await readBenchmark(this.deps.workspaceDir, this.deps.git, request.benchmark);
-    const files = {
-      baseline: await sideFile(this.deps, request.baseline),
-      candidate: await sideFile(this.deps, request.candidate),
-    };
-    await checkSides(this.deps, benchmark, request, files);
-    await checkJudges(this.deps, benchmark.judges, request, files);
+    // What each side is, as the working copy has it now: nothing edited after this reaches a Trial.
+    const names = Object.keys(sides) as Side[];
+    const setups: Partial<Record<Side, Setup>> = {};
+    for (const side of names) setups[side] = await sideSetup(this.deps, sides[side]!);
+    checkSides(benchmark, sides, setups);
+    await checkJudges(this.deps, benchmark.judges, setups);
     const calibration = calibrationFor(benchmark);
     const uncalibrated = calibration && !request.collectLabels ? calibrationProblems(calibration) : [];
     if (uncalibrated.length > 0)
@@ -142,8 +173,7 @@ export class BenchmarkRuns {
         `Nothing was run. ${uncalibrated.join("; ")}. To get results to label, start it as only collecting them.`,
         uncalibrated,
       );
-    if (settings.budget !== undefined)
-      await checkBudget(this.deps.git, (m) => this.deps.catalog.countsInUsd(m), request, files, benchmark.judges);
+    if (settings.budget !== undefined) checkBudget((m) => this.deps.catalog.countsInUsd(m), setups, benchmark.judges);
     const confine = unconfined ? undefined : this.confining(benchmark);
     const { cases } = await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark, {
       run: true,
@@ -157,12 +187,25 @@ export class BenchmarkRuns {
         failures,
       );
     const fromStartingFiles = benchmark.cases.filter((c) => "files" in c.start).map((c) => c.id);
+    const id = randomUUID();
+    const measured = async (side: Side): Promise<MeasuredSide> => {
+      const setup = setups[side]!;
+      const version = await matchingVersion(this.deps.git, setup);
+      return {
+        workflowId: sides[side]!.workflowId,
+        workflowFile: setup.workflowFile,
+        setup: setup.hash,
+        ...(version ? { version } : {}),
+      };
+    };
+    const kept: Pick<BenchmarkRunRecord, "baseline" | "candidate" | "measured"> = {};
+    for (const side of names) kept[sideKey(side)] = await measured(side);
     const record: BenchmarkRunRecord = {
-      id: randomUUID(),
+      id,
       benchmark: benchmark.id,
       benchmarkCommit: benchmark.commit,
-      baseline: { workflowId: request.baseline.workflowId, version: request.baseline.version },
-      candidate: { workflowId: request.candidate.workflowId, version: request.candidate.version },
+      ...kept,
+      caseHashes: caseHashes(benchmark),
       ...settings,
       verdictBy: "wins",
       keepTrialRepositories: request.keepTrialRepositories === true,
@@ -175,14 +218,85 @@ export class BenchmarkRuns {
       status: "running",
       startedAt: new Date().toISOString(),
       pid: process.pid,
-      trials: planTrials(benchmark, settings.k, this.deps.random),
+      trials: planTrials(benchmark, settings.k, this.deps.random, names),
     };
+    for (const side of names) await writeSetup(this.store.setupDir(id, side), setups[side]!.files);
     await this.store.save(record);
     const going: Going = { record, halt: new AbortController(), guesses: 0 };
     this.live.set(record.id, going);
-    const done = (going.done = this.drive(going, benchmark, files, shell));
+    const done = (going.done = this.drive(going, benchmark, setups, shell));
     await this.publish();
     return { id: record.id, done };
+  }
+
+  /** The summaries of Benchmark Runs of one Setup, newest first: one Workflow's, or every Workflow's. */
+  benchmarkResults(workflowId?: string): Promise<BenchmarkResult[]> {
+    return this.results.results(workflowId);
+  }
+
+  benchmarkResult(id: string): Promise<BenchmarkResult | undefined> {
+    return this.results.result(id);
+  }
+
+  /**
+   * Sets two stored Benchmark Runs of the same Benchmark side by side, with the Margin and Guardrails given now, and
+   * keeps the Comparison. One made again leaves the earlier ones as they are.
+   */
+  async compare(request: {
+    baseline: string;
+    candidate: string;
+    margin?: number;
+    guardrails?: GuardrailLimits;
+  }): Promise<StoredComparison> {
+    const settings = comparisonSettings(request);
+    const [baseline, candidate] = [
+      await this.results.result(request.baseline),
+      await this.results.result(request.candidate),
+    ];
+    for (const [id, found] of [
+      [request.baseline, baseline],
+      [request.candidate, candidate],
+    ] as const)
+      if (!found) throw new EngineError("unknown-benchmark-result", `No stored Benchmark Run "${id}"`);
+    if (!baseline || !candidate) throw new Error("unreachable");
+    const problems = [
+      ...(baseline.id === candidate.id ? ["A Benchmark Run can't be compared with itself"] : []),
+      ...(baseline.benchmark === candidate.benchmark
+        ? []
+        : [`They measured different Benchmarks: "${baseline.benchmark}" and "${candidate.benchmark}"`]),
+    ];
+    if (problems.length > 0) throw new EngineError("invalid-comparison", problems.join("; "), problems);
+    const stored = compareResults(baseline, candidate, settings);
+    await this.results.saveComparison(stored);
+    return stored;
+  }
+
+  /** The stored Comparisons and the legacy two-sided Benchmark Runs, newest first. */
+  async benchmarkComparisons(): Promise<StoredComparison[]> {
+    const legacy = (await this.list()).flatMap((r) => legacyComparison(r) ?? []);
+    return [...(await this.results.comparisons()), ...legacy].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async benchmarkComparison(id: string): Promise<StoredComparison | undefined> {
+    const stored = await this.results.comparison(id);
+    if (stored) return stored;
+    const run = await this.get(id);
+    return run && legacyComparison(run);
+  }
+
+  /** What one side of a Benchmark Run measured, as it was kept when it started; undefined when nothing was kept. */
+  async setup(id: string, side: Side): Promise<StoredSetup | undefined> {
+    const record = await this.get(id);
+    const measured = record?.[sideKey(side)];
+    if (!measured?.workflowFile || !measured.setup) return undefined;
+    const kept = await readStoredSetup(this.store.setupDir(id, side), measured.workflowFile);
+    if (!kept) return undefined;
+    return {
+      workflowFile: kept.workflowFile,
+      hash: kept.hash,
+      ...(measured.version ? { version: measured.version } : {}),
+      files: kept.files.map(({ path, mode, content }) => ({ path, mode, content: content.toString("utf8") })),
+    };
   }
 
   /** Ends a Benchmark Run early: running Trials finish, and the verdict covers the completed ones. */
@@ -201,7 +315,7 @@ export class BenchmarkRuns {
   private async drive(
     going: Going,
     benchmark: Benchmark,
-    files: Record<Side, string>,
+    setups: Partial<Record<Side, Setup>>,
     shell: string,
   ): Promise<BenchmarkRunRecord> {
     const { record } = going;
@@ -227,7 +341,7 @@ export class BenchmarkRuns {
           if (this.closed || record.stopped || next >= record.trials.length) return;
           const trial = record.trials[next++]!;
           const found = benchmark.cases.find((c) => c.id === trial.case)!;
-          await runTrial(host, going, trial, found, files[trial.side]);
+          await runTrial(host, going, trial, found, setups[trial.side]!);
         }
       };
       const workers = await Promise.allSettled(Array.from({ length: record.concurrency }, work));
@@ -251,6 +365,9 @@ export class BenchmarkRuns {
       record.validityNotes = validityNotes(record);
     }
     await this.save(record);
+    // What a Comparison needs of a finished Benchmark Run, kept where it may be committed.
+    if (record.status === "finished" && record.measured && !record.collectingLabels)
+      await this.results.saveResult(summarize(record));
     this.live.delete(record.id);
     await this.publish();
     return record;

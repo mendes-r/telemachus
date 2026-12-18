@@ -1,0 +1,42 @@
+inputs:
+  task: 'parseLine(line) in src/csv.js splits one line of CSV into its fields, but it breaks quoted fields. A field in double quotes may hold commas, and "" inside quotes is one literal quote: parseLine(''a,"b,c",d'') is ["a", "b,c", "d"]. Empty fields stay: "a,,c" has three.'
+grader:
+  type: command
+  run: node --test check/csv-quoted-commas.check.js
+  timeoutSeconds: 120
+reference:
+  patch: |
+    diff --git a/src/csv.js b/src/csv.js
+    index c685354..e22391a 100644
+    --- a/src/csv.js
+    +++ b/src/csv.js
+    @@ -1,4 +1,28 @@
+     /** Splits one line of CSV into its fields. */
+     export function parseLine(line) {
+    -  return line.split(",");
+    +  const fields = [];
+    +  let field = "";
+    +  let quoted = false;
+    +  for (let i = 0; i < line.length; i++) {
+    +    const char = line[i];
+    +    if (quoted) {
+    +      if (char === '"' && line[i + 1] === '"') {
+    +        field += '"';
+    +        i++;
+    +      } else if (char === '"') {
+    +        quoted = false;
+    +      } else {
+    +        field += char;
+    +      }
+    +    } else if (char === '"') {
+    +      quoted = true;
+    +    } else if (char === ",") {
+    +      fields.push(field);
+    +      field = "";
+    +    } else {
+    +      field += char;
+    +    }
+    +  }
+    +  fields.push(field);
+    +  return fields;
+     }

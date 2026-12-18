@@ -64,6 +64,7 @@ vi.mock("../../src/ui/use-live-data.js", () => ({
   useLoadedModelProfiles: () => ({ profiles }),
   useInventory: () => inventory,
   useLoadedWorkflows: () => [],
+  useBenchmarkRuns: () => [],
   useWorkflowTemplates: () =>
     ["Sequential pipeline", "Review loop", "Router"].map((name) => ({
       id: name.toLowerCase().replace(/ /g, "-"),

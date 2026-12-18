@@ -1,10 +1,10 @@
 import { afterEach, expect, it } from "vitest";
 import {
   benchmarkWorkspace,
-  commit,
   WRITER,
   type BenchmarkSetup,
   type CaseFiles,
+  measureOne,
 } from "../support/benchmark-fixture.js";
 
 type Opened = Awaited<ReturnType<typeof benchmarkWorkspace>>;
@@ -17,19 +17,13 @@ afterEach(async () => {
   opened = undefined;
 });
 
-async function start(made: Opened, baseline = "writer", candidate = "other") {
-  return made.engine.startBenchmarkRun({
-    benchmark: "answers",
-    baseline: await made.side(baseline),
-    candidate: await made.side(candidate),
-    k: 1,
-    concurrency: 1,
-  });
+async function start(made: Opened, workflowId = "writer") {
+  return measureOne(made.engine, { benchmark: "answers", workflowId, k: 1, concurrency: 1 });
 }
 
 /** The mismatches a refused start lists, having run nothing. */
-async function refused(made: Opened, baseline?: string, candidate?: string): Promise<string[]> {
-  const error = await start(made, baseline, candidate).then(
+async function refused(made: Opened, workflowId?: string): Promise<string[]> {
+  const error = await start(made, workflowId).then(
     () => expect.fail("the Benchmark Run started"),
     (e: { code: string; message: string; problems: string[] }) => e,
   );
@@ -51,7 +45,7 @@ steps:
     files: { write: true }
 ${extra}`;
 
-it("compares Workflow Versions of two different Workflows on the same Benchmark", async () => {
+it("measures any Workflow whose Run Inputs match the Benchmark's", async () => {
   const made = await workspace({
     workflows: {
       writer: WRITER,
@@ -59,22 +53,16 @@ it("compares Workflow Versions of two different Workflows on the same Benchmark"
     },
   });
 
-  const run = await (await start(made)).done;
+  for (const workflowId of ["writer", "other"]) {
+    const run = await (await start(made, workflowId)).done;
 
-  expect(run).toMatchObject({
-    status: "finished",
-    baseline: { workflowId: "writer" },
-    candidate: { workflowId: "other" },
-  });
-  expect(run.trials.map((t) => [t.side, t.grade])).toEqual([
-    ["baseline", 1],
-    ["candidate", 1],
-  ]);
-  const ran = await Promise.all(run.trials.map(async (t) => (await made.engine.getRun(t.runId!))!.workflowId));
-  expect(ran).toEqual(["writer", "other"]);
+    expect(run).toMatchObject({ status: "finished", measured: { workflowId } });
+    expect(run.trials.map((t) => [t.side, t.grade])).toEqual([["setup", 1]]);
+    expect((await made.engine.getRun(run.trials[0]!.runId!))!.workflowId).toBe(workflowId);
+  }
 });
 
-it("refuses Workflows whose Run Inputs don't match the Benchmark's, listing each mismatch on each side", async () => {
+it("refuses Workflows whose Run Inputs don't match the Benchmark's, listing each mismatch", async () => {
   const made = await workspace({
     workflows: {
       writer: workflow("  - { name: words, type: string }"),
@@ -84,22 +72,23 @@ it("refuses Workflows whose Run Inputs don't match the Benchmark's, listing each
     },
   });
 
-  expect(await refused(made)).toEqual([
-    'Baseline "writer": it does not declare the Benchmark\'s Run Input "text"',
-    'Baseline "writer": it requires Run Input "words", which Benchmark Case "forty-two" does not give',
-    'Candidate "other": its Run Input "text" is a number, and the Benchmark\'s is a string',
-    'Candidate "other": it requires Run Input "tone", which Benchmark Case "forty-two" does not give',
+  expect(await refused(made, "writer")).toEqual([
+    'Workflow "writer": it does not declare the Benchmark\'s Run Input "text"',
+    'Workflow "writer": it requires Run Input "words", which Benchmark Case "forty-two" does not give',
+  ]);
+  expect(await refused(made, "other")).toEqual([
+    'Workflow "other": its Run Input "text" is a number, and the Benchmark\'s is a string',
+    'Workflow "other": it requires Run Input "tone", which Benchmark Case "forty-two" does not give',
   ]);
 });
 
-it("checks each Workflow as its Workflow Version has it, not as it is now", async () => {
+it("checks each Workflow as its working copy has it now, committed or not", async () => {
   const made = await workspace({ workflows: { writer: WRITER, other: WRITER } });
-  const old = await made.side("writer");
-  commit(made.ws, { ".telemachus/workflows/writer.yaml": workflow("  - { name: words, type: string }") });
+  made.ws.write({ ".telemachus/workflows/writer.yaml": workflow("  - { name: words, type: string }") });
 
-  const started = await made.engine.startBenchmarkRun({ benchmark: "answers", baseline: old, candidate: old, k: 1 });
+  const refusal = start(made, "writer");
 
-  expect((await started.done).status).toBe("finished");
+  await expect(refusal).rejects.toMatchObject({ code: "incompatible-benchmark-run" });
 });
 
 it("refuses a Workflow Version that can't be run, before anything is spent", async () => {
@@ -107,26 +96,30 @@ it("refuses a Workflow Version that can't be run, before anything is spent", asy
     workflows: { writer: WRITER, other: WRITER.replace("instruction: Write the file.", 'instruction: ""') },
   });
 
-  expect(await refused(made)).toEqual([expect.stringMatching(/^Candidate "other": it can't be run: .*write/)]);
+  expect(await refused(made, "other")).toEqual([expect.stringMatching(/^Workflow "other": it can't be run: .*write/)]);
 });
 
 it("shows the same mismatches in the check before a start, with the Grader check, running nothing", async () => {
   const made = await workspace({
     workflows: { writer: WRITER, other: workflow("  - { name: words, type: string }"), fresh: WRITER },
   });
+  // The check looks at two Setups, as a Comparison will.
   const sides = { baseline: await made.side("writer"), candidate: await made.side("other") };
   made.ws.write({ ".telemachus/workflows/writer.yaml": WRITER.replace("Write the file.", "Write it.") });
 
   const check = await made.engine.checkGraders("answers", sides);
 
   expect(check.cases).toMatchObject([{ case: "forty-two", problems: [] }]);
+  expect(check.uncommitted).toEqual({
+    baseline: [".telemachus/workflows/writer.yaml"],
+    candidate: [],
+  });
   expect(check.mismatches).toEqual([
-    'Baseline "writer": it has uncommitted changes in .telemachus/workflows/writer.yaml',
     'Candidate "other": it does not declare the Benchmark\'s Run Input "text"',
     'Candidate "other": it requires Run Input "words", which Benchmark Case "forty-two" does not give',
   ]);
-  const never = await made.engine.checkGraders("answers", { candidate: { workflowId: "writer", version: "" } });
-  expect(never.mismatches).toEqual(['Candidate "writer": "" is not a Workflow Version of Workflow "writer"']);
+  const never = await made.engine.checkGraders("answers", { candidate: { workflowId: "nothing" } });
+  expect(never.mismatches).toEqual(['Candidate "nothing": No Workflow "nothing" in this Workspace']);
   expect((await made.engine.checkGraders("answers")).mismatches).toEqual([]);
   expect(made.models).toEqual([]);
   expect(await made.engine.listBenchmarkRuns()).toEqual([]);
@@ -163,21 +156,19 @@ it.each([
   ["another file of a declared skill's folder", ".claude/skills/style/reference.md", "new notes"],
   ["an untracked file of a declared skill's folder", ".claude/skills/style/extra.sh", "exit 0\n"],
   ["a Model Profile it names", ".telemachus/model-profiles.yaml", profile("bigger")],
-])("refuses a side with an uncommitted change to %s, and says to commit it", async (_, file, content) => {
+])("measures a Setup with an uncommitted change to %s, and says so in the check", async (_, file, content) => {
   const made = await parts();
   const side = await made.side("writer");
   made.ws.write({ [file]: content });
 
-  const refusal = made.engine.startBenchmarkRun({ benchmark: "answers", baseline: side, candidate: side, k: 1 });
+  const check = await made.engine.checkGraders("answers", { setup: side });
+  const started = await measureOne(made.engine, { benchmark: "answers", setup: side, k: 1 });
 
   const named = file.endsWith("model-profiles.yaml") ? 'Model Profile "fast"' : file;
-  await expect(refusal).rejects.toMatchObject({
-    code: "uncommitted-workflow",
-    message: expect.stringContaining("Commit"),
-    problems: ["Baseline", "Candidate"].map((s) => `${s} "writer": it has uncommitted changes in ${named}`),
-  });
-  expect(made.models).toEqual([]);
-  expect(await made.engine.listBenchmarkRuns()).toEqual([]);
+  expect(check.uncommitted).toEqual({ setup: [named] });
+  const run = await started.done;
+  expect(run.status).toBe("finished");
+  expect(run.measured!.version).toBeUndefined();
 });
 
 it("starts when what is uncommitted is nothing either side uses", async () => {
@@ -189,7 +180,7 @@ it("starts when what is uncommitted is nothing either side uses", async () => {
     "notes.txt": "x",
   });
 
-  const started = await made.engine.startBenchmarkRun({ benchmark: "answers", baseline: side, candidate: side, k: 1 });
+  const started = await measureOne(made.engine, { benchmark: "answers", setup: side, k: 1 });
 
   expect((await started.done).status).toBe("finished");
 });
@@ -239,8 +230,8 @@ it("refuses an Output Field Grader naming a field that not every ending Step dec
   });
 
   // "triage" does not end the Workflow, so what it declares is not asked about.
-  expect(await refused(made)).toEqual([
-    'Candidate "other": Step "refuse" can end it and declares no Output field "verdict" (Benchmark Case "judged")',
+  expect(await refused(made, "other")).toEqual([
+    'Workflow "other": Step "refuse" can end it and declares no Output field "verdict" (Benchmark Case "judged")',
   ]);
 });
 
@@ -276,8 +267,8 @@ steps:
     },
   });
 
-  expect(await refused(made, "writer", "writer")).toEqual(
-    ["Baseline", "Candidate"].flatMap((side) =>
+  expect(await refused(made, "writer")).toEqual(
+    ["Workflow"].flatMap((side) =>
       [
         'Output field "verdict" of Step "judge" can never be "maybe" (Benchmark Case "a-option")',
         'Output field "ok" of Step "judge" can never be "maybe" (Benchmark Case "b-yesno")',

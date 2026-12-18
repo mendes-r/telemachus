@@ -29,6 +29,9 @@ export function ModeToggle({
       <button aria-pressed={mode === "builder"} onClick={() => onChange("builder")}>
         Builder
       </button>
+      <button aria-pressed={mode === "benchmark"} onClick={() => onChange("benchmark")}>
+        Benchmark
+      </button>
       <button
         aria-pressed={mode === "run"}
         disabled={blocked}
@@ -37,9 +40,6 @@ export function ModeToggle({
       >
         Run
         <Badge count={pendingApprovals} label={approvalsLabel(pendingApprovals)} />
-      </button>
-      <button aria-pressed={mode === "benchmark"} onClick={() => onChange("benchmark")}>
-        Benchmark
       </button>
     </div>
   );

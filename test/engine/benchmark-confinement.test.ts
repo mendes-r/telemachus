@@ -10,7 +10,7 @@ import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { systemSandbox, type BenchmarkRunRequest, type Sandbox } from "../../src/engine/index.js";
+import { systemSandbox, type Sandbox } from "../../src/engine/index.js";
 import {
   BENCHMARK,
   benchmarkWorkspace,
@@ -18,6 +18,8 @@ import {
   git,
   toolCall,
   type BenchmarkSetup,
+  measureOne,
+  type MeasureOneRequest,
 } from "../support/benchmark-fixture.js";
 import { fakeClock } from "../support/fake-clock.js";
 
@@ -94,7 +96,7 @@ async function inTrials(
     ...setup
   }: BenchmarkSetup & {
     settings?: string;
-    request?: Partial<BenchmarkRunRequest>;
+    request?: Partial<MeasureOneRequest>;
     tool?: string;
     /** Called with the Workspace before the Benchmark Run starts. */
     onWorkspace?(made: Opened): void;
@@ -129,10 +131,9 @@ async function inTrials(
   onWorkspace?.(made);
   const side = await made.side();
   const run = await (
-    await made.engine.startBenchmarkRun({
+    await measureOne(made.engine, {
       benchmark: "answers",
-      baseline: side,
-      candidate: side,
+      setup: side,
       k: 1,
       concurrency: 1,
       ...request,
@@ -153,7 +154,7 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
       ]);
 
       expect(run.unconfined).toBeUndefined();
-      expect(said).toHaveLength(2);
+      expect(said).toHaveLength(1);
       for (const [inside, absolute, hidden, relative] of said) {
         expect(inside).toContain("hello\nwritten\nExit code: 0");
         for (const outside of [absolute, hidden, relative]) {
@@ -181,7 +182,7 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
         },
       );
 
-      expect(said).toHaveLength(2);
+      expect(said).toHaveLength(1);
       for (const [inside, ...outside] of said) {
         expect(inside).toContain("seeded\nwritten\nExit code: 0");
         for (const refused of outside) {
@@ -413,7 +414,7 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
       });
 
       expect(existsSync(canary)).toBe(false);
-      expect(run.trials).toHaveLength(2);
+      expect(run.trials).toHaveLength(1);
       for (const trial of run.trials) expect(trial.diff).toContain("+inside");
     });
 
@@ -517,13 +518,10 @@ setInterval(() => {
           .flatMap((id) => survivorsIn(join(trials, id)));
 
         // They were there all along, or this shows nothing.
-        expect(survived).toHaveLength(2);
+        expect(survived).toHaveLength(1);
         for (const { pid } of survived) expect(alive(pid)).toBeTruthy();
         for (const { home } of survived) expect(existsSync(join(home, "loot"))).toBe(false);
-        expect(run.trials.map((t) => [t.grade, t.graderOutput])).toEqual([
-          [1, ""],
-          [1, ""],
-        ]);
+        expect(run.trials.map((t) => [t.grade, t.graderOutput])).toEqual([[1, ""]]);
         for (const trial of run.trials) expect(existsSync(join(ws.dir, trial.repository!, "forged"))).toBe(false);
       } finally {
         for (const { pid } of survived) if (alive(pid)) process.kill(pid, "SIGKILL");
@@ -552,7 +550,7 @@ setTimeout(() => {
       });
       await new Promise((r) => setTimeout(r, 2500));
 
-      expect(run.trials.map((t) => existsSync(join(ws.dir, t.repository!, "late")))).toEqual([false, false]);
+      expect(run.trials.map((t) => existsSync(join(ws.dir, t.repository!, "late")))).toEqual([false]);
     });
 
     it("leaves a kept Trial repository with Telemachus's git configuration, not the Trial's", async () => {
@@ -591,9 +589,9 @@ setTimeout(() => {
       }
       const { run } = await running;
 
-      expect(running60s.size).toBe(2);
+      expect(running60s.size).toBe(1);
       expect(run.trials.map((t) => [t.status, t.grade, t.errorKind, t.error])).toEqual(
-        Array(2).fill(["graded", 0, "timeout", "The Trial ran over its time limit of 5 minutes"]),
+        Array(1).fill(["graded", 0, "timeout", "The Trial ran over its time limit of 5 minutes"]),
       );
     });
 
@@ -602,7 +600,7 @@ setTimeout(() => {
         request: { keepTrialRepositories: true },
       });
 
-      expect(run.trials.map((t) => existsSync(join(ws.dir, t.repository!, "late")))).toEqual([false, false]);
+      expect(run.trials.map((t) => existsSync(join(ws.dir, t.repository!, "late")))).toEqual([false]);
     });
   },
 );
@@ -656,7 +654,7 @@ reference:
         const { cases } = await engine.checkGraders("answers");
         expect(cases.flatMap((c) => c.problems)).toEqual([]);
         expect(run.trials.map((t) => [t.grade, t.graderOutput])).toEqual(
-          Array(2).fill([1, expect.stringContaining("listed-value")]),
+          Array(1).fill([1, expect.stringContaining("listed-value")]),
         );
         expect(unlisted.asked).toBe(0);
         expect(existsSync(join(ws.dir, "escaped"))).toBe(false);
@@ -672,7 +670,7 @@ reference:
         },
       });
 
-      expect(run.trials.map((t) => t.grade)).toEqual([0, 0]);
+      expect(run.trials.map((t) => t.grade)).toEqual([0]);
     });
 
     it("removes a Trial whose Grader left read-only folders in its HOME, as Go's module cache is", async () => {
@@ -756,7 +754,7 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
           },
         );
 
-        expect(said).toHaveLength(2);
+        expect(said).toHaveLength(1);
         for (const [inside, outside, reached, refused, env] of said) {
           expect(inside).toContain("hello\nExit code: 0");
           expect(outside).toMatch(/Operation not permitted|No such file or directory/);
@@ -789,7 +787,7 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
       });
 
       expect(run.trials.map((t) => [t.status, t.error])).toEqual(
-        Array(2).fill(["ungraded", expect.stringMatching(/ANTHROPIC_API_KEY.*allowedEnv/)]),
+        Array(1).fill(["ungraded", expect.stringMatching(/ANTHROPIC_API_KEY.*allowedEnv/)]),
       );
       expect(existsSync(join(ws.dir, "escaped"))).toBe(false);
     });
@@ -807,7 +805,7 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
       try {
         for (const type of ["http", "sse"]) {
           const direct = await throughMcp([], { type, url: unlisted.url }, { settings });
-          expect(direct.run.trials.map((t) => t.status)).toEqual(["ungraded", "ungraded"]);
+          expect(direct.run.trials.map((t) => t.status)).toEqual(["ungraded"]);
           expect(direct.run.trials[0]!.error).toContain("allowedHosts");
           await throughMcp([], { type, url: `http://${listed}/` }, { settings });
         }
@@ -828,16 +826,15 @@ describe("Trial Confinement where there is no sandbox", () => {
       throw new Error("There is nothing to confine with");
     },
   };
-  const start = async (request: Partial<BenchmarkRunRequest> = {}) => {
+  const start = async (request: Partial<MeasureOneRequest> = {}) => {
     const made = await benchmarkWorkspace({ options: { sandbox: unavailableSandbox } });
     opened.push(made);
     const side = await made.side();
     return {
       ...made,
-      starting: made.engine.startBenchmarkRun({
+      starting: measureOne(made.engine, {
         benchmark: "answers",
-        baseline: side,
-        candidate: side,
+        setup: side,
         k: 1,
         ...request,
       }),
@@ -861,7 +858,7 @@ describe("Trial Confinement where there is no sandbox", () => {
     const run = await (await starting).done;
 
     expect(run.status).toBe("finished");
-    expect(run.trials.map((t) => t.grade)).toEqual([1, 1]);
+    expect(run.trials.map((t) => t.grade)).toEqual([1]);
     expect(run.unconfined).toBe(true);
     expect((await engine.getBenchmarkRun(run.id))!.unconfined).toBe(true);
     expect(run.validityNotes).toContainEqual(expect.stringContaining("without Trial Confinement"));
