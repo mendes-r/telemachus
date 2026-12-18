@@ -2,6 +2,7 @@ import "./styles.css";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BenchmarkMode } from "./benchmark-mode.js";
+import { onBenchmarkModeRequested } from "./benchmark-view.js";
 import { ProvidersProvider } from "./editor/providers.js";
 import { useWorkflowDocument } from "./editor/use-workflow-document.js";
 import { WorkflowEditor } from "./editor/WorkflowEditor.js";
@@ -12,6 +13,7 @@ import { RunMode } from "./run-mode.js";
 import { SettingsButton } from "./settings/settings-button.js";
 import { SettingsView } from "./settings/settings-view.js";
 import { useApprovals, useLoadedWorkflows } from "./use-live-data.js";
+import { useSetupHash } from "./use-setup-hash.js";
 
 function App() {
   const [mode, setMode] = useState<Mode>("builder");
@@ -30,11 +32,22 @@ function App() {
   useEffect(() => {
     document.documentElement.dataset.mode = mode;
   }, [mode]);
+  // Builder and Run mode can show a Benchmark Run or a Benchmark Case there.
+  useEffect(
+    () =>
+      onBenchmarkModeRequested(() => {
+        setLinkedRun(null);
+        setMode("benchmark");
+      }),
+    [],
+  );
+  // Read here, so that every mode tells alike whether the open Workflow is measured as it is.
+  const setupHash = useSetupHash(doc.id, doc.entry);
   return (
     <ProvidersProvider>
       <main className="app-content docked">
         {mode === "builder" ? (
-          <WorkflowEditor doc={doc} guide={guide} />
+          <WorkflowEditor doc={doc} guide={guide} setupHash={setupHash} />
         ) : mode === "run" ? (
           <RunMode
             approvals={approvals}
@@ -49,10 +62,11 @@ function App() {
             workflows={loadedWorkflows ?? []}
             loaded={!!loadedWorkflows}
             openId={doc.id}
-            openLayout={doc.draft?.layout}
             dirty={doc.dirty}
+            setupHash={setupHash}
             onOpenWorkflow={doc.open}
             onOpenRun={openRun}
+            onSave={doc.save}
           />
         )}
       </main>

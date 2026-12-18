@@ -1,5 +1,5 @@
 /**
- * A Case's Starting Files in the working copy: listing them, and changing them. Their paths come from a browser, so a
+ * A Case's Starting Files and hidden files in the working copy: listing them, and changing them. Their paths come from a browser, so a
  * change is checked as a whole before any file is touched, and nothing is written or removed outside the Case's folder.
  */
 import { chmod, lstat, mkdir, readdir, rm, rmdir, symlink, writeFile } from "node:fs/promises";
@@ -42,14 +42,14 @@ export async function filesUnder(root: string): Promise<string[]> {
 
 const CONTROL = /\p{Cc}/u;
 
-/** Why a path can't name a Starting File. */
-function pathProblem(path: string): string | undefined {
+/** Why a path can't name one of a Case's files: a Starting File or a hidden file. */
+function pathProblem(path: string, noun: string): string | undefined {
   const parts = path.split("/");
   const outside = /^([A-Za-z]:|\/)/.test(path) || path.includes("\\") || CONTROL.test(path);
   if (outside || parts.some((p) => p === "" || p === "." || p === ".."))
-    return `"${path}" can't name a Starting File: give a path inside the Trial repository, such as src/index.js`;
+    return `"${path}" can't name a ${noun}: give a path inside the Trial repository, such as src/index.js`;
   if (parts.some((p) => p.toLowerCase() === ".git"))
-    return `"${path}" can't name a Starting File: git can't commit what is in a .git folder`;
+    return `"${path}" can't name a ${noun}: git can't commit what is in a .git folder`;
 }
 
 const isLink = (path: string) =>
@@ -122,27 +122,46 @@ const pathInTreeProblem = (path: string) =>
     ? [`the commit holds "${path}", which can't be copied`]
     : undefined;
 
-export async function planStartingFiles(
+export const planStartingFiles = (
   benchmarkFolder: string,
   caseId: string,
+  changes: z.output<typeof StartingFileChangesSchema>,
+) => planCaseFiles(benchmarkFolder, startingFilesFolder(caseId), "Starting File", changes);
+
+/** The folder of a Case's hidden files, inside its Benchmark. */
+export const hiddenFilesFolder = (caseId: string) => `cases/${caseId}`;
+
+export const planHiddenFiles = (
+  benchmarkFolder: string,
+  caseId: string,
+  changes: z.output<typeof StartingFileChangesSchema>,
+) => planCaseFiles(benchmarkFolder, hiddenFilesFolder(caseId), "hidden file", changes);
+
+/**
+ * A change to the files of one of a Case's folders, by path inside the Trial repository: its Starting Files, or its
+ * hidden files. `noun` names one of them in what refuses it.
+ */
+async function planCaseFiles(
+  benchmarkFolder: string,
+  folder: string,
+  noun: string,
   { write, remove }: z.output<typeof StartingFileChangesSchema>,
 ): Promise<PlannedStartingFiles> {
-  const folder = startingFilesFolder(caseId);
   const root = join(benchmarkFolder, folder);
   const existing = await filesUnder(root);
   const after = new Set(existing);
   const problems: string[] = [];
 
-  for (const path of remove) if (!after.delete(path)) problems.push(`there is no Starting File "${path}" to remove`);
+  for (const path of remove) if (!after.delete(path)) problems.push(`there is no ${noun} "${path}" to remove`);
   for (const { path } of write) {
-    const problem = pathProblem(path);
+    const problem = pathProblem(path, noun);
     if (problem) problems.push(problem);
     else after.add(path);
   }
   for (const path of after) {
     const parts = path.split("/");
     const file = parts.map((_, i) => parts.slice(0, i).join("/")).find((above) => after.has(above));
-    if (file) problems.push(`"${file}" is a Starting File, so "${path}" can't be one under it`);
+    if (file) problems.push(`"${file}" is a ${noun}, so "${path}" can't be one under it`);
   }
   if (problems.length === 0) {
     const removed = new Set(remove.map((path) => `${folder}/${path}`));

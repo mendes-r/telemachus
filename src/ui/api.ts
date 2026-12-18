@@ -38,7 +38,7 @@ import type {
   WorkflowTemplate,
   WorkflowVersion,
 } from "../engine/index.js";
-import type { Workflow } from "../engine/workflow-schema.js";
+import type { RunInputDecl, Workflow } from "../engine/workflow-schema.js";
 import type { GuideLine } from "../server/app.js";
 
 /** A request the server refused. `code` is the engine's typed error when the failure was one. */
@@ -194,6 +194,8 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       remove: async (id: string) => void (await request("DELETE", `/api/workflows/${enc(id)}`)),
       /** The Workflow Versions of a Workflow, newest first. */
       versions: (id: string) => request<WorkflowVersion[]>("GET", `/api/workflows/${enc(id)}/versions`),
+      /** The hash of its Setup as its files are now: what a Benchmark Run started now would measure. */
+      setup: (id: string) => request<{ hash: string }>("GET", `/api/workflows/${enc(id)}/setup`),
       /** The problems `draft` would have if it were saved as the Workflow `id`. Saves nothing. */
       validateDraft: (id: string, draft: Workflow) =>
         request<ValidationResult>("POST", `/api/workflows/${enc(id)}/validation`, draft),
@@ -259,6 +261,9 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Names the Model Profiles that grade its Judge Grader Cases. */
       setJudges: (id: string, judges: string[]) =>
         request<BenchmarkDraft>("PUT", `/api/benchmarks/${enc(id)}/judges`, { judges }),
+      /** Declares its Run Inputs in `benchmark.yaml`. Its Cases are not changed. */
+      setInputs: (id: string, inputs: RunInputDecl[]) =>
+        request<BenchmarkDraft>("PUT", `/api/benchmarks/${enc(id)}/inputs`, { inputs }),
       /** Writes its Trial Confinement settings into `benchmark.yaml`. */
       setSettings: (id: string, settings: BenchmarkSettingsDoc) =>
         request<BenchmarkDraft>("PUT", `/api/benchmarks/${enc(id)}/settings`, settings),

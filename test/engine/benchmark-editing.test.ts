@@ -425,3 +425,81 @@ it("refuses Trial Confinement settings that can't be, naming each, and writes no
   });
   expect(read(ws.dir, "answers/benchmark.yaml")).toBe(before);
 });
+
+it("writes and removes a Case's hidden files as it saves the Case, inside its own folder", async () => {
+  const { ws, engine } = await workspace();
+  const given = { inputs: { text: "7" }, grader: { type: "command" as const, run: "sh check/answer.sh" } };
+
+  const added = await engine.addBenchmarkCase("answers", {
+    id: "hidden",
+    commit: "HEAD",
+    ...given,
+    hiddenFileChanges: { write: [{ path: "check/answer.sh", content: base64('test "$(cat answer.txt)" = 7\n') }] },
+  });
+  expect(added).toMatchObject({ hidden: ["check/answer.sh"], startingFiles: [], problems: [] });
+  expect(read(ws.dir, "answers/cases/hidden/check/answer.sh")).toContain("= 7");
+
+  await expect(
+    engine.saveBenchmarkCase("answers", "hidden", {
+      commit: "HEAD",
+      ...given,
+      hiddenFileChanges: { write: [{ path: "../hidden.yaml", content: base64("x") }] },
+    }),
+  ).rejects.toMatchObject({ code: "invalid-benchmark", message: expect.stringContaining("hidden file") });
+
+  const saved = await engine.saveBenchmarkCase("answers", "hidden", {
+    commit: "HEAD",
+    ...given,
+    hiddenFileChanges: { remove: ["check/answer.sh"], write: [{ path: "check/other.sh", content: base64("true\n") }] },
+  });
+  expect(saved.hidden).toEqual(["check/other.sh"]);
+  expect(existsSync(join(ws.dir, ".telemachus/benchmarks/answers/cases/hidden/check/answer.sh"))).toBe(false);
+});
+
+it("sets a Benchmark's Run Inputs in its file, keeping the rest, and its Cases then say what no longer matches", async () => {
+  const { ws, engine } = await workspace({ benchmark: `# Ours.\n${BENCHMARK}timeLimitMinutes: 5\n` });
+
+  const draft = await engine.setBenchmarkInputs("answers", [
+    { name: "text", type: "string", required: true },
+    { name: "level", type: "number", required: true },
+  ]);
+
+  expect(draft.inputs.map((i) => i.name)).toEqual(["text", "level"]);
+  expect(read(ws.dir, "answers/benchmark.yaml")).toContain("# Ours.");
+  expect(parse(read(ws.dir, "answers/benchmark.yaml"))).toEqual({
+    name: "Answers",
+    inputs: [
+      { name: "text", type: "string" },
+      { name: "level", type: "number" },
+    ],
+    timeLimitMinutes: 5,
+  });
+  expect(draft.cases[0]!.problems).toContain('Input "level" is required');
+});
+
+it("refuses Run Inputs declared twice or unnamed, and writes nothing", async () => {
+  const { ws, engine } = await workspace();
+  const before = read(ws.dir, "answers/benchmark.yaml");
+  const text = { name: "text", type: "string" as const, required: true };
+
+  await expect(engine.setBenchmarkInputs("answers", [text, text])).rejects.toMatchObject({
+    code: "invalid-benchmark",
+    message: expect.stringContaining('Run Input "text" is declared twice'),
+  });
+  await expect(engine.setBenchmarkInputs("answers", [{ ...text, name: "" }])).rejects.toMatchObject({
+    code: "invalid-benchmark",
+  });
+  expect(read(ws.dir, "answers/benchmark.yaml")).toBe(before);
+});
+
+it("gives the hash of a Workflow's Setup as the working copy has it, the one a Benchmark Run of it measures", async () => {
+  const { ws, engine } = await workspace();
+  const { hash } = await engine.workflowSetup("writer");
+
+  const run = await (await measureOne(engine, { benchmark: "answers", k: 1, concurrency: 1 })).done;
+  expect(run.measured?.setup).toBe(hash);
+
+  writeFileSync(join(ws.dir, ".telemachus/workflows/writer.yaml"), `${WRITER}\n# changed\n`);
+  expect((await engine.workflowSetup("writer")).hash).not.toBe(hash);
+  await expect(engine.workflowSetup("nobody")).rejects.toMatchObject({ code: "unknown-workflow" });
+});

@@ -1,12 +1,8 @@
-/** The Starting Files of one Benchmark Case in its form: the list of them, and adding, replacing and removing one. */
+/**
+ * A Case's Starting Files, or its hidden files, in its form: the list of them, and adding, replacing and removing one.
+ */
 import { useRef } from "react";
-import {
-  putStartingFile,
-  removeStartingFile,
-  startingFilesOf,
-  toBase64,
-  type CaseForm,
-} from "./benchmark-case-form.js";
+import { filesOf, putFile, removeFile, toBase64, type CaseForm, type FileKind } from "./benchmark-case-form.js";
 
 /** The file being added: where it goes, and a file chosen or text pasted for its content. */
 export interface FileEntry {
@@ -20,20 +16,40 @@ export const NO_ENTRY: FileEntry = { path: "", file: null, text: "" };
 /** Something has been typed or chosen that is not yet in the list. */
 export const entryStarted = ({ path, file, text }: FileEntry) => !!(path || file || text);
 
+const WORDS: Record<FileKind, { legend: string; one: string; none: string; note: string; example: string }> = {
+  files: {
+    legend: "Starting Files",
+    one: "Starting File",
+    none: "None yet. A Benchmark Case needs at least one.",
+    note: "What the Trial starts from instead of a commit.",
+    example: "src/index.js",
+  },
+  hidden: {
+    legend: "Hidden files",
+    one: "hidden file",
+    none: "None.",
+    note: "What the Grader reads but the Trial must never see, such as tests: copied into the Trial repository once the Trial is over.",
+    example: "check/answer.test.js",
+  },
+};
+
 export function StartingFilesField({
+  which = "files",
   form,
   onChange,
   entry,
   onEntry,
 }: {
+  which?: FileKind;
   form: CaseForm;
   onChange(change: (form: CaseForm) => CaseForm): void;
   entry: FileEntry;
   onEntry(entry: FileEntry): void;
 }) {
+  const words = WORDS[which];
   const pathInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const files = startingFilesOf(form);
+  const files = filesOf(form, which);
   const path = entry.path.trim();
   const replaces = files.some((f) => f.path === path);
 
@@ -41,39 +57,42 @@ export function StartingFilesField({
     if (!path) return pathInput.current?.focus();
     const bytes = entry.file ? new Uint8Array(await entry.file.arrayBuffer()) : new TextEncoder().encode(entry.text);
     const content = toBase64(bytes);
-    onChange((now) => putStartingFile(now, path, content));
+    onChange((now) => putFile(now, which, path, content));
     onEntry(NO_ENTRY);
     if (fileInput.current) fileInput.current.value = "";
   }
 
   return (
-    <fieldset>
-      <legend>Starting Files</legend>
+    <fieldset aria-label={words.legend}>
+      <legend>{words.legend}</legend>
+      <p className="field-note">{words.note}</p>
       {files.length === 0 ? (
-        <p>None yet. A Benchmark Case needs at least one.</p>
+        <p>{words.none}</p>
       ) : (
         <ul className="starting-files">
           {files.map((f) => (
             <li key={f.path}>
               <code>{f.path}</code>
               {f.change && <small> ({f.change} when saved)</small>}
-              <button
-                type="button"
-                aria-label={`Replace ${f.path}`}
-                onClick={() => {
-                  onEntry({ ...NO_ENTRY, path: f.path });
-                  pathInput.current?.focus();
-                }}
-              >
-                Replace
-              </button>
-              <button
-                type="button"
-                aria-label={`Remove ${f.path}`}
-                onClick={() => onChange((now) => removeStartingFile(now, f.path))}
-              >
-                Remove
-              </button>
+              <span className="file-actions">
+                <button
+                  type="button"
+                  aria-label={`Replace ${f.path}`}
+                  onClick={() => {
+                    onEntry({ ...NO_ENTRY, path: f.path });
+                    pathInput.current?.focus();
+                  }}
+                >
+                  Replace
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Remove ${f.path}`}
+                  onClick={() => onChange((now) => removeFile(now, which, f.path))}
+                >
+                  Remove
+                </button>
+              </span>
             </li>
           ))}
         </ul>
@@ -83,7 +102,7 @@ export function StartingFilesField({
         <input
           ref={pathInput}
           type="text"
-          placeholder="src/index.js"
+          placeholder={words.example}
           value={entry.path}
           onChange={(e) => onEntry({ ...entry, path: e.target.value })}
           // Enter adds the file, and does not save the Case.
@@ -114,9 +133,9 @@ export function StartingFilesField({
         </label>
       )}
       <button type="button" onClick={() => void add()}>
-        {replaces ? "Replace Starting File" : "Add Starting File"}
+        {replaces ? `Replace ${words.one}` : `Add ${words.one}`}
       </button>
-      <small>Written into the Benchmark's folder when you save the Benchmark Case, for you to commit.</small>
+      <small>Written into the Benchmark&apos;s folder when you save the Benchmark Case, for you to commit.</small>
     </fieldset>
   );
 }

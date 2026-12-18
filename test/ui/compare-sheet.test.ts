@@ -61,14 +61,21 @@ describe("Compare sheet", () => {
   const select = (host: HTMLElement, label: string) =>
     [...host.querySelectorAll("label")].find((l) => l.textContent?.startsWith(label))!.querySelector("select")!;
 
-  it("closes on Escape", async () => {
+  it("takes focus, and closes on Escape wherever focus is", async () => {
     const { host, onClose } = await open();
+    expect(document.activeElement).toBe(host.querySelector("[role='dialog']"));
     await act(async () => {
-      host
-        .querySelector("[role='dialog']")!
-        .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("only says why when no two results can be paired", async () => {
+    api.results.mockResolvedValue([results[0], results[1]]);
+    const { host } = await open();
+    expect(host.textContent).toContain("Measure it again on the same Benchmark");
+    expect(host.querySelector("select")).toBeNull();
+    expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Compare")).toBe(false);
   });
 
   it("offers only runs of the candidate's Benchmark as baseline", async () => {

@@ -213,3 +213,22 @@ it("measures one Setup, lists its stored result, and compares two stored results
   });
   expect(refused.status).toBe(404);
 });
+
+it("declares a Benchmark's Run Inputs, and gives a Workflow's Setup hash", async () => {
+  open = await benchmarkWorkspace();
+  const app = createApp(open.engine);
+  const put = (inputs: unknown) =>
+    app.request("/api/benchmarks/answers/inputs", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ inputs }),
+    });
+
+  const saved = await put([{ name: "text", type: "string", required: false }]);
+  expect(await saved.json()).toMatchObject({ inputs: [{ name: "text", type: "string", required: false }] });
+  expect((await put("text")).status).toBe(400);
+
+  const setup = await app.request("/api/workflows/writer/setup");
+  expect(await setup.json()).toEqual({ hash: expect.stringMatching(/^[0-9a-f]{16,}$/) });
+  expect((await app.request("/api/workflows/nobody/setup")).status).toBe(404);
+});

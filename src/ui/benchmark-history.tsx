@@ -1,6 +1,7 @@
 /** The Benchmark Runs band: history, newest first, each with its verdict. */
 import { useState } from "react";
 import type { BenchmarkRunRecord } from "../engine/index.js";
+import { summaryOf } from "./benchmark-overview-model.js";
 import { chipOf } from "./benchmark-report-model.js";
 import { when } from "./format.js";
 
@@ -40,6 +41,7 @@ export function BenchmarkHistory({
       <ul className="run-history">
         {runs.map((run) => {
           const chip = chipOf(run);
+          const { meanGrade } = summaryOf(run);
           return (
             <li key={run.id}>
               <div className="run-history-row">
@@ -70,6 +72,7 @@ export function BenchmarkHistory({
                     <span className="run-status" data-status={chip.status}>
                       {chip.label}
                     </span>
+                    {meanGrade !== undefined && ` · ${Math.round(meanGrade * 100)}% mean grade`}
                   </small>
                 </button>
               </div>

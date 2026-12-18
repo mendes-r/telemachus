@@ -19,6 +19,8 @@ import {
   stripsOf,
   trialsPerCase,
 } from "./benchmark-report-model.js";
+import { attentionOf, summaryLine } from "./benchmark-overview-model.js";
+import { saturatedNote, suspectNote } from "../engine/validity-notes.js";
 import { CalibrationSummary, LabelTrial } from "./calibration.js";
 import { when } from "./format.js";
 import { useFetched } from "./use-fetched.js";
@@ -265,9 +267,26 @@ function Stop({ run }: { run: BenchmarkRunRecord }) {
   );
 }
 
-/** What to have in mind reading the verdict: folded away while the Benchmark Run is going, since they are provisional. */
+/** What to read before the figures, said in the report's own words above them. */
+function Attention({ run }: { run: BenchmarkRunRecord }) {
+  const lines = attentionOf(run);
+  if (lines.length === 0 || run.status === "running") return null;
+  return (
+    <section className="callout" aria-label="Read this first">
+      {lines.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+    </section>
+  );
+}
+
+/**
+ * What to have in mind reading the verdict, except what `Attention` says already: folded away while the Benchmark Run
+ * is going, since they are provisional.
+ */
 function ValidityNotes({ run }: { run: BenchmarkRunRecord }) {
-  const notes = notesOf(run);
+  const shown = run.status === "running" ? [] : [...suspectNote(run), ...saturatedNote(run)];
+  const notes = notesOf(run).filter((note) => !shown.includes(note));
   if (notes.length === 0) return null;
   return (
     <details key={String(run.status === "running")} open={run.status !== "running"}>
@@ -281,25 +300,54 @@ function ValidityNotes({ run }: { run: BenchmarkRunRecord }) {
   );
 }
 
-export function BenchmarkReport({ run, onOpenRun }: { run: BenchmarkRunRecord; onOpenRun(id: string): void }) {
+/** What was measured, in words: the Workflow, as committed or with changes that were not. */
+function measuredText(run: BenchmarkRunRecord): string {
+  const side = run.measured;
+  if (!side) return "";
+  const as = side.version
+    ? `as committed at ${short(side.version)}`
+    : "with changes that were not committed, so it is a draft";
+  return `Measured ${side.workflowId} ${as}. ${trialsPerCase(run)}, ${run.concurrency} at a time.`;
+}
+
+export function BenchmarkReport({
+  run,
+  onOpenRun,
+  onCompare,
+}: {
+  run: BenchmarkRunRecord;
+  onOpenRun(id: string): void;
+  /** Compares it with the Benchmark Run of the same Workflow and Benchmark before it, when there is one. */
+  onCompare?(): void;
+}) {
   // As the Benchmark's labels stand now, which may be further than the Benchmark Run had them.
   const calibration = useFetched<Calibration | undefined>(run.judges ? run.benchmark : "", () =>
     run.judges ? api.benchmarks.calibration(run.benchmark) : Promise.resolve(undefined),
   );
+  const finished = run.status === "finished";
   return (
     <article className="benchmark-report" aria-label={`Benchmark Run of ${run.benchmark}`}>
-      <h2>{run.benchmark}</h2>
-      <p role="status">
-        Status:{" "}
-        <strong className="run-status" data-status={run.status}>
-          {run.status}
-        </strong>
-        {run.unconfined && " · unconfined"}
-        {" · "}
-        {when(run.startedAt)}
-        {" · "}
-        {progressOf(run)}
-      </p>
+      <header>
+        <h2>{run.benchmark}</h2>
+        <p role="status" className="field-note">
+          <strong className="run-status" data-status={run.status}>
+            {run.status}
+          </strong>
+          {run.unconfined && " · unconfined"}
+          {" · "}
+          {when(run.startedAt)}
+          {" · "}
+          {progressOf(run)}
+        </p>
+        {run.measured && <p className="report-summary">{summaryLine(run)}</p>}
+        {onCompare && finished && (
+          <p className="page-actions">
+            <button type="button" className="primary" onClick={onCompare}>
+              Compare with previous
+            </button>
+          </p>
+        )}
+      </header>
       {pauseOf(run) && <p role="status">{pauseOf(run)}</p>}
       {run.budget !== undefined && (
         <p>
@@ -316,11 +364,9 @@ export function BenchmarkReport({ run, onOpenRun }: { run: BenchmarkRunRecord; o
           {marginOf(run)}, {run.concurrency} at a time.
         </p>
       ) : (
-        <p>
-          Setup {run.measured?.setup?.slice(0, 7)} of <code>{run.measured?.workflowId}</code> at{" "}
-          <code>{short(run.measured?.version)}</code>. {trialsPerCase(run)}, {run.concurrency} at a time.
-        </p>
+        <p className="field-note">{measuredText(run)}</p>
       )}
+      <Attention run={run} />
       {judgingOf(run) && <p>{judgingOf(run)}</p>}
       {run.judges && <CalibrationSummary calibration={calibration.value} error={calibration.error} />}
       <Splits run={run} calibration={calibration.value} />

@@ -16,6 +16,7 @@ import {
 import { streamIsOver } from "../engine/run-state.js";
 import { isSide } from "../engine/benchmark-run-record.js";
 import { storedWorkflow } from "../engine/setup.js";
+import type { RunInputDecl } from "../engine/workflow-schema.js";
 
 /** HTTP status of every typed engine error. Adding an error code without a status is a compile error. */
 const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
@@ -225,6 +226,10 @@ export function createApp(engine: Engine): Hono {
   app.get("/api/workflows/:id/versions", (c) =>
     guarded(c, async () => c.json(await engine.workflowVersions(c.req.param("id")))),
   );
+  // What a Benchmark Run started now would measure, to tell whether one already measured it.
+  app.get("/api/workflows/:id/setup", (c) =>
+    guarded(c, async () => c.json(await engine.workflowSetup(c.req.param("id")))),
+  );
   app.put("/api/workflows/:id", (c) =>
     guarded(c, async () => c.json(await engine.saveWorkflow(c.req.param("id"), await c.req.json().catch(() => ({}))))),
   );
@@ -358,6 +363,13 @@ export function createApp(engine: Engine): Hono {
     // The engine refuses a value of the wrong kind or out of range.
     const settings = (await given(c)) as BenchmarkSettingsDoc;
     return guarded(c, async () => c.json(await engine.setBenchmarkSettings(c.req.param("id")!, settings)));
+  });
+  app.put("/api/benchmarks/:id/inputs", async (c) => {
+    const { inputs } = await given(c);
+    // The engine refuses anything but a list of Run Inputs.
+    return guarded(c, async () =>
+      c.json(await engine.setBenchmarkInputs(c.req.param("id")!, inputs as RunInputDecl[])),
+    );
   });
   app.put("/api/benchmarks/:id/cases/:case", async (c) => {
     const doc = (await given(c)) as BenchmarkCaseDoc;

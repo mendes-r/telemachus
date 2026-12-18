@@ -26,6 +26,7 @@ import {
   deleteBenchmarkCase,
   readBenchmarkDraft,
   saveBenchmarkCase,
+  setBenchmarkInputs,
   setBenchmarkJudges,
   setBenchmarkSettings,
   startingFilesFromRun,
@@ -50,7 +51,7 @@ import {
   type Side,
 } from "./benchmark-runs.js";
 import { systemSandbox, type Sandbox } from "./confinement.js";
-import type { StoredSetup } from "./setup.js";
+import { readSetup, type StoredSetup } from "./setup.js";
 import type { GuardrailLimits } from "./verdict.js";
 import type { BenchmarkResult, StoredComparison } from "./benchmark-results.js";
 import { EngineError, Runs, type RunEvent, type RunHandle, type RunRecord } from "./runs.js";
@@ -77,7 +78,7 @@ import {
   type ModelProfileUse,
   type NewModelProfile,
 } from "./model-profiles-edit.js";
-import { type SubscriptionProvider, type Workflow } from "./workflow-schema.js";
+import { type RunInputDecl, type SubscriptionProvider, type Workflow } from "./workflow-schema.js";
 import type { HostAdapter } from "./host.js";
 import { askGuide, type GuideAnswer, type GuideListening, type GuideQuestion } from "./guide.js";
 import { createSkill, saveSkill, skillSiblingFiles } from "./skills-write.js";
@@ -286,6 +287,11 @@ export interface Engine {
    * a Model Profile they name. Empty if it was never committed. Throws EngineError if there is no such Workflow.
    */
   workflowVersions(workflowId: string): Promise<WorkflowVersion[]>;
+  /**
+   * The hash of a Workflow's Setup as its files are now, saved or not committed: what a Benchmark Run started now would
+   * measure. Throws EngineError if there is no such Workflow.
+   */
+  workflowSetup(workflowId: string): Promise<{ hash: string }>;
   /** The Workflow a Run used, for drawing its graph. Undefined if there is no such Run. */
   runWorkflow(id: string): Promise<RunWorkflow | undefined>;
   /** Run history, newest first. */
@@ -343,6 +349,8 @@ export interface Engine {
   setBenchmarkJudges(benchmarkId: string, judges: string[]): Promise<BenchmarkDraft>;
   /** Writes a Benchmark's allowed hosts, environment variable names and Trial time limit in its `benchmark.yaml`. */
   setBenchmarkSettings(benchmarkId: string, settings: BenchmarkSettingsDoc): Promise<BenchmarkDraft>;
+  /** Declares a Benchmark's Run Inputs in its `benchmark.yaml`. Its Cases are not changed. Nothing is committed. */
+  setBenchmarkInputs(benchmarkId: string, inputs: RunInputDecl[]): Promise<BenchmarkDraft>;
   /** How far a Benchmark's judges can be trusted, by the Calibration Labels of its working copy. */
   calibration(benchmarkId: string): Promise<Calibration>;
   /**
@@ -790,6 +798,11 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       if (!entry?.file) throw new EngineError("unknown-workflow", `No Workflow "${id}" in this Workspace`);
       return listWorkflowVersions(git, entry.file);
     },
+    workflowSetup: async (id) => {
+      const entry = (await listWorkflows(workspaceDir)).find((w) => w.id === id);
+      if (!entry?.file) throw new EngineError("unknown-workflow", `No Workflow "${id}" in this Workspace`);
+      return { hash: (await readSetup(workspaceDir, entry.file)).hash };
+    },
     runWorkflow: async (id) => {
       const record = await runs.get(id);
       if (!record) return undefined;
@@ -840,6 +853,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     createBenchmark: (benchmark) => createBenchmark(workspaceDir, git, benchmark),
     setBenchmarkJudges: (benchmarkId, judges) => setBenchmarkJudges(workspaceDir, git, benchmarkId, judges),
     setBenchmarkSettings: (benchmarkId, settings) => setBenchmarkSettings(workspaceDir, git, benchmarkId, settings),
+    setBenchmarkInputs: (benchmarkId, inputs) => setBenchmarkInputs(workspaceDir, git, benchmarkId, inputs),
     calibration: (benchmarkId) => workingCalibration(workspaceDir, git, benchmarkId),
     labelTrial: async (runId, trial, label) =>
       labelTrial(workspaceDir, git, await benchmarkRuns.get(runId), runId, trial, label),

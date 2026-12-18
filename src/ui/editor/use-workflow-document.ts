@@ -80,7 +80,8 @@ export function useWorkflowDocument() {
     }
   }
 
-  async function save() {
+  /** Saves the draft. Resolves to why the save was refused, if it was; the status says so too. */
+  async function save(): Promise<string | undefined> {
     const { id, draft } = state;
     if (!id || !draft) return;
     try {
@@ -90,7 +91,9 @@ export function useWorkflowDocument() {
       setSaves((n) => n + 1);
       dispatch({ type: "saved", entry: saved, draft });
     } catch (e) {
-      dispatch({ type: "refused", message: errorMessage(e) });
+      const message = errorMessage(e);
+      dispatch({ type: "refused", message });
+      return message;
     }
   }
 

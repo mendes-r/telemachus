@@ -1,5 +1,5 @@
 /** The Compare sheet: two stored Benchmark Runs of one Benchmark, set side by side later. */
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { BenchmarkResult, GuardrailName, StoredComparison } from "../engine/index.js";
 import { api, errorMessage } from "./api.js";
 import { LIMIT_NAMES } from "./benchmark-report-model.js";
@@ -36,11 +36,25 @@ export function CompareSheet({ workflowId, preselected, onCompared, onClose }: C
   const [limits, setLimits] = useState<Partial<Record<GuardrailName, string>>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const sheet = useRef<HTMLFormElement>(null);
+  useEffect(() => sheet.current?.focus(), []);
+  // Escape closes the sheet wherever focus is, unless a control inside took it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   const all = results ?? [];
   const candidate = all.find((r) => r.id === pair.candidate);
   const baselines = baselinesFor(all, candidate);
   const ready = Boolean(candidate && pair.baseline && baselines.some((r) => r.id === pair.baseline));
+  /** Some two results can be paired: two of the same Benchmark. */
+  const pairable = all.some((r) => baselinesFor(all, r).length > 0);
 
   function compare(event: FormEvent) {
     event.preventDefault();
@@ -67,11 +81,12 @@ export function CompareSheet({ workflowId, preselected, onCompared, onClose }: C
 
   return (
     <form
+      ref={sheet}
       className="measure-sheet compare-sheet"
       role="dialog"
       aria-label="Compare Benchmark Runs"
+      tabIndex={-1}
       onSubmit={compare}
-      onKeyDown={(e) => e.key === "Escape" && onClose()}
     >
       <header>
         <h2>Compare</h2>
@@ -80,89 +95,100 @@ export function CompareSheet({ workflowId, preselected, onCompared, onClose }: C
         </button>
       </header>
       {fetched.error && <p role="alert">{fetched.error}</p>}
-      {results && all.length < 2 && (
+      {results && !pairable && (
         <p className="field-note" role="status">
-          Measure this Workflow at least twice on a Benchmark to compare it.
+          {all.length === 0
+            ? `No finished Benchmark Run${others ? "" : " of this Workflow"} yet. Measure it, change it, and measure it again: then compare the two.`
+            : `Only one Benchmark Run of each Benchmark${others ? "" : " for this Workflow"} so far. Measure it again on the same Benchmark to compare the two.`}
         </p>
       )}
-      <label>
-        Candidate
-        <select
-          value={pair.candidate ?? ""}
-          onChange={(e) => {
-            setChosen(true);
-            setPair(withCandidate(all, pair.baseline, e.target.value));
-          }}
-        >
-          {all.map((r) => (
-            <option key={r.id} value={r.id}>
-              {labelOf(r)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Baseline
-        <select
-          value={pair.baseline ?? ""}
-          onChange={(e) => {
-            setChosen(true);
-            setPair({ ...pair, baseline: e.target.value });
-          }}
-        >
-          {baselines.map((r) => (
-            <option key={r.id} value={r.id}>
-              {labelOf(r)}
-            </option>
-          ))}
-        </select>
-      </label>
-      {candidate && baselines.length === 0 && (
-        <p className="field-note" role="status">
-          No other Benchmark Run of {candidate.benchmark} to compare it with. Only runs of the same Benchmark can be
-          paired.
-        </p>
+      {pairable && (
+        <>
+          <label>
+            Candidate
+            <select
+              value={pair.candidate ?? ""}
+              onChange={(e) => {
+                setChosen(true);
+                setPair(withCandidate(all, pair.baseline, e.target.value));
+              }}
+            >
+              {all.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {labelOf(r)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Baseline
+            <select
+              value={pair.baseline ?? ""}
+              disabled={baselines.length === 0}
+              onChange={(e) => {
+                setChosen(true);
+                setPair({ ...pair, baseline: e.target.value });
+              }}
+            >
+              {baselines.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {labelOf(r)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {candidate && baselines.length === 0 && (
+            <p className="field-note" role="status">
+              No other Benchmark Run of {candidate.benchmark} to compare it with. Only runs of the same Benchmark can be
+              paired.
+            </p>
+          )}
+        </>
       )}
       <label className="inline-check">
         <input type="checkbox" checked={others} onChange={(e) => setOthers(e.target.checked)} />
         Include other Workflows&apos; results
       </label>
-      <details>
-        <summary>Advanced</summary>
-        <label>
-          Margin, in pairs out of 100
-          <input
-            type="number"
-            min={0}
-            max={100}
-            step="any"
-            required
-            value={margin}
-            onChange={(e) => setMargin(e.target.value)}
-          />
-        </label>
-        <fieldset>
-          <legend>Guardrails (optional)</legend>
-          <p className="field-note">The most the candidate may cost or take above the baseline, in percent.</p>
-          {(Object.keys(LIMIT_NAMES) as GuardrailName[]).map((name) => (
-            <label key={name}>
-              At most % more {LIMIT_NAMES[name]}
-              <input
-                type="number"
-                min={0}
-                step="any"
-                value={limits[name] ?? ""}
-                onChange={(e) => setLimits({ ...limits, [name]: e.target.value })}
-              />
-            </label>
-          ))}
-        </fieldset>
-        <p className="field-note">Both are kept with the Comparison.</p>
-      </details>
+      {pairable && (
+        <details>
+          <summary>Advanced</summary>
+          <label>
+            Margin, in pairs out of 100
+            <input
+              type="number"
+              min={0}
+              max={100}
+              step="any"
+              required
+              value={margin}
+              onChange={(e) => setMargin(e.target.value)}
+            />
+          </label>
+          <fieldset>
+            <legend>Guardrails (optional)</legend>
+            <p className="field-note">The most the candidate may cost or take above the baseline, in percent.</p>
+            {(Object.keys(LIMIT_NAMES) as GuardrailName[]).map((name) => (
+              <label key={name}>
+                At most % more {LIMIT_NAMES[name]}
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={limits[name] ?? ""}
+                  onChange={(e) => setLimits({ ...limits, [name]: e.target.value })}
+                />
+              </label>
+            ))}
+          </fieldset>
+          <p className="field-note">Both are kept with the Comparison.</p>
+        </details>
+      )}
       {error && <p role="alert">{error}</p>}
-      <button type="submit" disabled={!ready || busy}>
-        {busy ? "Comparing…" : "Compare"}
-      </button>
+      {pairable && (
+        <button type="submit" className="primary" disabled={!ready || busy}>
+          {busy ? "Comparing…" : "Compare"}
+        </button>
+      )}
     </form>
   );
 }

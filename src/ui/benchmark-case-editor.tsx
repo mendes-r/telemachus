@@ -5,7 +5,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { BenchmarkCaseDraft, BenchmarkDraft, Commit } from "../engine/index.js";
 import { DEFAULT_GRADER_TIMEOUT_SECONDS } from "../engine/grader-kinds.js";
-import { PANEL } from "../engine/judge-panel.js";
 import { api } from "./api.js";
 import {
   caseDoc,
@@ -20,7 +19,6 @@ import {
 } from "./benchmark-case-form.js";
 import { when } from "./format.js";
 import { failureOf, type Failure } from "./model-profile-refusal.js";
-import { ModelProfileSelect } from "./model-profile-select.js";
 import { entryStarted, NO_ENTRY, StartingFilesField } from "./starting-files-field.js";
 
 const COMMITS = "benchmark-commits";
@@ -127,50 +125,15 @@ function graderFields<K extends keyof GraderForms>(
   return GRADER_FIELDS[kind](graders[kind], (fields) => onChange({ ...form, graders: { ...graders, [kind]: fields } }));
 }
 
-/** The Benchmark's one judge, or the members of its Judge Panel. */
-function JudgeFields({ judges, onChange }: { judges: string[]; onChange(judges: string[]): void }) {
-  const one = judges.length === 1;
-  return (
-    <>
-      {judges.map((judge, i) => (
-        <div key={i}>
-          <ModelProfileSelect
-            label={one ? "Judge" : `Judge ${i + 1}`}
-            value={judge}
-            onChange={(name) => onChange(judges.with(i, name))}
-          />
-          {!one && (
-            <button type="button" onClick={() => onChange(judges.toSpliced(i, 1))}>
-              Remove judge {i + 1}
-            </button>
-          )}
-        </div>
-      ))}
-      {judges.length < PANEL.largest && (
-        <button type="button" onClick={() => onChange([...judges, ""])}>
-          Add a judge
-        </button>
-      )}
-      <small>
-        Every Judge Grader Case of this Benchmark is graded by these: changing them here changes them for all. Name one
-        judge, or a Judge Panel of {PANEL.smallest} to {PANEL.largest} from at least {PANEL.providers} Providers, which
-        grades by majority, or by the mean for scores.
-      </small>
-    </>
-  );
-}
-
 function GraderFieldset({
   form,
   onChange,
   judges,
-  onJudges,
 }: {
   form: CaseForm;
   onChange(form: CaseForm): void;
   /** The Benchmark's judges, by Model Profile name. */
   judges: string[];
-  onJudges(judges: string[]): void;
 }) {
   const { kind } = form;
   return (
@@ -187,7 +150,13 @@ function GraderFieldset({
         </select>
       </label>
       {graderFields(kind, form, onChange)}
-      {kind === "judge" && <JudgeFields judges={judges} onChange={onJudges} />}
+      {kind === "judge" && (
+        <p className="field-note" role="status">
+          {judges.length === 0
+            ? "This Benchmark has no judge yet. Name one under Settings on the Benchmark's page."
+            : `Graded by this Benchmark's ${judges.length === 1 ? "judge" : "Judge Panel"}: ${judges.join(", ")}. Change ${judges.length === 1 ? "it" : "them"} under Settings.`}
+        </p>
+      )}
     </fieldset>
   );
 }
@@ -208,10 +177,10 @@ export function CaseEditor({
 }) {
   const [id, setId] = useState(stored?.id ?? "");
   const [form, setForm] = useState(() => caseForm(stored ?? { commit: commits[0]?.commit ?? "" }));
-  const [judges, setJudges] = useState(benchmark.judges.length ? benchmark.judges : [""]);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [saving, setSaving] = useState(false);
   const [entry, setEntry] = useState(NO_ENTRY);
+  const [hiddenEntry, setHiddenEntry] = useState(NO_ENTRY);
   const startingFiles = stored?.startingFiles.length ?? 0;
   const reference = (changes: Partial<CaseForm["reference"]>) =>
     setForm({ ...form, reference: { ...form.reference, ...changes } });
@@ -222,14 +191,14 @@ export function CaseEditor({
       setFailure({ message: "Add the Starting File you have begun, or clear it, then save." });
       return;
     }
+    if (entryStarted(hiddenEntry)) {
+      setFailure({ message: "Add the hidden file you have begun, or clear it, then save." });
+      return;
+    }
     setSaving(true);
     setFailure(null);
     try {
       const doc = caseDoc(benchmark.inputs, form);
-      // First, so that judges that can't be ones leave nothing half saved.
-      const named = judges.filter(Boolean);
-      if (form.kind === "judge" && named.length && JSON.stringify(named) !== JSON.stringify(benchmark.judges))
-        await api.benchmarks.setJudges(benchmark.id, named);
       if (stored) await api.benchmarks.saveCase(benchmark.id, stored.id, doc);
       else await api.benchmarks.addCase(benchmark.id, { ...doc, id });
       onSaved();
@@ -302,7 +271,16 @@ export function CaseEditor({
           </label>
         );
       })}
-      <GraderFieldset form={form} onChange={setForm} judges={judges} onJudges={setJudges} />
+      <GraderFieldset form={form} onChange={setForm} judges={benchmark.judges} />
+      {usesReference(form.kind) && (
+        <StartingFilesField
+          which="hidden"
+          form={form}
+          onChange={setForm}
+          entry={hiddenEntry}
+          onEntry={setHiddenEntry}
+        />
+      )}
       {usesReference(form.kind) && (
         <fieldset>
           <legend>Reference solution (optional)</legend>
@@ -329,11 +307,6 @@ export function CaseEditor({
             </label>
           )}
         </fieldset>
-      )}
-      {!stored && usesReference(form.kind) && (
-        <p>
-          Put hidden files, such as tests, under <code>cases/{id || "<name>"}/</code> in this Benchmark's folder.
-        </p>
       )}
       <button type="submit" disabled={saving}>
         Save Benchmark Case
