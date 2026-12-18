@@ -5,7 +5,7 @@ A **Benchmark Run** used to compare two committed **Workflow Versions** and refu
 ## Considered Options
 
 - **Require a commit, as before**: keeps a **Workflow Version** as the only identity, but every small tweak then needs a commit before it can be measured.
-- **Append the results to the Workflow YAML**: results would travel with the file, but writing one changes the file and so its hash, results are large, every **Trial repository** has the Workflow file laid over it (ADR 0015) and would show a **Trial** earlier answers and grades, and every tweak and result would conflict in the same file.
+- **Append the results to the Workflow YAML**: results would travel with the file, but writing one changes the file and so its hash, results are large, every **Trial repository** has the Workflow file laid over it ([ADR 0020](0020-trials-see-history-up-to-the-case-commit.md)) and would show a **Trial** earlier answers and grades, and every tweak and result would conflict in the same file.
 
 ## Consequences
 
