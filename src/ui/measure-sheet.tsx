@@ -86,6 +86,9 @@ export function MeasureSheet({
   const [keep, setKeep] = useState(false);
   const [unconfined, setUnconfined] = useState(false);
   const [collect, setCollect] = useState(false);
+  /** The commit the Setup is read from; empty for the working copy. */
+  const [commit, setCommit] = useState("");
+  const commits = useFetched("commits", api.benchmarks.commits);
   const past = useFetched("performance", api.performance.get);
   const versions = useFetched(`versions ${workflowId}`, () => api.workflows.versions(workflowId));
   /** Empty of judges while the Benchmark has no Judge Grader. */
@@ -111,7 +114,7 @@ export function MeasureSheet({
   }, [onClose]);
 
   const blocked = !!benchmark?.uncommitted.length;
-  const picked = JSON.stringify([benchmark?.id, workflowId, unconfined]);
+  const picked = JSON.stringify([benchmark?.id, workflowId, unconfined, commit]);
   const check = checked?.of === picked ? checked.check : null;
   const checkFailure = checkFailed?.of === picked ? checkFailed.message : null;
 
@@ -120,7 +123,7 @@ export function MeasureSheet({
     if (!benchmark || blocked || check) return;
     let current = true;
     api.benchmarks
-      .check(benchmark.id, { setup: { workflowId } }, unconfined)
+      .check(benchmark.id, { setup: { workflowId, ...(commit ? { commit } : {}) } }, unconfined)
       .then((result) => current && setChecked({ of: picked, check: result }))
       .catch((e) => current && setCheckFailed({ of: picked, message: errorMessage(e) }));
     return () => {
@@ -139,11 +142,12 @@ export function MeasureSheet({
     setStarting(true);
     setFailure(null);
     try {
-      const refused = dirty && onSave ? await onSave() : undefined;
+      const refused = dirty && !commit && onSave ? await onSave() : undefined;
       if (refused) throw new Error(`The Workflow can't be saved, so it can't be measured: ${refused}`);
       const { id } = await api.benchmarkRuns.measure({
         benchmark: benchmark.id,
         workflowId,
+        ...(commit ? { commit } : {}),
         k: Number(k),
         concurrency: Number(concurrency),
         ...(budget === "" ? {} : { budget: Number(budget) }),
@@ -191,6 +195,21 @@ export function MeasureSheet({
                   </option>
                 ))}
               </select>
+            </label>
+            <label>
+              Setup from
+              <select aria-label="Setup from" value={commit} onChange={(e) => setCommit(e.target.value)}>
+                <option value="">Working copy</option>
+                {commits.value?.map((c) => (
+                  <option key={c.commit} value={c.commit}>
+                    {c.commit.slice(0, 7)} {c.message}
+                  </option>
+                ))}
+              </select>
+              <small>
+                The Workflow, its skills and Model Profiles, read from a commit without checking it out, or as the files
+                are now.
+              </small>
             </label>
             <label>
               Trials per Benchmark Case
@@ -282,10 +301,10 @@ export function MeasureSheet({
                 </ul>
               </div>
             )}
-            {dirty && (
+            {dirty && !commit && (
               <p role="status">This Workflow has unsaved edits. Starting saves them first, so they are measured.</p>
             )}
-            {uncommitted.length > 0 && (
+            {!commit && uncommitted.length > 0 && (
               <p role="status">
                 Not committed, so the Benchmark Run is marked draft, measured as the files are now:{" "}
                 {uncommitted.map((file, i) => (
@@ -305,7 +324,7 @@ export function MeasureSheet({
                 Cancel
               </button>
               <button type="submit" className="primary" disabled={!valid || starting}>
-                {starting ? "Starting…" : dirty ? "Save and start" : "Start"}
+                {starting ? "Starting…" : dirty && !commit ? "Save and start" : "Start"}
               </button>
             </div>
           </section>

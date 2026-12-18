@@ -2,7 +2,7 @@
 import { useState } from "react";
 import type { BenchmarkRunRecord } from "../engine/index.js";
 import { summaryOf } from "./benchmark-overview-model.js";
-import { chipOf } from "./benchmark-report-model.js";
+import { chipOf, short } from "./benchmark-report-model.js";
 import { when } from "./format.js";
 
 export function BenchmarkHistory({
@@ -66,6 +66,7 @@ export function BenchmarkHistory({
                   <strong>
                     {run.benchmark}
                     {!run.measured?.version && run.measured && <small className="draft-tag"> draft</small>}
+                    {run.measured?.commit && <small className="draft-tag"> at {short(run.measured.commit)}</small>}
                   </strong>
                   <small>
                     {when(run.startedAt)} ·{" "}
