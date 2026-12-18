@@ -6,6 +6,7 @@ import { afterEach, expect, it } from "vitest";
 import { openEngine, type RunEvent } from "../../src/engine/index.js";
 import {
   ANSWER_CASE,
+  BENCHMARK,
   benchmarkWorkspace,
   commit,
   git,
@@ -177,7 +178,7 @@ it("keeps the validity notes in the Benchmark Run record", async () => {
   expect((await opened.engine.getBenchmarkRun(id))!.validityNotes).toEqual([
     "Passed by every Trial, so they can show no difference: forty-two.",
     "Without a reference, so nothing shows they can be solved: forty-two.",
-    "Operator Questions in Trials went unanswered.",
+    "Operator Questions in Trials were answered by the Simulated Operator, not a person.",
     "Approval Guards were approved automatically.",
     "Trials had no git history.",
   ]);
@@ -389,15 +390,25 @@ transitions:
   - { from: ask, to: write, guard: { type: operator-approval } }
 `;
 
-it("runs a Trial unattended: questions go unanswered and Guards are approved by the Benchmark Run", async () => {
+it("runs a Trial unattended: questions are answered by the Simulated Operator and Guards are approved by the Benchmark Run", async () => {
   let step = 0;
   const opened = await workspace({
     workflows: { guarded: GUARDED },
+    benchmark: `${BENCHMARK}simulatedOperator: Stand-in\n`,
+    files: {
+      ".telemachus/model-profiles.yaml": "profiles:\n  - { name: Stand-in, provider: anthropic, model: m-operator }\n",
+    },
     // One model per Step, in order.
-    script: () =>
-      step++ % 2 === 0
-        ? [toolCall("ask_operator", { question: "Which number?" }), new AIMessage("42")]
-        : [toolCall("write_file", { path: "answer.txt", content: "42" }), new AIMessage("done")],
+    options: {
+      chatModelFactory: (spec) =>
+        new ScriptedChatModel(
+          spec.model === "m-operator"
+            ? [new AIMessage("42")]
+            : step++ % 2 === 0
+              ? [toolCall("ask_operator", { question: "Which number?" }), new AIMessage("42")]
+              : [toolCall("write_file", { path: "answer.txt", content: "42" }), new AIMessage("done")],
+        ),
+    },
   });
 
   const run = await benchmarked(opened, {
@@ -408,7 +419,7 @@ it("runs a Trial unattended: questions go unanswered and Guards are approved by 
   const record = (await opened.engine.getRun(run.trials[0]!.runId!))!;
   expect(record.status).toBe("succeeded");
   expect(record.approvals).toMatchObject([{ step: "ask", decision: "approved", by: "benchmark-run" }]);
-  expect(record.questions).toMatchObject([{ question: "Which number?", outcome: "no-operator" }]);
+  expect(record.questions).toMatchObject([{ question: "Which number?", answer: "42", outcome: "answered" }]);
   expect(record.events.map((e) => e.type)).not.toContain("run-paused");
   await expect(opened.engine.setRunAnswering(record.id, true)).rejects.toMatchObject({ code: "run-is-trial" });
 });

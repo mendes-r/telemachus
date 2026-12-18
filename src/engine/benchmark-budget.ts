@@ -37,8 +37,9 @@ export function checkBudget(
 }
 
 /** What a Trial's ended Runs and its judges spent: money, and a subscription's API-equivalent estimate. */
-const spentUsd = ({ measurements, retried, interrupted = [], judgements = [] }: TrialRecord) =>
+const spentUsd = ({ measurements, retried, interrupted = [], judgements = [], operatorCost }: TrialRecord) =>
   [
+    ...(operatorCost ? [operatorCost] : []),
     ...[measurements, retried?.measurements, ...interrupted.map((i) => i.measurements)].map((m) => m?.total),
     ...judgements.map((j) => j.cost),
   ].reduce((sum, cost) => sum + (cost ? cost.costUsd + cost.estimatedCostUsd : 0), 0);

@@ -69,6 +69,7 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "invalid-comparison": 400,
   "biased-judge": 409,
   "uncalibrated-judge": 409,
+  "simulated-operator-required": 409,
   "invalid-calibration-label": 400,
   "grader-check-failed": 409,
   "not-awaiting-approval": 409,

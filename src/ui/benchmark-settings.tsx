@@ -1,6 +1,6 @@
 /**
- * A Benchmark's settings, each saved on its own into `benchmark.yaml`: its Run Inputs, its judges, and its Trial
- * Confinement settings, what its Trials may reach, see and take.
+ * A Benchmark's settings, each saved on its own into `benchmark.yaml`: its Run Inputs, its judges, its Simulated
+ * Operator, and its Trial Confinement settings, what its Trials may reach, see and take.
  */
 import { useState, type FormEvent } from "react";
 import type { BenchmarkDraft } from "../engine/index.js";
@@ -24,7 +24,11 @@ export function BenchmarkSettingsForm({ benchmark }: { benchmark: BenchmarkDraft
   async function save(event: FormEvent) {
     event.preventDefault();
     try {
-      await api.benchmarks.setSettings(benchmark.id, settingsDoc(form));
+      await api.benchmarks.setSettings(benchmark.id, {
+        ...settingsDoc(form),
+        // Saved with them, but set in its own form.
+        ...(benchmark.simulatedOperator ? { simulatedOperator: benchmark.simulatedOperator } : {}),
+      });
       setTyped(null);
       setError(null);
       benchmarksChanged();
@@ -174,6 +178,32 @@ export function JudgesForm({ benchmark }: { benchmark: BenchmarkDraft }) {
         <JudgeFields judges={setting.value} onChange={setting.set} />
         <button type="submit" disabled={!setting.changed || !setting.value.some(Boolean)}>
           Save judges
+        </button>
+        {setting.saved && <p role="status">Saved.</p>}
+        {setting.error && <p role="alert">{setting.error}</p>}
+      </fieldset>
+    </form>
+  );
+}
+
+export function SimulatedOperatorForm({ benchmark }: { benchmark: BenchmarkDraft }) {
+  const setting = useSetting<string>(benchmark.simulatedOperator ?? "", (name) =>
+    api.benchmarks.setSettings(benchmark.id, {
+      ...settingsDoc(settingsForm(benchmark)),
+      ...(name ? { simulatedOperator: name } : {}),
+    }),
+  );
+  return (
+    <form aria-label="Simulated Operator" onSubmit={(e) => void setting.save(e)}>
+      <fieldset>
+        <legend>Simulated Operator</legend>
+        <p className="field-note">
+          The Model Profile that answers the Operator Questions of this Benchmark&apos;s Trials, as a person would. It
+          is needed when a Step of the Workflow may ask.
+        </p>
+        <ModelProfileSelect label="Simulated Operator" value={setting.value} onChange={setting.set} />
+        <button type="submit" disabled={!setting.changed}>
+          Save Simulated Operator
         </button>
         {setting.saved && <p role="status">Saved.</p>}
         {setting.error && <p role="alert">{setting.error}</p>}
