@@ -155,6 +155,8 @@ export interface TrialRecord {
   /** What each judge of a Judge Grader said; `grade` is what they come to. */
   judgements?: Judgement[];
   measurements?: Measurements;
+  /** What the Simulated Operator spent answering its Operator Questions, when it was asked any. */
+  operatorCost?: Cost;
   /** Its Trial repository, relative to the Workspace root, while it exists. */
   repository?: string;
 }

@@ -94,7 +94,7 @@ export function validityNotes(run: BenchmarkRunRecord): string[] {
     ...(fromStartingFiles.length
       ? [`Started from Starting Files, not a Workspace commit: ${fromStartingFiles.join(", ")}.`]
       : []),
-    "Operator Questions in Trials went unanswered.",
+    "Operator Questions in Trials were answered by the Simulated Operator, not a person.",
     "Approval Guards were approved automatically.",
     "Trials had no git history.",
   ];

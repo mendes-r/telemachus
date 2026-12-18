@@ -245,6 +245,11 @@ export interface TrialStart {
   repository: string;
   /** What its processes are launched through. Absent in an unconfined Benchmark Run. */
   confinement?: Confinement;
+  /**
+   * Answers its Operator Questions in place of a person. Absent when nothing in the Trial may ask: then nobody answers.
+   * A failure of it fails the Trial as an infrastructure failure.
+   */
+  operator?: (question: string, signal: AbortSignal) => Promise<string>;
 }
 
 export interface RunHandle {
@@ -287,6 +292,7 @@ export type EngineErrorCode =
   | "grader-check-failed"
   | "biased-judge"
   | "uncalibrated-judge"
+  | "simulated-operator-required"
   | "invalid-calibration-label"
   | "missing-shell"
   | "confinement-unavailable"
@@ -523,7 +529,7 @@ export class Runs {
         ...(trial.version
           ? { workflowVersion: trial.version }
           : { draft: true as const, draftWorkflow: workflow, draftReason: "workflow" as const }),
-        answering: false,
+        ...(trial.operator ? {} : { answering: false }),
         trial: { benchmarkRunId: trial.benchmarkRunId, repository: trial.repository },
       },
       workflow,
@@ -531,6 +537,7 @@ export class Runs {
       shellPath,
       undefined,
       trial.confinement,
+      trial.operator,
     );
   }
 
@@ -615,6 +622,8 @@ export class Runs {
     resume?: { event: RunEvent; value: unknown },
     /** A confined Trial's. */
     confinement?: Confinement,
+    /** A Trial's: answers its Operator Questions. */
+    answerer?: TrialStart["operator"],
   ): RunHandle {
     const listeners = new Set<Listener>();
     const abort = new AbortController();
@@ -623,6 +632,7 @@ export class Runs {
       // A new Run's setting is in the record it starts from; a resumed Run's is the fold of its events, kept there too.
       answering: record.answering ?? ANSWERING_BY_DEFAULT,
       signal: abort.signal,
+      ...(answerer ? { answerer } : {}),
     });
     const entry: LiveRun = { record, questions, listeners, abort, emit: (event) => emit(event) };
     record.pid = process.pid;

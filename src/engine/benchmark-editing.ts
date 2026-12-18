@@ -72,10 +72,17 @@ export interface BenchmarkDraft {
   allowedHosts: string[];
   allowedEnv: string[];
   timeLimitMinutes: number;
+  /** The Model Profile that answers its Trials' Operator Questions, as `benchmark.yaml` names it. */
+  simulatedOperator?: string;
   cases: BenchmarkCaseDraft[];
 }
 
-const SettingsSchema = BenchmarkSchema.pick({ allowedHosts: true, allowedEnv: true, timeLimitMinutes: true });
+const SettingsSchema = BenchmarkSchema.pick({
+  allowedHosts: true,
+  allowedEnv: true,
+  timeLimitMinutes: true,
+  simulatedOperator: true,
+});
 
 /** A Benchmark's Trial Confinement settings as they are given to be written: one left out is its default. */
 export type BenchmarkSettingsDoc = z.input<typeof SettingsSchema>;
@@ -157,8 +164,18 @@ export async function readBenchmarkDraft(workspaceDir: string, git: WorkspaceGit
   const cases = await Promise.all(
     [...(await caseFiles(found.folder))].map(([caseId, path]) => readCase(git, workspaceDir, found, caseId, path)),
   );
-  const { name, inputs, judges = [], allowedHosts, allowedEnv, timeLimitMinutes } = found;
-  return { id, name, inputs, judges, allowedHosts, allowedEnv, timeLimitMinutes, cases };
+  const { name, inputs, judges = [], allowedHosts, allowedEnv, timeLimitMinutes, simulatedOperator } = found;
+  return {
+    id,
+    name,
+    inputs,
+    judges,
+    allowedHosts,
+    allowedEnv,
+    timeLimitMinutes,
+    ...(simulatedOperator ? { simulatedOperator } : {}),
+    cases,
+  };
 }
 
 /** Writes a Benchmark's Trial Confinement settings in its `benchmark.yaml`, leaving the rest of the file as it is. */
@@ -174,12 +191,18 @@ export async function setBenchmarkSettings(
     const problems = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
     throw new EngineError("invalid-benchmark", `The settings can't be saved: ${problems.join("; ")}`, problems);
   }
+  const { simulatedOperator } = parsed.data;
+  if (simulatedOperator && !findModelProfile(await savedProfiles(workspaceDir), simulatedOperator)) {
+    const problems = [`there is no Model Profile "${simulatedOperator}" for its Simulated Operator`];
+    throw new EngineError("invalid-benchmark", `The settings can't be saved: ${problems.join("; ")}`, problems);
+  }
   const path = join(folder, "benchmark.yaml");
   const doc = parseDocument(await readFile(path, "utf8"));
   const defaults = SettingsSchema.parse({});
-  for (const [key, value] of Object.entries(parsed.data)) {
-    // What is only the default is left out of the file.
-    if (JSON.stringify(value) === JSON.stringify(defaults[key as keyof typeof defaults])) doc.delete(key);
+  for (const key of Object.keys(SettingsSchema.shape) as (keyof typeof defaults)[]) {
+    const value = parsed.data[key];
+    // What is only the default, or left out, is left out of the file.
+    if (JSON.stringify(value) === JSON.stringify(defaults[key])) doc.delete(key);
     else doc.set(key, doc.createNode(value));
   }
   await writeFile(path, doc.toString());

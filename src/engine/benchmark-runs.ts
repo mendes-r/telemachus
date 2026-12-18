@@ -44,6 +44,7 @@ import type { ProviderCatalog } from "./provider-catalog.js";
 import { EngineError, type Runs } from "./runs.js";
 import { matchingVersion, readStoredSetup, writeSetup, type Setup, type StoredSetup } from "./setup.js";
 import { MISSING_SHELL_MESSAGE } from "./shell-tool.js";
+import { checkOperator, operatorProblems } from "./simulated-operator.js";
 import { validityNotes } from "./validity-notes.js";
 
 /** How far a Benchmark's judges can be trusted, by its Calibration Labels; nothing without a Judge Grader. */
@@ -118,6 +119,7 @@ export class BenchmarkRuns {
       const setups: Partial<Record<Side, Setup>> = {};
       for (const side of ALL_SIDES) if (sides[side]) setups[side] = await sideSetup(this.deps, sides[side]);
       mismatches.push(...(await judgeMismatches(this.deps, benchmark.judges, setups)));
+      mismatches.push(...(await operatorProblems(this.deps.catalog, benchmark, Object.values(setups))));
     }
     const uncommitted: BenchmarkCheck["uncommitted"] = {};
     for (const side of ALL_SIDES) {
@@ -166,6 +168,7 @@ export class BenchmarkRuns {
     const setups: Partial<Record<Side, Setup>> = {};
     for (const side of names) setups[side] = await sideSetup(this.deps, sides[side]!);
     checkSides(benchmark, sides, setups);
+    checkOperator(await operatorProblems(this.deps.catalog, benchmark, Object.values(setups)));
     await checkJudges(this.deps, benchmark.judges, setups);
     const calibration = calibrationFor(benchmark);
     const uncalibrated = calibration && !request.collectLabels ? calibrationProblems(calibration) : [];
@@ -324,6 +327,7 @@ export class BenchmarkRuns {
     const host: TrialHost = {
       catalog: this.deps.catalog,
       judges: benchmark.judges,
+      ...(benchmark.simulatedOperator ? { simulatedOperator: benchmark.simulatedOperator } : {}),
       workspaceDir: this.deps.workspaceDir,
       git: this.deps.git,
       runs: this.deps.runs,

@@ -201,7 +201,7 @@ it("shows the verdict in history, or how far a Benchmark Run got", () => {
 
 it("always notes how Trials differ from Runs, and names what weakens the verdict", () => {
   const unattended = [
-    "Operator Questions in Trials went unanswered.",
+    "Operator Questions in Trials were answered by the Simulated Operator, not a person.",
     "Approval Guards were approved automatically.",
     "Trials had no git history.",
   ];

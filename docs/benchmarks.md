@@ -67,6 +67,13 @@ judges: [Grading]
 
 See [Judge Graders](#judge-graders).
 
+A Step of a Trial that asks an Operator Question is answered by the **Simulated Operator**, a Model Profile named in `benchmark.yaml` (or in the Benchmark's Settings, **Simulated Operator**). It is told the Run Inputs of the Case and the question, and answers as the person who gave the task would, in plain text. The answer reaches the Step as an ordinary answer, and the Run's record shows it as one. A Benchmark Run is refused when a Step of the Workflow may ask and no Simulated Operator is named. If the Simulated Operator fails, the Trial fails as an infrastructure failure (it is run again once, like any such failure), not as the Workflow's. What it spends counts against the budget. Guards of a Trial are approved automatically, and the Step never sees it.
+
+```yaml
+name: Answers
+simulatedOperator: Stand-in # a Model Profile name
+```
+
 A command Grader's Case may also give a `reference`, a known solution: `{ commit: <id> }`, or `{ patch: <text> }` to apply to what the Case starts from. A Case with Starting Files takes a patch only.
 
 ## Starting Files and portable Benchmarks
@@ -262,6 +269,8 @@ When you compare, you may put a limit on each: the most, in percent, the candida
 The form states the number of Trials, the smallest effect they can likely detect, and a cost estimate: the mean cost of past Runs of each Workflow Version (those Performance counts: succeeded, not Draft Runs, not Trials) times its Trials. A Version with no past Run, or no known price, has no estimate. Graders' own costs are not included.
 
 ## What a Trial sees
+
+Nothing a Trial's model is sent says it is measured: not its prompts, tool descriptions, tool results, error texts or paths, which use none of the words benchmark, trial, grader or judge, and never say that no Operator is available. A test keeps it so (`test/engine/benchmark-simulated-operator.test.ts`). A Step that may not ask is told "No Operator is available during this Step", as in any Run.
 
 A Trial repository is a separate clone that holds the Workspace's history up to the Case commit and nothing after it: no later commit, no other branch, no other Run's branch, and no way to read an object of one by its id. It lies where a Run's worktree would, `.telemachus/worktrees/run-<id>`, on the branch `telemachus/run-<id>`. The tree is the Case commit's, with the Setup's Workflow file, declared skills and Model Profiles laid over it as uncommitted changes, and without the Benchmarks, the Benchmark results and Run records. `AGENTS.md` and the MCP configuration are the Case's: its commit's, or its Starting Files'. It has no dependencies installed beyond what is committed. A Case with Starting Files has one commit of them instead of history. Whatever the Workspace committed before the Case commit can be read, so a Case whose answer was committed earlier and reverted can be looked up. See [ADR 0020](adr/0020-trials-see-history-up-to-the-case-commit.md).
 
