@@ -114,16 +114,16 @@ _Avoid_: Test run, dry run
 ### Benchmarks
 
 **Benchmark**:
-A named, shared set of **Benchmark Cases** on which **Setups** are measured and compared. It is kept in the **Workspace**.
+The **Benchmark Cases** of one **Workflow**, on which its **Setups** are measured and compared. Each **Workflow** has at most one, kept in the **Workspace**, and it grows by one **Benchmark Case** each time a **Run** of that **Workflow** is frozen.
 _Avoid_: Eval, test suite, dataset
 
 **Benchmark Case**:
-One fixed problem in a **Benchmark**: what it starts from (a commit of the **Workspace**, or its own **Starting Files**), the **Run Inputs** it gives, and the **Grader** that judges the result.
-_Avoid_: Task, test case, sample, example
+One fixed problem in a **Benchmark**, made by freezing a finished **Reference Run** of its **Workflow**: the commit of the **Workspace** that **Run** started from, the **Run Inputs** it was given, and the **Grader** that judges a result. What the **Reference Run** did, measured and was graded is kept beside it as a reference, never as the baseline of a **Comparison**. It belongs to the **Workspace** it was frozen in.
+_Avoid_: Task, test case, sample, example, snapshot
 
-**Starting Files**:
-The files a **Benchmark Case** carries inside its **Benchmark** to start from instead of a commit of the **Workspace**, so that the **Benchmark** can be copied into any **Workspace** and run there unchanged.
-_Avoid_: Fixture, seed, template
+**Reference Run**:
+A **Run** flagged before it starts to become a **Benchmark Case**, with the criteria its **Grader** will apply. When it finishes it is graded, the **Designer** gives a **Calibration Label**, and then freezes it as a **Benchmark Case** or discards it. A **Run** not flagged before it starts is never frozen and never graded. Seen from inside a **Step**, it is an ordinary **Run**.
+_Avoid_: Frozen run, golden run, baseline run
 
 **Grader**:
 What turns one finished **Trial** into a pass, a fail or a score, from what the **Trial** left behind and never from what its model claims. It never affects which **Transition** a **Run** takes.
@@ -146,11 +146,15 @@ One measurement of one **Setup** over every **Benchmark Case** of a **Benchmark*
 _Avoid_: Eval run, experiment, test run
 
 **Trial**:
-One **Run** of one **Setup** on one **Benchmark Case**, started by a **Benchmark Run** with nobody to answer its **Operator Questions** and its **Guards** approved automatically. It is a **Run** in every other respect.
+One **Run** of one **Setup** on one **Benchmark Case**, started by a **Benchmark Run**: a **Simulated Operator** answers its **Operator Questions** and its **Guards** are approved automatically. Seen from inside a **Step**, nothing tells it apart from an ordinary **Run**. It is a **Run** in every other respect.
 _Avoid_: Sample, attempt, epoch, iteration
 
+**Simulated Operator**:
+A **Model Profile**, named in a **Benchmark**, that answers a **Trial**'s **Operator Questions** in the **Operator**'s place, briefed with the questions and **Answers** of the **Reference Run** its **Benchmark Case** was frozen from. What it gives is an ordinary **Answer**, with no more authority. It never approves a **Guard**.
+_Avoid_: User simulator, fake operator, stand-in operator
+
 **Setup**:
-The Workflow file, the skills its **Steps** declare and the **Model Profiles** they name, as the working copy had them when a **Benchmark Run** started, committed or not, and identified by a hash of their content. Two **Benchmark Runs** of the same hash measured the same thing. It is kept whole with the **Benchmark Run**, so what was measured can be opened later.
+The Workflow file, the skills its **Steps** declare and the **Model Profiles** they name, as the working copy had them when a **Benchmark Run** started, committed or not, or as a chosen commit holds them, and identified by a hash of their content. Two **Benchmark Runs** of the same hash measured the same thing. It is kept whole with the **Benchmark Run**, so what was measured can be opened later.
 _Avoid_: Snapshot, configuration, build
 
 **Comparison**:
@@ -170,7 +174,7 @@ A limit the Designer may set when a **Comparison** is made on how much more the 
 _Avoid_: Constraint, cap
 
 **Trial repository**:
-The repository made for one **Trial**, holding a single commit with no history: the **Benchmark Case**'s commit or **Starting Files** with the **Setup** laid over it. A **Trial** works in it instead of a worktree and branch of the **Workspace**.
+The repository made for one **Trial**: the history of the **Workspace** up to the **Benchmark Case**'s commit and nothing after it, with the **Setup** laid over it as uncommitted changes. A **Trial** works in it instead of a worktree and branch of the **Workspace**.
 _Avoid_: Sandbox, clone
 
 **Trial Confinement**:

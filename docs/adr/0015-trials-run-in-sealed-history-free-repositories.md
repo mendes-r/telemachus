@@ -14,3 +14,7 @@ A **Trial** must not see what would let it pass without doing the work: the **Be
 - What this seals is git history and the **Trial** repository's files, not the machine. The repository lies inside the **Workspace**'s folder, so a path out of it leads to the hidden files, other **Trial** repositories and Run records. [ADR 0017](0017-trial-confinement-by-the-operating-system.md) closes that with an operating-system sandbox around a **Step**'s shell, a **Trial**'s stdio MCP servers and its **Grader**. An unconfined **Benchmark Run** confines nothing.
 - Telemachus takes a **Trial**'s diff with a git directory of its own beside the repository, never the repository's `.git`: what a **Trial** configures there would otherwise be run by Telemachus, outside any sandbox. That directory then replaces the **Trial**'s `.git`.
 - A **Trial**'s Run record names its **Trial** repository rather than a `telemachus/run-<id>` branch of the **Workspace**. What survives the repository is its diff against the **Benchmark Case**'s commit, kept with the **Benchmark Run**.
+
+## Superseded by ADR 0020
+
+A **Trial repository** now holds the **Workspace**'s history up to the **Benchmark Case**'s commit, with the **Setup** as uncommitted changes, so that a **Trial** looks like an ordinary **Run** ([ADR 0020](0020-trials-see-history-up-to-the-case-commit.md)). This ADR describes the code until that lands, and is deleted with it.

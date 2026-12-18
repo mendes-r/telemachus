@@ -13,3 +13,7 @@ A **Benchmark Run** used to compare two committed **Workflow Versions** and refu
 - A **Comparison** pairs only **Benchmark Cases** and **Graders** whose hashes match on both sides, and excludes the rest.
 - A **Workflow Version** is a **Setup** that was committed. ADR 0016 still decides what a **Setup** contains.
 - **Benchmark Runs** recorded with two sides stay readable as legacy **Comparisons** and can't be compared again.
+
+## Partly superseded by ADR 0019
+
+A **Setup** may also be read from a chosen commit, and is no longer copied whole with each **Benchmark Run**: one from a commit is kept as that commit's id, one from the working copy as a git tree. **Benchmark Run** summaries live on the `telemachus/benchmarks` branch, not in `.telemachus/benchmark-results/`, and legacy two-sided **Benchmark Runs** are dropped ([ADR 0019](0019-benchmark-cases-are-frozen-reference-runs.md)). Identity by content hash and **Comparisons** made later are unchanged.
