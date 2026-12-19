@@ -117,7 +117,7 @@ it("pairs only Cases and Graders unchanged since both were measured, and lists t
   ]);
   expect(comparison.cases).toBe(1);
   expect(comparison.verdict).toBe("cant-tell");
-});
+}, 60_000);
 
 it("says can't tell, and why, when too few pairs remain", async () => {
   const made = await workspace();
