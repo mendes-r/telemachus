@@ -1,7 +1,14 @@
 import { afterEach, expect, it } from "vitest";
 import { createApp } from "../../src/server/app.js";
 import { AIMessage } from "@langchain/core/messages";
-import { BENCHMARK, benchmarkWorkspace, toolCall, writesAnswer } from "../support/benchmark-fixture.js";
+import {
+  ANSWER_CASE,
+  BENCHMARK,
+  benchmarkWorkspace,
+  toolCall,
+  WRITER,
+  writesAnswer,
+} from "../support/benchmark-fixture.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
 let open: Awaited<ReturnType<typeof benchmarkWorkspace>> | undefined;
@@ -22,19 +29,9 @@ const post = (app: ReturnType<typeof createApp>, body: unknown) =>
 it("lists Benchmarks, starts a Benchmark Run, and reads it and the history back", async () => {
   open = await benchmarkWorkspace();
   const app = createApp(open.engine);
-  expect(await (await app.request("/api/benchmarks")).json()).toEqual([
-    { id: "answers", name: "Answers", cases: ["forty-two"], uncommitted: [] },
-  ]);
+  expect(await (await app.request("/api/benchmarks")).json()).toEqual([{ id: "writer", cases: ["forty-two"] }]);
 
-  const side = await open.side();
-  const res = await post(app, {
-    benchmark: "answers",
-    baseline: side,
-    candidate: side,
-    k: 1,
-    margin: 0.1,
-    concurrency: 1,
-  });
+  const res = await post(app, { workflowId: "writer", k: 1, concurrency: 1 });
   expect(res.status).toBe(202);
   const { id } = (await res.json()) as { id: string };
   await open.engine.idle();
@@ -43,28 +40,45 @@ it("lists Benchmarks, starts a Benchmark Run, and reads it and the history back"
     id,
     status: "finished",
     k: 1,
-    margin: 0.1,
     concurrency: 1,
-    trials: [{ grade: 1 }, { grade: 1 }],
-    comparison: { verdict: "cant-tell" },
+    trials: [{ grade: 1 }],
   });
   expect(await (await app.request("/api/benchmark-runs")).json()).toMatchObject([{ id, status: "finished" }]);
   expect(await (await app.request("/api/runs")).json()).toEqual([]);
   expect((await app.request("/api/benchmark-runs/none")).status).toBe(404);
 });
 
-it("answers a refused Benchmark Run with the reason, and an empty request with no Benchmark", async () => {
+it("measures a Setup from a commit, and opens the Setup it kept from the Benchmark Run", async () => {
   open = await benchmarkWorkspace();
   const app = createApp(open.engine);
-  open.ws.write({ ".telemachus/benchmarks/answers/benchmark.yaml": "name: Changed\n" });
-  const side = await open.side();
 
-  const refused = await post(app, { benchmark: "answers", baseline: side, candidate: side });
-  expect(refused.status).toBe(409);
-  expect(await refused.json()).toMatchObject({
-    code: "uncommitted-benchmark",
-    problems: [".telemachus/benchmarks/answers/benchmark.yaml"],
+  const res = await post(app, { workflowId: "writer", commit: open.base, k: 1, concurrency: 1 });
+  expect(res.status).toBe(202);
+  const { id } = (await res.json()) as { id: string };
+  await open.engine.idle();
+  expect(await (await app.request(`/api/benchmark-runs/${id}`)).json()).toMatchObject({
+    measured: { commit: open.base },
   });
+  const setup = await app.request(`/api/benchmark-runs/${id}/setup/setup`);
+  expect(setup.status).toBe(200);
+  expect(await setup.json()).toMatchObject({ workflowFile: ".telemachus/workflows/writer.yaml", version: open.base });
+  expect((await post(app, { workflowId: "writer", commit: "nope" })).status).toBe(404);
+
+  const check = await app.request("/api/benchmarks/writer/check", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ setup: { workflowId: "writer", commit: open.base } }),
+  });
+  expect(await check.json()).toMatchObject({ mismatches: [], excluded: [], uncommitted: {} });
+});
+
+it("answers a refused Benchmark Run with the reason, and a Workflow with no Benchmark with 404", async () => {
+  open = await benchmarkWorkspace({ workflows: { writer: WRITER, bare: WRITER } });
+  const app = createApp(open.engine);
+  await open.engine.deleteBenchmark("bare");
+
+  expect((await post(app, { workflowId: "bare" })).status).toBe(404);
+  expect((await post(app, { workflowId: "nobody" })).status).toBe(404);
   expect((await post(app, {})).status).toBe(404);
 });
 
@@ -72,20 +86,19 @@ it("checks a Benchmark's Graders, and refuses settings out of range", async () =
   open = await benchmarkWorkspace();
   const app = createApp(open.engine);
 
-  const check = await app.request("/api/benchmarks/answers/check", { method: "POST" });
+  const check = await app.request("/api/benchmarks/writer/check", { method: "POST" });
   expect(await check.json()).toMatchObject({ cases: [{ case: "forty-two", referenced: false, problems: [] }] });
   expect((await app.request("/api/benchmarks/none/check", { method: "POST" })).status).toBe(404);
-  const sided = await app.request("/api/benchmarks/answers/check", {
+  const sided = await app.request("/api/benchmarks/writer/check", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ baseline: { workflowId: "nobody", version: "x" }, candidate: await open.side() }),
+    body: JSON.stringify({ setup: { workflowId: "nobody", version: "x" } }),
   });
   expect(await sided.json()).toMatchObject({
-    mismatches: ['Baseline "nobody": No Workflow "nobody" in this Workspace'],
+    mismatches: ['Workflow "nobody": No Workflow "nobody" in this Workspace'],
   });
 
-  const side = await open.side();
-  const refused = await post(app, { benchmark: "answers", baseline: side, candidate: side, concurrency: 20 });
+  const refused = await post(app, { workflowId: "writer", concurrency: 20 });
   expect(refused.status).toBe(400);
   expect(await refused.json()).toMatchObject({ code: "invalid-benchmark-run" });
 });
@@ -93,14 +106,13 @@ it("checks a Benchmark's Graders, and refuses settings out of range", async () =
 it("passes a budget to the Benchmark Run, and stops one", async () => {
   open = await benchmarkWorkspace();
   const app = createApp(open.engine);
-  const side = await open.side();
   const stop = (id: string) => app.request(`/api/benchmark-runs/${id}/stop`, { method: "POST" });
 
-  const refused = await post(app, { benchmark: "answers", baseline: side, candidate: side, budget: 1 });
+  const refused = await post(app, { workflowId: "writer", budget: 1 });
   expect(refused.status).toBe(400);
   expect(await refused.json()).toMatchObject({ code: "unenforceable-budget" });
 
-  const res = await post(app, { benchmark: "answers", baseline: side, candidate: side, concurrency: 1 });
+  const res = await post(app, { workflowId: "writer", concurrency: 1 });
   const { id } = (await res.json()) as { id: string };
   const stopped = await stop(id);
   expect(stopped.status).toBe(200);
@@ -119,7 +131,7 @@ it("names a Benchmark's judge, and answers one that is no Model Profile with the
   });
   const app = createApp(open.engine);
   const put = (judges: unknown) =>
-    app.request("/api/benchmarks/answers/judges", {
+    app.request("/api/benchmarks/writer/judges", {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ judges }),
@@ -160,9 +172,8 @@ it("labels a Trial of a judged Benchmark Run, and keeps what judges were shown o
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     });
-  const calibration = async () => (await app.request("/api/benchmarks/answers/calibration")).json();
-  const side = await open.side();
-  const request = { benchmark: "answers", baseline: side, candidate: side, k: 1, concurrency: 1 };
+  const calibration = async () => (await app.request("/api/benchmarks/writer/calibration")).json();
+  const request = { workflowId: "writer", k: 1, concurrency: 1 };
 
   const refused = await post(app, request);
   expect(refused.status).toBe(409);
@@ -172,8 +183,8 @@ it("labels a Trial of a judged Benchmark Run, and keeps what judges were shown o
   await open.engine.idle();
   expect(await calibration()).toMatchObject({ passes: 0, fails: 0, judges: [{ labels: 0 }] });
 
-  const trial = { case: "forty-two", side: "baseline", number: 1 };
-  const query = "case=forty-two&side=baseline&number=1";
+  const trial = { case: "forty-two", side: "setup", number: 1 };
+  const query = "case=forty-two&side=setup&number=1";
   const shown = await app.request(`/api/benchmark-runs/${id}/shown?${query}`);
   expect(((await shown.json()) as { shown: string }).shown).toContain("It holds it.");
   expect((await app.request(`/api/benchmark-runs/${id}/shown?case=none`)).status).toBe(404);
@@ -186,4 +197,86 @@ it("labels a Trial of a judged Benchmark Run, and keeps what judges were shown o
   expect((await send(`/api/benchmark-runs/${id}/labels`, { ...trial, label: "maybe" })).status).toBe(400);
   expect((await send("/api/benchmark-runs/none/labels", { ...trial, label: "pass" })).status).toBe(404);
   expect((await app.request("/api/benchmarks/none/calibration")).status).toBe(404);
+});
+
+it("measures one Setup, lists its stored result, and compares two stored results later", async () => {
+  open = await benchmarkWorkspace({ cases: { a: ANSWER_CASE, b: ANSWER_CASE } });
+  const app = createApp(open.engine);
+  const measure = async () => {
+    const res = await post(app, { workflowId: "writer", k: 2, concurrency: 1 });
+    expect(res.status).toBe(202);
+    await open!.engine.idle();
+    return ((await res.json()) as { id: string }).id;
+  };
+  const [first, second] = [await measure(), await measure()];
+
+  const results = (await (await app.request("/api/benchmark-results?workflow=writer")).json()) as { id: string }[];
+  expect(results.map((r) => r.id).sort()).toEqual([first, second].sort());
+  expect((await app.request(`/api/benchmark-results/${first}`)).status).toBe(200);
+  expect((await app.request("/api/benchmark-results/none")).status).toBe(404);
+  // The Setup kept with it, read as the Workflow it holds, to be drawn.
+  const drawn = (await (await app.request(`/api/benchmark-runs/${first}/setup/setup/workflow`)).json()) as {
+    workflow: { steps: unknown[] };
+  };
+  expect(drawn.workflow.steps.length).toBeGreaterThan(0);
+  expect((await app.request(`/api/benchmark-runs/${first}/setup/baseline/workflow`)).status).toBe(404);
+
+  const made = await app.request("/api/benchmark-comparisons", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ baseline: first, candidate: second, margin: 0.2 }),
+  });
+  expect(made.status).toBe(201);
+  const comparison = (await made.json()) as { id: string };
+  expect(comparison).toMatchObject({ margin: 0.2, excluded: [], comparison: { cases: 2 } });
+  expect(await (await app.request("/api/benchmark-comparisons")).json()).toMatchObject([{ id: comparison.id }]);
+  expect((await app.request(`/api/benchmark-comparisons/${comparison.id}`)).status).toBe(200);
+  const refused = await app.request("/api/benchmark-comparisons", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ baseline: first, candidate: "none" }),
+  });
+  expect(refused.status).toBe(404);
+});
+
+it("gives a Workflow's Setup hash", async () => {
+  open = await benchmarkWorkspace();
+  const app = createApp(open.engine);
+
+  const setup = await app.request("/api/workflows/writer/setup");
+  expect(await setup.json()).toEqual({ hash: expect.stringMatching(/^[0-9a-f]{16,}$/) });
+  expect((await app.request("/api/workflows/nobody/setup")).status).toBe(404);
+});
+
+it("shares the Benchmarks branch with a remote, and tells a missing remote from a conflict", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { git } = await import("../support/benchmark-fixture.js");
+  const remote = mkdtempSync(join(tmpdir(), "telemachus-remote-"));
+  git(remote, "init", "--bare", "-b", "main");
+  try {
+    open = await benchmarkWorkspace();
+    const app = createApp(open.engine);
+    const send = (path: string, body?: unknown) =>
+      app.request(`/api/benchmark-branch/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body ?? {}),
+      });
+
+    expect(await (await app.request("/api/benchmark-branch")).json()).toMatchObject({
+      branch: "telemachus/benchmarks",
+      notShared: 1,
+      conflicts: [],
+    });
+    expect((await send("share")).status).toBe(409);
+
+    git(open.ws.dir, "remote", "add", "origin", remote);
+    expect(await (await send("fetch")).json()).toMatchObject({ remote: "origin", notShared: 1 });
+    expect(await (await send("share")).json()).toMatchObject({ remote: "origin", notShared: 0 });
+    expect(git(remote, "for-each-ref", "--format=%(refname)")).toBe("refs/heads/telemachus/benchmarks");
+  } finally {
+    rmSync(remote, { recursive: true, force: true });
+  }
 });

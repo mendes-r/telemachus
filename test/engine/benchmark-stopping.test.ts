@@ -1,6 +1,12 @@
 import { afterEach, expect, it } from "vitest";
-import { openEngine, type BenchmarkRunRecord, type BenchmarkRunRequest } from "../../src/engine/index.js";
-import { ANSWER_CASE, benchmarkWorkspace, writesAnswer } from "../support/benchmark-fixture.js";
+import { openEngine, type BenchmarkRunRecord } from "../../src/engine/index.js";
+import {
+  ANSWER_CASE,
+  benchmarkWorkspace,
+  writesAnswer,
+  measureOne,
+  type MeasureOneRequest,
+} from "../support/benchmark-fixture.js";
 import { fakeClock } from "../support/fake-clock.js";
 import { FakeHost, type FakeTurn } from "../support/fake-host.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
@@ -46,12 +52,8 @@ async function subscribed(script: FakeTurn[], options: Parameters<typeof benchma
   return { ...made, host, clock };
 }
 
-async function started(made: Opened, more: Partial<BenchmarkRunRequest> = {}) {
-  const side = await made.side();
-  return made.engine.startBenchmarkRun({
-    benchmark: "answers",
-    baseline: side,
-    candidate: side,
+async function started(made: Opened, more: Partial<MeasureOneRequest> = {}) {
+  return measureOne(made.engine, {
     k: 1,
     concurrency: 1,
     ...more,
@@ -78,7 +80,6 @@ it("pauses the whole Benchmark Run at a subscription limit and reruns the Trial 
       limit: { reason: "5-hour limit reached", resetsAt: RESETS },
     },
     ...trialTurns(),
-    ...trialTurns(),
   ]);
   const { done } = await started(made);
 
@@ -86,7 +87,7 @@ it("pauses the whole Benchmark Run at a subscription limit and reruns the Trial 
 
   expect(paused.status).toBe("running");
   expect(paused.pause).toEqual({ reason: "5-hour limit reached", resetsAt: RESETS, resumesAt: RESETS });
-  expect(paused.trials.map((t) => t.status)).toEqual(["waiting", "waiting"]);
+  expect(paused.trials.map((t) => t.status)).toEqual(["waiting"]);
   // Nothing more starts before the reset time.
   made.clock.advance(4 * HOUR);
   await new Promise((r) => setTimeout(r, 100));
@@ -97,10 +98,7 @@ it("pauses the whole Benchmark Run at a subscription limit and reruns the Trial 
 
   expect(run.status).toBe("finished");
   expect(run.pause).toBeUndefined();
-  expect(run.trials.map((t) => [t.status, t.grade, t.errorKind])).toEqual([
-    ["graded", 1, undefined],
-    ["graded", 1, undefined],
-  ]);
+  expect(run.trials.map((t) => [t.status, t.grade, t.errorKind])).toEqual([["graded", 1, undefined]]);
   expect(run.trials[0]!.interrupted).toMatchObject([
     { error: "5-hour limit reached", measurements: { total: { estimatedCostUsd: 0.5 } } },
   ]);
@@ -111,7 +109,7 @@ it("pauses the whole Benchmark Run at a subscription limit and reruns the Trial 
 it("waits at a later limit when the first reset time had passed before anything was held back", async () => {
   const later = "2026-07-31T13:00:00.000Z";
   const limit = (resetsAt: string) => ({ limit: { reason: "5-hour limit reached", resetsAt } });
-  const made = await subscribed([limit(RESETS), limit(later), ...trialTurns(), ...trialTurns()]);
+  const made = await subscribed([limit(RESETS), limit(later), ...trialTurns()]);
   // The reset time passes while the pause is being saved.
   const stop = made.engine.onBenchmarkRunsChange(([run]) => {
     if (!run?.pause) return;
@@ -126,15 +124,12 @@ it("waits at a later limit when the first reset time had passed before anything 
   expect(made.host.turns).toBe(2);
   made.clock.advance(24 * HOUR);
   const run = await done;
-  expect(run.trials.map((t) => [t.grade, t.interrupted?.length])).toEqual([
-    [1, 2],
-    [1, undefined],
-  ]);
+  expect(run.trials.map((t) => [t.grade, t.interrupted?.length])).toEqual([[1, 2]]);
 });
 
 it("tries again after 15 minutes, then twice as long, up to an hour, when no reset time is given", async () => {
   const limited = { limit: { reason: "Quota exhausted" } };
-  const made = await subscribed([limited, limited, limited, limited, ...trialTurns(), limited, ...trialTurns()]);
+  const made = await subscribed([limited, limited, limited, limited, ...trialTurns()]);
   const { done } = await started(made);
   const waits: number[] = [];
   let last = "";
@@ -151,18 +146,14 @@ it("tries again after 15 minutes, then twice as long, up to an hour, when no res
 
   const run = await done.finally(() => clearInterval(ticking));
 
-  // A graded Trial shows the limit has lifted, so the waits start over.
-  expect(waits).toEqual([15, 30, 60, 60, 15]);
-  expect(run.trials.map((t) => [t.grade, t.interrupted?.length])).toEqual([
-    [1, 4],
-    [1, 1],
-  ]);
+  expect(waits).toEqual([15, 30, 60, 60]);
+  expect(run.trials.map((t) => [t.grade, t.interrupted?.length])).toEqual([[1, 4]]);
 });
 
 it("does not take a subscription limit for the one infrastructure retry", async () => {
   const limited = { limit: { reason: "5-hour limit reached", resetsAt: RESETS } };
-  // The baseline is cut short, then fails as the infrastructure does, then gets through.
-  const made = await subscribed([limited, ...trialTurns(), ...trialTurns()]);
+  // The Trial is cut short, then fails as the infrastructure does, then gets through.
+  const made = await subscribed([limited, ...trialTurns()]);
   const original = made.host.startSession.bind(made.host);
   let sessions = 0;
   made.host.startSession = async (request) => {
@@ -175,21 +166,20 @@ it("does not take a subscription limit for the one infrastructure retry", async 
   made.clock.advance(5 * HOUR);
   const run = await done;
 
-  expect(run.trials.map((t) => t.status)).toEqual(["graded", "graded"]);
+  expect(run.trials.map((t) => t.status)).toEqual(["graded"]);
   expect(run.trials[0]!.interrupted).toHaveLength(1);
   expect(run.trials[0]!.retried).toMatchObject({ error: expect.stringContaining("529 overloaded") });
 });
 
-it("starts no more Trials once spent cost exceeds the budget, and judges the completed ones", async () => {
+it("starts no more Trials once spent cost exceeds the budget, and keeps the completed ones", async () => {
   const made = await subscribed([...trialTurns(0.4), ...trialTurns(0.4)], {
-    cases: { a: ANSWER_CASE, b: ANSWER_CASE },
+    cases: { a: ANSWER_CASE, b: ANSWER_CASE, c: ANSWER_CASE },
   });
 
   const run = await (await started(made, { budget: 0.5 })).done;
 
   expect(run).toMatchObject({ status: "finished", budget: 0.5, spentUsd: 0.8, stopped: "budget" });
-  expect(run.trials.map((t) => t.status)).toEqual(["graded", "graded", "not-run", "not-run"]);
-  expect(run.comparison).toMatchObject({ cases: 1, difference: 0 });
+  expect(run.trials.map((t) => t.status)).toEqual(["graded", "graded", "not-run"]);
 });
 
 it("counts what interrupted and retried Runs spent against the budget", async () => {
@@ -204,13 +194,13 @@ it("counts what interrupted and retried Runs spent against the budget", async ()
 
   expect(run).toMatchObject({ status: "finished", spentUsd: 0.7, stopped: "budget" });
   expect(run.pause).toBeUndefined();
-  expect(run.trials.map((t) => t.status)).toEqual(["not-run", "not-run"]);
+  expect(run.trials.map((t) => t.status)).toEqual(["not-run"]);
 });
 
 it("does not say it stopped when the budget is only exceeded by the last Trial", async () => {
   const made = await subscribed([...trialTurns(0.4), ...trialTurns(0.4)]);
 
-  const run = await (await started(made, { budget: 0.5 })).done;
+  const run = await (await started(made, { budget: 0.5, k: 2 })).done;
 
   expect(run.spentUsd).toBe(0.8);
   expect(run.stopped).toBeUndefined();
@@ -226,10 +216,9 @@ it("refuses a budget it could not enforce, naming the Steps, and runs nothing", 
 
   await expect(started(made, { budget: 1 })).rejects.toMatchObject({
     code: "unenforceable-budget",
-    problems: [expect.stringContaining('Step "write"'), expect.stringContaining('Step "write"')],
+    problems: [expect.stringContaining('Step "write"')],
   });
-  const pilot = await made.side("pilot");
-  await expect(started(made, { budget: 1, baseline: pilot, candidate: pilot })).rejects.toMatchObject({
+  await expect(started(made, { budget: 1, workflowId: "pilot" })).rejects.toMatchObject({
     code: "unenforceable-budget",
     message: expect.stringContaining("copilot"),
   });
@@ -271,7 +260,7 @@ function held(made: Opened & { host: FakeHost }) {
   return release;
 }
 
-it("stops on request: the running Trial finishes, nothing more starts and the verdict covers it", async () => {
+it("stops on request: the running Trial finishes, nothing more starts and the rest are not run", async () => {
   const made = await subscribed([...trialTurns(), ...trialTurns()], { cases: { a: ANSWER_CASE, b: ANSWER_CASE } });
   const release = held(made);
   const { id, done } = await started(made);
@@ -286,8 +275,6 @@ it("stops on request: the running Trial finishes, nothing more starts and the ve
   expect(run.trials.map((t) => [t.status, t.grade])).toEqual([
     ["graded", 1],
     ["not-run", undefined],
-    ["not-run", undefined],
-    ["not-run", undefined],
   ]);
   await expect(made.engine.stopBenchmarkRun(id)).rejects.toMatchObject({ code: "benchmark-run-not-active" });
   await expect(made.engine.stopBenchmarkRun("nope")).rejects.toMatchObject({ code: "unknown-benchmark-run" });
@@ -301,9 +288,9 @@ it("stops a paused Benchmark Run at once", async () => {
   await made.engine.stopBenchmarkRun(id);
   const run = await done;
 
-  expect(run).toMatchObject({ status: "finished", stopped: "operator", comparison: { verdict: "cant-tell" } });
+  expect(run).toMatchObject({ status: "finished", stopped: "operator" });
   expect(run.pause).toBeUndefined();
-  expect(run.trials.map((t) => t.status)).toEqual(["not-run", "not-run"]);
+  expect(run.trials.map((t) => t.status)).toEqual(["not-run"]);
   expect(run.trials[0]!.interrupted).toHaveLength(1);
   expect(made.clock.sleeping).toBe(0);
 });
@@ -328,5 +315,5 @@ it("stops waiting when the engine closes, and fails the Benchmark Run when it is
   await reopened.close();
 
   expect(failed.status).toBe("failed");
-  expect(failed.validityNotes).toContain("2 Trials have no grade, for an infrastructure reason.");
+  expect(failed.validityNotes).toContain("1 Trial has no grade, for an infrastructure reason.");
 });

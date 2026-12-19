@@ -1,15 +1,17 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { parse } from "yaml";
 import {
   BENCHMARK,
   benchmarkWorkspace,
-  commit,
+  git,
   labelFiles,
+  listOnBranch,
+  onBranch,
+  readOnBranch,
   toolCall,
   writesAnswer,
   type BenchmarkSetup,
+  measureOne,
 } from "../support/benchmark-fixture.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
@@ -24,7 +26,7 @@ afterEach(async () => {
 
 const PROFILES = "profiles:\n  - { name: Grading, provider: anthropic, model: m-judge }\n";
 const JUDGED = `${BENCHMARK}judges: [Grading]\n`;
-const LABELS = ".telemachus/benchmarks/answers/labels";
+const LABELS = "writer/labels";
 
 const judgedCase = (scale = "pass-fail") => ({
   yaml: `inputs: { text: "42" }\ngrader: { type: judge, scale: ${scale}, rubric: It holds the number. }\n`,
@@ -54,10 +56,8 @@ const labelled = (table: [number, number, number, number], setup: BenchmarkSetup
 
 async function benchmarked(made: Opened, more: Record<string, unknown> = {}) {
   const side = await made.side();
-  const handle = await made.engine.startBenchmarkRun({
-    benchmark: "answers",
-    baseline: side,
-    candidate: side,
+  const handle = await measureOne(made.engine, {
+    setup: side,
     k: 1,
     concurrency: 1,
     ...more,
@@ -65,10 +65,12 @@ async function benchmarked(made: Opened, more: Record<string, unknown> = {}) {
   return handle.done;
 }
 
-const firstTrial = { case: "forty-two", side: "baseline" as const, number: 1 };
-const labelsOf = (dir: string) =>
-  readdirSync(join(dir, LABELS)).map(
-    (file) => parse(readFileSync(join(dir, LABELS, file), "utf8")) as Record<string, unknown>,
+const firstTrial = { case: "forty-two", side: "setup" as const, number: 1 };
+const labelsOf = async (ws: Opened["ws"]) =>
+  Promise.all(
+    (await listOnBranch(ws, LABELS)).map(
+      async (path) => parse((await readOnBranch(ws, path))!) as Record<string, unknown>,
+    ),
   );
 
 it("runs to collect results to label while the judge is not calibrated, and gives no verdict", async () => {
@@ -77,12 +79,8 @@ it("runs to collect results to label while the judge is not calibrated, and give
   const run = await benchmarked(made, { collectLabels: true });
 
   expect(run.status).toBe("finished");
-  expect(run.trials.map((t) => [t.grade, t.judgeScale])).toEqual([
-    [1, "pass-fail"],
-    [1, "pass-fail"],
-  ]);
+  expect(run.trials.map((t) => [t.grade, t.judgeScale])).toEqual([[1, "pass-fail"]]);
   expect(run.collectingLabels).toBe(true);
-  expect(run.comparison).toBeUndefined();
   expect(run.validityNotes).toContain("Made to collect results to label: it gives no verdict.");
 });
 
@@ -92,7 +90,7 @@ it("writes a label into the Benchmark, with a copy of what the judge was shown a
 
   const calibration = await made.engine.labelTrial(run.id, firstTrial, "fail");
 
-  expect(labelsOf(made.ws.dir)).toEqual([
+  expect(await labelsOf(made.ws)).toEqual([
     {
       case: "forty-two",
       label: "fail",
@@ -101,9 +99,10 @@ it("writes a label into the Benchmark, with a copy of what the judge was shown a
     },
   ]);
   expect(calibration).toMatchObject({ passes: 0, fails: 1, judges: [{ labels: 1, trust: "refused" }] });
-  expect(await made.engine.calibration("answers")).toEqual(calibration);
-  // Nothing is committed for the Designer.
-  expect((await made.engine.benchmarks())[0]!.uncommitted).toHaveLength(1);
+  expect(await made.engine.calibration("writer")).toEqual(calibration);
+  // It is on the Benchmarks branch, and the Designer's working copy has nothing new.
+  expect(await listOnBranch(made.ws, LABELS)).toHaveLength(1);
+  expect(git(made.ws.dir, "status", "--porcelain")).toBe("");
 });
 
 it("keeps one label per result, so labelling it again changes it", async () => {
@@ -111,11 +110,10 @@ it("keeps one label per result, so labelling it again changes it", async () => {
   const run = await benchmarked(made, { collectLabels: true });
 
   await made.engine.labelTrial(run.id, firstTrial, "fail");
-  // Both sides wrote the same, so the candidate's Trial is the same result.
-  const calibration = await made.engine.labelTrial(run.id, { ...firstTrial, side: "candidate" }, "pass");
+  const calibration = await made.engine.labelTrial(run.id, firstTrial, "pass");
 
   expect(calibration).toMatchObject({ passes: 1, fails: 0 });
-  expect(labelsOf(made.ws.dir).map((l) => l["label"])).toEqual(["pass"]);
+  expect((await labelsOf(made.ws)).map((l) => l["label"])).toEqual(["pass"]);
 });
 
 it("takes a score for a judge that scores, and refuses a label of the wrong kind", async () => {
@@ -123,7 +121,7 @@ it("takes a score for a judge that scores, and refuses a label of the wrong kind
   const run = await benchmarked(made, { collectLabels: true });
 
   await made.engine.labelTrial(run.id, firstTrial, 0.3);
-  expect(labelsOf(made.ws.dir)[0]).toMatchObject({ label: 0.3, judged: [{ grade: 0.8 }] });
+  expect((await labelsOf(made.ws))[0]).toMatchObject({ label: 0.3, judged: [{ grade: 0.8 }] });
   await expect(made.engine.labelTrial(run.id, firstTrial, 7)).rejects.toMatchObject({
     code: "invalid-calibration-label",
   });
@@ -153,7 +151,7 @@ it("is refused with fewer than 30 labels, before anything is spent", async () =>
   });
   expect(await made.engine.listBenchmarkRuns()).toEqual([]);
   expect(made.judge.calls).toEqual([]);
-  const check = await made.engine.checkGraders("answers");
+  const check = await made.engine.checkGraders("writer");
   expect(check.calibration).toMatchObject({ judges: [{ labels: 29, trust: "refused" }] });
 });
 
@@ -171,7 +169,7 @@ it("runs on a judge not yet fully calibrated, and records and says the state it 
 
   const run = await benchmarked(made);
 
-  expect(run.comparison).toBeDefined();
+  expect(run.status).toBe("finished");
   expect(run.calibration).toMatchObject({ passes: 25, fails: 25, judges: [{ labels: 50, trust: "partial" }] });
   expect(run.validityNotes).toContain("Judge not yet fully calibrated (50 labels, κ = 0.40).");
 });
@@ -209,19 +207,17 @@ it("refuses thresholds lowered below the defaults", async () => {
   });
 });
 
-it("counts only committed labels, and refuses to start while one is not committed", async () => {
+it("counts every label on the branch, and a label without a grade of this judge's counts for its κ only", async () => {
   const made = await labelled([20, 0, 0, 20]);
-  made.ws.write({ [`${LABELS}/extra.yaml`]: "case: forty-two\nlabel: pass\nshown: another\n" });
+  await onBranch(made.ws, { [`${LABELS}/extra.yaml`]: "case: forty-two\nlabel: pass\nshown: another\n" });
 
-  await expect(benchmarked(made)).rejects.toMatchObject({ code: "uncommitted-benchmark" });
-  commit(made.ws, {}, "labels");
   // A label without a grade of this judge's counts as a label, and not for its κ.
   expect((await benchmarked(made)).calibration).toMatchObject({ passes: 21, fails: 20, judges: [{ labels: 40 }] });
 });
 
 it("names the label file it can't read", async () => {
   const made = await labelled([20, 0, 0, 20]);
-  commit(made.ws, { [`${LABELS}/broken.yaml`]: "case: forty-two\n" });
+  await onBranch(made.ws, { [`${LABELS}/broken.yaml`]: "case: forty-two\n" });
 
   await expect(benchmarked(made)).rejects.toMatchObject({
     code: "invalid-benchmark",

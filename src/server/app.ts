@@ -2,27 +2,31 @@ import { Hono, type Context } from "hono";
 import { stream, streamSSE } from "hono/streaming";
 import {
   EngineError,
-  type BenchmarkCaseDoc,
   BenchmarkSettingsDoc,
   type BenchmarkRunRecord,
   type Engine,
   type EngineErrorCode,
   type LabelGrade,
+  type SharingPick,
   type TrialKey,
   findTrial,
-  type NewBenchmark,
   type RunEvent,
 } from "../engine/index.js";
 import { streamIsOver } from "../engine/run-state.js";
+import { isSide } from "../engine/benchmark-run-record.js";
+import { storedWorkflow } from "../engine/setup.js";
 
 /** HTTP status of every typed engine error. Adding an error code without a status is a compile error. */
 const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "invalid-connection": 400,
+  "benchmark-running": 409,
+  "workflow-has-benchmark": 409,
   "invalid-question": 400,
   "provider-unusable": 400,
   "limit-reached": 429,
   "model-failed": 502,
   "unknown-workflow": 404,
+  "unknown-commit": 404,
   "unknown-workflow-template": 404,
   "unknown-run": 404,
   "invalid-workflow": 400,
@@ -53,15 +57,18 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "uncommitted-benchmark": 409,
   "uncommitted-workflow": 409,
   "unknown-benchmark-case": 404,
-  "benchmark-case-exists": 409,
+  "invalid-reference-run": 400,
+  "not-a-reference-run": 409,
   "unknown-workflow-version": 400,
   "unknown-benchmark-run": 404,
   "invalid-benchmark-run": 400,
   "incompatible-benchmark-run": 409,
   "unenforceable-budget": 400,
   "benchmark-run-not-active": 409,
-  "biased-judge": 409,
+  "unknown-benchmark-result": 404,
+  "invalid-comparison": 400,
   "uncalibrated-judge": 409,
+  "simulated-operator-required": 409,
   "invalid-calibration-label": 400,
   "grader-check-failed": 409,
   "not-awaiting-approval": 409,
@@ -73,6 +80,9 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "invalid-skill-name": 400,
   "invalid-skill-location": 400,
   "skill-exists": 409,
+  "benchmarks-not-shareable": 409,
+  "benchmark-conflicts": 409,
+  "benchmark-share-failed": 502,
 };
 
 /** One line of the Guide's streamed answer, as JSON: pieces of its text, then the whole answer or why there is none. */
@@ -220,12 +230,20 @@ export function createApp(engine: Engine): Hono {
   app.get("/api/workflows/:id/versions", (c) =>
     guarded(c, async () => c.json(await engine.workflowVersions(c.req.param("id")))),
   );
+  // What a Benchmark Run started now would measure, to tell whether one already measured it.
+  app.get("/api/workflows/:id/setup", (c) =>
+    guarded(c, async () => c.json(await engine.workflowSetup(c.req.param("id")))),
+  );
   app.put("/api/workflows/:id", (c) =>
     guarded(c, async () => c.json(await engine.saveWorkflow(c.req.param("id"), await c.req.json().catch(() => ({}))))),
   );
+  // A Workflow that has a Benchmark is deleted only with `?benchmark=keep` or `?benchmark=delete`: the Designer chooses.
   app.delete("/api/workflows/:id", (c) =>
     guarded(c, async () => {
-      await engine.deleteWorkflow(c.req.param("id"));
+      const choice = c.req.query("benchmark");
+      if (choice !== undefined && choice !== "keep" && choice !== "delete")
+        return c.json({ error: "`benchmark` is `keep` or `delete`" }, 400);
+      await engine.deleteWorkflow(c.req.param("id"), choice === undefined ? {} : { benchmark: choice });
       return c.json({ ok: true });
     }),
   );
@@ -278,15 +296,22 @@ export function createApp(engine: Engine): Hono {
       workflowId?: string;
       inputs?: Record<string, unknown>;
       answering?: unknown;
+      reference?: { grader?: unknown };
     };
     return guarded(c, async () => {
       const run = await engine.startRun(String(body.workflowId ?? ""), body.inputs ?? {}, {
         ...(typeof body.answering === "boolean" ? { answering: body.answering } : {}),
+        // A Reference Run: the criteria its Grader applies when it ends. The engine checks them.
+        ...(body.reference && typeof body.reference === "object"
+          ? { reference: { grader: body.reference.grader } }
+          : {}),
       });
       return c.json({ id: run.id }, 202);
     });
   });
   app.get("/api/runs", async (c) => c.json(await engine.listRuns()));
+  // Reference Runs that have ended and wait for the Designer to freeze or discard them.
+  app.get("/api/reference-runs", async (c) => c.json(await engine.referenceRuns()));
   // One `runs` event, carrying the whole history, per Run that starts, pauses, finishes, is cancelled or discarded.
   // Registered before /api/runs/:id, which would otherwise take "events" for a Run id.
   app.get("/api/runs/events", (c) => sse(c, "runs", (listener) => engine.onRunsChange(listener)));
@@ -307,40 +332,41 @@ export function createApp(engine: Engine): Hono {
   app.get("/api/runs/:id/diff", (c) =>
     guarded(c, async () => c.json({ diff: await engine.runDiff(c.req.param("id")) })),
   );
+  // A Reference Run: new criteria, `{ grader }`, which grade it again; frozen as a Benchmark Case, with the Designer's
+  // grade `{ label }` if given; or let go.
+  app.put("/api/runs/:id/reference", async (c) => {
+    const { grader } = (await c.req.json().catch(() => ({}))) as { grader?: unknown };
+    return guarded(c, async () => c.json(await engine.setReferenceCriteria(c.req.param("id"), grader)));
+  });
+  app.post("/api/runs/:id/reference/freeze", async (c) => {
+    const { label } = (await c.req.json().catch(() => ({}))) as { label?: LabelGrade };
+    return guarded(c, async () =>
+      c.json(await engine.freezeReferenceRun(c.req.param("id"), label === undefined ? {} : { label }), 201),
+    );
+  });
+  app.post("/api/runs/:id/reference/discard", (c) =>
+    guarded(c, async () => c.json(await engine.discardReferenceRun(c.req.param("id")))),
+  );
   app.post("/api/runs/:id/discard", (c) =>
     guarded(c, async () => {
       await engine.discardRun(c.req.param("id"));
       return c.json({ ok: true });
     }),
   );
-  // The Benchmarks of the working copy, each with what of it is not committed.
+  // Sharing the branch `telemachus/benchmarks`: the one fetch, push and merge Telemachus makes (ADR 0019).
+  app.get("/api/benchmark-branch", (c) => guarded(c, async () => c.json(await engine.benchmarkSharing())));
+  app.post("/api/benchmark-branch/fetch", (c) => guarded(c, async () => c.json(await engine.fetchBenchmarks())));
+  app.post("/api/benchmark-branch/share", (c) => guarded(c, async () => c.json(await engine.shareBenchmarks())));
+  app.post("/api/benchmark-branch/resolve", async (c) => {
+    const { picks } =
+      (await (c.req.json().catch(() => null) as Promise<{ picks?: Record<string, SharingPick> } | null>)) ?? {};
+    return guarded(c, async () => c.json(await engine.resolveBenchmarkConflicts(picks ?? {})));
+  });
+  // The Workflows that have a Benchmark, kept on the branch `telemachus/benchmarks`. A Benchmark's id is its Workflow's.
   app.get("/api/benchmarks", async (c) => c.json(await engine.benchmarks()));
-  // Writing Benchmarks: the engine checks what is given and writes the files. Nothing is committed.
+  // Writing Benchmarks: the engine checks what is given and makes one commit on the branch for each change.
   const given = async (c: Context) => ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
-  app.post("/api/benchmarks", async (c) => {
-    const { name, inputs } = await given(c);
-    return guarded(c, async () =>
-      c.json(await engine.createBenchmark({ name: String(name ?? ""), inputs: inputs as NewBenchmark["inputs"] }), 201),
-    );
-  });
   app.get("/api/benchmarks/:id", (c) => guarded(c, async () => c.json(await engine.benchmark(c.req.param("id")))));
-  // `{ run }` makes the Case from that Run, with `startingFiles` copying the files it started from; otherwise the body is the Case, with the `id` to give it.
-  app.post("/api/benchmarks/:id/cases", async (c) => {
-    const { run, startingFiles, ...doc } = await given(c);
-    const id = c.req.param("id")!;
-    return guarded(c, async () =>
-      c.json(
-        typeof run === "string"
-          ? await engine.addBenchmarkCaseFromRun(id, run, { startingFiles: startingFiles === true })
-          : await engine.addBenchmarkCase(id, { ...(doc as BenchmarkCaseDoc), id: String(doc.id ?? "") }),
-        201,
-      ),
-    );
-  });
-  // What "with Starting Files" would copy, to warn before it does.
-  app.get("/api/runs/:id/starting-files", (c) =>
-    guarded(c, async () => c.json(await engine.startingFilesFromRun(c.req.param("id")))),
-  );
   app.get("/api/benchmarks/:id/calibration", (c) =>
     guarded(c, async () => c.json(await engine.calibration(c.req.param("id")))),
   );
@@ -354,34 +380,44 @@ export function createApp(engine: Engine): Hono {
     const settings = (await given(c)) as BenchmarkSettingsDoc;
     return guarded(c, async () => c.json(await engine.setBenchmarkSettings(c.req.param("id")!, settings)));
   });
+  // One Case followed across versions: its Reference Run beside every Benchmark Run's Trials on it.
+  app.get("/api/benchmarks/:id/cases/:case", (c) =>
+    guarded(c, async () => c.json(await engine.benchmarkCase(c.req.param("id"), c.req.param("case")))),
+  );
+  // The criteria of a frozen Benchmark Case: `{ grader }`. Nothing else of a Case is changed by hand.
   app.put("/api/benchmarks/:id/cases/:case", async (c) => {
-    const doc = (await given(c)) as BenchmarkCaseDoc;
+    const { grader } = await given(c);
     return guarded(c, async () =>
-      c.json(await engine.saveBenchmarkCase(c.req.param("id")!, c.req.param("case")!, doc)),
+      c.json(await engine.setBenchmarkCaseCriteria(c.req.param("id")!, c.req.param("case")!, grader)),
     );
   });
+  app.delete("/api/benchmarks/:id", (c) =>
+    guarded(c, async () => {
+      await engine.deleteBenchmark(c.req.param("id"));
+      return c.json({ ok: true });
+    }),
+  );
   app.delete("/api/benchmarks/:id/cases/:case", (c) =>
     guarded(c, async () => {
       await engine.deleteBenchmarkCase(c.req.param("id"), c.req.param("case"));
       return c.json({ ok: true });
     }),
   );
-  // The commits a Benchmark Case can start from, newest first.
+  // The newest commits of the Workspace, for picking the one a Setup is read from.
   app.get("/api/commits", async (c) => c.json(await engine.recentCommits()));
   const side = (value: unknown) => {
-    const { workflowId, version } = (value ?? {}) as Record<string, unknown>;
-    return { workflowId: String(workflowId ?? ""), version: String(version ?? "") };
+    const { workflowId, commit } = (value ?? {}) as Record<string, unknown>;
+    return { workflowId: String(workflowId ?? ""), ...(typeof commit === "string" && commit ? { commit } : {}) };
   };
   // Runs the Grader check, and for the sides given that they match the Benchmark. It spends nothing.
   app.post("/api/benchmarks/:id/check", async (c) => {
-    const { baseline, candidate, unconfined } = await given(c);
+    const { setup, unconfined } = await given(c);
     return guarded(c, async () =>
       c.json(
         await engine.checkGraders(
           c.req.param("id")!,
           {
-            ...(baseline === undefined ? {} : { baseline: side(baseline) }),
-            ...(candidate === undefined ? {} : { candidate: side(candidate) }),
+            ...(setup === undefined ? {} : { setup: side(setup) }),
           },
           { unconfined: unconfined === true },
         ),
@@ -391,15 +427,12 @@ export function createApp(engine: Engine): Hono {
   app.post("/api/benchmark-runs", async (c) => {
     const body = await given(c);
     return guarded(c, async () => {
-      const run = await engine.startBenchmarkRun({
-        benchmark: String(body.benchmark ?? ""),
-        baseline: side(body.baseline),
-        candidate: side(body.candidate),
-        // The engine refuses a value out of range, or of the wrong kind.
+      // A Benchmark Run measures one Setup: it compares nothing.
+      const run = await engine.measureBenchmark({
+        workflowId: String(body.workflowId ?? ""),
+        ...(typeof body.commit === "string" && body.commit ? { commit: body.commit } : {}),
         ...(body.k === undefined ? {} : { k: body.k as number }),
-        ...(body.margin === undefined ? {} : { margin: body.margin as number }),
         ...(body.concurrency === undefined ? {} : { concurrency: body.concurrency as number }),
-        ...(body.guardrails === undefined ? {} : { guardrails: body.guardrails as object }),
         ...(body.budget === undefined ? {} : { budget: body.budget as number }),
         keepTrialRepositories: body.keepTrialRepositories === true,
         unconfined: body.unconfined === true,
@@ -418,6 +451,45 @@ export function createApp(engine: Engine): Hono {
   app.get("/api/benchmark-runs/:id", async (c) => {
     const run = await engine.getBenchmarkRun(c.req.param("id"));
     return run ? c.json(run) : c.json({ error: "No such Benchmark Run" }, 404);
+  });
+  // What one side measured, as it was kept when the Benchmark Run started.
+  app.get("/api/benchmark-runs/:id/setup/:side", async (c) => {
+    const side = c.req.param("side");
+    const setup = isSide(side) && (await engine.benchmarkRunSetup(c.req.param("id"), side));
+    return setup ? c.json(setup) : c.json({ error: "No Setup was kept for this side" }, 404);
+  });
+  // The Workflow a stored Setup holds, parsed, so it can be drawn.
+  app.get("/api/benchmark-runs/:id/setup/:side/workflow", async (c) => {
+    const side = c.req.param("side");
+    const stored = isSide(side) && (await engine.benchmarkRunSetup(c.req.param("id"), side));
+    const entry = stored ? storedWorkflow(stored) : undefined;
+    return entry ? c.json(entry) : c.json({ error: "No Setup was kept for this side" }, 404);
+  });
+  // The summaries of finished Benchmark Runs of one Setup, newest first; `?workflow=` limits them to one Workflow.
+  app.get("/api/benchmark-results", async (c) => c.json(await engine.benchmarkResults(c.req.query("workflow"))));
+  app.get("/api/benchmark-results/:id", async (c) => {
+    const result = await engine.benchmarkResult(c.req.param("id"));
+    return result ? c.json(result) : c.json({ error: "No such stored Benchmark Run" }, 404);
+  });
+  // A Comparison of two stored Benchmark Runs, made now with the Margin and Guardrails given, and kept.
+  app.post("/api/benchmark-comparisons", async (c) => {
+    const body = await given(c);
+    return guarded(c, async () =>
+      c.json(
+        await engine.compareBenchmarkRuns({
+          baseline: String(body.baseline ?? ""),
+          candidate: String(body.candidate ?? ""),
+          ...(body.margin === undefined ? {} : { margin: body.margin as number }),
+          ...(body.guardrails === undefined ? {} : { guardrails: body.guardrails as object }),
+        }),
+        201,
+      ),
+    );
+  });
+  app.get("/api/benchmark-comparisons", async (c) => c.json(await engine.benchmarkComparisons()));
+  app.get("/api/benchmark-comparisons/:id", async (c) => {
+    const comparison = await engine.benchmarkComparison(c.req.param("id"));
+    return comparison ? c.json(comparison) : c.json({ error: "No such Comparison" }, 404);
   });
   // No more Trials start; running ones finish, and the verdict covers the completed ones.
   app.post("/api/benchmark-runs/:id/stop", (c) =>

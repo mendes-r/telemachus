@@ -14,6 +14,7 @@ import {
   type EdgeProps,
   type Node,
   type ReactFlowInstance,
+  type Viewport,
   type OnEdgesChange,
   type OnNodesChange,
   type NodeProps,
@@ -84,6 +85,8 @@ type StepNodeData = {
   tools: string[];
   problems: string[];
   status?: StepStatus;
+  /** The Step differs from the other side of a Comparison. */
+  changed?: boolean;
   waitingLabel?: string;
   /** The Step may ask the Operator questions. */
   questions: boolean;
@@ -180,7 +183,7 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
       ref={box}
       data-testid={`step-${data.label}`}
       title={data.instruction}
-      className={`step-node${data.problems.length ? " has-problems" : ""}${selected ? " selected" : ""}${data.status ? ` step-status-${data.status}` : ""}${data.collapsed ? " collapsed" : ""}`}
+      className={`step-node${data.problems.length ? " has-problems" : ""}${selected ? " selected" : ""}${data.status ? ` step-status-${data.status}` : ""}${data.collapsed ? " collapsed" : ""}${data.changed ? " step-changed" : ""}`}
     >
       <Handle type="target" position={Position.Left} aria-label="Input" />
       {(data.questions || data.asking) && (
@@ -419,6 +422,12 @@ export interface CanvasProps {
   stepStatus?: Record<string, StepStatus>;
   onChange?: (workflow: Workflow) => void;
   onSelect?: (selection: { step?: string; steps?: string[]; bound?: string; transition?: string } | null) => void;
+  /** Steps drawn marked as changed: what a Comparison's other side has otherwise. */
+  changedSteps?: string[];
+  /** Sets the view, as another canvas's was moved by hand. */
+  viewport?: Viewport;
+  /** The view was moved by hand, not by fitting the graph. */
+  onViewportMove?: (viewport: Viewport) => void;
   /** An edit changed more than was asked for, such as splitting a Context Bound. */
   onNotice?: (notes: string[]) => void;
 }
@@ -445,6 +454,9 @@ export function WorkflowCanvas(props: CanvasProps) {
       observer.disconnect();
     };
   }, [flow]);
+  useEffect(() => {
+    if (flow && props.viewport) void flow.setViewport(props.viewport);
+  }, [flow, props.viewport]);
   // Each Context Bound is a box derived from where its Steps are drawn now; nothing of it is stored.
   const profiles = useModelProfiles();
   const warnings = readOnly ? [] : workflowWarnings(workflow, profiles);
@@ -479,6 +491,7 @@ export function WorkflowCanvas(props: CanvasProps) {
       tools: toolLabels(s),
       problems: problems.filter((p) => p.step === s.id).map((p) => p.message),
       status: props.stepStatus?.[s.id],
+      changed: props.changedSteps?.includes(s.id),
       waitingLabel: props.waitingLabel,
       questions: !!s.questions,
       asking: props.askingStep === s.id,
@@ -659,6 +672,8 @@ export function WorkflowCanvas(props: CanvasProps) {
         // Raising a selected node would put a selected Context Bound's box over its own Steps.
         elevateNodesOnSelect={false}
         onInit={setFlow}
+        // A move with no event is the graph being fitted or set from the other canvas.
+        onMove={(event, viewport) => event && props.onViewportMove?.(viewport)}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}

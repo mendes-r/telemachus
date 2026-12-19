@@ -26,6 +26,9 @@ import type { Confinement } from "./confinement.js";
 import { trialLaunch } from "./trial-repository.js";
 import { versionOf } from "./draft-detection.js";
 import { unusableProfileText } from "./validation.js";
+import type { Judgement } from "./benchmark-run-record.js";
+import type { Grader } from "./benchmarks.js";
+import type { JudgeScale } from "./judge-panel.js";
 
 export type RunInputValue = string | number | boolean;
 export type RunStatus = "running" | "paused" | "succeeded" | "failed" | "cancelled";
@@ -150,6 +153,33 @@ export function questionsOf(events: RunEvent[]): OperatorQuestion[] {
   });
 }
 
+/** What a Reference Run's Grader made of its result. */
+export interface ReferenceGrade {
+  /** From 0 to 1. */
+  grade: number;
+  /** What the Grader printed or read, or what its judges said. */
+  reasoning: string;
+  /** What a Judge Grader's judges were shown and said, kept so that the Designer's label can calibrate them. */
+  judged?: { shown: string; scale: JudgeScale; judgements: Judgement[] };
+}
+
+/**
+ * What marks a Run as a Reference Run: the criteria it is graded by when it ends, and what became of it. Never given to
+ * the Run's model, and never set by events.
+ */
+export interface ReferenceState {
+  grader: Grader;
+  /** `waiting` until the Designer freezes it into a Benchmark Case or discards it. */
+  state: "waiting" | "frozen" | "discarded";
+  graded?: ReferenceGrade;
+  /** Why it could not be graded; the Designer may still change the criteria, which grades it again. */
+  gradeError?: string;
+  /** The last commit of the Run's branch when it ended: what its Grader graded. */
+  result?: string;
+  /** The Benchmark Case it was frozen as. */
+  caseId?: string;
+}
+
 /**
  * A Run's record. Its status, error, pause, Outputs, measurements, approvals, questions, answering and Step spans are
  * the fold of its events (`runState`), written by `keepState` and never set by hand (ADR 0012).
@@ -205,6 +235,8 @@ export interface RunRecord {
   branch?: string;
   worktree?: string;
   baseCommit?: string;
+  /** Set for a Reference Run. */
+  reference?: ReferenceState;
   /** True once the Operator discarded the Run's branch and worktree. */
   discarded?: boolean;
   /**
@@ -237,14 +269,19 @@ export interface TrialStart {
   /** The Run's id, which names its Trial repository too. */
   id: string;
   workflowId: string;
-  /** The Workflow Version the Trial repository holds. */
-  version: string;
+  /** The Workflow Version the Trial repository holds; absent when it holds a draft Setup. */
+  version?: string;
   inputs: Record<string, unknown>;
   benchmarkRunId: string;
   /** The Trial repository, relative to the Workspace root. */
   repository: string;
   /** What its processes are launched through. Absent in an unconfined Benchmark Run. */
   confinement?: Confinement;
+  /**
+   * Answers its Operator Questions in place of a person. Absent when nothing in the Trial may ask: then nobody answers.
+   * A failure of it fails the Trial as an infrastructure failure.
+   */
+  operator?: (question: string, signal: AbortSignal) => Promise<string>;
 }
 
 export interface RunHandle {
@@ -253,8 +290,11 @@ export interface RunHandle {
 }
 
 export type EngineErrorCode =
+  | "benchmark-running"
+  | "workflow-has-benchmark"
   | "invalid-connection"
   | "unknown-workflow"
+  | "unknown-commit"
   | "unknown-workflow-template"
   | "invalid-workflow"
   | "invalid-inputs"
@@ -274,16 +314,19 @@ export type EngineErrorCode =
   | "uncommitted-benchmark"
   | "uncommitted-workflow"
   | "unknown-benchmark-case"
-  | "benchmark-case-exists"
+  | "invalid-reference-run"
+  | "not-a-reference-run"
   | "unknown-workflow-version"
   | "unknown-benchmark-run"
   | "invalid-benchmark-run"
   | "incompatible-benchmark-run"
   | "unenforceable-budget"
   | "benchmark-run-not-active"
+  | "unknown-benchmark-result"
+  | "invalid-comparison"
   | "grader-check-failed"
-  | "biased-judge"
   | "uncalibrated-judge"
+  | "simulated-operator-required"
   | "invalid-calibration-label"
   | "missing-shell"
   | "confinement-unavailable"
@@ -303,6 +346,9 @@ export type EngineErrorCode =
   | "invalid-skill-name"
   | "invalid-skill-location"
   | "skill-exists"
+  | "benchmarks-not-shareable"
+  | "benchmark-conflicts"
+  | "benchmark-share-failed"
   | McpUsageErrorCode;
 
 /** A problem the person asking can fix: raised before a Run starts, or when the Guide can't answer. */
@@ -479,6 +525,8 @@ export class Runs {
       findShell(): string | undefined;
       /** Opens the durable graph checkpointer; called once, on first use. */
       openCheckpointer(): Checkpointer;
+      /** Grades a finished Reference Run's result with its Grader, and keeps the grade in its record. Never throws. */
+      gradeReference?(record: RunRecord): Promise<void>;
       /** Called after the Run list has changed: a Run started or resumed, paused, finished, was cancelled or discarded. */
       changed?(): void;
     },
@@ -487,7 +535,7 @@ export class Runs {
   async start(
     workflowId: string,
     inputs: Record<string, unknown>,
-    options: { answering?: boolean } = {},
+    options: { answering?: boolean; reference?: ReferenceState } = {},
   ): Promise<RunHandle> {
     const { entry, workflow, shellPath, profiles, host } = await this.prepare(this.deps.source(), workflowId, inputs);
     return this.drive(
@@ -495,6 +543,7 @@ export class Runs {
         ...this.newRecord(randomUUID(), workflowId, workflow, profiles, entry.file, inputs),
         ...(await versionOf(this.deps, { file: entry.file, workflow, profiles })),
         ...(options.answering === false ? { answering: false } : {}),
+        ...(options.reference ? { reference: options.reference } : {}),
       },
       workflow,
       host,
@@ -517,8 +566,10 @@ export class Runs {
     return this.drive(
       {
         ...this.newRecord(trial.id, trial.workflowId, workflow, profiles, entry.file, trial.inputs),
-        workflowVersion: trial.version,
-        answering: false,
+        ...(trial.version
+          ? { workflowVersion: trial.version }
+          : { draft: true as const, draftWorkflow: workflow, draftReason: "workflow" as const }),
+        ...(trial.operator ? {} : { answering: false }),
         trial: { benchmarkRunId: trial.benchmarkRunId, repository: trial.repository },
       },
       workflow,
@@ -526,6 +577,7 @@ export class Runs {
       shellPath,
       undefined,
       trial.confinement,
+      trial.operator,
     );
   }
 
@@ -610,6 +662,8 @@ export class Runs {
     resume?: { event: RunEvent; value: unknown },
     /** A confined Trial's. */
     confinement?: Confinement,
+    /** A Trial's: answers its Operator Questions. */
+    answerer?: TrialStart["operator"],
   ): RunHandle {
     const listeners = new Set<Listener>();
     const abort = new AbortController();
@@ -618,6 +672,7 @@ export class Runs {
       // A new Run's setting is in the record it starts from; a resumed Run's is the fold of its events, kept there too.
       answering: record.answering ?? ANSWERING_BY_DEFAULT,
       signal: abort.signal,
+      ...(answerer ? { answerer } : {}),
     });
     const entry: LiveRun = { record, questions, listeners, abort, emit: (event) => emit(event) };
     record.pid = process.pid;
@@ -737,9 +792,15 @@ export class Runs {
       keepEvent(record, finished);
       await this.deps.store.save(record);
       await this.checkpointer().deleteThread(record.id);
+      for (const l of listeners) l(finished);
+      // A Reference Run is graded once it has ended, succeeded or failed; the Run is not done until it is.
+      if (record.reference && finished.status !== "cancelled" && this.deps.gradeReference) {
+        this.deps.changed?.();
+        await this.deps.gradeReference(record);
+        await this.deps.store.save(record);
+      }
       this.live.delete(record.id);
       this.deps.changed?.();
-      for (const l of listeners) l(finished);
       return record;
     })();
     return { id: record.id, done: entry.done };
@@ -949,6 +1010,14 @@ export class Runs {
       await this.deps.git.removeWorktree(record as RunRecord & RunWorktree).catch(() => {});
     await this.deps.store.delete(id);
     this.deps.changed?.();
+  }
+
+  /** Forgets a finished Trial's Run record: its Benchmark Run's summary keeps what was worth keeping of it. */
+  async deleteTrial(id: string): Promise<void> {
+    const record = await this.get(id);
+    if (!record?.trial || this.live.has(id) || !isFinished(record.status)) return;
+    // No `changed`: a Trial is no part of the Run list.
+    await this.deps.store.delete(id);
   }
 
   /** Run history, newest first. Trials are not part of it: a Benchmark Run keeps them. */

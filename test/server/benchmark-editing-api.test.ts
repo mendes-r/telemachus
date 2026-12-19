@@ -1,9 +1,7 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { parse } from "yaml";
 import { createApp } from "../../src/server/app.js";
-import { benchmarkWorkspace } from "../support/benchmark-fixture.js";
+import { benchmarkWorkspace, readOnBranch } from "../support/benchmark-fixture.js";
 
 let open: Awaited<ReturnType<typeof benchmarkWorkspace>> | undefined;
 afterEach(async () => {
@@ -20,77 +18,77 @@ const send = (app: ReturnType<typeof createApp>, method: string, path: string, b
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
-it("creates a Benchmark and adds, changes and deletes its Cases", async () => {
-  open = await benchmarkWorkspace();
+const ANSWER = { type: "command", run: 'test "$(cat answer.txt)" = 7' };
+
+it("starts a Reference Run, lists it as waiting, and freezes it into a Case", async () => {
+  open = await benchmarkWorkspace({ cases: {} });
   const app = createApp(open.engine);
 
-  const created = await send(app, "POST", "/api/benchmarks", { name: "Notes", inputs: [] });
-  expect(created.status).toBe(201);
-  expect(await created.json()).toMatchObject({ id: "notes", cases: [] });
-
-  const commits = (await (await app.request("/api/commits")).json()) as { commit: string }[];
-  const commit = commits[0]!.commit;
-  const added = await send(app, "POST", "/api/benchmarks/notes/cases", { id: "one", commit, inputs: {} });
-  expect(added.status).toBe(201);
-
-  const grader = { type: "command", run: "true" };
-  const saved = await send(app, "PUT", "/api/benchmarks/notes/cases/one", { commit, grader });
-  expect(saved.status).toBe(200);
-  expect(await (await app.request("/api/benchmarks/notes")).json()).toMatchObject({
-    name: "Notes",
-    cases: [{ id: "one", commit, grader, problems: [] }],
+  const started = await send(app, "POST", "/api/runs", {
+    workflowId: "writer",
+    inputs: { text: "7" },
+    reference: { grader: ANSWER },
   });
+  expect(started.status).toBe(202);
+  const { id } = (await started.json()) as { id: string };
+  await open.engine.idle();
+  expect(await (await app.request("/api/reference-runs")).json()).toMatchObject([
+    { id, reference: { state: "waiting", graded: { grade: 1 } } },
+  ]);
 
-  expect((await send(app, "DELETE", "/api/benchmarks/notes/cases/one")).status).toBe(200);
-  expect(await (await app.request("/api/benchmarks/notes")).json()).toMatchObject({ cases: [] });
+  const frozen = await send(app, "POST", `/api/runs/${id}/reference/freeze`, { label: "pass" });
+  expect(frozen.status).toBe(201);
+  const { id: caseId } = (await frozen.json()) as { id: string };
+  expect(parse((await readOnBranch(open.ws, `writer/cases/${caseId}.yaml`))!)).toMatchObject({
+    inputs: { text: "7" },
+    referenceRun: { grade: 1, label: "pass" },
+  });
+  expect(await (await app.request("/api/reference-runs")).json()).toEqual([]);
 });
 
-it("makes a Case from a Run, and answers a refusal with what is wrong", async () => {
-  open = await benchmarkWorkspace();
+it("changes a Reference Run's criteria, discards it, and answers a refusal with what is wrong", async () => {
+  open = await benchmarkWorkspace({ cases: {} });
   const app = createApp(open.engine);
-  const run = await open.engine.startRun("writer", { text: "7" });
-  await run.done;
-
-  const made = await send(app, "POST", "/api/benchmarks/answers/cases", { run: run.id });
-  expect(made.status).toBe(201);
-  const { id, commit } = (await made.json()) as { id: string; commit: string };
-  const file = join(open.ws.dir, `.telemachus/benchmarks/answers/cases/${id}.yaml`);
-  expect(parse(readFileSync(file, "utf8"))).toEqual({ commit, inputs: { text: "7" } });
-
-  const refused = await send(app, "POST", "/api/benchmarks/answers/cases", { id: "x", commit, inputs: {} });
+  const refused = await send(app, "POST", "/api/runs", {
+    workflowId: "writer",
+    inputs: { text: "7" },
+    reference: { grader: { type: "command", run: "" } },
+  });
   expect(refused.status).toBe(400);
-  expect(await refused.json()).toMatchObject({ problems: ['Input "text" is required'] });
-  expect((await send(app, "POST", "/api/benchmarks/answers/cases", {})).status).toBe(400);
-  expect((await send(app, "POST", "/api/benchmarks", {})).status).toBe(400);
-  expect((await send(app, "DELETE", "/api/benchmarks/answers/cases/none")).status).toBe(404);
-  expect((await app.request("/api/benchmarks/none")).status).toBe(404);
+  expect(await refused.json()).toMatchObject({ error: expect.stringContaining("grader.run") });
+
+  const { id } = (await (
+    await send(app, "POST", "/api/runs", { workflowId: "writer", inputs: { text: "7" }, reference: { grader: ANSWER } })
+  ).json()) as { id: string };
+  await open.engine.idle();
+
+  const again = await send(app, "PUT", `/api/runs/${id}/reference`, { grader: { type: "command", run: "exit 1" } });
+  expect(await again.json()).toMatchObject({ reference: { graded: { grade: 0 } } });
+  expect((await send(app, "PUT", `/api/runs/${id}/reference`, { grader: {} })).status).toBe(400);
+  expect((await send(app, "POST", `/api/runs/${id}/reference/discard`)).status).toBe(200);
+  expect((await send(app, "POST", `/api/runs/${id}/reference/freeze`, {})).status).toBe(409);
+  expect((await send(app, "POST", "/api/runs/none/reference/freeze", {})).status).toBe(404);
 });
 
-it("copies a Run's files into a portable Case after giving their size, and changes its Starting Files", async () => {
+it("changes the criteria of a Case, deletes it, and has no way left to write one by hand", async () => {
   open = await benchmarkWorkspace();
   const app = createApp(open.engine);
-  const run = await open.engine.startRun("writer", { text: "7" });
-  await run.done;
 
-  const size = await app.request(`/api/runs/${run.id}/starting-files`);
-  expect(await size.json()).toEqual({ files: 2, bytes: expect.any(Number) });
-  expect((await app.request("/api/runs/none/starting-files")).status).toBe(404);
+  const grader = { type: "command", run: "test -f answer.txt" };
+  const saved = await send(app, "PUT", "/api/benchmarks/writer/cases/forty-two", { grader });
+  expect(saved.status).toBe(200);
+  expect(await (await app.request("/api/benchmarks/writer")).json()).toMatchObject({
+    cases: [{ id: "forty-two", grader, problems: [] }],
+  });
+  expect(
+    (await send(app, "PUT", "/api/benchmarks/writer/cases/forty-two", { grader: { type: "command" } })).status,
+  ).toBe(400);
+  expect((await send(app, "POST", "/api/benchmarks/writer/cases", { id: "x" })).status).toBe(404);
 
-  const made = await send(app, "POST", "/api/benchmarks/answers/cases", { run: run.id, startingFiles: true });
-  expect(made.status).toBe(201);
-  const { id, startingFiles } = (await made.json()) as { id: string; startingFiles: string[] };
-  expect(startingFiles).toEqual([".telemachus/workflows/writer.yaml", "README.md"]);
-
-  const content = Buffer.from("notes\n").toString("base64");
-  const changes = { write: [{ path: "docs/notes.txt", content }], remove: ["README.md"] };
-  const path = `/api/benchmarks/answers/cases/${id}`;
-  const saved = await send(app, "PUT", path, { inputs: { text: "7" }, startingFileChanges: changes });
-  expect(await saved.json()).toMatchObject({ startingFiles: [".telemachus/workflows/writer.yaml", "docs/notes.txt"] });
-
-  for (const bad of [{ write: [{ path: "../x", content }] }, { write: [{ path: "x", content: "not base64!" }] }, 7]) {
-    const refused = await send(app, "PUT", path, { inputs: { text: "7" }, startingFileChanges: bad });
-    expect(refused.status).toBe(400);
-  }
+  expect((await send(app, "DELETE", "/api/benchmarks/writer/cases/forty-two")).status).toBe(200);
+  expect(await (await app.request("/api/benchmarks/writer")).json()).toMatchObject({ cases: [] });
+  expect((await send(app, "DELETE", "/api/benchmarks/writer/cases/none")).status).toBe(404);
+  expect((await app.request("/api/benchmarks/none")).status).toBe(404);
 });
 
 it("saves a Benchmark's Trial Confinement settings, and answers a refusal with what is wrong", async () => {
@@ -98,11 +96,40 @@ it("saves a Benchmark's Trial Confinement settings, and answers a refusal with w
   const app = createApp(open.engine);
   const settings = { allowedHosts: ["registry.npmjs.org"], allowedEnv: ["CI"], timeLimitMinutes: 5 };
 
-  const saved = await send(app, "PUT", "/api/benchmarks/answers/settings", settings);
+  const saved = await send(app, "PUT", "/api/benchmarks/writer/settings", settings);
   expect(saved.status).toBe(200);
-  expect(await (await app.request("/api/benchmarks/answers")).json()).toMatchObject(settings);
+  expect(await (await app.request("/api/benchmarks/writer")).json()).toMatchObject(settings);
 
-  const refused = await send(app, "PUT", "/api/benchmarks/answers/settings", { ...settings, allowedHosts: ["*"] });
+  const refused = await send(app, "PUT", "/api/benchmarks/writer/settings", { ...settings, allowedHosts: ["*"] });
   expect(refused.status).toBe(400);
   expect(await refused.json()).toMatchObject({ error: expect.stringContaining("allowedHosts") });
+});
+
+it("follows one Case across Benchmark Runs", async () => {
+  open = await benchmarkWorkspace();
+  const app = createApp(open.engine);
+  const run = await (await open.engine.measureBenchmark({ workflowId: "writer", k: 1 })).done;
+
+  const view = await app.request("/api/benchmarks/writer/cases/forty-two");
+
+  expect(view.status).toBe(200);
+  expect(await view.json()).toMatchObject({
+    case: { id: "forty-two" },
+    runs: [{ id: run.id, trials: [{ number: 1, grade: 1 }] }],
+  });
+  expect((await app.request("/api/benchmarks/writer/cases/none")).status).toBe(404);
+});
+
+it("asks whether to keep a Workflow's Benchmark before it deletes the Workflow", async () => {
+  open = await benchmarkWorkspace();
+  const app = createApp(open.engine);
+
+  const asked = await send(app, "DELETE", "/api/workflows/writer");
+  expect(asked.status).toBe(409);
+  expect(await asked.json()).toMatchObject({ code: "workflow-has-benchmark" });
+  expect((await send(app, "DELETE", "/api/workflows/writer?benchmark=nonsense")).status).toBe(400);
+
+  expect((await send(app, "DELETE", "/api/workflows/writer?benchmark=keep")).status).toBe(200);
+  expect(await (await app.request("/api/benchmarks")).json()).toMatchObject([{ id: "writer" }]);
+  expect(await (await app.request("/api/workflows")).json()).toEqual([]);
 });

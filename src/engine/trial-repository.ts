@@ -1,6 +1,7 @@
 /**
- * Trial repositories (ADR 0015): each Trial runs in a repository of its own that holds one commit with no parent, so
- * that nothing of the Workspace's history, its Benchmarks or other Runs can be read from it.
+ * Trial repositories (ADR 0020): each Trial runs in a clone of its own that holds the Workspace's history up to the
+ * Case's commit and nothing after it, with the Setup laid over it as uncommitted changes. It lies where a Run's worktree
+ * would, on a branch named as a Run's would be.
  */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -19,18 +20,27 @@ import {
   utimes,
   writeFile,
 } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { BENCHMARK_RUNS_DIR, BENCHMARKS_DIR, type CaseStart } from "./benchmarks.js";
-import type { Confinement } from "./confinement.js";
+import { basename, dirname, join } from "node:path";
+import type { CaseStart } from "./benchmarks.js";
+import { makeWritable, type Confinement } from "./confinement.js";
 import { MODEL_PROFILES_FILE } from "./model-profiles-file.js";
-import { KNOWN_SKILL_LOCATIONS } from "./skill-editing.js";
+import type { SetupFile } from "./setup.js";
 import { declaredBy, skillFilesByName, skillFolder } from "./workflow-versions.js";
-import { git, WORKTREES_DIR, type TreeFile, type WorkspaceGit } from "./workspace-git.js";
+import { git, runBranch, runWorktree, WORKTREES_DIR, type TreeFile, type WorkspaceGit } from "./workspace-git.js";
 
+/** What a Trial keeps beside its repository, out of its reach: Telemachus's own git directory. */
 export const TRIALS_DIR = ".telemachus/trials";
 
 /** What of the Case's starting tree a Trial never gets. */
-const LEFT_OUT = [BENCHMARKS_DIR, BENCHMARK_RUNS_DIR, ".telemachus/runs", TRIALS_DIR, WORKTREES_DIR];
+const LEFT_OUT = [
+  // Benchmarks were once committed here, and a commit from then still holds them.
+  ".telemachus/benchmarks",
+  ".telemachus/benchmark-runs",
+  ".telemachus/benchmark-results",
+  ".telemachus/runs",
+  TRIALS_DIR,
+  WORKTREES_DIR,
+];
 
 /** The commit of a submodule, which is not a file of the repository. */
 const SUBMODULE = "160000";
@@ -38,8 +48,8 @@ const SUBMODULE = "160000";
 export interface TrialRepository {
   /** Relative to the Workspace root, POSIX separators. */
   path: string;
-  /** Its only commit, which the Trial's diff is taken against. */
-  baseCommit: string;
+  /** The tree the Trial's diff is taken against: the commit's own, with the Setup laid over it. */
+  baseTree: string;
 }
 
 /** Environment variables that could point a Trial's commands back at the Workspace. */
@@ -66,34 +76,37 @@ export function trialLaunch(confinement: Confinement | undefined): Confinement["
 const under = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
 
 /** Whether a file of a commit is one a Trial starting there gets: not a submodule, and not of Telemachus's own records. */
-export const carriedIntoTrials = ({ mode, path }: TreeFile) =>
+export const carriedIntoTrials = ({ mode, path }: Pick<TreeFile, "mode" | "path">) =>
   mode !== SUBMODULE && !LEFT_OUT.some((folder) => under(path, folder));
 
 /** What a Trial repository holds. */
 export interface TrialContent {
-  /** The commit whose tree it starts from, or the Starting Files that are the tree. */
+  /** The commit whose history it holds. */
   start: CaseStart;
-  /** The Workflow Version laid over it. Absent in a repository made to check a Grader. */
-  overlay?: { version: string; workflowFile: string };
+  /** The Setup laid over it, as it was when the Benchmark Run started. Absent in a repository made to check a Grader. */
+  overlay?: { files: readonly SetupFile[]; workflowFile: string };
 }
 
+/** A file of a Trial repository: one of the Workspace's repository, or a Setup's own, held in memory. */
+type TrialFile = TreeFile | (Omit<TreeFile, "id"> & { content: Buffer });
+
+const hasContent = (file: TrialFile): file is Extract<TrialFile, { content: Buffer }> => "content" in file;
+
 /**
- * The files of a Trial: the Case commit's or its Starting Files, with the Workflow Version's Workflow file, declared skills (each its whole
- * folder) and Model Profiles file laid over them, and without the Benchmarks and Run records.
+ * The files of a Trial: the Case commit's, with the Setup's Workflow file, declared skills (each
+ * its whole folder) and Model Profiles file laid over them, and without the Benchmarks and Run records.
  */
-async function trialFiles(workspace: WorkspaceGit, { start, overlay }: TrialContent): Promise<TreeFile[]> {
-  const byPath = (files: TreeFile[]) => new Map(files.map((f) => [f.path, f]));
-  const files = byPath("files" in start ? start.files : await workspace.filesAt(start.commit));
+async function trialFiles(workspace: WorkspaceGit, { start, overlay }: TrialContent): Promise<TrialFile[]> {
+  const byPath = <T extends { path: string }>(files: T[]) => new Map(files.map((f) => [f.path, f]));
+  const files = byPath<TrialFile>(await workspace.filesAt(start.commit));
   const drop = (folder: string) => {
     for (const path of files.keys()) if (under(path, folder)) files.delete(path);
   };
   LEFT_OUT.forEach(drop);
   if (!overlay) return [...files.values()];
 
-  const { version, workflowFile } = overlay;
-  const inOverlay = byPath(
-    await workspace.filesAt(version, [workflowFile, MODEL_PROFILES_FILE, ...KNOWN_SKILL_LOCATIONS]),
-  );
+  const { workflowFile } = overlay;
+  const inOverlay = byPath(overlay.files.map(({ path, mode, content }) => ({ path, mode, content })));
   const lay = (folder: string) => {
     drop(folder);
     for (const [path, file] of inOverlay) if (under(path, folder)) files.set(path, file);
@@ -106,14 +119,17 @@ async function trialFiles(workspace: WorkspaceGit, { start, overlay }: TrialCont
   lay(MODEL_PROFILES_FILE);
 
   const source = inOverlay.get(workflowFile);
-  const declared = source ? declaredBy((await workspace.blob(source.id)).toString()).skills : [];
-  const read = (tree: Map<string, TreeFile>) => (path: string) => workspace.blob(tree.get(path)!.id);
-  // The Case's own copies go first, wherever they are, so none of them is picked over the Workflow Version's.
+  const declared = source ? declaredBy(source.content.toString()).skills : [];
+  const read = (tree: Map<string, TrialFile>) => async (path: string) => {
+    const file = tree.get(path)!;
+    return hasContent(file) ? file.content.toString() : workspace.blob(file.id);
+  };
+  // The Case's own copies go first, wherever they are, so none of them is picked over the Setup's.
   const inCase = await skillFilesByName(files.keys(), read(files));
   for (const name of declared) for (const file of inCase.get(name) ?? []) drop(skillFolder(file));
-  const inVersion = await skillFilesByName(inOverlay.keys(), read(inOverlay));
+  const inSetup = await skillFilesByName(inOverlay.keys(), read(inOverlay));
   for (const name of declared) {
-    const [file] = inVersion.get(name) ?? [];
+    const [file] = inSetup.get(name) ?? [];
     if (file) lay(skillFolder(file));
   }
   return [...files.values()];
@@ -183,47 +199,72 @@ export async function createTrialRepository(
   { id, ...content }: TrialContent & { id: string },
 ): Promise<TrialRepository> {
   const files = await trialFiles(workspace, content);
-  // A folder of its own, so that the repositories of other Trials are not its neighbours.
-  const path = `${TRIALS_DIR}/${id}/repository`;
+  const path = runWorktree(id);
   const dir = join(workspaceDir, path);
   try {
-    await build(workspaceDir, dir, files);
+    // The Workspace must not pick up the repositories nested in it.
+    for (const folder of [TRIALS_DIR, WORKTREES_DIR]) {
+      await mkdir(join(workspaceDir, folder), { recursive: true });
+      await writeFile(join(workspaceDir, folder, ".gitignore"), "*\n");
+    }
+    await mkdir(dir);
+    const baseTree = await build(workspaceDir, dir, id, content.start, files);
     await cp(join(dir, ".git"), ownGitDir(dir), { recursive: true });
+    // Its index holds the tree the diff is taken against, with nothing of what the Case commit has and the Trial lacks.
+    await inTrial(dir, ["read-tree", baseTree], undefined, ownGitDir(dir));
+    return { path, baseTree };
   } catch (e) {
     await removeTrialRepository(workspaceDir, path);
     throw e;
   }
-  return { path, baseCommit: (await inTrial(dir, ["rev-parse", "HEAD"])).trim() };
 }
 
 /**
- * Makes `dir` a repository whose one commit holds `files` of the Workspace's repository, and checks them out. A
- * submodule is left as an empty folder, and no entry of the repository: git looks inside one for changes, and runs
- * what it finds configured there.
+ * Makes `dir` a clone of the Workspace's history up to the commit the Case starts at, and nothing else, on the branch of
+ * a Run with this id. `files` are laid over it, uncommitted, and
+ * their tree is returned. A submodule is left as an empty folder, and no entry of the tree: git looks inside one for
+ * changes, and runs what it finds configured there.
  */
-async function build(workspaceDir: string, dir: string, files: TreeFile[]) {
-  await mkdir(dir, { recursive: true });
-  // The Workspace must not pick up the repositories nested in it.
-  await writeFile(join(workspaceDir, TRIALS_DIR, ".gitignore"), "*\n");
+async function build(workspaceDir: string, dir: string, id: string, start: CaseStart, files: TrialFile[]) {
   const format = (await git(workspaceDir, "rev-parse", "--show-object-format")).trim();
   await inTrial(dir, ["init", "-q", ...(format === "sha1" ? [] : [`--object-format=${format}`])]);
+  const branch = `refs/heads/${runBranch(id)}`;
+  await inTrial(dir, ["symbolic-ref", "HEAD", branch]);
   // A confined Trial has a HOME of its own, so the Operator's name is not there to commit with.
   await inTrial(dir, ["config", "user.name", "Telemachus"]);
   await inTrial(dir, ["config", "user.email", "telemachus@localhost"]);
-  // Only the content of these files is copied: no commit, tree or other blob of the Workspace.
   const held = files.filter((f) => f.mode !== SUBMODULE);
-  const blobs = [...new Set(held.map((f) => f.id))];
-  const pack = await gitWithInput(
-    workspaceDir,
-    ["pack-objects", "-q", "--stdout"],
-    blobs.map((b) => `${b}\n`).join(""),
-  );
+  // A Setup's files come from the kept copy, not from the Workspace's repository.
+  const ids = new Map<TrialFile, string>();
+  const idOf = async (f: TrialFile) => {
+    if (!hasContent(f)) return f.id;
+    if (!ids.has(f)) ids.set(f, (await inTrial(dir, ["hash-object", "-w", "--stdin"], f.content)).trim());
+    return ids.get(f)!;
+  };
+  // Every object that commit reaches, and none other: no later commit, no other branch.
+  const pack = await gitWithInput(workspaceDir, ["pack-objects", "-q", "--revs", "--stdout"], `${start.commit}\n`);
   await inTrial(dir, ["unpack-objects", "-q"], pack);
-  const index = held.map((f) => `${f.mode} ${f.id}\t${f.path}\0`).join("");
-  await inTrial(dir, ["update-index", "-z", "--index-info"], index);
-  await inTrial(dir, ["commit", "-q", "--allow-empty", "--no-verify", "-m", "Initial commit"]);
+  await inTrial(dir, ["update-ref", branch, start.commit]);
+  await inTrial(dir, ["read-tree", "--empty"]);
+  await inTrial(
+    dir,
+    ["update-index", "-z", "--index-info"],
+    (await Promise.all(held.map(async (f) => `${f.mode} ${await idOf(f)}\t${f.path}\0`))).join(""),
+  );
   await inTrial(dir, ["checkout-index", "-a", "-f"]);
+  const baseTree = (await inTrial(dir, ["write-tree"])).trim();
+  // The index is the commit's, so that what was laid over it shows as changes of the working tree.
+  await inTrial(dir, ["read-tree", "HEAD"]);
+  // What the commit holds of Telemachus's own records, and its submodules, is left out of the files, not reported as removed.
+  const left = (await inTrial(dir, ["ls-files", "-s", "-z"]))
+    .split("\0")
+    .filter(Boolean)
+    .map((line) => ({ mode: line.split(" ")[0]!, path: line.split("\t")[1]! }))
+    .filter((entry) => !carriedIntoTrials(entry));
+  if (left.length > 0)
+    await inTrial(dir, ["update-index", "-z", "--skip-worktree", "--stdin"], left.map((e) => `${e.path}\0`).join(""));
   for (const { path } of files.filter((f) => f.mode === SUBMODULE)) await mkdir(join(dir, path), { recursive: true });
+  return baseTree;
 }
 
 /** Applies a patch to a Trial repository's files. */
@@ -233,17 +274,25 @@ export async function applyPatch(workspaceDir: string, { path }: TrialRepository
 }
 
 /**
- * The git directory Telemachus keeps for itself, beside the repository and out of the Trial's reach: what a Trial writes
- * into its own `.git/config` would otherwise be run by Telemachus's git, outside the sandbox.
+ * The Trial's id of a repository's path, relative to the Workspace root or absolute: a Run's worktree, or where the
+ * repository was moved to, in a folder of the Trial's own.
  */
-const ownGitDir = (repository: string) => join(dirname(repository), "git");
-
-/** Gives back the folders a Trial made read-only, in which nothing could be replaced or removed. No link is followed. */
-async function makeWritable(folder: string): Promise<void> {
-  await chmod(folder, (await lstat(folder)).mode | 0o700);
-  for (const entry of await readdir(folder, { withFileTypes: true }))
-    if (entry.isDirectory()) await makeWritable(join(folder, entry.name));
+function trialId(repository: string) {
+  const parent = dirname(repository);
+  return parent.endsWith(WORKTREES_DIR) ? basename(repository).replace(/^run-/, "") : basename(parent);
 }
+
+/** The folder, out of the Trial's reach, where Telemachus's own git directory is. */
+export function trialFolder(repository: string) {
+  const parent = dirname(repository);
+  return parent.endsWith(WORKTREES_DIR) ? join(dirname(parent), "trials", trialId(repository)) : parent;
+}
+
+/**
+ * The git directory Telemachus keeps for itself, out of the Trial's reach: what a Trial writes into its own
+ * `.git/config` would otherwise be run by Telemachus's git, outside the sandbox.
+ */
+const ownGitDir = (repository: string) => join(trialFolder(repository), "git");
 
 /**
  * Removes every `.git` under `folder` but `kept`, at any depth and however its letters are cased, without following a
@@ -274,13 +323,13 @@ async function stageAll(dir: string, gitDir = join(dir, ".git")) {
  * Everything the Trial changed since its repository was made, committed by the Trial or not, as a unified diff. The
  * repository's `.git` is left as Telemachus's own, so that nobody who looks into it afterwards runs the Trial's either.
  */
-export async function trialDiff(workspaceDir: string, { path, baseCommit }: TrialRepository): Promise<string> {
+export async function trialDiff(workspaceDir: string, { path, baseTree }: TrialRepository): Promise<string> {
   const dir = join(workspaceDir, path);
   const own = ownGitDir(dir);
   if (!(await lstat(dir)).isDirectory()) throw new Error("The Trial repository is no longer a directory");
   try {
     await stageAll(dir, own);
-    return await inTrial(dir, ["diff", "--cached", "--no-ext-diff", "--no-textconv", baseCommit], undefined, own);
+    return await inTrial(dir, ["diff", "--cached", "--no-ext-diff", "--no-textconv", baseTree], undefined, own);
   } finally {
     await rm(join(dir, ".git"), { recursive: true, force: true });
     await rename(own, join(dir, ".git"));
@@ -301,15 +350,12 @@ const LARGEST_READ = 1_000_000;
 const SYMLINK = "120000";
 
 /** The files a Trial changed, read from git's copy of them, so that no link the Trial made is followed. */
-export async function trialChanges(
-  workspaceDir: string,
-  { path, baseCommit }: TrialRepository,
-): Promise<TrialChange[]> {
+export async function trialChanges(workspaceDir: string, { path, baseTree }: TrialRepository): Promise<TrialChange[]> {
   const dir = join(workspaceDir, path);
   await stageAll(dir);
-  const raw = (
-    await inTrial(dir, ["diff", "--cached", "--raw", "-z", "--no-renames", "--abbrev=64", baseCommit])
-  ).split("\0");
+  const raw = (await inTrial(dir, ["diff", "--cached", "--raw", "-z", "--no-renames", "--abbrev=64", baseTree])).split(
+    "\0",
+  );
   const changes: TrialChange[] = [];
   // Pairs of ":<old mode> <new mode> <old id> <new id> <status>" and a path.
   for (let i = 0; i + 1 < raw.length; i += 2) {
@@ -365,7 +411,7 @@ async function copyAnew(from: string, to: string): Promise<void> {
  */
 export async function moveOutOfReach(workspaceDir: string, repository: TrialRepository): Promise<TrialRepository> {
   const from = join(workspaceDir, repository.path);
-  const path = fresh(`${dirname(repository.path)}/repository`);
+  const path = fresh(join(TRIALS_DIR, trialId(repository.path), "repository"));
   const to = join(workspaceDir, path);
   const aside = fresh(`${from}-aside`);
   // From here on nothing in it can be moved or replaced by path, so the copy follows no link slipped in under it.
@@ -376,19 +422,29 @@ export async function moveOutOfReach(workspaceDir: string, repository: TrialRepo
   return { ...repository, path };
 }
 
-/** Removes a Trial repository and the folder it has to itself. */
+/** Removes a Trial repository, wherever it was moved to, and what it has beside it. */
 export async function removeTrialRepository(workspaceDir: string, path: string): Promise<void> {
-  let folder = join(workspaceDir, dirname(path));
+  const id = trialId(path);
   // What a Trial or its Grader left running could go on writing into it, so that it is never empty.
-  const doomed = fresh(join(dirname(folder), ".removing"));
-  if (
-    await rename(folder, doomed).then(
-      () => true,
-      () => false,
+  const aside = join(workspaceDir, TRIALS_DIR);
+  await mkdir(aside, { recursive: true });
+  for (const target of [runWorktree(id), join(TRIALS_DIR, id)]) {
+    let folder = join(workspaceDir, target);
+    // The old path of a moved repository is a link, which is removed and not followed.
+    if ((await lstat(folder).catch(() => undefined))?.isSymbolicLink()) {
+      await rm(folder, { force: true });
+      continue;
+    }
+    const doomed = fresh(join(aside, ".removing"));
+    if (
+      await rename(folder, doomed).then(
+        () => true,
+        () => false,
+      )
     )
-  )
-    folder = doomed;
-  // A Trial or a Grader can leave folders read-only, in its HOME too: Go's module cache is so.
-  await makeWritable(folder).catch(() => {});
-  await rm(folder, { recursive: true, force: true });
+      folder = doomed;
+    // A Trial or a Grader can leave folders read-only, in its HOME too: Go's module cache is so.
+    await makeWritable(folder).catch(() => {});
+    await rm(folder, { recursive: true, force: true });
+  }
 }

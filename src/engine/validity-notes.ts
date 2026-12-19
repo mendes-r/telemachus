@@ -5,7 +5,6 @@
 import type { BenchmarkRunRecord } from "./benchmark-run-record.js";
 import { calibrationNotes } from "./calibration.js";
 
-const SIDES = ["baseline", "candidate"] as const;
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
 /** Why Trials were left out, once the Benchmark Run is over. */
@@ -18,14 +17,33 @@ function stoppedNote({ stopped, budget = 0, spentUsd = 0 }: BenchmarkRunRecord):
   return [`${why}: the verdict covers only the completed Trials.`];
 }
 
+/** The Benchmark Cases every graded Trial passed: they can show no difference between Workflows. */
+export function saturatedCases({ trials }: BenchmarkRunRecord): string[] {
+  return [...new Set(trials.map((t) => t.case))].sort().filter((id) => {
+    const graded = trials.filter((t) => t.case === id && t.grade !== undefined);
+    return graded.length > 0 && graded.every((t) => t.grade === 1);
+  });
+}
+
+/** The note on Cases every Trial failed, if there are any. The report shows it before the others. */
+export function suspectNote({ suspect = [] }: BenchmarkRunRecord): string[] {
+  if (!suspect.length) return [];
+  return [
+    `Suspect Benchmark Cases, failed by every Trial: ${suspect.join(", ")}. Check them before blaming a Workflow.`,
+  ];
+}
+
+/** The note on Cases every Trial passed, if there are any. The report shows it before the others. */
+export function saturatedNote(run: BenchmarkRunRecord): string[] {
+  const saturated = saturatedCases(run);
+  if (!saturated.length) return [];
+  return [`Passed by every Trial, so they can show no difference: ${saturated.join(", ")}.`];
+}
+
 /** What to have in mind when reading the verdict: what weakens it first, then how every Trial differs from a Run. */
 export function validityNotes(run: BenchmarkRunRecord): string[] {
-  const { suspect = [], unreferenced = [], fromStartingFiles = [], trials } = run;
+  const { unreferenced = [], trials } = run;
   const retried = trials.filter((t) => t.retried).length;
-  const saturated = [...new Set(trials.map((t) => t.case))].sort().filter((id) => {
-    const graded = trials.filter((t) => t.case === id && t.grade !== undefined);
-    return SIDES.every((side) => graded.some((t) => t.side === side)) && graded.every((t) => t.grade === 1);
-  });
   const broken = trials.filter((t) => t.status === "ungraded" && t.errorKind === "infrastructure").length;
   const unjudged = trials.filter((t) => t.status === "ungraded" && t.errorKind === "judge").length;
   const unread = trials.filter((t) => t.status === "ungraded" && t.errorKind === "unreadable").length;
@@ -44,11 +62,7 @@ export function validityNotes(run: BenchmarkRunRecord): string[] {
     ...(run.judges && !run.calibration
       ? ["Judge not calibrated: nothing shows how well its grades agree with yours."]
       : []),
-    ...(suspect.length
-      ? [
-          `Suspect Benchmark Cases, failed by every Trial on both sides: ${suspect.join(", ")}. Check them before blaming a Workflow.`,
-        ]
-      : []),
+    ...suspectNote(run),
     ...(broken && twice
       ? [
           `${count(broken, "Trial")} failed for an infrastructure reason, twice, and ${broken === 1 ? "has" : "have"} no grade.`,
@@ -70,17 +84,12 @@ export function validityNotes(run: BenchmarkRunRecord): string[] {
     ...(retried
       ? [`${count(retried, "Trial")} ${retried === 1 ? "was" : "were"} run again after an infrastructure failure.`]
       : []),
-    ...(saturated.length
-      ? [`Passed by every Trial on both sides, so they can show no difference: ${saturated.join(", ")}.`]
-      : []),
+    ...saturatedNote(run),
     ...(unreferenced.length
       ? [`Without a reference, so nothing shows they can be solved: ${unreferenced.join(", ")}.`]
       : []),
-    ...(fromStartingFiles.length
-      ? [`Started from Starting Files, not a Workspace commit: ${fromStartingFiles.join(", ")}.`]
-      : []),
-    "Operator Questions in Trials went unanswered.",
+    "Operator Questions in Trials were answered by the Simulated Operator, not a person.",
     "Approval Guards were approved automatically.",
-    "Trials had no git history.",
+    "Trials ran in a clone of the Workspace with its git history up to each case's commit, not in a worktree.",
   ];
 }

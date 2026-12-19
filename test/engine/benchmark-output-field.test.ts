@@ -1,6 +1,12 @@
 import type { BaseMessage } from "@langchain/core/messages";
 import { afterEach, expect, it } from "vitest";
-import { benchmarkWorkspace, toolCall, type BenchmarkSetup, type CaseFiles } from "../support/benchmark-fixture.js";
+import {
+  benchmarkWorkspace,
+  toolCall,
+  type BenchmarkSetup,
+  type CaseFiles,
+  measureOne,
+} from "../support/benchmark-fixture.js";
 
 type Opened = Awaited<ReturnType<typeof benchmarkWorkspace>>;
 let opened: Opened | undefined;
@@ -36,8 +42,7 @@ const expecting = (grader: string): CaseFiles => ({
 });
 
 async function benchmarked(made: Opened) {
-  const side = await made.side("judge");
-  return (await made.engine.startBenchmarkRun({ benchmark: "answers", baseline: side, candidate: side, k: 1 })).done;
+  return (await measureOne(made.engine, { workflowId: "judge", k: 1 })).done;
 }
 
 it("grades a choice, yes/no, number or text field of the Output by exact match, and text also by pattern", async () => {
@@ -63,7 +68,7 @@ it("grades a choice, yes/no, number or text field of the Output by exact match, 
 
   const run = await benchmarked(made);
 
-  const grades = Object.fromEntries(run.trials.filter((t) => t.side === "baseline").map((t) => [t.case, t.grade]));
+  const grades = Object.fromEntries(run.trials.map((t) => [t.case, t.grade]));
   expect(grades).toEqual({
     "choice-same": 1,
     "choice-other": 0,
@@ -127,7 +132,7 @@ it("reads the field from the Step the Trial ended on, not from an earlier one", 
 
   const run = await benchmarked(made);
 
-  expect(run.trials.map((t) => t.grade)).toEqual([1, 1]);
+  expect(run.trials.map((t) => t.grade)).toEqual([1]);
   expect(run.trials[0]!.graderOutput).toContain('Step "accept"');
 });
 
@@ -143,7 +148,7 @@ it("tries nothing on the untouched commit or the reference of an Output Field Gr
     },
   });
 
-  const check = await made.engine.checkGraders("answers");
+  const check = await made.engine.checkGraders("judge");
   expect(check.cases).toEqual([
     { case: "plain", referenced: false, unchecked: true, problems: [] },
     { case: "referenced", referenced: true, unchecked: true, problems: [] },
@@ -156,18 +161,19 @@ it("tries nothing on the untouched commit or the reference of an Output Field Gr
 
 it("refuses an Output Field Grader without exactly one of `equals` and `pattern`, or with a broken pattern", async () => {
   const made = await workspace({ workflows: { judge: JUDGE }, script: judged });
-  const add = (grader: Record<string, unknown>) =>
-    made.engine.addBenchmarkCase("answers", {
-      id: "new",
-      commit: made.base,
-      inputs: { text: "hi" },
-      grader: { type: "output-field", field: "ok", ...grader },
-    });
+  const start = (grader: Record<string, unknown>) =>
+    made.engine.startRun(
+      "judge",
+      { text: "hi" },
+      { reference: { grader: { type: "output-field", field: "ok", ...grader } } },
+    );
 
   for (const grader of [{}, { equals: "yes", pattern: "y" }, { pattern: "(" }])
-    await expect(add(grader)).rejects.toMatchObject({ code: "invalid-benchmark" });
+    await expect(start(grader)).rejects.toMatchObject({ code: "invalid-reference-run" });
 
-  const saved = await add({ equals: "yes" });
+  const run = await (await start({ equals: "yes" })).done;
+  expect(run.reference?.graded?.grade).toBe(1);
+  const saved = await made.engine.freezeReferenceRun(run.id);
   expect(saved.grader).toEqual({ type: "output-field", field: "ok", equals: "yes" });
   expect(saved.problems).toEqual([]);
 });

@@ -1,14 +1,20 @@
 import type {
-  BenchmarkCaseDoc,
   BenchmarkCaseDraft,
+  BenchmarkCaseView,
   BenchmarkDraft,
   BenchmarkSettingsDoc,
   BenchmarkRunRecord,
-  BenchmarkRunRequest,
+  BenchmarkResult,
+  GuardrailLimits,
+  Grader,
+  MeasureRequest,
+  StoredComparison,
   Calibration,
   LabelGrade,
   TrialKey,
   BenchmarkSummary,
+  SharingPick,
+  SharingStatus,
   Commit,
   ConnectionProvider,
   Connections,
@@ -21,7 +27,6 @@ import type {
   Inventory,
   ModelProfileChanges,
   ModelProfiles,
-  NewBenchmark,
   NewModelProfile,
   PendingApproval,
   Performance,
@@ -188,9 +193,13 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
         request<WorkflowEntry>("POST", "/api/workflows", template === undefined ? { name } : { name, template }),
       /** Invalid Workflows are saved too: the returned entry carries their problems. */
       save: (id: string, workflow: Workflow) => request<WorkflowEntry>("PUT", `/api/workflows/${enc(id)}`, workflow),
-      remove: async (id: string) => void (await request("DELETE", `/api/workflows/${enc(id)}`)),
+      /** A Workflow that has a Benchmark is refused (`workflow-has-benchmark`) unless `benchmark` says what becomes of it. */
+      remove: async (id: string, benchmark?: "keep" | "delete") =>
+        void (await request("DELETE", `/api/workflows/${enc(id)}${benchmark ? `?benchmark=${benchmark}` : ""}`)),
       /** The Workflow Versions of a Workflow, newest first. */
       versions: (id: string) => request<WorkflowVersion[]>("GET", `/api/workflows/${enc(id)}/versions`),
+      /** The hash of its Setup as its files are now: what a Benchmark Run started now would measure. */
+      setup: (id: string) => request<{ hash: string }>("GET", `/api/workflows/${enc(id)}/setup`),
       /** The problems `draft` would have if it were saved as the Workflow `id`. Saves nothing. */
       validateDraft: (id: string, draft: Workflow) =>
         request<ValidationResult>("POST", `/api/workflows/${enc(id)}/validation`, draft),
@@ -205,8 +214,20 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       },
     },
     runs: {
-      start: (workflowId: string, inputs: Record<string, unknown>) =>
-        request<{ id: string }>("POST", "/api/runs", { workflowId, inputs }),
+      /** With `reference`, the Run is a Reference Run, graded by `grader` when it ends. */
+      start: (workflowId: string, inputs: Record<string, unknown>, reference?: { grader: Grader }) =>
+        request<{ id: string }>("POST", "/api/runs", { workflowId, inputs, ...(reference ? { reference } : {}) }),
+      /** New criteria for a Reference Run that waits; its result is graded again with them. */
+      setReferenceCriteria: (id: string, grader: Grader) =>
+        request<RunRecord>("PUT", `/api/runs/${enc(id)}/reference`, { grader }),
+      /** Freezes a Reference Run into a Benchmark Case, with the Designer's own grade of it if given. */
+      freezeReference: (id: string, label?: LabelGrade) =>
+        request<BenchmarkCaseDraft>(
+          "POST",
+          `/api/runs/${enc(id)}/reference/freeze`,
+          label === undefined ? {} : { label },
+        ),
+      discardReference: (id: string) => request<RunRecord>("POST", `/api/runs/${enc(id)}/reference/discard`),
       /** Run history, newest first. */
       list: () => request<RunRecord[]>("GET", "/api/runs"),
       /** Calls `listener` with the history whenever a Run starts or resumes, pauses, finishes, is cancelled or discarded. */
@@ -237,45 +258,62 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       events: (id: string, listener: (event: RunEvent) => void) =>
         stream(`/api/runs/${enc(id)}/events`, "message", listener, { closeOnError: true }),
     },
+    /** Sharing the branch `telemachus/benchmarks` with the team: the one fetch, push and merge Telemachus makes. */
+    benchmarkBranch: {
+      status: () => request<SharingStatus>("GET", "/api/benchmark-branch"),
+      /** Fetches that branch and brings the local one up to it. Called when Benchmark mode opens. */
+      fetch: () => request<SharingStatus>("POST", "/api/benchmark-branch/fetch"),
+      /** Pushes that branch and nothing else. Only the Share button calls it. */
+      share: () => request<SharingStatus>("POST", "/api/benchmark-branch/share"),
+      resolve: (picks: Record<string, SharingPick>) =>
+        request<SharingStatus>("POST", "/api/benchmark-branch/resolve", { picks }),
+    },
     benchmarks: {
       list: () => request<BenchmarkSummary[]>("GET", "/api/benchmarks"),
       /**
        * Runs a committed Benchmark's Grader check, confined unless `unconfined`, and checks that the sides given match
        * it.
        */
-      check: (id: string, sides: Partial<Record<"baseline" | "candidate", BenchmarkSide>>, unconfined = false) =>
+      check: (id: string, sides: Partial<Record<"setup", BenchmarkSide>>, unconfined = false) =>
         request<BenchmarkCheck>("POST", `/api/benchmarks/${enc(id)}/check`, { ...sides, unconfined }),
       get: (id: string) => request<BenchmarkDraft>("GET", `/api/benchmarks/${enc(id)}`),
-      /** Each change writes files of the Workspace, for the Designer to commit. */
-      create: (benchmark: NewBenchmark) => request<BenchmarkDraft>("POST", "/api/benchmarks", benchmark),
-      addCase: (id: string, doc: BenchmarkCaseDoc & { id: string }) =>
-        request<BenchmarkCaseDraft>("POST", `/api/benchmarks/${enc(id)}/cases`, doc),
+      /** Each change is one commit on the Benchmarks branch. */
       /** Names the Model Profiles that grade its Judge Grader Cases. */
       setJudges: (id: string, judges: string[]) =>
         request<BenchmarkDraft>("PUT", `/api/benchmarks/${enc(id)}/judges`, { judges }),
-      /** Writes its Trial Confinement settings into `benchmark.yaml`. */
+      /** Writes its Trial Confinement settings. */
       setSettings: (id: string, settings: BenchmarkSettingsDoc) =>
         request<BenchmarkDraft>("PUT", `/api/benchmarks/${enc(id)}/settings`, settings),
       /** How far its judges can be trusted, by its Calibration Labels. */
       calibration: (id: string) => request<Calibration>("GET", `/api/benchmarks/${enc(id)}/calibration`),
-      /**
-       * A Case with the Run's base commit and Run Inputs, and no Grader yet. With `startingFiles`, that commit's files
-       * are copied into the Case instead.
-       */
-      addCaseFromRun: (id: string, run: string, startingFiles = false) =>
-        request<BenchmarkCaseDraft>("POST", `/api/benchmarks/${enc(id)}/cases`, { run, startingFiles }),
-      /** How many files, and how many bytes, such a copy would be. */
-      startingFilesFromRun: (run: string) =>
-        request<{ files: number; bytes: number }>("GET", `/api/runs/${enc(run)}/starting-files`),
-      saveCase: (id: string, caseId: string, doc: BenchmarkCaseDoc) =>
-        request<BenchmarkCaseDraft>("PUT", `/api/benchmarks/${enc(id)}/cases/${enc(caseId)}`, doc),
+      /** One Case followed across versions: its Reference Run, and every Benchmark Run's Trials on it. */
+      caseView: (id: string, caseId: string) =>
+        request<BenchmarkCaseView>("GET", `/api/benchmarks/${enc(id)}/cases/${enc(caseId)}`),
+      /** Changes a Case's criteria. Benchmark Runs made before are left out of Comparisons on it. */
+      setCaseCriteria: (id: string, caseId: string, grader: Grader) =>
+        request<BenchmarkCaseDraft>("PUT", `/api/benchmarks/${enc(id)}/cases/${enc(caseId)}`, { grader }),
+      remove: async (id: string) => void (await request("DELETE", `/api/benchmarks/${enc(id)}`)),
       removeCase: async (id: string, caseId: string) =>
         void (await request("DELETE", `/api/benchmarks/${enc(id)}/cases/${enc(caseId)}`)),
       /** The newest commits of the Workspace. */
       commits: () => request<Commit[]>("GET", "/api/commits"),
     },
     benchmarkRuns: {
-      start: (run: BenchmarkRunRequest) => request<{ id: string }>("POST", "/api/benchmark-runs", run),
+      /** Starts a Benchmark Run of one Setup, which compares nothing. */
+      measure: (run: MeasureRequest) => request<{ id: string }>("POST", "/api/benchmark-runs", run),
+      /** The Workflow a Benchmark Run's stored Setup holds, to be drawn. */
+      setupWorkflow: (id: string, side: "setup" = "setup") =>
+        request<WorkflowEntry>("GET", `/api/benchmark-runs/${enc(id)}/setup/${side}/workflow`),
+      /** The summaries of finished Benchmark Runs of one Setup, newest first; one Workflow's when it is given. */
+      results: (workflowId?: string) =>
+        request<BenchmarkResult[]>(
+          "GET",
+          `/api/benchmark-results${workflowId === undefined ? "" : `?workflow=${enc(workflowId)}`}`,
+        ),
+      /** Sets two stored Benchmark Runs side by side, and keeps the Comparison. */
+      compare: (comparison: { baseline: string; candidate: string; margin?: number; guardrails?: GuardrailLimits }) =>
+        request<StoredComparison>("POST", "/api/benchmark-comparisons", comparison),
+      comparisons: () => request<StoredComparison[]>("GET", "/api/benchmark-comparisons"),
       /** Starts no more Trials; running ones finish. */
       stop: (id: string) => request<BenchmarkRunRecord>("POST", `/api/benchmark-runs/${enc(id)}/stop`),
       /** What the judges of one Trial were shown. */

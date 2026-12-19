@@ -5,8 +5,8 @@ import { WorkflowCanvas } from "./editor/canvas.js";
 import { withLayout } from "./editor/geometry.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { when } from "./format.js";
-import { useMakeBenchmarkCase } from "./make-benchmark-case.js";
 import { UnusableModelProfiles } from "./model-profile-refusal.js";
+import { ReferenceRunNote } from "./reference-run.js";
 import { RunPanel } from "./run-panel.js";
 import { useRun } from "./use-run.js";
 import { VersionBadge } from "./version-badge.js";
@@ -67,9 +67,6 @@ export function RunView({
   const stopped = pause && pause.kind !== "approval" ? pause : undefined;
   // A Trial has no branch of the Workspace. Until the record is read, it isn't known whether this is one.
   const branch = useRunBranch(runId, finished !== undefined && run !== undefined && !run.trial);
-  const makeCase = useMakeBenchmarkCase(runId);
-  // A Trial's Case already exists, and a Run that started from no commit can't give one.
-  const canMakeCase = !!run?.baseCommit && !run.trial;
   const live = !finished && (pending || question || model.phase === "live" || model.phase === "paused");
   // Until the first event arrives nothing is known, so no status is claimed.
   const status = model.phase === "loading" ? "loading…" : model.status;
@@ -192,14 +189,12 @@ export function RunView({
                 Discard branch
               </button>
             ))}
-          {canMakeCase && makeCase.button}
           {actionError && !actionError.unusable && (
             <span className="status-pill" role="alert">
               {actionError.message}
             </span>
           )}
         </ActionBar>
-        {canMakeCase && makeCase.popup}
         {actionError?.unusable && (
           <div className="start-popup">
             <UnusableModelProfiles problems={actionError.unusable} />
@@ -208,6 +203,7 @@ export function RunView({
       </section>
       <RunPanel model={model} picked={picked} actions={actions} workflow={workflow} models={run?.models}>
         {notices}
+        {run?.reference && <ReferenceRunNote run={run} />}
         {changes}
         {branchChanges}
       </RunPanel>

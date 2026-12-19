@@ -6,10 +6,11 @@ import { join } from "node:path";
 import { overBudget } from "./benchmark-budget.js";
 import { judgeTrial, type JudgingHost } from "./benchmark-judging.js";
 import { halt, pause, resumed, type Clock, type Going } from "./benchmark-pauses.js";
-import type { TrialErrorKind, TrialRecord } from "./benchmark-run-record.js";
+import { sideOf, type TrialErrorKind, type TrialRecord } from "./benchmark-run-record.js";
 import type { BenchmarkCase, JudgeGrader } from "./benchmarks.js";
 import type { Confinement } from "./confinement.js";
 import { grade, readHiddenFiles } from "./grader.js";
+import { COST_UNITS } from "./measurements.js";
 import { judgeShown } from "./judge-grader.js";
 import type { ResolvedModel } from "./model-profile.js";
 import { runState } from "./run-state.js";
@@ -22,6 +23,8 @@ import {
   trialDiff,
   type TrialRepository,
 } from "./trial-repository.js";
+import type { Setup } from "./setup.js";
+import { askSimulatedOperator, briefOf } from "./simulated-operator.js";
 import type { WorkspaceGit } from "./workspace-git.js";
 import type { SubscriptionLimit } from "./host.js";
 
@@ -29,6 +32,8 @@ import type { SubscriptionLimit } from "./host.js";
 export interface TrialHost extends JudgingHost {
   /** The judges of the Benchmark's Judge Grader Cases. */
   judges: ResolvedModel[];
+  /** The Benchmark's Simulated Operator, which answers its Trials' Operator Questions. */
+  simulatedOperator?: ResolvedModel;
   workspaceDir: string;
   git: WorkspaceGit;
   runs: Runs;
@@ -60,7 +65,7 @@ export async function runTrial(
   going: Going,
   trial: TrialRecord,
   benchmarkCase: BenchmarkCase,
-  workflowFile: string,
+  setup: Setup,
 ): Promise<void> {
   const { record } = going;
   /** Counts what has been spent, and stops the Benchmark Run once that is more than its budget. */
@@ -86,7 +91,7 @@ export async function runTrial(
       return save();
     }
     trial.status = "running";
-    const limit = await runOnce(host, going, trial, benchmarkCase, workflowFile);
+    const limit = await runOnce(host, going, trial, benchmarkCase, setup);
     const { runId, error, measurements, retried, interrupted = [] } = trial;
     cut = !!limit;
     if (limit) {
@@ -100,12 +105,23 @@ export async function runTrial(
       charge();
     } else {
       if (trial.grade !== undefined) going.guesses = 0;
+      if (trial.grade !== undefined && !record.keepTrialRepositories) await forget(host, trial);
       charge();
       await save();
       return;
     }
     await save();
   }
+}
+
+/**
+ * Deletes the Run records of a graded Trial, and of the Runs that came before it: the Benchmark Run's summary keeps
+ * what is worth keeping of them.
+ */
+async function forget(host: TrialHost, trial: TrialRecord) {
+  const ids = [trial.runId, ...(trial.interrupted ?? []).map((i) => i.runId), trial.retried?.runId];
+  for (const id of ids) if (id) await host.runs.deleteTrial(id).catch(() => {});
+  delete trial.runId;
 }
 
 /** Calls `end` once a Trial's Run has taken its time limit, unless `ended` is aborted first. */
@@ -125,11 +141,11 @@ async function runOnce(
   going: Going,
   trial: TrialRecord,
   benchmarkCase: BenchmarkCase,
-  workflowFile: string,
+  setup: Setup,
 ): Promise<SubscriptionLimit | undefined> {
   const { workspaceDir, git, runs, shell } = host;
   const { record } = going;
-  const { workflowId, version } = record[trial.side];
+  const { workflowId, version } = sideOf(record, trial.side);
   const runId = randomUUID();
   const ungraded = (errorKind: TrialErrorKind, error: string) => {
     trial.status = "ungraded";
@@ -149,11 +165,27 @@ async function runOnce(
     repository = await createTrialRepository(workspaceDir, git, {
       id: runId,
       start: benchmarkCase.start,
-      overlay: { version, workflowFile },
+      overlay: { files: setup.files, workflowFile: setup.workflowFile },
     });
     trial.repository = repository.path;
     confinement = await host.confine?.(join(workspaceDir, repository.path));
     const handle = await runs.startTrial({
+      ...(host.simulatedOperator
+        ? {
+            operator: async (question, signal) => {
+              const { text, cost } = await askSimulatedOperator(
+                host.catalog,
+                host.simulatedOperator!,
+                briefOf(benchmarkCase.inputs, benchmarkCase.referenceRun?.questions),
+                question,
+                signal,
+              );
+              const spent = (trial.operatorCost ??= { costUsd: 0, estimatedCostUsd: 0, credits: 0 });
+              for (const unit of COST_UNITS) spent[unit] += cost[unit];
+              return text;
+            },
+          }
+        : {}),
       id: runId,
       workflowId,
       version,

@@ -29,7 +29,7 @@ The AGENTS.md content given to every **Step** of every **Run**. It is never a **
 _Avoid_: System prompt, global instructions
 
 **Workflow Version**:
-The committed state of a **Workflow** that a **Run** used, together with the skills its **Steps** declare and the **Model Profiles** they name: a change committed to any of them makes a new **Workflow Version**. Performance is compared between **Workflow Versions**, and a **Benchmark Run** compares two of them.
+The committed state of a **Workflow** that a **Run** used, together with the skills its **Steps** declare and the **Model Profiles** they name: a change committed to any of them makes a new **Workflow Version**. Performance is compared between **Workflow Versions**. A **Setup** that was committed is a **Workflow Version**.
 _Avoid_: Revision, release, variant
 
 **Step**:
@@ -114,16 +114,16 @@ _Avoid_: Test run, dry run
 ### Benchmarks
 
 **Benchmark**:
-A named, shared set of **Benchmark Cases** on which **Workflow Versions** are compared. It is kept in the **Workspace**.
+The **Benchmark Cases** of one **Workflow**, on which its **Setups** are measured and compared. Each **Workflow** has at most one, kept in the **Workspace**, and it grows by one **Benchmark Case** each time a **Run** of that **Workflow** is frozen.
 _Avoid_: Eval, test suite, dataset
 
 **Benchmark Case**:
-One fixed problem in a **Benchmark**: what it starts from (a commit of the **Workspace**, or its own **Starting Files**), the **Run Inputs** it gives, and the **Grader** that judges the result.
-_Avoid_: Task, test case, sample, example
+One fixed problem in a **Benchmark**, made by freezing a finished **Reference Run** of its **Workflow**: the commit of the **Workspace** that **Run** started from, the **Run Inputs** it was given, and the **Grader** that judges a result. What the **Reference Run** did, measured and was graded is kept beside it as a reference, never as the baseline of a **Comparison**. It belongs to the **Workspace** it was frozen in.
+_Avoid_: Task, test case, sample, example, snapshot
 
-**Starting Files**:
-The files a **Benchmark Case** carries inside its **Benchmark** to start from instead of a commit of the **Workspace**, so that the **Benchmark** can be copied into any **Workspace** and run there unchanged.
-_Avoid_: Fixture, seed, template
+**Reference Run**:
+A **Run** flagged before it starts to become a **Benchmark Case**, with the criteria its **Grader** will apply. When it finishes it is graded, the **Designer** gives a **Calibration Label**, and then freezes it as a **Benchmark Case** or discards it. A **Run** not flagged before it starts is never frozen and never graded. Seen from inside a **Step**, it is an ordinary **Run**.
+_Avoid_: Frozen run, golden run, baseline run
 
 **Grader**:
 What turns one finished **Trial** into a pass, a fail or a score, from what the **Trial** left behind and never from what its model claims. It never affects which **Transition** a **Run** takes.
@@ -142,27 +142,39 @@ The **Designer**'s own grade of one **Trial**'s result, kept in the **Benchmark*
 _Avoid_: Ground truth, gold label, annotation
 
 **Benchmark Run**:
-One comparison of two committed **Workflow Versions**, of the same or of different **Workflows**, over every **Benchmark Case** of a **Benchmark**, several times each, ending in a verdict decided by rules fixed before it started.
+One measurement of one **Setup** over every **Benchmark Case** of a **Benchmark**, several times each, kept with its **Setup**, its **Trials** and their grades. It compares nothing: a **Comparison** does, whenever the **Designer** chooses, so a **Setup** is measured once and set against any other later.
 _Avoid_: Eval run, experiment, test run
 
 **Trial**:
-One **Run** of one **Workflow Version** on one **Benchmark Case**, started by a **Benchmark Run** with nobody to answer its **Operator Questions** and its **Guards** approved automatically. It is a **Run** in every other respect.
+One **Run** of one **Setup** on one **Benchmark Case**, started by a **Benchmark Run**: a **Simulated Operator** answers its **Operator Questions** and its **Guards** are approved automatically. Seen from inside a **Step**, nothing tells it apart from an ordinary **Run**. It is a **Run** in every other respect.
 _Avoid_: Sample, attempt, epoch, iteration
 
+**Simulated Operator**:
+A **Model Profile**, named in a **Benchmark**, that answers a **Trial**'s **Operator Questions** in the **Operator**'s place, briefed with the questions and **Answers** of the **Reference Run** its **Benchmark Case** was frozen from. What it gives is an ordinary **Answer**, with no more authority. It never approves a **Guard**.
+_Avoid_: User simulator, fake operator, stand-in operator
+
+**Setup**:
+The Workflow file, the skills its **Steps** declare and the **Model Profiles** they name, as the working copy had them when a **Benchmark Run** started, committed or not, or as a chosen commit holds them, and identified by a hash of their content. Two **Benchmark Runs** of the same hash measured the same thing. It is kept whole with the **Benchmark Run**, so what was measured can be opened later.
+_Avoid_: Snapshot, configuration, build
+
+**Comparison**:
+Two **Benchmark Runs** of the same **Benchmark** set side by side, the baseline and the candidate, ending in a **Verdict**. Only **Benchmark Cases** and **Graders** unchanged since both were measured are paired; the others are listed as excluded. It is kept with the **Margin** and **Guardrails** it used, and one made again with other values leaves the earlier one in view.
+_Avoid_: Diff, A/B test
+
 **Verdict**:
-What a **Benchmark Run** concludes about the candidate against the baseline, from how often the candidate's **Trials** beat the baseline's on the same **Benchmark Case**: better, better but not by the margin, worse, no meaningful difference, or can't tell.
+What a **Comparison** concludes about the candidate against the baseline, from how often the candidate's **Trials** beat the baseline's on the same **Benchmark Case**: better, better but not by the margin, worse, no meaningful difference, or can't tell.
 _Avoid_: Winner, result
 
 **Margin**:
-The smallest gain worth having, as how many more pairs of **Trials** out of 100 the candidate must win than lose, fixed when a **Benchmark Run** starts.
+The smallest gain worth having, as how many more pairs of **Trials** out of 100 the candidate must win than lose, chosen when a **Comparison** is made, with a default.
 _Avoid_: Threshold, minimum effect
 
 **Guardrail**:
-A limit the Designer may set when a **Benchmark Run** starts on how much more the candidate may cost or take than the baseline: cost, **Turns**, duration or **Visits**. It never changes the statistics of the **Verdict**, which says when a better candidate breaks one. It is not a **Guard**.
+A limit the Designer may set when a **Comparison** is made on how much more the candidate may cost or take than the baseline: cost, **Turns**, duration or **Visits**. It never changes the statistics of the **Verdict**, which says when a better candidate breaks one. It is not a **Guard**.
 _Avoid_: Constraint, cap
 
 **Trial repository**:
-The repository made for one **Trial**, holding a single commit with no history: the **Benchmark Case**'s commit or **Starting Files** with the **Workflow Version** laid over it. A **Trial** works in it instead of a worktree and branch of the **Workspace**.
+The repository made for one **Trial**: the history of the **Workspace** up to the **Benchmark Case**'s commit and nothing after it, with the **Setup** laid over it as uncommitted changes. A **Trial** works in it instead of a worktree and branch of the **Workspace**.
 _Avoid_: Sandbox, clone
 
 **Trial Confinement**:
@@ -194,7 +206,7 @@ The view for starting, watching and reviewing **Runs**. A **Designer** may use i
 _Avoid_: Runner, runner mode, operator mode
 
 **Benchmark mode**:
-The view for keeping **Benchmarks**, starting **Benchmark Runs** and reading their verdicts. Like the other modes it is a view, not a role.
+The view for keeping **Benchmarks**, measuring the open **Workflow** with **Benchmark Runs** and reading **Comparisons** of them. Like the other modes it is a view, not a role.
 _Avoid_: Eval mode, test mode, lab
 
 **Run panel**:
