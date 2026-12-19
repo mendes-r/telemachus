@@ -92,7 +92,7 @@ function CaseRow({
   open: boolean;
   onEdit(): void;
 }) {
-  const ready = found.problems.length === 0;
+  const ready = found.problems.length === 0 && !found.unavailable;
   return (
     <tr aria-label={`Benchmark Case ${found.id}`} aria-current={open || undefined}>
       <th scope="row">
@@ -108,8 +108,16 @@ function CaseRow({
       </td>
       <td>
         <span className="case-state" data-ready={ready}>
-          {ready ? "Ready" : found.unreadable ? `Fix cases/${found.id}.yaml on the branch by hand` : "Needs work"}
+          {ready
+            ? "Ready"
+            : found.unavailable
+              ? "Unavailable"
+              : found.unreadable
+                ? `Fix cases/${found.id}.yaml on the branch by hand`
+                : "Needs work"}
         </span>
+        {found.unavailable && <small>its start commit is not on this machine: fetch it, then measure</small>}
+        {found.referenceResult === "not-on-this-machine" && <small>reference result not on this machine</small>}
         {found.problems.map((problem) => (
           <small key={problem}>{problem}</small>
         ))}

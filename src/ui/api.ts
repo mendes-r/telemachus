@@ -12,6 +12,8 @@ import type {
   LabelGrade,
   TrialKey,
   BenchmarkSummary,
+  SharingPick,
+  SharingStatus,
   Commit,
   ConnectionProvider,
   Connections,
@@ -240,6 +242,16 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Replays the Run's events, then streams new ones. */
       events: (id: string, listener: (event: RunEvent) => void) =>
         stream(`/api/runs/${enc(id)}/events`, "message", listener, { closeOnError: true }),
+    },
+    /** Sharing the branch `telemachus/benchmarks` with the team: the one fetch, push and merge Telemachus makes. */
+    benchmarkBranch: {
+      status: () => request<SharingStatus>("GET", "/api/benchmark-branch"),
+      /** Fetches that branch and brings the local one up to it. Called when Benchmark mode opens. */
+      fetch: () => request<SharingStatus>("POST", "/api/benchmark-branch/fetch"),
+      /** Pushes that branch and nothing else. Only the Share button calls it. */
+      share: () => request<SharingStatus>("POST", "/api/benchmark-branch/share"),
+      resolve: (picks: Record<string, SharingPick>) =>
+        request<SharingStatus>("POST", "/api/benchmark-branch/resolve", { picks }),
     },
     benchmarks: {
       list: () => request<BenchmarkSummary[]>("GET", "/api/benchmarks"),

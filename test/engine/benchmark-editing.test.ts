@@ -70,7 +70,14 @@ it("writes a Case as plain YAML on the branch and reads back what was written", 
   // HEAD is pinned to the commit it names, and a patch ends its last line, or git would not apply it.
   const written = { commit: head, inputs: { text: "7" }, grader, reference: { patch: "--- a/x\n+++ b/x\n" } };
   expect(parse((await readOnBranch(ws, "writer/cases/quoting.yaml"))!)).toEqual(written);
-  expect(added).toEqual({ id: "quoting", ...written, hidden: [], problems: [] });
+  expect(added).toEqual({
+    id: "quoting",
+    ...written,
+    hidden: [],
+    problems: [],
+    unavailable: false,
+    referenceResult: "not-on-this-machine",
+  });
 
   // The default timeout and empty inputs stay out of the file.
   await engine.saveBenchmarkCase("writer", "quoting", {
@@ -155,11 +162,9 @@ it("says what is wrong with a Case instead of leaving it out", async () => {
   expect(cases.map((c) => c.id)).toEqual(["broken", "forty-two", "stale"]);
   expect(cases[0]).toMatchObject({ unreadable: true, problems: [expect.stringContaining("not valid YAML")] });
   expect(cases[1]!.problems).toEqual([]);
-  expect(cases[2]!.problems).toEqual([
-    'there is no commit "0000000000000000000000000000000000000000" in this Workspace',
-    'Input "text" is required',
-    "it has no Grader yet",
-  ]);
+  // A commit that is not here is not a mistake: a teammate's Case may start from one not fetched yet.
+  expect(cases[2]).toMatchObject({ unavailable: true });
+  expect(cases[2]!.problems).toEqual(['Input "text" is required', "it has no Grader yet"]);
 });
 
 it("makes no Benchmark Case from a Trial, an unknown Run or a Run whose Run Inputs another Workflow does not take", async () => {

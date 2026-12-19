@@ -4,12 +4,12 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Opening **Benchmark mode** fetches the branch; no other ref is fetched or changed
-- [ ] The status line shows the branch, cases not shared and cases from teammates, and links to the docs page on the branch
-- [ ] Share pushes only `telemachus/benchmarks`, only on click
-- [ ] Two diverged copies combine into one merge commit holding every file of both; a same-case conflict is resolved by the **Designer**'s pick
-- [ ] Missing reference result and missing start commit are shown as described, never as errors
-- [ ] Engine tests against a bare repository as the remote; server, UI and e2e tests
-- [ ] README section and a `docs/` page on the branch; `guide-know-how.md` updated; `npm run check` and `npm run test:e2e` pass
+- [x] Opening **Benchmark mode** fetches the branch; no other ref is fetched or changed
+- [x] The status line shows the branch, cases not shared and cases from teammates, and links to the docs page on the branch
+- [x] Share pushes only `telemachus/benchmarks`, only on click
+- [x] Two diverged copies combine into one merge commit holding every file of both; a same-case conflict is resolved by the **Designer**'s pick
+- [x] Missing reference result and missing start commit are shown as described, never as errors
+- [x] Engine tests against a bare repository as the remote; server, UI and e2e tests
+- [x] README section and a `docs/` page on the branch; `guide-know-how.md` updated; `npm run check` and `npm run test:e2e` pass

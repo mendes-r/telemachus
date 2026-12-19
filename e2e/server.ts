@@ -150,6 +150,28 @@ await new BenchmarkBranch(ws.dir).write(
   "Add the Benchmarks",
 );
 
+// The Cases above were frozen here, so their Reference Runs' results are on this machine.
+git("update-ref", "refs/telemachus/cases/forty-two/result", start);
+
+// The remote the Benchmarks are shared with: a bare repository that already holds a teammate's copy of the branch,
+// with a Case of a Workflow of their own.
+const remote = mkdtempSync(join(tmpdir(), "telemachus-e2e-remote-"));
+execFileSync("git", ["init", "--bare", "-b", "main", remote]);
+const teammate = createFixtureWorkspace({});
+await new BenchmarkBranch(teammate.dir).write(
+  {
+    put: {
+      "release-notes/settings.yaml": "# Settings of a Benchmark.\n",
+      "release-notes/cases/notes-for-two.yaml": `commit: ${"a".repeat(40)}\ninputs: {}\ngrader: { type: judge, rubric: Names the release. }\n`,
+    },
+  },
+  "A teammate's Case",
+);
+execFileSync("git", ["push", "-q", remote, "telemachus/benchmarks"], { cwd: teammate.dir });
+teammate.cleanup();
+git("remote", "add", "origin", remote);
+writeFileSync(join(tmpdir(), "telemachus-e2e-remote.txt"), remote);
+
 const model = new ScriptedChatModel([new AIMessage("Draft v1"), new AIMessage("published")]);
 const bounded = new ScriptedChatModel([new AIMessage("The plan."), new AIMessage("The build.")]);
 const stuck = new ScriptedChatModel([
@@ -285,6 +307,7 @@ const stop = () =>
   server.close(() => {
     ws.cleanup();
     rmSync(home, { recursive: true, force: true });
+    rmSync(remote, { recursive: true, force: true });
     process.exit(0);
   });
 process.on("SIGINT", stop);
