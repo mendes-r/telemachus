@@ -247,3 +247,36 @@ it("gives a Workflow's Setup hash", async () => {
   expect(await setup.json()).toEqual({ hash: expect.stringMatching(/^[0-9a-f]{16,}$/) });
   expect((await app.request("/api/workflows/nobody/setup")).status).toBe(404);
 });
+
+it("shares the Benchmarks branch with a remote, and tells a missing remote from a conflict", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { git } = await import("../support/benchmark-fixture.js");
+  const remote = mkdtempSync(join(tmpdir(), "telemachus-remote-"));
+  git(remote, "init", "--bare", "-b", "main");
+  try {
+    open = await benchmarkWorkspace();
+    const app = createApp(open.engine);
+    const send = (path: string, body?: unknown) =>
+      app.request(`/api/benchmark-branch/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body ?? {}),
+      });
+
+    expect(await (await app.request("/api/benchmark-branch")).json()).toMatchObject({
+      branch: "telemachus/benchmarks",
+      notShared: 1,
+      conflicts: [],
+    });
+    expect((await send("share")).status).toBe(409);
+
+    git(open.ws.dir, "remote", "add", "origin", remote);
+    expect(await (await send("fetch")).json()).toMatchObject({ remote: "origin", notShared: 1 });
+    expect(await (await send("share")).json()).toMatchObject({ remote: "origin", notShared: 0 });
+    expect(git(remote, "for-each-ref", "--format=%(refname)")).toBe("refs/heads/telemachus/benchmarks");
+  } finally {
+    rmSync(remote, { recursive: true, force: true });
+  }
+});

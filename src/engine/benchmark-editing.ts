@@ -14,6 +14,7 @@ import {
   judgeProblems,
   parseAs,
   readSettings,
+  startProblems,
   SETTINGS_FILE,
   type BenchmarkSource,
 } from "./benchmarks.js";
@@ -48,6 +49,10 @@ export interface BenchmarkCaseDraft {
   hidden: string[];
   /** Why a Benchmark Run would refuse it. */
   problems: string[];
+  /** Its start commit is not in this Workspace, so it is left out of a Benchmark Run until the commit is fetched. */
+  unavailable?: boolean;
+  /** Whether the Reference Run's last commit is kept on this machine; a teammate's is not. */
+  referenceResult?: "here" | "not-on-this-machine";
   /** Its file can't be read, so it is put right by hand: what is above is not what the file says. */
   unreadable?: true;
 }
@@ -157,11 +162,22 @@ async function readCase(
     return { id, inputs: {}, hidden, problems: e.problems, unreadable: true };
   }
   const from = parsed.commit ? await source.git.resolveCommit(parsed.commit) : undefined;
+  const unavailable = !!parsed.commit && !from;
   const problems = [
-    ...caseProblems(declared, parsed, from),
+    ...caseProblems(declared, parsed, from).filter(
+      (p) => !(unavailable && p === startProblems(parsed.commit, from)[0]),
+    ),
     ...(parsed.grader?.type === "judge" ? judgeProblems(judges, await savedProfiles(source.workspaceDir)) : []),
   ];
-  return { ...parsed, id, hidden: hidden.sort(), problems };
+  const result = await source.git.resolveCommit(`refs/telemachus/cases/${id}/result`);
+  return {
+    ...parsed,
+    id,
+    hidden: hidden.sort(),
+    problems,
+    unavailable,
+    referenceResult: result ? "here" : "not-on-this-machine",
+  };
 }
 
 /** A Workflow's Benchmark as the branch has it; with no Cases and every setting its default while it has none. */

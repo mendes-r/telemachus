@@ -19,6 +19,7 @@ import { uncommittedParts } from "./draft-detection.js";
 import { listWorkflowVersions, type WorkflowVersion } from "./workflow-versions.js";
 import { listBenchmarks, type BenchmarkSource, type BenchmarkSummary } from "./benchmarks.js";
 import { BenchmarkBranch } from "./benchmark-branch.js";
+import { BenchmarkSharing, type SharingPick, type SharingStatus } from "./benchmark-sharing.js";
 import {
   addBenchmarkCase,
   caseFromRun,
@@ -121,6 +122,7 @@ export type { Measure, Measurements, ModelPrice, Pricing } from "./measurements.
 export type { Performance, RunPerformance, StepPerformance } from "./performance.js";
 export { questionsOf } from "./runs.js";
 export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunInputValue, RunRecord } from "./runs.js";
+export type { SharingPick, SharingConflict, SharingStatus } from "./benchmark-sharing.js";
 export type { BenchmarkSummary, CommandGrader, Grader, JudgeGrader, OutputFieldGrader } from "./benchmarks.js";
 export type { CaseCheck, GraderCheck } from "./grader-check.js";
 export type { Agreement, Calibration, CalibrationThresholds, JudgeCalibration, LabelGrade } from "./calibration.js";
@@ -323,6 +325,22 @@ export interface Engine {
   cancelRun(id: string): Promise<RunRecord>;
   /** Resolves once no Run is in flight and every Run record is saved. */
   idle(): Promise<void>;
+  /** Where the Benchmarks are kept and what is shared of them, as the last fetch left it. No network. */
+  benchmarkSharing(): Promise<SharingStatus>;
+  /**
+   * Fetches `telemachus/benchmarks` from the Workspace's remote, and nothing else, and brings the local branch up to
+   * it: moved forward, or combined with a merge commit unless a Case conflicts. An unreachable remote is the status's
+   * `problem`, not an error. Called when Benchmark mode opens.
+   */
+  fetchBenchmarks(): Promise<SharingStatus>;
+  /**
+   * Pushes `telemachus/benchmarks`, and nothing else, to the Workspace's remote, after fetching and combining. The
+   * only push Telemachus makes, and only when the Designer clicks Share. Throws EngineError without a remote, with
+   * Cases to pick a side of, or when the remote refuses.
+   */
+  shareBenchmarks(): Promise<SharingStatus>;
+  /** Combines the diverged copies, taking for each conflicting Case (by its `key`) the side picked. */
+  resolveBenchmarkConflicts(picks: Record<string, SharingPick>): Promise<SharingStatus>;
   /** The Workflows that have a Benchmark, kept on the branch `telemachus/benchmarks`, each with its Cases. */
   benchmarks(): Promise<BenchmarkSummary[]>;
   /**
@@ -699,6 +717,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
   });
   const benchmarkListeners = new Set<(runs: BenchmarkRunRecord[]) => void>();
   const branch = new BenchmarkBranch(workspaceDir);
+  const sharing = new BenchmarkSharing(workspaceDir, branch);
   const benchmarkSource: BenchmarkSource = {
     workspaceDir,
     git,
@@ -847,6 +866,10 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       await benchmarkRuns.idle();
       await runs.idle();
     },
+    benchmarkSharing: () => sharing.status(),
+    fetchBenchmarks: () => sharing.fetch(),
+    shareBenchmarks: () => sharing.share(),
+    resolveBenchmarkConflicts: (picks) => sharing.resolve(picks),
     benchmarks: () => listBenchmarks(benchmarkSource),
     checkGraders: (id, sides, options) => benchmarkRuns.check(id, sides, options),
     benchmark: async (id) => {
