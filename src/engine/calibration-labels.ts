@@ -45,6 +45,22 @@ export async function workingCalibration(source: BenchmarkSource, id: string): P
   return calibrationOf(await labelsIn(source, id), judges, thresholdsOf(calibration));
 }
 
+/** The file of a Calibration Label: the same result has the same one, so it counts once, however often it is labelled. */
+export function labelFile(
+  workflowId: string,
+  caseId: string,
+  shown: string,
+  label: LabelGrade,
+  judged: CalibrationLabelFile["judged"],
+) {
+  const hash = createHash("sha256").update(shown).digest("hex").slice(0, 16);
+  // Unfolded, so that the copy reads and diffs as what it is.
+  return {
+    path: `${benchmarkFolder(workflowId)}/labels/${caseId}-${hash}.yaml`,
+    content: stringify({ case: caseId, label, judged, shown }, { lineWidth: 0 }),
+  };
+}
+
 /**
  * Writes the Designer's grade of what a Trial's judges were shown into its Benchmark, with that copy and their grades of
  * it. The same result has the same file, so it counts once, however often it is labelled.
@@ -64,10 +80,8 @@ export async function labelTrial(
   const score = typeof label === "number" && label >= 0 && label <= 1;
   if (trial.judgeScale === "score" ? !score : label !== "pass" && label !== "fail")
     throw invalid(trial.judgeScale === "score" ? "The label must be a score from 0 to 1" : "The label: pass or fail");
-  const root = benchmarkFolder(run.benchmark);
   const shown = trial.judgeShown;
-  const hash = createHash("sha256").update(shown).digest("hex").slice(0, 16);
-  const path = `${root}/labels/${trial.case}-${hash}.yaml`;
+  const { path } = labelFile(run.benchmark, trial.case, shown, label, []);
   const now = trial.judgements.flatMap(({ judge: { provider, model }, grade }) =>
     grade === undefined ? [] : [{ provider, model, grade }],
   );
@@ -75,9 +89,8 @@ export async function labelTrial(
   const kept = await source.branch.read(path);
   const before = (kept === undefined ? undefined : parseAs(LabelSchema, kept, path))?.judged ?? [];
   const judged = [...before.filter((old) => !now.some((j) => samePair(j, old))), ...now];
-  // Unfolded, so that the copy reads and diffs as what it is.
   await source.branch.write(
-    { put: { [path]: stringify({ case: trial.case, label, judged, shown }, { lineWidth: 0 }) } },
+    { put: { [path]: labelFile(run.benchmark, trial.case, shown, label, judged).content } },
     `Label a result of ${trial.case}`,
   );
   return workingCalibration(source, run.benchmark);

@@ -82,7 +82,7 @@ function isRegExp(source: string): boolean {
 }
 
 /** One kind of Grader. Another kind is another member of this union, told apart by `type`. */
-const GraderSchema = z.discriminatedUnion("type", [
+export const GraderSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("command"),
     /** Run before `run`, in the same shell and directory. */
@@ -113,6 +113,30 @@ const GraderSchema = z.discriminatedUnion("type", [
   }),
 ]);
 
+/** What a Reference Run left, kept in the Case it was frozen as: a reference to read, never a baseline. */
+export const ReferenceRunSchema = z.strictObject({
+  /** The grade its Grader gave the result, from 0 to 1, with the Grader's reasoning for it. */
+  grade: GradeSchema.optional(),
+  reasoning: z.string().optional(),
+  /** The Designer's own grade of the result. */
+  label: z.union([z.literal("pass"), z.literal("fail"), GradeSchema]).optional(),
+  /** What the Run spent: costs in their own units, Turns, duration in milliseconds and Visits. */
+  measurements: z
+    .strictObject({
+      costUsd: z.number().optional(),
+      estimatedCostUsd: z.number().optional(),
+      credits: z.number().optional(),
+      turns: z.number(),
+      latencyMs: z.number(),
+      visits: z.number(),
+    })
+    .optional(),
+  /** The Operator Questions its Steps asked and the Answers it was given. */
+  questions: z.array(z.strictObject({ question: z.string(), answer: z.string() })).default([]),
+});
+
+export type ReferenceRunFile = z.infer<typeof ReferenceRunSchema>;
+
 export const CaseSchema = z.strictObject({
   // A commit id, never a branch or HEAD: the Case is one fixed problem.
   commit: z
@@ -124,6 +148,8 @@ export const CaseSchema = z.strictObject({
   grader: GraderSchema.optional(),
   /** A known solution of the Case: a commit, or a patch against what the Case starts from. */
   reference: z.union([z.strictObject({ commit: z.string() }), z.strictObject({ patch: z.string() })]).optional(),
+  /** The Reference Run the Case was frozen from. A hand-made Case has none. */
+  referenceRun: ReferenceRunSchema.optional(),
 });
 
 export type Grader = z.infer<typeof GraderSchema>;
@@ -143,6 +169,8 @@ export interface BenchmarkCase {
   inputs: Record<string, RunInputValue>;
   grader: Grader;
   reference?: z.infer<typeof CaseSchema>["reference"];
+  /** What its Reference Run left; its Questions and Answers brief the Simulated Operator. */
+  referenceRun?: ReferenceRunFile;
   /** Its hidden files, each with its path inside a Trial repository. */
   hidden: TreeFile[];
 }
@@ -390,6 +418,7 @@ export async function readBenchmark(source: BenchmarkSource, id: string): Promis
       inputs: parsed.inputs,
       grader,
       ...(solved ? { reference: { commit: solved } } : reference ? { reference } : {}),
+      ...(parsed.referenceRun ? { referenceRun: parsed.referenceRun } : {}),
       hidden,
     });
   }

@@ -4,13 +4,13 @@
 
 **Blocked by:** 03, 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A **Run**, a **Draft Run** included, can be started as a **Reference Run** with criteria; nothing the **Run**'s model receives differs from an ordinary **Run**
-- [ ] A finished **Reference Run**, succeeded or failed, is graded; an ordinary **Run** never is
-- [ ] Freeze writes one case to the **Workflow**'s **Benchmark** and the two refs; Discard writes nothing and removes the flag
-- [ ] **Reference Runs** waiting for the **Designer** are listed
-- [ ] A **Trial** of a frozen case gets a **Simulated Operator** briefed with the **Reference Run**'s questions and **Answers**
-- [ ] The case's hash covers start commit, **Run Inputs** and **Grader** only
-- [ ] The hand-written case form and its endpoints are gone
-- [ ] Engine, server, UI and e2e tests; `guide-know-how.md` and its test `SECTIONS` updated; README and `docs/benchmarks.md` describe Reference Runs; `npm run check` and `npm run test:e2e` pass
+- [x] A **Run**, a **Draft Run** included, can be started as a **Reference Run** with criteria; nothing the **Run**'s model receives differs from an ordinary **Run**
+- [x] A finished **Reference Run**, succeeded or failed, is graded; an ordinary **Run** never is
+- [x] Freeze writes one case to the **Workflow**'s **Benchmark** and the two refs; Discard writes nothing and removes the flag
+- [x] **Reference Runs** waiting for the **Designer** are listed
+- [x] A **Trial** of a frozen case gets a **Simulated Operator** briefed with the **Reference Run**'s questions and **Answers**
+- [x] The case's hash covers start commit, **Run Inputs** and **Grader** only
+- [x] The hand-written case form and its endpoints are gone
+- [x] Engine, server, UI and e2e tests; `guide-know-how.md` and its test `SECTIONS` updated; README and `docs/benchmarks.md` describe Reference Runs; `npm run check` and `npm run test:e2e` pass

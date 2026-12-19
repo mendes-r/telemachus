@@ -1,11 +1,11 @@
 import type {
-  BenchmarkCaseDoc,
   BenchmarkCaseDraft,
   BenchmarkDraft,
   BenchmarkSettingsDoc,
   BenchmarkRunRecord,
   BenchmarkResult,
   GuardrailLimits,
+  Grader,
   MeasureRequest,
   StoredComparison,
   Calibration,
@@ -209,8 +209,20 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       },
     },
     runs: {
-      start: (workflowId: string, inputs: Record<string, unknown>) =>
-        request<{ id: string }>("POST", "/api/runs", { workflowId, inputs }),
+      /** With `reference`, the Run is a Reference Run, graded by `grader` when it ends. */
+      start: (workflowId: string, inputs: Record<string, unknown>, reference?: { grader: Grader }) =>
+        request<{ id: string }>("POST", "/api/runs", { workflowId, inputs, ...(reference ? { reference } : {}) }),
+      /** New criteria for a Reference Run that waits; its result is graded again with them. */
+      setReferenceCriteria: (id: string, grader: Grader) =>
+        request<RunRecord>("PUT", `/api/runs/${enc(id)}/reference`, { grader }),
+      /** Freezes a Reference Run into a Benchmark Case, with the Designer's own grade of it if given. */
+      freezeReference: (id: string, label?: LabelGrade) =>
+        request<BenchmarkCaseDraft>(
+          "POST",
+          `/api/runs/${enc(id)}/reference/freeze`,
+          label === undefined ? {} : { label },
+        ),
+      discardReference: (id: string) => request<RunRecord>("POST", `/api/runs/${enc(id)}/reference/discard`),
       /** Run history, newest first. */
       list: () => request<RunRecord[]>("GET", "/api/runs"),
       /** Calls `listener` with the history whenever a Run starts or resumes, pauses, finishes, is cancelled or discarded. */
@@ -251,8 +263,6 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
         request<BenchmarkCheck>("POST", `/api/benchmarks/${enc(id)}/check`, { ...sides, unconfined }),
       get: (id: string) => request<BenchmarkDraft>("GET", `/api/benchmarks/${enc(id)}`),
       /** Each change is one commit on the Benchmarks branch. */
-      addCase: (id: string, doc: BenchmarkCaseDoc & { id: string }) =>
-        request<BenchmarkCaseDraft>("POST", `/api/benchmarks/${enc(id)}/cases`, doc),
       /** Names the Model Profiles that grade its Judge Grader Cases. */
       setJudges: (id: string, judges: string[]) =>
         request<BenchmarkDraft>("PUT", `/api/benchmarks/${enc(id)}/judges`, { judges }),
@@ -261,11 +271,9 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
         request<BenchmarkDraft>("PUT", `/api/benchmarks/${enc(id)}/settings`, settings),
       /** How far its judges can be trusted, by its Calibration Labels. */
       calibration: (id: string) => request<Calibration>("GET", `/api/benchmarks/${enc(id)}/calibration`),
-      /** A Case with the Run's base commit and Run Inputs, and no Grader yet. */
-      addCaseFromRun: (id: string, run: string) =>
-        request<BenchmarkCaseDraft>("POST", `/api/benchmarks/${enc(id)}/cases`, { run }),
-      saveCase: (id: string, caseId: string, doc: BenchmarkCaseDoc) =>
-        request<BenchmarkCaseDraft>("PUT", `/api/benchmarks/${enc(id)}/cases/${enc(caseId)}`, doc),
+      /** Changes a Case's criteria. Benchmark Runs made before are left out of Comparisons on it. */
+      setCaseCriteria: (id: string, caseId: string, grader: Grader) =>
+        request<BenchmarkCaseDraft>("PUT", `/api/benchmarks/${enc(id)}/cases/${enc(caseId)}`, { grader }),
       remove: async (id: string) => void (await request("DELETE", `/api/benchmarks/${enc(id)}`)),
       removeCase: async (id: string, caseId: string) =>
         void (await request("DELETE", `/api/benchmarks/${enc(id)}/cases/${enc(caseId)}`)),

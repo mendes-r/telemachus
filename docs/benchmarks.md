@@ -28,7 +28,7 @@ timeLimitMinutes: 60 # the default
 
 Change them in Benchmark mode under **Settings** on the Benchmark's page.
 
-A Benchmark Case has the commit it starts from, its Run Inputs, which are the Workflow's own, and its Grader:
+A Benchmark Case, as freezing a Reference Run writes it, has the commit the Run started from, its Run Inputs, which are the Workflow's own, and its Grader (with the `referenceRun` described [below](#making-them-in-telemachus)):
 
 ```yaml
 commit: 4f2a91c0d7e6b5a4938271605f4e3d2c1b0a9f8e # a commit id, not a branch or HEAD
@@ -79,9 +79,25 @@ A command Grader's Case may also give a `reference`, a known solution: `{ commit
 
 ## Making them in Telemachus
 
-In Benchmark mode, the open Workflow's Benchmark has a page: a table of its Benchmark Cases, each with its commit, its Grader and whether it is ready or what it still needs. Clicking a Case, or **Add Benchmark Case**, opens the Case form in a panel beside the table. The page's **Settings** change its judge or Judge Panel (**Add a judge**), which writes `judges` in `settings.yaml` for every Judge Grader Case at once, and its Trial Confinement. **Delete Benchmark**, at the foot of the page, removes its folder from the branch, with its Cases, Calibration Labels and Benchmark Run summaries, after asking; the full records of its Benchmark Runs stay on this machine, and it is refused while one is running. The Case form offers each kind of Grader. **Make a Benchmark Case from this Run**, in the Run view, adds a Case with the commit the Run started from and its Run Inputs. The Case has no `grader` until you give it one (**Set its Grader in Benchmark mode** opens it), and a Benchmark Run is refused until then. Uncommitted changes to the Workspace were not part of that Run, so they are not part of the Case.
+A Benchmark Case is made only by freezing a **Reference Run** ([ADR 0019](adr/0019-benchmark-cases-are-frozen-reference-runs.md)), never by hand. In Run mode, the start sheet has a **Reference Run** switch (a Workflow with no Run Inputs has **Start as Reference Run** beside its start button). It asks for the criteria, before the Run starts and so before you see its result: the kind of Grader and its fields. The Run then goes on exactly like any other (the same Run panel, Operator Questions and Guards, and nothing the Run's model receives mentions it), and a Draft Run can be one too.
 
-What you give as a commit, such as `HEAD` or a branch, is written as its full id. Saving rewrites the file, so comments in it are lost. Hidden files are added, replaced and removed in the Case form, for a command Grader. Deleting a Case deletes them too.
+When it succeeds or fails, it is graded against its own worktree with its Grader, outside any Trial: a command is run in the worktree, an Output Field is read from the Run's Output, a Judge Grader's judges (the Benchmark's, named under **Settings**) are shown what the Run changed. Ordinary Runs are never graded. The Run view then offers **Freeze or discard…**: the grade and the Grader's reasoning, the criteria (which can be changed and **Grade again with these criteria**), and your own grade, a Calibration Label. **Freeze** writes the Case to the Benchmark of the Run's Workflow, as one commit on the branch, and keeps the commit the Run started from and the last commit of its branch under `refs/telemachus/cases/<id>/start` and `/result`, so a rebase or a garbage collection can't lose them (these refs are local and never pushed). **Discard** writes nothing. Reference Runs that have ended and are neither frozen nor discarded are listed under **Reference Runs waiting**, in the Runs band. A failed Reference Run can be frozen: the tasks a Workflow fails on are the ones to measure it on.
+
+The Case file keeps, beside the commit, Run Inputs and Grader, what the Reference Run did, as a reference to read and never as the baseline of a Comparison:
+
+```yaml
+referenceRun:
+  grade: 1 # what its Grader gave
+  reasoning: ... # what the Grader printed or said
+  label: pass # your grade, if you gave one
+  measurements: { turns: 4, latencyMs: 31200, visits: 1, costUsd: 0.21 }
+  questions: # the Operator Questions it asked, and what you answered
+    - { question: Which number?, answer: Forty-two }
+```
+
+A Case's hash, used to pair Trials in a Comparison, covers its start commit, Run Inputs and Grader, and nothing of `referenceRun`. The Simulated Operator of a Trial of the Case is briefed with those questions and answers.
+
+In Benchmark mode, the open Workflow's Benchmark has a page: a table of its Benchmark Cases, each with its commit, its Grader, its Reference Run's grade and whether it is ready or what it still needs. Clicking a Case opens it in a panel beside the table: what its Reference Run did, and its criteria, which can be changed (**Save criteria**: Benchmark Runs made before are then left out of Comparisons on that Case, as their Grader hash differs). The page's **Settings** change its judge or Judge Panel (**Add a judge**), which writes `judges` in `settings.yaml` for every Judge Grader Case at once, its Simulated Operator and its Trial Confinement. **Delete Benchmark**, at the foot of the page, removes its folder from the branch, with its Cases, Calibration Labels and Benchmark Run summaries, after asking; the full records of its Benchmark Runs stay on this machine, and it is refused while one is running.
 
 ## A Benchmark Run
 

@@ -153,7 +153,7 @@ it("keeps the validity notes in the Benchmark Run record", async () => {
     "Without a reference, so nothing shows they can be solved: forty-two.",
     "Operator Questions in Trials were answered by the Simulated Operator, not a person.",
     "Approval Guards were approved automatically.",
-    "Trials had no git history.",
+    "Trials ran in a clone of the Workspace with its git history up to each case's commit, not in a worktree.",
   ]);
 });
 

@@ -1,15 +1,17 @@
 /**
- * A Workflow's Benchmark page in Benchmark mode: its Benchmark Cases at a glance, its settings, and the editor of one
- * Case in a panel beside it. Every change is one commit on the branch `telemachus/benchmarks`.
+ * A Workflow's Benchmark page in Benchmark mode: its Benchmark Cases at a glance, its settings, and one Case open in a
+ * panel beside it. A Case is made by freezing a Reference Run in Run mode. Every change is one commit on the branch
+ * `telemachus/benchmarks`.
  */
-import { useState } from "react";
-import type { BenchmarkCaseDraft, BenchmarkDraft, Commit } from "../engine/index.js";
+import { useState, type FormEvent } from "react";
+import type { BenchmarkCaseDraft, BenchmarkDraft } from "../engine/index.js";
 import type { RunInputDecl } from "../engine/workflow-schema.js";
 import { api } from "./api.js";
-import { CaseEditor } from "./benchmark-case-editor.js";
-import { GRADER_KINDS } from "./benchmark-case-form.js";
+import { GraderFieldset } from "./grader-fields.js";
+import { graderForm, graderOf, GRADER_KINDS } from "./grader-form.js";
+import { gradeText } from "./reference-run.js";
 import { BenchmarkSettingsForm, JudgesForm, SimulatedOperatorForm } from "./benchmark-settings.js";
-import { failureOf } from "./model-profile-refusal.js";
+import { failureOf, type Failure } from "./model-profile-refusal.js";
 import { SidePanel } from "./side-panel.js";
 import { benchmarksChanged } from "./use-fetched.js";
 
@@ -70,29 +72,11 @@ function ConfirmDelete({
 }
 
 /** What a Case starts from, in a few words. */
-function startOf(found: BenchmarkCaseDraft, commits: Commit[]) {
-  if (!found.commit) return "–";
-  const from = commits.find((c) => c.commit === found.commit);
-  return (
-    <>
-      <code>{found.commit.slice(0, 7)}</code>
-      {from && <small> {from.message}</small>}
-    </>
-  );
-}
+const startOf = (found: BenchmarkCaseDraft) => (found.commit ? <code>{found.commit.slice(0, 7)}</code> : "–");
 
-function CaseRow({
-  found,
-  commits,
-  open,
-  onEdit,
-}: {
-  found: BenchmarkCaseDraft;
-  commits: Commit[];
-  open: boolean;
-  onEdit(): void;
-}) {
+function CaseRow({ found, open, onEdit }: { found: BenchmarkCaseDraft; open: boolean; onEdit(): void }) {
   const ready = found.problems.length === 0;
+  const reference = found.referenceRun;
   return (
     <tr aria-label={`Benchmark Case ${found.id}`} aria-current={open || undefined}>
       <th scope="row">
@@ -100,11 +84,15 @@ function CaseRow({
           {found.id}
         </button>
       </th>
-      <td>{startOf(found, commits)}</td>
+      <td>{startOf(found)}</td>
       <td>
         {found.grader ? GRADER_KINDS[found.grader.type].label : "–"}
         {found.hidden.length > 0 && <small>{filesText(found.hidden.length, "hidden file")}</small>}
         {found.reference && <small>with a reference</small>}
+      </td>
+      <td>
+        {reference?.grade === undefined ? "–" : gradeText(reference.grade)}
+        {reference?.label !== undefined && <small>you graded it {String(reference.label)}</small>}
       </td>
       <td>
         <span className="case-state" data-ready={ready}>
@@ -122,7 +110,6 @@ export function BenchmarkPage({
   benchmark,
   name,
   inputs,
-  commits,
   editing,
   onEdit,
   onDeleted,
@@ -132,11 +119,10 @@ export function BenchmarkPage({
   name: string;
   /** Its Workflow's Run Inputs, which are the Benchmark's. */
   inputs: RunInputDecl[];
-  commits: Commit[];
-  /** The Case open in the editor: an id, "" for a new one, or undefined for none. */
+  /** The Case open in its panel. */
   editing?: string;
-  /** Opens a Case in the editor, a new one without an id. */
-  onEdit(caseId?: string): void;
+  /** Opens a Case in its panel. */
+  onEdit(caseId: string): void;
   /** The Benchmark was deleted: leave its page. */
   onDeleted(): void;
 }) {
@@ -155,18 +141,13 @@ export function BenchmarkPage({
           Kept on the branch <code>telemachus/benchmarks</code>: saving a change here makes one commit there, and your
           working copy is not touched.
         </p>
-        <p className="page-actions">
-          <button type="button" className="primary" onClick={() => onEdit()}>
-            Add Benchmark Case
-          </button>
-        </p>
       </header>
       <section aria-label="Benchmark Cases">
         <h3>Benchmark Cases</h3>
         {cases.length === 0 ? (
           <p className="field-note" role="status">
-            No Benchmark Cases yet. Add one here, or make one from a finished Run in Run mode with{" "}
-            <em>Make a Benchmark Case from this Run</em>.
+            No Benchmark Cases yet. A Benchmark Case is a Reference Run kept: in Run mode, switch on{" "}
+            <em>Reference Run</em> when you start a Run, write what a good result is, and freeze the Run when it ends.
           </p>
         ) : (
           <table className="case-table">
@@ -175,18 +156,13 @@ export function BenchmarkPage({
                 <th scope="col">Benchmark Case</th>
                 <th scope="col">Starts from</th>
                 <th scope="col">Grader</th>
+                <th scope="col">Reference Run</th>
                 <th scope="col">State</th>
               </tr>
             </thead>
             <tbody>
               {cases.map((found) => (
-                <CaseRow
-                  key={found.id}
-                  found={found}
-                  commits={commits}
-                  open={editing === found.id}
-                  onEdit={() => onEdit(found.id)}
-                />
+                <CaseRow key={found.id} found={found} open={editing === found.id} onEdit={() => onEdit(found.id)} />
               ))}
             </tbody>
           </table>
@@ -216,59 +192,170 @@ export function BenchmarkPage({
   );
 }
 
-/** The editor of one Benchmark Case, in a panel beside the Benchmark's page. */
+/** What a Case's Reference Run left, to read beside the Benchmark Runs: never the baseline of a Comparison. */
+function ReferenceResult({ found }: { found: BenchmarkCaseDraft }) {
+  const reference = found.referenceRun;
+  if (!reference) return null;
+  const m = reference.measurements;
+  return (
+    <section aria-label="Reference Run">
+      <h3>Reference Run</h3>
+      <p className="field-note">One Run, kept as a reference. A verdict never rests on it.</p>
+      <dl>
+        {reference.grade !== undefined && (
+          <>
+            <dt>Grade</dt>
+            <dd>{gradeText(reference.grade)}</dd>
+          </>
+        )}
+        {reference.label !== undefined && (
+          <>
+            <dt>Your grade</dt>
+            <dd>{String(reference.label)}</dd>
+          </>
+        )}
+        {m && (
+          <>
+            <dt>Turns</dt>
+            <dd>{m.turns}</dd>
+            <dt>Duration</dt>
+            <dd>{(m.latencyMs / 1000).toFixed(1)} s</dd>
+            <dt>Visits</dt>
+            <dd>{m.visits}</dd>
+            {m.costUsd ? (
+              <>
+                <dt>Cost</dt>
+                <dd>${m.costUsd.toFixed(4)}</dd>
+              </>
+            ) : null}
+          </>
+        )}
+      </dl>
+      {reference.reasoning && (
+        <details>
+          <summary>What the Grader said</summary>
+          <pre>{reference.reasoning}</pre>
+        </details>
+      )}
+      {reference.questions.length > 0 && (
+        <details>
+          <summary>Operator Questions and Answers</summary>
+          <ul>
+            {reference.questions.map((q, i) => (
+              <li key={i}>
+                <strong>{q.question}</strong> {q.answer}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
+/** The criteria of a frozen Case, which can be changed. */
+function CriteriaForm({
+  benchmark,
+  found,
+  onSaved,
+}: {
+  benchmark: BenchmarkDraft;
+  found: BenchmarkCaseDraft;
+  onSaved(): void;
+}) {
+  const [form, setForm] = useState(() => graderForm(found.grader));
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [saving, setSaving] = useState(false);
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    const grader = graderOf(form);
+    if (!grader) return setFailure({ message: "Say what a good result is first." });
+    setSaving(true);
+    setFailure(null);
+    try {
+      await api.benchmarks.setCaseCriteria(benchmark.id, found.id, grader);
+      onSaved();
+    } catch (e) {
+      setFailure(failureOf(e));
+    }
+    setSaving(false);
+  }
+  return (
+    <form aria-label={`Criteria of Benchmark Case ${found.id}`} onSubmit={save}>
+      <GraderFieldset form={form} onChange={setForm} />
+      {form.kind === "judge" && (
+        <p className="field-note" role="status">
+          {benchmark.judges.length === 0
+            ? "This Benchmark has no judge yet. Name one under Settings on the Benchmark's page."
+            : `Graded by this Benchmark's ${benchmark.judges.length === 1 ? "judge" : "Judge Panel"}: ${benchmark.judges.join(", ")}.`}
+        </p>
+      )}
+      <p className="field-note">
+        Changing the criteria leaves the Benchmark Runs made before out of Comparisons on this Benchmark Case.
+      </p>
+      <button type="submit" disabled={saving}>
+        Save criteria
+      </button>
+      {failure && <p role="alert">{failure.message}</p>}
+    </form>
+  );
+}
+
+/** One Benchmark Case, in a panel beside the Benchmark's page. */
 export function CasePanel({
   benchmark,
   inputs,
   caseId,
-  commits,
   onClose,
 }: {
   benchmark: BenchmarkDraft;
   inputs: RunInputDecl[];
-  /** The Case to change; "" for a new one. */
   caseId: string;
-  commits: Commit[];
   onClose(): void;
 }) {
-  const stored = benchmark.cases.find((c) => c.id === caseId);
-  const title = stored ? stored.id : "New Benchmark Case";
+  const found = benchmark.cases.find((c) => c.id === caseId);
   return (
     <SidePanel
-      name="Benchmark Case editor"
-      title={title}
+      name="Benchmark Case"
+      title={caseId}
       widthKey="telemachus.case-panel-width"
       defaultWidth={440}
       hidden={false}
       onHidden={onClose}
     >
       <div className="case-panel">
-        {stored?.unreadable ? (
+        {!found ? (
+          <p>There is no Benchmark Case {caseId}.</p>
+        ) : found.unreadable ? (
           <p>
-            Its file can&apos;t be read, so it can&apos;t be edited here. Fix <code>cases/{stored.id}.yaml</code> on the
+            Its file can&apos;t be read, so it can&apos;t be shown here. Fix <code>cases/{found.id}.yaml</code> on the
             branch by hand.
           </p>
         ) : (
-          <CaseEditor
-            key={caseId}
-            benchmark={benchmark}
-            inputs={inputs}
-            stored={stored}
-            commits={commits}
-            onSaved={() => {
-              benchmarksChanged();
-              onClose();
-            }}
-            onCancel={onClose}
-          />
+          <>
+            <p>
+              Starts from <code>{found.commit?.slice(0, 7)}</code>
+              {inputs.length > 0 && (
+                <>, given {inputs.map((i) => `${i.name}: ${String(found.inputs[i.name] ?? "")}`).join("; ")}</>
+              )}
+              .
+            </p>
+            <ReferenceResult found={found} />
+            <CriteriaForm
+              key={JSON.stringify(found.grader)}
+              benchmark={benchmark}
+              found={found}
+              onSaved={benchmarksChanged}
+            />
+          </>
         )}
-        {stored && (
+        {found && (
           <p className="page-footer">
             <ConfirmDelete
               label="Delete Benchmark Case"
               question="Delete this Benchmark Case and its hidden files?"
               onDelete={async () => {
-                await api.benchmarks.removeCase(benchmark.id, stored.id);
+                await api.benchmarks.removeCase(benchmark.id, found.id);
                 benchmarksChanged();
                 onClose();
               }}
