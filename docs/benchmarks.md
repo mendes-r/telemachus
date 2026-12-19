@@ -16,7 +16,7 @@ parser/                 the Benchmark of the Workflow `parser`
   comparisons/<id>.json each Comparison
 ```
 
-Saving settings, a Case or a Benchmark Run's summary is one commit on that branch. Telemachus makes it with git's plumbing alone, in the Workspace's own object store, so your working copy, index, HEAD and other branches are never touched, and there is nothing of it for you to commit. It does not push the branch. Read it with git like any other: `git log telemachus/benchmarks`, `git show telemachus/benchmarks:parser/settings.yaml`. The full record of a Benchmark Run stays on this machine, git-ignored, in `.telemachus/measurements/`; a Trial's own Run record and Trial repository are deleted once it is graded, unless you ask to keep Trial detail (below).
+Saving settings, a Case or a Benchmark Run's summary is one commit on that branch. Telemachus makes it with git's plumbing alone, in the Workspace's own object store, so your working copy, index, HEAD and other branches are never touched, and there is nothing of it for you to commit. It is shared only when you click Share ([Sharing Benchmarks](sharing-benchmarks.md)). Read it with git like any other: `git log telemachus/benchmarks`, `git show telemachus/benchmarks:parser/settings.yaml`. The full record of a Benchmark Run stays on this machine, git-ignored, in `.telemachus/measurements/`; a Trial's own Run record and Trial repository are deleted once it is graded, unless you ask to keep Trial detail (below).
 
 `settings.yaml` holds what [Trial Confinement](#trial-confinement) lets a Trial reach, how long it may run, and the judges:
 
