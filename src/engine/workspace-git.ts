@@ -61,7 +61,8 @@ export interface TreeFile {
 
 /**
  * Workspace git: a worktree and a `telemachus/run-<id>` branch per Run, diffs, and discards.
- * It never merges and never pushes: no function here touches a remote or any branch but a Run's own.
+ * It never merges and never pushes: no function here touches a remote or any branch but a Run's own. Sharing
+ * `telemachus/benchmarks` is the one exception Telemachus makes, and it lives in benchmark-sharing.ts.
  */
 export class WorkspaceGit {
   constructor(private readonly workspaceDir: string) {}

@@ -19,6 +19,8 @@ import type { TreeFile } from "./workspace-git.js";
 
 export const BENCHMARKS_BRANCH = "telemachus/benchmarks";
 const REF = `refs/heads/${BENCHMARKS_BRANCH}`;
+/** Where the copy of the branch last fetched from the remote is kept: a ref of Telemachus's own, never pushed. */
+export const SHARED_REF = "refs/telemachus/shared/benchmarks";
 
 /** What can name a Workflow's folder on the branch: the same as a Workflow's file name. */
 export const FOLDER_NAME = /^[\w][\w.-]*$/;
@@ -37,16 +39,16 @@ const IDENTITY = {
 };
 
 /** Runs git in the Workspace and gives what it printed, as bytes when asked. */
-function plumbing(
+export function plumbing(
   cwd: string,
   args: string[],
-  { env = {}, input }: { env?: Record<string, string>; input?: string | Buffer } = {},
+  { env = {}, input, timeout }: { env?: Record<string, string>; input?: string | Buffer; timeout?: number } = {},
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const child = execFile(
       "git",
       args,
-      { cwd, encoding: "buffer", maxBuffer: Infinity, env: { ...process.env, ...IDENTITY, ...env } },
+      { cwd, encoding: "buffer", maxBuffer: Infinity, timeout, env: { ...process.env, ...IDENTITY, ...env } },
       (error, stdout, stderr) =>
         error
           ? reject(new Error(`git ${args[0]} failed: ${stderr.toString().trim() || error.message}`))
@@ -83,11 +85,13 @@ export class BenchmarkBranch {
     }
   }
 
-  /** The files at or under `prefix` (a folder, or one file) at `commit`, by path from the branch's root. */
-  async files(prefix: string, commit?: string): Promise<TreeFile[]> {
+  /** The files at or under `prefix` (a folder, or one file; every file without one) at `commit`, by path from the branch's root. */
+  async files(prefix?: string, commit?: string): Promise<TreeFile[]> {
     const at = commit ?? (await this.head());
     if (!at) return [];
-    const out = (await this.git(["ls-tree", "-r", "-z", "--full-tree", at, "--", prefix])).toString();
+    const out = (
+      await this.git(["ls-tree", "-r", "-z", "--full-tree", at, ...(prefix ? ["--", prefix] : [])])
+    ).toString();
     return out
       .split("\0")
       .filter(Boolean)
@@ -123,6 +127,19 @@ export class BenchmarkBranch {
    */
   write(change: BranchChange, message: string): Promise<string> {
     const made = this.writing.then(() => this.commit(change, message));
+    this.writing = made.catch(() => {});
+    return made;
+  }
+
+  /**
+   * Moves the branch to `commit`, which has to be a descendant of where it is (or any commit, while it has none): the
+   * only way the branch moves besides `write`. Refused if something else moved it meanwhile.
+   */
+  advance(commit: string, from: string | undefined, message: string): Promise<void> {
+    const made = this.writing.then(async () => {
+      const zero = "0".repeat(commit.length);
+      await this.git(["update-ref", "-m", message, REF, commit, from ?? zero]);
+    });
     this.writing = made.catch(() => {});
     return made;
   }

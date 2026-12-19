@@ -345,6 +345,9 @@ export type EngineErrorCode =
   | "invalid-skill-name"
   | "invalid-skill-location"
   | "skill-exists"
+  | "benchmarks-not-shareable"
+  | "benchmark-conflicts"
+  | "benchmark-share-failed"
   | McpUsageErrorCode;
 
 /** A problem the person asking can fix: raised before a Run starts, or when the Guide can't answer. */

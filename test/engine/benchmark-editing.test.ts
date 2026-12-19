@@ -87,11 +87,9 @@ it("says what is wrong with a Case instead of leaving it out", async () => {
   expect(cases.map((c) => c.id)).toEqual(["broken", "forty-two", "stale"]);
   expect(cases[0]).toMatchObject({ unreadable: true, problems: [expect.stringContaining("not valid YAML")] });
   expect(cases[1]!.problems).toEqual([]);
-  expect(cases[2]!.problems).toEqual([
-    'there is no commit "0000000000000000000000000000000000000000" in this Workspace',
-    'Input "text" is required',
-    "it has no Grader yet",
-  ]);
+  // A commit that is not here is not a mistake: a teammate's Case may start from one not fetched yet.
+  expect(cases[2]).toMatchObject({ unavailable: true });
+  expect(cases[2]!.problems).toEqual(['Input "text" is required', "it has no Grader yet"]);
 });
 
 it("sets a Benchmark's Trial Confinement settings in its file, keeping the rest of it", async () => {

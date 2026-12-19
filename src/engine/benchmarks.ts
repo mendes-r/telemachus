@@ -398,6 +398,8 @@ export async function readBenchmark(source: BenchmarkSource, id: string): Promis
     const file = `${root}/${path}`;
     const parsed = parseAs(CaseSchema, await text(path), file);
     const from = parsed.commit ? await git.resolveCommit(parsed.commit) : undefined;
+    // A teammate's Case whose commit this machine does not have is not measured, and not an error either.
+    if (parsed.commit && !from) continue;
     const hiddenFolder = `cases/${caseId}/`;
     const hidden = [...files].flatMap(([p, f]) =>
       p.startsWith(hiddenFolder) ? [{ ...f, path: p.slice(hiddenFolder.length) }] : [],

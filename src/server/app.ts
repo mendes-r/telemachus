@@ -7,6 +7,7 @@ import {
   type Engine,
   type EngineErrorCode,
   type LabelGrade,
+  type SharingPick,
   type TrialKey,
   findTrial,
   type RunEvent,
@@ -78,6 +79,9 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "invalid-skill-name": 400,
   "invalid-skill-location": 400,
   "skill-exists": 409,
+  "benchmarks-not-shareable": 409,
+  "benchmark-conflicts": 409,
+  "benchmark-share-failed": 502,
 };
 
 /** One line of the Guide's streamed answer, as JSON: pieces of its text, then the whole answer or why there is none. */
@@ -344,6 +348,15 @@ export function createApp(engine: Engine): Hono {
       return c.json({ ok: true });
     }),
   );
+  // Sharing the branch `telemachus/benchmarks`: the one fetch, push and merge Telemachus makes (ADR 0019).
+  app.get("/api/benchmark-branch", (c) => guarded(c, async () => c.json(await engine.benchmarkSharing())));
+  app.post("/api/benchmark-branch/fetch", (c) => guarded(c, async () => c.json(await engine.fetchBenchmarks())));
+  app.post("/api/benchmark-branch/share", (c) => guarded(c, async () => c.json(await engine.shareBenchmarks())));
+  app.post("/api/benchmark-branch/resolve", async (c) => {
+    const { picks } =
+      (await (c.req.json().catch(() => null) as Promise<{ picks?: Record<string, SharingPick> } | null>)) ?? {};
+    return guarded(c, async () => c.json(await engine.resolveBenchmarkConflicts(picks ?? {})));
+  });
   // The Workflows that have a Benchmark, kept on the branch `telemachus/benchmarks`. A Benchmark's id is its Workflow's.
   app.get("/api/benchmarks", async (c) => c.json(await engine.benchmarks()));
   // Writing Benchmarks: the engine checks what is given and makes one commit on the branch for each change.

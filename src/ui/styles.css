@@ -2929,3 +2929,21 @@ button.measurement-note[data-fresh="changed"] span,
 button.measurement-note[data-fresh="unsaved"] span {
   font-weight: 600;
 }
+
+/* The Benchmarks branch's status line */
+.sharing-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  margin: 0;
+  padding: 0.4rem 1rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.85rem;
+}
+.sharing-conflict pre {
+  max-height: 10rem;
+  overflow: auto;
+  margin: 0.25rem 0 0;
+  white-space: pre-wrap;
+}
