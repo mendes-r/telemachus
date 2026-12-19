@@ -1,4 +1,8 @@
 name: Matt Flow
+inputs:
+  - name: Task
+    type: string
+    description: Task to be implemented
 maxTurns: unlimited
 layout:
   Grill:
