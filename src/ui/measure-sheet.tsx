@@ -254,7 +254,7 @@ export function MeasureSheet({
               </label>
               <label className="checkbox">
                 <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
-                Keep Trial repositories
+                Keep Trial detail
               </label>
               <label className="checkbox">
                 <input type="checkbox" checked={unconfined} onChange={(e) => setUnconfined(e.target.checked)} />

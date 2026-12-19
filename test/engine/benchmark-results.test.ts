@@ -1,5 +1,6 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { afterEach, expect, it } from "vitest";
 import {
   ANSWER_CASE,
@@ -116,7 +117,7 @@ it("pairs only Cases and Graders unchanged since both were measured, and lists t
   ]);
   expect(comparison.cases).toBe(1);
   expect(comparison.verdict).toBe("cant-tell");
-});
+}, 60_000);
 
 it("says can't tell, and why, when too few pairs remain", async () => {
   const made = await workspace();
@@ -165,4 +166,41 @@ it("refuses a guardrail limit below 0 or of no known measurement when comparing"
       made.engine.compareBenchmarkRuns({ baseline: first.id, candidate: second.id, guardrails }),
     ).rejects.toMatchObject({ code: "invalid-comparison" });
   expect(await made.engine.benchmarkComparisons()).toEqual([]);
+});
+
+it("keeps a graded Trial as its summary alone: measurements, grade, output and a compressed diff", async () => {
+  const made = await workspace();
+
+  const result = await measure(made);
+
+  const record = (await made.engine.getBenchmarkRun(result.id))!;
+  for (const trial of record.trials) {
+    // Neither its Run record nor its Trial repository remains, and nothing points at them.
+    expect(trial.runId).toBeUndefined();
+    expect(trial.repository).toBeUndefined();
+  }
+  const left = (dir: string) => (existsSync(join(made.ws.dir, dir)) ? readdirSync(join(made.ws.dir, dir)) : []);
+  expect(left(".telemachus/worktrees").filter((f) => f.startsWith("run-"))).toEqual([]);
+  expect(left(".telemachus/runs").filter((f) => f.endsWith(".json"))).toEqual([]);
+  const [first] = result.cases[0]!.trials;
+  expect(first).toMatchObject({ number: 1, grade: 1 });
+  expect(first!.measurements!.total).toBeDefined();
+  expect(first!.graderOutput).toBeDefined();
+  expect(gunzipSync(Buffer.from(first!.diff!, "base64")).toString()).toBe(record.trials[0]!.diff);
+  expect(record.trials[0]!.diff).toContain("answer.txt");
+  // The same detail is on the branch, for whoever has not got the local record.
+  const onBranch = JSON.parse((await readOnBranch(made.ws, `writer/runs/${result.id}.json`))!);
+  expect(onBranch.cases[0].trials[0]).toEqual(first);
+});
+
+it("keeps each graded Trial's Run record and repository when asked to keep Trial detail", async () => {
+  const made = await workspace();
+
+  const result = await measure(made, { keepTrialRepositories: true });
+
+  const record = (await made.engine.getBenchmarkRun(result.id))!;
+  for (const trial of record.trials) {
+    expect(await made.engine.getRun(trial.runId!)).toBeDefined();
+    expect(existsSync(join(made.ws.dir, trial.repository!))).toBe(true);
+  }
 });

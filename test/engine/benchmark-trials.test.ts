@@ -262,7 +262,7 @@ it("retries a Trial that fails for an infrastructure reason, once", async () => 
   // The first model made fails; the retry gets a working one.
   const opened = await workspace({ script: () => (made++ === 0 ? [overloaded] : writesAnswer()) });
 
-  const run = await benchmarked(opened, { k: 2, concurrency: 1 });
+  const run = await benchmarked(opened, { k: 2, concurrency: 1, keepTrialRepositories: true });
 
   expect(run.trials.map((t) => [t.status, t.grade])).toEqual([
     ["graded", 1],

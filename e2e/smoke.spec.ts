@@ -991,6 +991,9 @@ test("Benchmark mode measures one Setup with K Trials per Case and opens a Trial
   await expect(sheet.getByText("Estimated cost, from past Runs:", { exact: false })).toBeVisible();
   await sheet.getByText(/^Graders:/).click();
   await expect(sheet.getByRole("list", { name: "Grader check" })).toContainText("forty-two: ready");
+  // A graded Trial keeps its Run record only on request.
+  await sheet.getByText("More", { exact: true }).click();
+  await sheet.getByRole("checkbox", { name: "Keep Trial detail" }).check();
   await sheet.getByRole("button", { name: "Start" }).click();
 
   const run = page.getByRole("article", { name: "Benchmark Run of answer" });

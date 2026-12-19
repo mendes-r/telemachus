@@ -18,7 +18,7 @@ afterEach(async () => {
 });
 
 async function start(made: Opened, workflowId = "writer") {
-  return measureOne(made.engine, { workflowId, k: 1, concurrency: 1 });
+  return measureOne(made.engine, { workflowId, k: 1, concurrency: 1, keepTrialRepositories: true });
 }
 
 /** The mismatches a refused start lists, having run nothing. */
