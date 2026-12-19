@@ -181,6 +181,12 @@ _Avoid_: Sandbox, clone
 What the operating system holds a **Trial**'s tools and its **Grader** to: only its own **Trial repository** and hidden files, only the network hosts and environment its **Benchmark** names, and a time limit. A **Benchmark Run** without it is marked unconfined.
 _Avoid_: Sandbox, container, jail
 
+### Messages
+
+**Notice**:
+A message to the **Designer** or **Operator** about an error, a warning or something worth knowing. It has one level: info, warning or error. Every mode shows it the same way, in the page's layout, where it can't cover a control.
+_Avoid_: Alert, toast, banner, flash, message box
+
 ### People
 
 **Designer**:

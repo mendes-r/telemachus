@@ -8,6 +8,7 @@ import type { SharingConflict, SharingPick, SharingStatus } from "../engine/inde
 import { api, errorMessage } from "./api.js";
 import { canShare, SHARING_DOCS, sharingLines } from "./benchmark-sharing-model.js";
 import { benchmarksChanged } from "./use-fetched.js";
+import { Notice } from "./notice.js";
 
 function ConflictSheet({
   conflicts,
@@ -114,46 +115,49 @@ export function SharingLine() {
   }
 
   if (!status)
-    return (
+    return error ? (
+      <Notice level="error">{error}</Notice>
+    ) : (
       <p className="field-note sharing-line" role="status">
-        {error ?? "Looking for what the team has shared…"}
+        Looking for what the team has shared…
       </p>
     );
   return (
-    <div className="sharing-line" role="status" aria-label="Shared Benchmarks">
-      <span>{sharingLines(status).join(" · ")}</span>
+    <>
+      <div className="sharing-line" role="status" aria-label="Shared Benchmarks">
+        <span>{sharingLines(status).join(" · ")}</span>
+        {status.conflicts.length > 0 ? (
+          <button type="button" className="action-pill" onClick={() => setPicking(true)}>
+            Pick a side
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="action-pill"
+            disabled={busy || !canShare(status)}
+            onClick={() => act(api.benchmarkBranch.share)}
+          >
+            Share
+          </button>
+        )}{" "}
+        <a href={SHARING_DOCS} target="_blank" rel="noreferrer">
+          How sharing works
+        </a>
+        {picking && (
+          <ConflictSheet
+            conflicts={status.conflicts}
+            busy={busy}
+            onClose={() => setPicking(false)}
+            onResolve={(picks) => act(() => api.benchmarkBranch.resolve(picks))}
+          />
+        )}
+      </div>
       {status.problem && (
-        <span role="alert">
-          {" "}
-          · Could not reach {status.remote}: {status.problem}
-        </span>
+        <Notice level="error">
+          Could not reach {status.remote}: {status.problem}
+        </Notice>
       )}
-      {error && <span role="alert"> · {error}</span>}{" "}
-      {status.conflicts.length > 0 ? (
-        <button type="button" className="action-pill" onClick={() => setPicking(true)}>
-          Pick a side
-        </button>
-      ) : (
-        <button
-          type="button"
-          className="action-pill"
-          disabled={busy || !canShare(status)}
-          onClick={() => act(api.benchmarkBranch.share)}
-        >
-          Share
-        </button>
-      )}{" "}
-      <a href={SHARING_DOCS} target="_blank" rel="noreferrer">
-        How sharing works
-      </a>
-      {picking && (
-        <ConflictSheet
-          conflicts={status.conflicts}
-          busy={busy}
-          onClose={() => setPicking(false)}
-          onResolve={(picks) => act(() => api.benchmarkBranch.resolve(picks))}
-        />
-      )}
-    </div>
+      {error && <Notice level="error">{error}</Notice>}
+    </>
   );
 }

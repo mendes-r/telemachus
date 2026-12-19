@@ -5,6 +5,7 @@
 import type { BenchmarkSummary } from "../engine/index.js";
 import { api } from "./api.js";
 import { useFetched } from "./use-fetched.js";
+import { Notice } from "./notice.js";
 
 const casesText = (n: number) => `${n} ${n === 1 ? "Benchmark Case" : "Benchmark Cases"}`;
 
@@ -25,7 +26,7 @@ export function Benchmarks({
   const mine = list.value?.find((b) => b.id === workflowId);
   return (
     <section aria-label="Benchmarks">
-      {list.error && <p role="alert">{list.error}</p>}
+      {list.error && <Notice level="error">{list.error}</Notice>}
       {workflowId === null ? (
         <p className="field-note" role="status">
           No Workflow is open. Open one from the Workflows band to see its Benchmark.

@@ -237,7 +237,7 @@ test("a Step on a Model Profile that can't be used says why", async ({ page }) =
 test("the Model Profiles made from a file's own models are shown before it is saved", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("group", { name: "Workflows" }).getByRole("button", { name: "Inputs", exact: true }).click();
-  const message = page.getByRole("status", { name: "New Model Profiles" });
+  const message = page.getByRole("status").filter({ hasText: "New from this file" });
   await expect(message).toContainText("Claude Code · m");
   await message.getByRole("button", { name: "Review Model Profiles" }).click();
   await expect(item(page, "Claude Code · m")).toContainText("Not saved yet");

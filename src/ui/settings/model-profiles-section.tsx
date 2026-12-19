@@ -6,6 +6,7 @@ import { ModelFields } from "../editor/model-fields.js";
 import { profileLabel } from "../model-profile-options.js";
 import { live, useLoadedModelProfiles } from "../use-live-data.js";
 import { reloadWorkflows } from "./reload.js";
+import { Notice } from "../notice.js";
 
 /** Why a change was refused, with the Steps in the way when that is why. */
 interface Refusal {
@@ -20,7 +21,7 @@ const refusalOf = (e: unknown): Refusal =>
 
 function RefusalNote({ refusal }: { refusal: Refusal }) {
   return (
-    <div role="alert" className="settings-refusal">
+    <Notice level="error" className="settings-refusal">
       {refusal.message}
       {refusal.steps && (
         <ul>
@@ -29,7 +30,7 @@ function RefusalNote({ refusal }: { refusal: Refusal }) {
           ))}
         </ul>
       )}
-    </div>
+    </Notice>
   );
 }
 
@@ -202,7 +203,7 @@ export function ModelProfilesSection({
         <code>.telemachus/model-profiles.yaml</code> (except to one marked Not saved yet): commit it with your
         Workflows. New Steps get the default.
       </p>
-      {loaded?.problem && <p role="alert">{loaded.problem}</p>}
+      {loaded?.problem && <Notice level="error">{loaded.problem}</Notice>}
       {!loaded && <p role="status">Loading Model Profiles…</p>}
       {loaded && profiles.length === 0 && <p className="field-note">None yet. A Step needs one.</p>}
       <ul className="settings-list">
