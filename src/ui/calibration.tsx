@@ -4,12 +4,13 @@ import type { Calibration, LabelGrade, TrialRecord } from "../engine/index.js";
 import { api, errorMessage } from "./api.js";
 import { calibrationLines, labelledSoFar } from "./benchmark-report-model.js";
 import { benchmarksChanged } from "./use-fetched.js";
+import { Notice } from "./notice.js";
 
 export function CalibrationSummary({ calibration, error }: { calibration?: Calibration; error?: string }) {
   return (
     <section aria-label="Calibration">
       <h3>Calibration</h3>
-      {error && <p role="alert">{error}</p>}
+      {error && <Notice level="error">{error}</Notice>}
       {calibration && (
         <>
           {calibrationLines(calibration).map((line) => (
@@ -97,7 +98,7 @@ export function LabelTrial({
         </div>
       )}
       {labelled !== null && <p role="status">Labelled {labelled}. Trials with the same result share one label.</p>}
-      {failure && <p role="alert">{failure}</p>}
+      {failure && <Notice level="error">{failure}</Notice>}
     </>
   );
 }

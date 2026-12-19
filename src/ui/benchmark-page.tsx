@@ -17,6 +17,7 @@ import { caseRunRows } from "./benchmark-case-model.js";
 import { when } from "./format.js";
 import { benchmarksChanged, useFetched } from "./use-fetched.js";
 import { useBenchmarkRuns } from "./use-live-data.js";
+import { Notice } from "./notice.js";
 
 const casesText = (n: number) => `${n} ${n === 1 ? "Benchmark Case" : "Benchmark Cases"}`;
 const filesText = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
@@ -69,7 +70,7 @@ function ConfirmDelete({
           {label}
         </button>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <Notice level="error">{error}</Notice>}
     </>
   );
 }
@@ -274,7 +275,7 @@ function CaseRuns({ benchmarkId, caseId }: { benchmarkId: string; caseId: string
   return (
     <section aria-label="Benchmark Runs on this Case">
       <h3>Benchmark Runs</h3>
-      {fetched.error && <p role="alert">{fetched.error}</p>}
+      {fetched.error && <Notice level="error">{fetched.error}</Notice>}
       {fetched.value && rows.length === 0 && (
         <p className="field-note" role="status">
           No Benchmark Run has measured this Benchmark Case yet. Measure the Workflow, then come back to follow it
@@ -347,7 +348,7 @@ function CriteriaForm({
       <button type="submit" disabled={saving}>
         Save criteria
       </button>
-      {failure && <p role="alert">{failure.message}</p>}
+      {failure && <Notice level="error">{failure.message}</Notice>}
     </form>
   );
 }

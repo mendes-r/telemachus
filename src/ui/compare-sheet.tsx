@@ -6,6 +6,7 @@ import { LIMIT_NAMES } from "./benchmark-report-model.js";
 import { baselinesFor, defaultPair, withCandidate, type Pair } from "./compare-pairing.js";
 import { when } from "./format.js";
 import { useFetched } from "./use-fetched.js";
+import { Notice } from "./notice.js";
 
 const labelOf = (r: BenchmarkResult) =>
   `${r.benchmark} · ${when(r.startedAt)} · ${r.workflowId} ${r.version ? r.version.slice(0, 7) : "draft"}`;
@@ -94,7 +95,7 @@ export function CompareSheet({ workflowId, preselected, onCompared, onClose }: C
           <span aria-hidden="true">×</span>
         </button>
       </header>
-      {fetched.error && <p role="alert">{fetched.error}</p>}
+      {fetched.error && <Notice level="error">{fetched.error}</Notice>}
       {results && !pairable && (
         <p className="field-note" role="status">
           {all.length === 0
@@ -183,7 +184,7 @@ export function CompareSheet({ workflowId, preselected, onCompared, onClose }: C
           <p className="field-note">Both are kept with the Comparison.</p>
         </details>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <Notice level="error">{error}</Notice>}
       {pairable && (
         <button type="submit" className="primary" disabled={!ready || busy}>
           {busy ? "Comparing…" : "Compare"}

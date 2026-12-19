@@ -10,6 +10,7 @@ import { GraderFieldset } from "./grader-fields.js";
 import { graderForm, graderOf } from "./grader-form.js";
 import { failureOf, type Failure } from "./model-profile-refusal.js";
 import { useRuns } from "./use-live-data.js";
+import { Notice } from "./notice.js";
 
 export const gradeText = (grade: number) => `${Math.round(grade * 100)}%`;
 
@@ -104,7 +105,7 @@ function FreezeDialog({ run, onClose }: { run: RunRecord; onClose(): void }) {
       <button type="button" onClick={onClose}>
         Close
       </button>
-      {failure && <p role="alert">{failure.message}</p>}
+      {failure && <Notice level="error">{failure.message}</Notice>}
     </form>
   );
 }

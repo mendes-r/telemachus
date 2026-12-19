@@ -23,6 +23,7 @@ import { MeasureSheet } from "./measure-sheet.js";
 import { benchmarksChanged, useFetched } from "./use-fetched.js";
 import { useBenchmarkRuns } from "./use-live-data.js";
 import { WorkflowsBand } from "./workflows-band.js";
+import { Notice } from "./notice.js";
 
 const svgIcon = (path: string) => (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
@@ -125,7 +126,7 @@ export function BenchmarkMode({
     );
   } else if (view.kind === "benchmark") {
     main = draft.error ? (
-      <p role="alert">{draft.error}</p>
+      <Notice level="error">{draft.error}</Notice>
     ) : draft.value ? (
       <BenchmarkPage
         benchmark={draft.value}

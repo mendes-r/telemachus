@@ -5,6 +5,7 @@ import { api, errorMessage } from "./api.js";
 import { draggableResource } from "./editor/drag.js";
 import type { Dropped } from "./editor/form-state.js";
 import { useInventory } from "./use-live-data.js";
+import { Notice } from "./notice.js";
 
 /**
  * One thing to drag onto a Step: its name, with what it is in the tooltip. A skill is also clickable, to edit it
@@ -98,7 +99,7 @@ function NewSkill({ skills, onCreated }: { skills: SkillResource[]; onCreated: (
           </select>
         </label>
       </p>
-      {error && <p role="alert">{error}</p>}
+      {error && <Notice level="error">{error}</Notice>}
       <p className="skill-actions">
         <button type="submit" className="primary">
           Create

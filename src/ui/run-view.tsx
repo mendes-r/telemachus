@@ -10,6 +10,7 @@ import { ReferenceRunNote } from "./reference-run.js";
 import { RunPanel } from "./run-panel.js";
 import { useRun } from "./use-run.js";
 import { VersionBadge } from "./version-badge.js";
+import { Notice } from "./notice.js";
 
 /** The diff of a finished Run's branch and the action to discard the branch and worktree. Telemachus never merges. */
 function useRunBranch(runId: string, hasBranch: boolean) {
@@ -82,7 +83,7 @@ export function RunView({
       {workflow === null && (
         <p>The Workflow this Run used can't be read back from the Workspace, so its graph is not shown.</p>
       )}
-      {finished?.error && <p role="alert">{finished.error}</p>}
+      {finished?.error && <Notice level="error">{finished.error}</Notice>}
       {/* An approval or a question says for itself, at the foot of the panel, why the Run waits. */}
       {stopped && !question && (
         <p role="status" className="run-paused-note">
@@ -113,7 +114,7 @@ export function RunView({
           )}
         </details>
       )}
-      {branch.error && <p role="alert">{branch.error}</p>}
+      {branch.error && <Notice level="error">{branch.error}</Notice>}
     </section>
   );
 
@@ -147,6 +148,13 @@ export function RunView({
             onSelect={(sel) => setPicked(sel?.step ? { step: sel.step } : null)}
           />
         )}
+        {/* At the top of the panel, in the page's flow, so that it is in view and never covers the buttons. */}
+        {actionError &&
+          (actionError.unusable ? (
+            <UnusableModelProfiles problems={actionError.unusable} />
+          ) : (
+            <Notice level="error">{actionError.message}</Notice>
+          ))}
         <ActionBar label="Run actions" title={run?.workflowName ?? workflow?.name ?? "Run"}>
           {live && (
             <ActionCircle
@@ -189,17 +197,7 @@ export function RunView({
                 Discard branch
               </button>
             ))}
-          {actionError && !actionError.unusable && (
-            <span className="status-pill" role="alert">
-              {actionError.message}
-            </span>
-          )}
         </ActionBar>
-        {actionError?.unusable && (
-          <div className="start-popup">
-            <UnusableModelProfiles problems={actionError.unusable} />
-          </div>
-        )}
       </section>
       <RunPanel model={model} picked={picked} actions={actions} workflow={workflow} models={run?.models}>
         {notices}

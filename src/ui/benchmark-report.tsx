@@ -24,6 +24,7 @@ import { saturatedNote, suspectNote } from "../engine/validity-notes.js";
 import { CalibrationSummary, LabelTrial } from "./calibration.js";
 import { when } from "./format.js";
 import { useFetched } from "./use-fetched.js";
+import { Notice } from "./notice.js";
 
 export function Headline({ run }: { run: Verdicted }) {
   const headline = headlineOf(run);
@@ -255,15 +256,17 @@ function Stop({ run }: { run: BenchmarkRunRecord }) {
   if (run.status !== "running") return null;
   if (run.stopped) return <p>Stopping: the running Trials will finish first.</p>;
   return (
-    <p>
-      <button
-        type="button"
-        onClick={() => void api.benchmarkRuns.stop(run.id).catch((e) => setFailure(errorMessage(e)))}
-      >
-        Stop
-      </button>
-      {failure && <span role="alert"> {failure}</span>}
-    </p>
+    <>
+      <p>
+        <button
+          type="button"
+          onClick={() => void api.benchmarkRuns.stop(run.id).catch((e) => setFailure(errorMessage(e)))}
+        >
+          Stop
+        </button>
+      </p>
+      {failure && <Notice level="error">{failure}</Notice>}
+    </>
   );
 }
 
@@ -351,7 +354,7 @@ export function BenchmarkReport({
         </p>
       )}
       <Stop run={run} />
-      {run.error && <p role="alert">{run.error}</p>}
+      {run.error && <Notice level="error">{run.error}</Notice>}
       <p className="field-note">{measuredText(run)}</p>
       <Attention run={run} />
       {judgingOf(run) && <p>{judgingOf(run)}</p>}

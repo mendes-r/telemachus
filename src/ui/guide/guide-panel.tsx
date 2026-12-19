@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ModelProfileSelect } from "../model-profile-select.js";
 import { SidePanel, useFollow } from "../side-panel.js";
 import type { useGuide } from "./use-guide.js";
+import { Notice } from "../notice.js";
 
 const OPEN_KEY = "telemachus.guidePanelOpen";
 
@@ -59,12 +60,17 @@ export function GuidePanel({ guide }: { guide: ReturnType<typeof useGuide> }) {
       >
         {guide.pending && <p role="status">The Guide is answering…</p>}
         {guide.error && (
-          <p role="alert" className="guide-error">
-            {guide.error}{" "}
-            <button type="button" disabled={!choice} onClick={guide.retry}>
-              Try again
-            </button>
-          </p>
+          <Notice
+            level="error"
+            className="guide-error"
+            action={
+              <button type="button" disabled={!choice} onClick={guide.retry}>
+                Try again
+              </button>
+            }
+          >
+            {guide.error}
+          </Notice>
         )}
         <textarea
           aria-label="Your question"

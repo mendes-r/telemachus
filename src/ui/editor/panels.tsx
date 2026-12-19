@@ -9,6 +9,7 @@ import { useModelProfiles } from "../use-live-data.js";
 import { ModelProfileSelect } from "../model-profile-select.js";
 import { NextStepSection, OutputSection } from "./output-fields.js";
 import { mcpToolOptions, skillOptions } from "./pickers.js";
+import { Notice } from "../notice.js";
 
 type Props = { workflow: Workflow; inventory: Inventory | null; onChange: (next: Workflow) => void };
 
@@ -51,7 +52,7 @@ function WholeNumberField({
           onBlur={() => setTyped(null)}
         />
       </label>
-      {invalid && <span role="alert"> Enter a whole number, 1 or more.</span>}
+      {invalid && <Notice level="error">Enter a whole number, 1 or more.</Notice>}
     </>
   );
 }
@@ -119,8 +120,8 @@ export function StepPanel({
             onBlur={() => setIdEdit(null)}
           />
         </label>
-        {idProblem && <span role="alert"> {idProblem}</span>}
       </p>
+      {idProblem && <Notice level="error">{idProblem}</Notice>}
       <p>
         <label>
           Instruction
@@ -138,9 +139,9 @@ export function StepPanel({
       {workflowWarnings(workflow, profiles)
         .filter((w) => w.step === step.id)
         .map((w) => (
-          <p key={w.message} role="status" className="step-warning">
+          <Notice key={w.message} level="warning" className="step-warning">
             {w.message}
-          </p>
+          </Notice>
         ))}
 
       <section aria-label="Skills" className="step-resources">

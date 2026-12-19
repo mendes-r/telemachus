@@ -5,6 +5,7 @@ import { api, errorMessage } from "../api.js";
 import { useProviders } from "../editor/providers.js";
 import { reloadWorkflows } from "./reload.js";
 import { valueNote } from "./value-note.js";
+import { Notice } from "../notice.js";
 
 /** One Provider: whether it can be used, where its keys were found, and the values this machine keeps for it. */
 function ProviderConnection({
@@ -125,8 +126,8 @@ export function ConnectionsSection() {
         <button type="button" onClick={refresh}>
           Check again
         </button>
-        {loadError && <p role="alert">Could not load the Connections: {loadError}</p>}
-        {error && <p role="alert">Could not load the Providers: {error}</p>}
+        {loadError && <Notice level="error">Could not load the Connections: {loadError}</Notice>}
+        {error && <Notice level="error">Could not load the Providers: {error}</Notice>}
         {!list && !error && <p role="status">Loading Providers…</p>}
         <ul className="settings-list">
           {list?.map((p) => (

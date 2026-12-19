@@ -5,6 +5,7 @@ import { WorkflowCanvas } from "./editor/canvas.js";
 import { withLayout } from "./editor/geometry.js";
 import { approvalsLabel } from "./mode-toggle.js";
 import { failureOf, OpenSettingsButton, UnusableModelProfiles, type Failure } from "./model-profile-refusal.js";
+import { Notice } from "./notice.js";
 import { PerformanceScreen } from "./performance.js";
 import { ProblemsPopup } from "./problems-popup.js";
 import { RunView } from "./run-view.js";
@@ -18,6 +19,7 @@ import { graderForm, graderOf } from "./grader-form.js";
 import { isWaitingToBeFrozen } from "./reference-run.js";
 import { typedInputs } from "./run-inputs.js";
 import { when } from "./format.js";
+import { useFetched } from "./use-fetched.js";
 import { useLoadedRuns, useLoadedWorkflows } from "./use-live-data.js";
 
 /**
@@ -37,6 +39,12 @@ function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) =
   const [starting, setStarting] = useState(false);
   const open = !!entry && asking === entry.id;
   const error = failure && failure.id === entry?.id ? failure : null;
+  // A judge Grader needs one of the Benchmark's judges. Until they are known, nothing is held back; a Benchmark that
+  // can't be read names none.
+  const judges = useFetched(entry ? `judges:${entry.id}` : "", () =>
+    entry ? api.benchmarks.get(entry.id).then((b) => b.judges ?? []) : Promise.resolve(undefined),
+  );
+  const noJudge = !!entry && (judges.error !== undefined || judges.value?.length === 0);
 
   async function start() {
     if (starting) return;
@@ -74,7 +82,7 @@ function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) =
     setAsking(open ? null : entry!.id);
   }
 
-  const form = (open || error) && (
+  const form = open && (
     <div className="start-popup" onKeyDown={(e) => e.key === "Escape" && setAsking(null)}>
       {open && (
         <form
@@ -119,7 +127,13 @@ function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) =
                 When it ends it is graded by these criteria, and you can freeze it into a Benchmark Case. It runs like
                 any other Run.
               </p>
-              <GraderFieldset form={criteria} onChange={setCriteria} />
+              {noJudge && (
+                <Notice level="warning">
+                  This Benchmark names no judge, so a judge Grader can't grade this Run. Name one under Settings in
+                  Benchmark mode.
+                </Notice>
+              )}
+              <GraderFieldset form={criteria} onChange={setCriteria} noJudge={noJudge} />
             </>
           )}
           <button type="submit" disabled={starting}>
@@ -127,14 +141,19 @@ function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) =
           </button>
         </form>
       )}
-      {error?.unusable ? (
-        <UnusableModelProfiles problems={error.unusable} />
-      ) : (
-        error && <p role="alert">{error.message}</p>
-      )}
     </div>
   );
-  return { press, pressReference, form, starting };
+  // A failed start is shown in the page's flow, at the top of the Run view, so that it is in view without scrolling.
+  const notice =
+    error &&
+    (error.unusable ? (
+      <UnusableModelProfiles problems={error.unusable} />
+    ) : (
+      <Notice level="error" onDismiss={() => setFailure(null)}>
+        {error.message}
+      </Notice>
+    ));
+  return { press, pressReference, form, notice, starting };
 }
 
 /** The Run history, with a way to take a finished Run out of it. */
@@ -170,7 +189,11 @@ function History({
           {runs ? "No Runs yet." : "Loading Runs…"}
         </p>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <Notice level="error" onDismiss={() => setError(null)}>
+          {error}
+        </Notice>
+      )}
       <ul className="run-history">
         {runs?.map((r) => (
           <li key={r.id}>
@@ -393,6 +416,7 @@ export function RunMode({
                 action={modelProfileProblem && <OpenSettingsButton />}
               />
             )}
+            {start.notice}
             <ActionBar label="Run actions" title={shown?.name}>
               {entry?.valid ? (
                 <>
