@@ -104,3 +104,32 @@ it("saves a Benchmark's Trial Confinement settings, and answers a refusal with w
   expect(refused.status).toBe(400);
   expect(await refused.json()).toMatchObject({ error: expect.stringContaining("allowedHosts") });
 });
+
+it("follows one Case across Benchmark Runs", async () => {
+  open = await benchmarkWorkspace();
+  const app = createApp(open.engine);
+  const run = await (await open.engine.measureBenchmark({ workflowId: "writer", k: 1 })).done;
+
+  const view = await app.request("/api/benchmarks/writer/cases/forty-two");
+
+  expect(view.status).toBe(200);
+  expect(await view.json()).toMatchObject({
+    case: { id: "forty-two" },
+    runs: [{ id: run.id, trials: [{ number: 1, grade: 1 }] }],
+  });
+  expect((await app.request("/api/benchmarks/writer/cases/none")).status).toBe(404);
+});
+
+it("asks whether to keep a Workflow's Benchmark before it deletes the Workflow", async () => {
+  open = await benchmarkWorkspace();
+  const app = createApp(open.engine);
+
+  const asked = await send(app, "DELETE", "/api/workflows/writer");
+  expect(asked.status).toBe(409);
+  expect(await asked.json()).toMatchObject({ code: "workflow-has-benchmark" });
+  expect((await send(app, "DELETE", "/api/workflows/writer?benchmark=nonsense")).status).toBe(400);
+
+  expect((await send(app, "DELETE", "/api/workflows/writer?benchmark=keep")).status).toBe(200);
+  expect(await (await app.request("/api/benchmarks")).json()).toMatchObject([{ id: "writer" }]);
+  expect(await (await app.request("/api/workflows")).json()).toEqual([]);
+});

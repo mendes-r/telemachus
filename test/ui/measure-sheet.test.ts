@@ -51,7 +51,7 @@ async function mount(props: Partial<Parameters<typeof MeasureSheet>[0]> = {}) {
 beforeEach(() => {
   list.mockReset().mockResolvedValue(BENCHMARKS);
   measure.mockReset().mockResolvedValue({ id: "run-1" });
-  check.mockReset().mockResolvedValue({ cases: [], mismatches: [], uncommitted: {} });
+  check.mockReset().mockResolvedValue({ cases: [], mismatches: [], excluded: [], uncommitted: {} });
 });
 
 describe("the Measure sheet", () => {
@@ -79,7 +79,12 @@ describe("the Measure sheet", () => {
   });
 
   it("says what of the Setup is not committed, and that its Benchmark Run is a draft", async () => {
-    check.mockResolvedValue({ cases: [], mismatches: [], uncommitted: { setup: ["workflows/writer.yaml"] } });
+    check.mockResolvedValue({
+      cases: [],
+      mismatches: [],
+      excluded: [],
+      uncommitted: { setup: ["workflows/writer.yaml"] },
+    });
     const { host } = await mount();
     expect(host.textContent).toContain("workflows/writer.yaml");
     expect(host.textContent).toContain("draft");

@@ -232,6 +232,14 @@ async function builderMode() {
         await page.click(PROBLEMS);
         page.read('[aria-label="Workflow problems"]');
       })),
+      // The same, when the Workflow has a Benchmark that is to be kept or deleted with it.
+      ...(await screen(editor(true), async (page) => {
+        vi.stubGlobal("fetch", async () => Response.json([{ id: "sample", cases: ["forty-two"] }]));
+        await page.click("Delete Workflow");
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+        page.read('[aria-label="Confirm delete"]');
+        vi.unstubAllGlobals();
+      })),
       ...(await screen(createElement(ModeToggle, { mode: "builder", onChange: () => {} }), async (page) =>
         page.read(),
       )),

@@ -13,7 +13,10 @@ import { gradeText } from "./reference-run.js";
 import { BenchmarkSettingsForm, JudgesForm, SimulatedOperatorForm } from "./benchmark-settings.js";
 import { failureOf, type Failure } from "./model-profile-refusal.js";
 import { SidePanel } from "./side-panel.js";
-import { benchmarksChanged } from "./use-fetched.js";
+import { caseRunRows } from "./benchmark-case-model.js";
+import { when } from "./format.js";
+import { benchmarksChanged, useFetched } from "./use-fetched.js";
+import { useBenchmarkRuns } from "./use-live-data.js";
 
 const casesText = (n: number) => `${n} ${n === 1 ? "Benchmark Case" : "Benchmark Cases"}`;
 const filesText = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
@@ -261,6 +264,46 @@ function ReferenceResult({ found }: { found: BenchmarkCaseDraft }) {
   );
 }
 
+/** Every Benchmark Run's Trials on the Case, beside the Reference Run's numbers: one task followed across versions. */
+function CaseRuns({ benchmarkId, caseId }: { benchmarkId: string; caseId: string }) {
+  const runs = useBenchmarkRuns();
+  // A Benchmark Run that starts, progresses or ends changes what is shown.
+  const key = `${benchmarkId}/${caseId}:${runs.map((r) => `${r.id}${r.status}${r.trials.filter((t) => t.status === "graded").length}`).join()}`;
+  const fetched = useFetched(key, () => api.benchmarks.caseView(benchmarkId, caseId));
+  const rows = caseRunRows(fetched.value?.runs ?? []);
+  return (
+    <section aria-label="Benchmark Runs on this Case">
+      <h3>Benchmark Runs</h3>
+      {fetched.error && <p role="alert">{fetched.error}</p>}
+      {fetched.value && rows.length === 0 && (
+        <p className="field-note" role="status">
+          No Benchmark Run has measured this Benchmark Case yet. Measure the Workflow, then come back to follow it
+          across versions.
+        </p>
+      )}
+      <ul>
+        {rows.map((row) => (
+          <li key={row.id} aria-label={`Benchmark Run ${row.id.slice(0, 8)}`}>
+            <strong>{row.measured}</strong> <small>{when(row.startedAt)}</small>
+            <div>{row.summary}</div>
+            {row.trials.length > 0 && (
+              <small>
+                {row.trials
+                  .map(
+                    (t) =>
+                      `Trial ${t.number}: ${t.grade === undefined ? (t.errorKind ?? t.status) : gradeText(t.grade)}`,
+                  )
+                  .join(" · ")}
+              </small>
+            )}
+            {row.note && <small role="note">{row.note}</small>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** The criteria of a frozen Case, which can be changed. */
 function CriteriaForm({
   benchmark,
@@ -349,6 +392,7 @@ export function CasePanel({
               .
             </p>
             <ReferenceResult found={found} />
+            <CaseRuns benchmarkId={benchmark.id} caseId={found.id} />
             <CriteriaForm
               key={JSON.stringify(found.grader)}
               benchmark={benchmark}

@@ -20,6 +20,7 @@ import { storedWorkflow } from "../engine/setup.js";
 const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "invalid-connection": 400,
   "benchmark-running": 409,
+  "workflow-has-benchmark": 409,
   "invalid-question": 400,
   "provider-unusable": 400,
   "limit-reached": 429,
@@ -236,9 +237,13 @@ export function createApp(engine: Engine): Hono {
   app.put("/api/workflows/:id", (c) =>
     guarded(c, async () => c.json(await engine.saveWorkflow(c.req.param("id"), await c.req.json().catch(() => ({}))))),
   );
+  // A Workflow that has a Benchmark is deleted only with `?benchmark=keep` or `?benchmark=delete`: the Designer chooses.
   app.delete("/api/workflows/:id", (c) =>
     guarded(c, async () => {
-      await engine.deleteWorkflow(c.req.param("id"));
+      const choice = c.req.query("benchmark");
+      if (choice !== undefined && choice !== "keep" && choice !== "delete")
+        return c.json({ error: "`benchmark` is `keep` or `delete`" }, 400);
+      await engine.deleteWorkflow(c.req.param("id"), choice === undefined ? {} : { benchmark: choice });
       return c.json({ ok: true });
     }),
   );
@@ -375,6 +380,10 @@ export function createApp(engine: Engine): Hono {
     const settings = (await given(c)) as BenchmarkSettingsDoc;
     return guarded(c, async () => c.json(await engine.setBenchmarkSettings(c.req.param("id")!, settings)));
   });
+  // One Case followed across versions: its Reference Run beside every Benchmark Run's Trials on it.
+  app.get("/api/benchmarks/:id/cases/:case", (c) =>
+    guarded(c, async () => c.json(await engine.benchmarkCase(c.req.param("id"), c.req.param("case")))),
+  );
   // The criteria of a frozen Benchmark Case: `{ grader }`. Nothing else of a Case is changed by hand.
   app.put("/api/benchmarks/:id/cases/:case", async (c) => {
     const { grader } = await given(c);

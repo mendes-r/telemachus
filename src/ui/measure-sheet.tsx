@@ -29,6 +29,22 @@ function CheckResults({ check }: { check: BenchmarkCheck }) {
           </ul>
         </div>
       )}
+      {check.excluded.length > 0 && (
+        <div role="status">
+          <p>
+            {check.excluded.length === 1 ? "1 Benchmark Case is" : `${check.excluded.length} Benchmark Cases are`} left
+            out of this Benchmark Run: this Workflow can&apos;t be given {check.excluded.length === 1 ? "its" : "their"}{" "}
+            Run Inputs.
+          </p>
+          <ul aria-label="Excluded Benchmark Cases">
+            {check.excluded.map((e) => (
+              <li key={e.case}>
+                {e.case}: {e.problems.join("; ")}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <details open={unusable.length > 0}>
         <summary>
           Graders: {unusable.length ? `${unusable.length} can't be used` : `${check.cases.length} checked`}

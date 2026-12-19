@@ -72,13 +72,12 @@ it("refuses a Workflow whose Run Inputs its Benchmark's Cases don't fit, listing
     },
   });
 
-  expect(await refused(made, "writer", "invalid-benchmark")).toEqual([
-    'Input "words" is required',
-    'Input "text" is not declared by the Workflow',
+  // No Case fits, so nothing could be measured: each Case says why.
+  expect(await refused(made, "writer")).toEqual([
+    'Workflow "writer": Benchmark Case "forty-two" can\'t be given its Run Inputs: Input "words" is required; Input "text" is not declared by the Workflow',
   ]);
-  expect(await refused(made, "other", "invalid-benchmark")).toEqual([
-    'Input "text" must be a number',
-    'Input "tone" is required',
+  expect(await refused(made, "other")).toEqual([
+    'Workflow "other": Benchmark Case "forty-two" can\'t be given its Run Inputs: Input "text" must be a number; Input "tone" is required',
   ]);
 });
 
@@ -88,7 +87,7 @@ it("checks each Workflow as its working copy has it now, committed or not", asyn
 
   const refusal = start(made, "writer");
 
-  await expect(refusal).rejects.toMatchObject({ code: "invalid-benchmark" });
+  await expect(refusal).rejects.toMatchObject({ code: "incompatible-benchmark-run" });
 });
 
 it("refuses a Workflow Version that can't be run, before anything is spent", async () => {

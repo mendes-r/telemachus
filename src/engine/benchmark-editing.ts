@@ -223,7 +223,7 @@ export async function setBenchmarkJudges(
   );
 }
 
-const draftOf = async (source: BenchmarkSource, workflowId: string, id: string) => {
+export const draftOf = async (source: BenchmarkSource, workflowId: string, id: string) => {
   const found = await caseFiles(source, workflowId);
   const { judges = [] } = await readSettings(source.branch, workflowId);
   return readCase(

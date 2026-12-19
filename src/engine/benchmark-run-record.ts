@@ -39,6 +39,8 @@ export interface MeasuredSide extends BenchmarkSide {
 export interface BenchmarkCheck extends GraderCheck {
   /** Why a Benchmark Run of these sides would be refused, one mismatch each; empty without sides. */
   mismatches: string[];
+  /** The Cases a Benchmark Run of the side would leave out, because its Workflow can't be given their Run Inputs. */
+  excluded: { case: string; problems: string[] }[];
   /** What of each side's Setup is not committed, by side: such a side is measured as it is, and is a draft. */
   uncommitted: Partial<Record<Side, string[]>>;
   /** Why Trials can't be confined on this machine: a Benchmark Run is refused unless it is run unconfined. */
@@ -149,6 +151,8 @@ export interface BenchmarkRunRecord {
   benchmarkCommit: string;
   /** The Setup it measured. */
   measured: MeasuredSide;
+  /** The Benchmark Cases left out because the Setup's Workflow can't be given their Run Inputs, and why. */
+  excluded?: { case: string; problems: string[] }[];
   /** The hashes of each Benchmark Case and its Grader, by Case id, as they were when it started. */
   caseHashes?: Record<string, CaseHashes>;
   /** Trials per Benchmark Case. K and the concurrency are fixed at the start. */

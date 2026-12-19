@@ -1,5 +1,6 @@
 import type {
   BenchmarkCaseDraft,
+  BenchmarkCaseView,
   BenchmarkDraft,
   BenchmarkSettingsDoc,
   BenchmarkRunRecord,
@@ -192,7 +193,9 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
         request<WorkflowEntry>("POST", "/api/workflows", template === undefined ? { name } : { name, template }),
       /** Invalid Workflows are saved too: the returned entry carries their problems. */
       save: (id: string, workflow: Workflow) => request<WorkflowEntry>("PUT", `/api/workflows/${enc(id)}`, workflow),
-      remove: async (id: string) => void (await request("DELETE", `/api/workflows/${enc(id)}`)),
+      /** A Workflow that has a Benchmark is refused (`workflow-has-benchmark`) unless `benchmark` says what becomes of it. */
+      remove: async (id: string, benchmark?: "keep" | "delete") =>
+        void (await request("DELETE", `/api/workflows/${enc(id)}${benchmark ? `?benchmark=${benchmark}` : ""}`)),
       /** The Workflow Versions of a Workflow, newest first. */
       versions: (id: string) => request<WorkflowVersion[]>("GET", `/api/workflows/${enc(id)}/versions`),
       /** The hash of its Setup as its files are now: what a Benchmark Run started now would measure. */
@@ -283,6 +286,9 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
         request<BenchmarkDraft>("PUT", `/api/benchmarks/${enc(id)}/settings`, settings),
       /** How far its judges can be trusted, by its Calibration Labels. */
       calibration: (id: string) => request<Calibration>("GET", `/api/benchmarks/${enc(id)}/calibration`),
+      /** One Case followed across versions: its Reference Run, and every Benchmark Run's Trials on it. */
+      caseView: (id: string, caseId: string) =>
+        request<BenchmarkCaseView>("GET", `/api/benchmarks/${enc(id)}/cases/${enc(caseId)}`),
       /** Changes a Case's criteria. Benchmark Runs made before are left out of Comparisons on it. */
       setCaseCriteria: (id: string, caseId: string, grader: Grader) =>
         request<BenchmarkCaseDraft>("PUT", `/api/benchmarks/${enc(id)}/cases/${enc(caseId)}`, { grader }),

@@ -1027,6 +1027,28 @@ test("Benchmark mode measures one Setup with K Trials per Case and opens a Trial
   await expect(page.getByRole("region", { name: "Runs panel" }).getByText("Answer", { exact: false })).toHaveCount(0);
 });
 
+test("a Benchmark Case is followed across Benchmark Runs, beside what its Reference Run did", async ({ page }) => {
+  await page.goto("/");
+  await openWorkflow(page, "Answer");
+  const sheet = await openMeasure(page, "1");
+  await sheet.getByRole("button", { name: "Start" }).click();
+  await expect(reportStatus(page.getByRole("article", { name: "Benchmark Run of answer" }))).toContainText("finished", {
+    timeout: 15_000,
+  });
+
+  await page.getByRole("button", { name: "Overview" }).click();
+  const answer = await openBenchmark(page, "Answer");
+  await answer
+    .getByRole("row", { name: "Benchmark Case forty-two" })
+    .getByRole("button", { name: "forty-two" })
+    .click();
+  const panel = page.getByRole("complementary", { name: "Benchmark Case" });
+  const runs = panel.getByRole("region", { name: "Benchmark Runs on this Case" });
+  await expect(runs.getByRole("listitem").first()).toContainText("Version ");
+  await expect(runs.getByRole("listitem").first()).toContainText("1 of 1 graded Trial passed");
+  await expect(runs.getByRole("listitem").first()).toContainText("Trial 1: 100%");
+});
+
 test("Builder mode measures the open Workflow, saving its edits first, and says when it changed since", async ({
   page,
 }) => {

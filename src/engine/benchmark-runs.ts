@@ -34,6 +34,7 @@ import { caseHashes } from "./benchmark-hashes.js";
 import { messageOf, runTrial, type TrialHost } from "./benchmark-trials.js";
 import { trialFolder } from "./trial-repository.js";
 import { checkSides, settingsOf, sideMismatches, sideSetup, type SideEvidence } from "./benchmark-validation.js";
+import { fitting, type ExcludedCase } from "./benchmark-compatibility.js";
 import { readBenchmark, type Benchmark, type BenchmarkSource } from "./benchmarks.js";
 import type { Sandbox } from "./confinement.js";
 import { calibrationOf, calibrationProblems, type Calibration } from "./calibration.js";
@@ -112,10 +113,15 @@ export class BenchmarkRuns {
     { unconfined = false }: { unconfined?: boolean } = {},
   ): Promise<BenchmarkCheck> {
     const shell = this.shell();
-    const benchmark = await readBenchmark(this.deps.source, id);
-    const mismatches = await sideMismatches(this.deps, benchmark, sides);
+    const whole = await readBenchmark(this.deps.source, id);
+    const mismatches = await sideMismatches(this.deps, whole, sides);
+    let benchmark = whole;
+    const excluded: ExcludedCase[] = [];
     if (sides.setup && mismatches.length === 0) {
       const setup = await sideSetup(this.deps, sides.setup);
+      const fits = fitting(whole, sides.setup.workflowId, setup);
+      benchmark = fits.benchmark;
+      excluded.push(...fits.excluded);
       mismatches.push(...(await judgeMismatches(this.deps, benchmark.judges)));
       mismatches.push(...(await operatorProblems(this.deps.catalog, benchmark, [setup])));
     }
@@ -135,6 +141,7 @@ export class BenchmarkRuns {
     return {
       ...(await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark, commands)),
       mismatches,
+      excluded,
       uncommitted,
       ...(calibration ? { calibration } : {}),
       ...(unconfinable === undefined ? {} : { unconfinable }),
@@ -165,12 +172,14 @@ export class BenchmarkRuns {
         `Nothing was run. Trials can't be confined on this machine. ${unconfinable} Or choose to run unconfined.`,
         [unconfinable],
       );
-    const benchmark = await readBenchmark(this.deps.source, request.workflowId);
+    const whole = await readBenchmark(this.deps.source, request.workflowId);
     // What each side is, as the working copy has it now: nothing edited after this reaches a Trial.
     const names = Object.keys(sides) as Side[];
     const setups: Partial<Record<Side, Setup>> = {};
     for (const side of names) setups[side] = await sideSetup(this.deps, sides[side]!);
-    checkSides(benchmark, sides, setups);
+    checkSides(whole, sides, setups);
+    // A Case whose Run Inputs the Setup can't be given is listed on the record and left out of its Trials.
+    const { benchmark, excluded } = fitting(whole, request.workflowId, setups.setup!);
     checkOperator(await operatorProblems(this.deps.catalog, benchmark, Object.values(setups)));
     await checkJudges(this.deps, benchmark.judges);
     const calibration = calibrationFor(benchmark);
@@ -215,6 +224,7 @@ export class BenchmarkRuns {
       benchmarkCommit: benchmark.commit,
       measured: await measured("setup"),
       caseHashes: caseHashes(benchmark),
+      ...(excluded.length > 0 ? { excluded } : {}),
       ...settings,
       keepTrialRepositories: request.keepTrialRepositories === true,
       ...(unconfined ? { unconfined: true as const } : {}),

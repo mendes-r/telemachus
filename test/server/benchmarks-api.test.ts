@@ -69,7 +69,7 @@ it("measures a Setup from a commit, and opens the Setup it kept from the Benchma
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ setup: { workflowId: "writer", commit: open.base } }),
   });
-  expect(await check.json()).toMatchObject({ mismatches: [], uncommitted: {} });
+  expect(await check.json()).toMatchObject({ mismatches: [], excluded: [], uncommitted: {} });
 });
 
 it("answers a refused Benchmark Run with the reason, and a Workflow with no Benchmark with 404", async () => {

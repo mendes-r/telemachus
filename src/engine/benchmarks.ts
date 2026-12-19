@@ -373,10 +373,12 @@ export async function readSettings(branch: BenchmarkBranch, workflowId: string) 
   return parseAs(BenchmarkSchema, source ?? "", `${root}/${SETTINGS_FILE}`);
 }
 
-/** A Workflow's Benchmark as the branch has it now. Every Case is checked against the Workflow's Run Inputs. */
+/**
+ * A Workflow's Benchmark as the branch has it now. Its Cases' Run Inputs are not checked here: which of them a Setup
+ * can be given is for `fitting` to say, since the Setup measured may not be the working copy's.
+ */
 export async function readBenchmark(source: BenchmarkSource, id: string): Promise<Benchmark> {
   const { workspaceDir, git, branch } = source;
-  const inputs = await source.inputsOf(id);
   const unknown = () => new EngineError("unknown-benchmark", `No Benchmark for Workflow "${id}" in this Workspace`);
   const root = benchmarkFolder(id);
   const commit = await branch.head();
@@ -407,7 +409,7 @@ export async function readBenchmark(source: BenchmarkSource, id: string): Promis
     const { reference, grader } = parsed;
     const solved = reference && "commit" in reference ? await git.resolveCommit(reference.commit) : undefined;
     const problems = [
-      ...caseProblems(inputs, parsed, from),
+      ...caseProblems(undefined, parsed, from),
       ...(reference && "commit" in reference && !solved
         ? [`there is no commit "${reference.commit}" in this Workspace`]
         : []),

@@ -19,6 +19,7 @@ import { uncommittedParts } from "./draft-detection.js";
 import { listWorkflowVersions, type WorkflowVersion } from "./workflow-versions.js";
 import { listBenchmarks, type BenchmarkSource, type BenchmarkSummary } from "./benchmarks.js";
 import { BenchmarkBranch } from "./benchmark-branch.js";
+import { readCaseView, type BenchmarkCaseView } from "./benchmark-case-history.js";
 import { BenchmarkSharing, type SharingPick, type SharingStatus } from "./benchmark-sharing.js";
 import {
   deleteBenchmark,
@@ -137,6 +138,7 @@ export interface ReferenceRequest {
 export type { CaseCheck, GraderCheck } from "./grader-check.js";
 export type { Agreement, Calibration, CalibrationThresholds, JudgeCalibration, LabelGrade } from "./calibration.js";
 export { findTrial, type TrialKey } from "./benchmark-run-record.js";
+export type { BenchmarkCaseView, CaseRun, CaseTrial } from "./benchmark-case-history.js";
 export type { BenchmarkCaseDraft, BenchmarkDraft, BenchmarkSettingsDoc } from "./benchmark-editing.js";
 export type { Commit } from "./workspace-git.js";
 export type { Clock } from "./benchmark-runs.js";
@@ -272,7 +274,12 @@ export interface Engine {
    */
   createSkill(fields: { name: string; description: string; location?: string }): Promise<SkillResource>;
   /** Deletes a Workflow file. Throws EngineError if there is no such Workflow. */
-  deleteWorkflow(workflowId: string): Promise<void>;
+  /**
+   * Deletes a Workflow's file. A Workflow that has a Benchmark is not deleted until `options.benchmark` says whether the
+   * Benchmark is kept on its branch (a Workflow of the same id made later takes it up again) or deleted with it. Throws
+   * EngineError `workflow-has-benchmark` when it is not said.
+   */
+  deleteWorkflow(workflowId: string, options?: { benchmark?: "keep" | "delete" }): Promise<void>;
   /** Calls `listener` with the Workflow list whenever Workflow files change on disk, including hand edits. */
   onWorkflowsChange(listener: (workflows: WorkflowEntry[]) => void): () => void;
   /** Checks a Workflow against the rules and the live Inventory. Undefined if there is no such Workflow. */
@@ -384,6 +391,13 @@ export interface Engine {
    * no Cases and the default settings until something is written. Throws EngineError for a Workflow that is unknown.
    */
   benchmark(workflowId: string): Promise<BenchmarkDraft>;
+  /**
+   * One Benchmark Case followed across versions: what its Reference Run did, beside every Benchmark Run's Trials on it,
+   * newest first, and the Benchmark Runs that left it out. Each says whether the Case has changed since, which a
+   * Comparison then leaves out. The Reference Run's numbers are a reference and never enter a Comparison. Throws
+   * EngineError for a Case that is not there.
+   */
+  benchmarkCase(workflowId: string, caseId: string): Promise<BenchmarkCaseView>;
   /** Names the Model Profiles that grade a Benchmark's Judge Grader Cases, in its settings. One commit on the branch. */
   setBenchmarkJudges(workflowId: string, judges: string[]): Promise<BenchmarkDraft>;
   /** Writes a Benchmark's allowed hosts, environment variable names and Trial time limit. One commit on the branch. */
@@ -759,6 +773,15 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     findShell,
     openCheckpointer: () => openCheckpointer(workspaceDir),
   });
+  const removeBenchmark = async (id: string) => {
+    const going = (await benchmarkRuns.list()).some((r) => r.benchmark === id && r.status === "running");
+    if (going)
+      throw new EngineError(
+        "benchmark-running",
+        `A Benchmark Run of "${id}" is still running: stop it before deleting the Benchmark.`,
+      );
+    await deleteBenchmark(benchmarkSource, id);
+  };
   const benchmarkListeners = new Set<(runs: BenchmarkRunRecord[]) => void>();
   const knownWorkflow = async (id: string) => {
     if (!(await listWorkflows(workspaceDir)).some((w) => w.id === id))
@@ -821,7 +844,19 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     createWorkflow: async (name, options) => withInventory(await createWorkflow(workspaceDir, name, options)),
     listWorkflowTemplates,
     saveWorkflow: async (id, doc) => withInventory(await saveWorkflow(workspaceDir, id, doc)),
-    deleteWorkflow: (id) => deleteWorkflow(workspaceDir, id),
+    deleteWorkflow: async (id, options) => {
+      const entry = (await listWorkflows(workspaceDir)).find((w) => w.id === id);
+      if (!entry) throw new EngineError("unknown-workflow", `No Workflow "${id}"`);
+      if ((await listBenchmarks(benchmarkSource)).some((b) => b.id === id)) {
+        if (options?.benchmark === undefined)
+          throw new EngineError(
+            "workflow-has-benchmark",
+            `Workflow "${id}" has a Benchmark: say whether to keep it or delete it with the Workflow.`,
+          );
+        if (options.benchmark === "delete") await removeBenchmark(id);
+      }
+      await deleteWorkflow(workspaceDir, id);
+    },
     saveSkill: async (path, fields) => {
       await saveSkill(workspaceDir, path, fields);
       const found = (await readSkills()).find((s) => s.path === path);
@@ -932,6 +967,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       await knownWorkflow(id);
       return readBenchmarkDraft(benchmarkSource, id);
     },
+    benchmarkCase: async (id, caseId) => readCaseView(benchmarkSource, id, caseId, await benchmarkRuns.list()),
     setBenchmarkJudges: async (id, judges) => {
       await knownWorkflow(id);
       return setBenchmarkJudges(benchmarkSource, id, judges);
@@ -947,15 +983,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     labelTrial: async (runId, trial, label) =>
       labelTrial(benchmarkSource, await benchmarkRuns.get(runId), runId, trial, label),
     setBenchmarkCaseCriteria: (id, caseId, grader) => setCaseCriteria(benchmarkSource, id, caseId, grader),
-    deleteBenchmark: async (id) => {
-      const going = (await benchmarkRuns.list()).some((r) => r.benchmark === id && r.status === "running");
-      if (going)
-        throw new EngineError(
-          "benchmark-running",
-          `A Benchmark Run of "${id}" is still running: stop it before deleting the Benchmark.`,
-        );
-      await deleteBenchmark(benchmarkSource, id);
-    },
+    deleteBenchmark: removeBenchmark,
     deleteBenchmarkCase: (id, caseId) => deleteBenchmarkCase(benchmarkSource, id, caseId),
     recentCommits: () => git.commitsTouching(["."], 50),
     measureBenchmark: (request) => benchmarkRuns.measure(request),

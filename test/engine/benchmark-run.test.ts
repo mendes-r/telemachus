@@ -133,7 +133,8 @@ it("refuses a Benchmark that can't be read, and a side that is not a Workflow", 
     cases: { bad: { yaml: "inputs: { other: 1 }\ngrader: { type: command, run: exit 0 }\n" } },
   });
   await expect(benchmarked(opened)).rejects.toMatchObject({
-    code: "invalid-benchmark",
+    // No Case fits the Workflow's Run Inputs, so nothing could be measured.
+    code: "incompatible-benchmark-run",
     message: expect.stringContaining('Input "other" is not declared'),
   });
 

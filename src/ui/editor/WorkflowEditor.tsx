@@ -20,6 +20,7 @@ import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
 import { SkillPanel } from "./skill-panel.js";
 import { useSkillDocument } from "./use-skill-document.js";
 import type { useWorkflowDocument } from "./use-workflow-document.js";
+import { DeleteConfirm } from "./delete-confirm.js";
 import { WorkflowList } from "./workflow-list.js";
 
 const InventoryIcon = (
@@ -302,24 +303,12 @@ export function WorkflowEditor({
           {draft && openId && <ActionCircle label="Measure" icon={MeasureIcon} onClick={() => setMeasuring(true)} />}
           {openId &&
             (confirmingDelete ? (
-              <div
-                className="delete-confirm"
-                role="group"
-                aria-label="Confirm delete"
-                onKeyDown={(e) => {
-                  if (e.key !== "Escape") return;
-                  e.preventDefault();
-                  setConfirmingDelete(false);
-                }}
-              >
-                <span>Delete {openName} and its file?</span>
-                <button type="button" className="danger" onClick={() => void doc.remove()}>
-                  Delete
-                </button>
-                <button type="button" autoFocus onClick={() => setConfirmingDelete(false)}>
-                  Cancel
-                </button>
-              </div>
+              <DeleteConfirm
+                workflowId={openId}
+                name={openName}
+                onDelete={(benchmark) => void doc.remove(benchmark)}
+                onCancel={() => setConfirmingDelete(false)}
+              />
             ) : (
               <ActionCircle label="Delete Workflow" icon={DeleteIcon} onClick={() => setConfirmingDelete(true)} />
             ))}

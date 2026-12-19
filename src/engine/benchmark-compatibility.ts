@@ -6,25 +6,58 @@
 import type { Benchmark, BenchmarkCase, OutputFieldGrader } from "./benchmarks.js";
 import { expectedValue } from "./output-field-grader.js";
 import { transitionsFrom } from "./output-fields.js";
+import { validateInputs } from "./runs.js";
 import { workflowOf, type Setup } from "./setup.js";
 import type { Step, Workflow } from "./workflow-schema.js";
 import { parseWorkflow } from "./workflows.js";
 
-/** Every mismatch between a Benchmark and the Workflow of one Setup; empty when they can be compared. */
+/** A Benchmark Case whose Run Inputs the Workflow of a Setup can't be given, and why. */
+export interface ExcludedCase {
+  case: string;
+  problems: string[];
+}
+
+/** The Workflow of one Setup, when it can be read as one. */
+function workflowIn(workflowId: string, setup: Setup): Workflow | undefined {
+  const { source, profiles } = workflowOf(setup.files, setup.workflowFile);
+  if (source === undefined) return undefined;
+  const { valid, workflow } = parseWorkflow(workflowId, source, profiles);
+  return valid ? workflow : undefined;
+}
+
+/**
+ * Splits a Benchmark's Cases by whether the Workflow of one Setup can be given their Run Inputs: those that fit are
+ * measured, the rest are listed as excluded, never dropped silently. A Workflow that can't be read excludes nothing:
+ * `incompatibilities` says why it can't be measured.
+ */
+export function fitting(
+  benchmark: Benchmark,
+  workflowId: string,
+  setup: Setup,
+): { benchmark: Benchmark; excluded: ExcludedCase[] } {
+  const workflow = workflowIn(workflowId, setup);
+  if (!workflow) return { benchmark, excluded: [] };
+  const excluded = benchmark.cases.flatMap((c) => {
+    const problems = validateInputs(workflow.inputs, c.inputs, "Workflow");
+    return problems.length > 0 ? [{ case: c.id, problems }] : [];
+  });
+  const out = new Set(excluded.map((e) => e.case));
+  return { benchmark: { ...benchmark, cases: benchmark.cases.filter((c) => !out.has(c.id)) }, excluded };
+}
+
+/**
+ * Every mismatch between a Benchmark and the Workflow of one Setup; empty when they can be compared. A Case whose Run
+ * Inputs don't fit is excluded (see `fitting`), not a mismatch, unless no Case is left.
+ */
 export function incompatibilities(benchmark: Benchmark, workflowId: string, setup: Setup): string[] {
   const { source, profiles } = workflowOf(setup.files, setup.workflowFile);
   if (source === undefined) return [`its Setup has no ${setup.workflowFile}`];
   const { valid, workflow, problems = [] } = parseWorkflow(workflowId, source, profiles);
   if (!valid || !workflow) return problems.map((problem) => `it can't be run: ${problem}`);
-  return [...inputMismatches(benchmark, workflow), ...fieldMismatches(benchmark.cases, workflow)];
-}
-
-/** A Run Input the Workflow requires has to come from every Case. */
-function inputMismatches({ cases }: Benchmark, workflow: Workflow): string[] {
-  return workflow.inputs.flatMap(({ name, required }) => {
-    const without = required && cases.find((c) => c.inputs[name] === undefined || c.inputs[name] === "");
-    return without ? [`it requires Run Input "${name}", which Benchmark Case "${without.id}" does not give`] : [];
-  });
+  const { benchmark: fits, excluded } = fitting(benchmark, workflowId, setup);
+  if (fits.cases.length === 0 && excluded.length > 0)
+    return excluded.map((e) => `Benchmark Case "${e.case}" can't be given its Run Inputs: ${e.problems.join("; ")}`);
+  return fieldMismatches(fits.cases, workflow);
 }
 
 /** The Steps a Run can end on: those no Transition leaves. */
