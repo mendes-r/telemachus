@@ -1121,7 +1121,7 @@ async function startReferenceRun(page: Page) {
   await page.getByRole("region", { name: "Workflows panel" }).getByRole("button", { name: "Answer" }).click();
   await page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Start Run" }).click();
   const sheet = page.getByRole("form", { name: "Run Inputs" });
-  await sheet.getByLabel("text", { exact: true }).fill("42");
+  await sheet.getByRole("textbox").fill("42");
   await sheet.getByRole("checkbox", { name: "Reference Run" }).check();
   await sheet.getByLabel("Grader command").fill('test "$(cat answer.txt)" = 42');
   await sheet.getByRole("button", { name: "Start Run" }).click();
@@ -1142,7 +1142,7 @@ test("a Reference Run is graded when it ends, waits to be frozen, and becomes a 
 
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await startReferenceRun(page);
-  const note = page.getByRole("region", { name: "Reference Run" });
+  const note = page.getByRole("region", { name: "Reference Run", exact: true });
   await expect(note).toContainText("Reference Run, graded 100%");
   const before = git("status", "--porcelain");
 
@@ -1227,7 +1227,7 @@ test("a Workflow with no Run Inputs is started as a Reference Run from beside it
   await sheet.getByLabel("Grader command").fill("true");
   await sheet.getByRole("button", { name: "Start Run" }).click();
 
-  const note = page.getByRole("region", { name: "Reference Run" });
+  const note = page.getByRole("region", { name: "Reference Run", exact: true });
   await expect(note).toContainText("graded 100%", { timeout: 15_000 });
   await note.getByRole("button", { name: "Freeze or discard…" }).click();
   await page.getByRole("form", { name: "Freeze Reference Run" }).getByRole("button", { name: "Discard" }).click();
