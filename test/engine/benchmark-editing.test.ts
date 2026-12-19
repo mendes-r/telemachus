@@ -165,7 +165,9 @@ it("says what is wrong with a Case instead of leaving it out", async () => {
 it("makes no Benchmark Case from a Trial, an unknown Run or a Run whose Run Inputs another Workflow does not take", async () => {
   const other = WRITER.replace("text", "issue");
   const { engine, side } = await workspace({ workflows: { writer: WRITER, other } });
-  const benchmarkRun = await (await measureOne(engine, { setup: await side(), k: 1 })).done;
+  const benchmarkRun = await (
+    await measureOne(engine, { setup: await side(), k: 1, keepTrialRepositories: true })
+  ).done;
 
   await expect(engine.addBenchmarkCaseFromRun("writer", benchmarkRun.trials[0]!.runId!)).rejects.toMatchObject({
     code: "run-is-trial",

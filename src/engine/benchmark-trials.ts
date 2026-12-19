@@ -105,12 +105,23 @@ export async function runTrial(
       charge();
     } else {
       if (trial.grade !== undefined) going.guesses = 0;
+      if (trial.grade !== undefined && !record.keepTrialRepositories) await forget(host, trial);
       charge();
       await save();
       return;
     }
     await save();
   }
+}
+
+/**
+ * Deletes the Run records of a graded Trial, and of the Runs that came before it: the Benchmark Run's summary keeps
+ * what is worth keeping of them.
+ */
+async function forget(host: TrialHost, trial: TrialRecord) {
+  const ids = [trial.runId, ...(trial.interrupted ?? []).map((i) => i.runId), trial.retried?.runId];
+  for (const id of ids) if (id) await host.runs.deleteTrial(id).catch(() => {});
+  delete trial.runId;
 }
 
 /** Calls `end` once a Trial's Run has taken its time limit, unless `ended` is aborted first. */

@@ -87,7 +87,7 @@ const measure = async (made: Opened, more: Record<string, unknown> = {}) =>
 it("answers a Trial's Operator Question with the Simulated Operator's reply, briefed with the task", async () => {
   const made = await asking(() => [new AIMessage("42")]);
 
-  const run = await measure(made);
+  const run = await measure(made, { keepTrialRepositories: true });
 
   const trial = run.trials[0]!;
   expect([trial.status, trial.grade]).toEqual(["graded", 1]);
