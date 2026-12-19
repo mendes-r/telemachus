@@ -1011,6 +1011,14 @@ export class Runs {
     this.deps.changed?.();
   }
 
+  /** Forgets a finished Trial's Run record: its Benchmark Run's summary keeps what was worth keeping of it. */
+  async deleteTrial(id: string): Promise<void> {
+    const record = await this.get(id);
+    if (!record?.trial || this.live.has(id) || !isFinished(record.status)) return;
+    // No `changed`: a Trial is no part of the Run list.
+    await this.deps.store.delete(id);
+  }
+
   /** Run history, newest first. Trials are not part of it: a Benchmark Run keeps them. */
   async list(): Promise<RunRecord[]> {
     // A Run live when reading starts may pause or end, and leave the live Runs, before its saved record is read:

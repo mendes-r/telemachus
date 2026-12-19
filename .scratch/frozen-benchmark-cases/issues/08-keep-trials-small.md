@@ -4,9 +4,9 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] After grading, by default, no **Trial** Run record or **Trial repository** remains; the summary holds measurements, grade, reasoning and a compressed diff
-- [ ] With "keep Trial detail", both are kept and open from the report
-- [ ] **Comparisons** and reports work from the summary alone
-- [ ] The Measure wizard has the option; `guide-know-how.md` and `docs/benchmarks.md` updated; `npm run check` passes
+- [x] After grading, by default, no **Trial** Run record or **Trial repository** remains; the summary holds measurements, grade, reasoning and a compressed diff
+- [x] With "keep Trial detail", both are kept and open from the report
+- [x] **Comparisons** and reports work from the summary alone
+- [x] The Measure wizard has the option; `guide-know-how.md` and `docs/benchmarks.md` updated; `npm run check` passes

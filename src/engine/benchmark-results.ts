@@ -4,12 +4,45 @@
  * record, and nothing here is ever laid into a Trial repository.
  */
 import { randomUUID } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { benchmarkFolder, FOLDER_NAME, type BenchmarkBranch } from "./benchmark-branch.js";
 import type { CaseHashes } from "./benchmark-hashes.js";
-import type { BenchmarkRunRecord } from "./benchmark-run-record.js";
+import type { BenchmarkRunRecord, Judgement, TrialErrorKind, TrialRecord } from "./benchmark-run-record.js";
 import type { Measure, Measurements } from "./measurements.js";
 import { EngineError } from "./runs.js";
 import { compare, type Comparison, type GuardrailLimits, type GuardrailName } from "./verdict.js";
+
+/**
+ * What a graded Trial keeps once its Run record and Trial repository are deleted: its grade, what graded it, its
+ * measurements and what it changed. Not what the judges were shown, which stays in the local record to be labelled.
+ */
+export interface ResultTrial {
+  number: number;
+  /** `null` for a Trial with no grade. */
+  grade: number | null;
+  errorKind?: TrialErrorKind;
+  error?: string;
+  measurements?: Measurements;
+  /** What a command or output Grader printed. */
+  graderOutput?: string;
+  /** What each judge of a Judge Grader said, with its reasoning. */
+  judgements?: Judgement[];
+  /** What it changed against its Case's start, gzipped and base64 encoded. */
+  diff?: string;
+  diffError?: string;
+}
+
+const resultTrial = (t: TrialRecord): ResultTrial => ({
+  number: t.number,
+  grade: t.grade ?? null,
+  ...(t.errorKind ? { errorKind: t.errorKind } : {}),
+  ...(t.error ? { error: t.error } : {}),
+  ...(t.measurements ? { measurements: t.measurements } : {}),
+  ...(t.graderOutput !== undefined ? { graderOutput: t.graderOutput } : {}),
+  ...(t.judgements ? { judgements: t.judgements } : {}),
+  ...(t.diff !== undefined ? { diff: gzipSync(t.diff).toString("base64") } : {}),
+  ...(t.diffError ? { diffError: t.diffError } : {}),
+});
 
 /** What one Benchmark Case came to in a Benchmark Run. */
 export interface ResultCase {
@@ -20,6 +53,8 @@ export interface ResultCase {
   grades: (number | null)[];
   /** What each graded Trial's Run measured, for the Guardrails of a Comparison. */
   measures: Measurements[];
+  /** Each Trial, by number: what is left of it once its Run record and Trial repository are deleted. */
+  trials: ResultTrial[];
 }
 
 /** A Benchmark Run of one Setup, as it is kept to be compared later. */
@@ -88,6 +123,7 @@ export function summarize(run: BenchmarkRunRecord): BenchmarkResult {
       ...(graded.length ? { passRate: graded.reduce((a, b) => a + b, 0) / graded.length } : {}),
       grades: trials.map((t) => t.grade ?? null),
       measures: trials.flatMap((t) => (t.grade !== undefined && t.measurements ? [t.measurements] : [])),
+      trials: trials.map(resultTrial),
     };
   });
   const total = (unit: keyof NonNullable<BenchmarkResult["cost"]>) =>

@@ -93,8 +93,18 @@ describe("the Measure sheet", () => {
       trials.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await click(host, "Start");
-    expect(measure).toHaveBeenCalledWith(expect.objectContaining({ workflowId: "writer", k: 3, unconfined: false }));
+    expect(measure).toHaveBeenCalledWith(
+      expect.objectContaining({ workflowId: "writer", k: 3, unconfined: false, keepTrialRepositories: false }),
+    );
     expect(onStarted).toHaveBeenCalledWith("run-1");
+  });
+
+  it("keeps only each Trial's summary unless Keep Trial detail is ticked", async () => {
+    const { host } = await mount();
+    const keep = [...host.querySelectorAll("label")].find((l) => l.textContent?.includes("Keep Trial detail"))!;
+    await act(async () => keep.querySelector("input")!.click());
+    await click(host, "Start");
+    expect(measure).toHaveBeenLastCalledWith(expect.objectContaining({ keepTrialRepositories: true }));
   });
 
   it("offers the working copy or a commit as where the Setup comes from, and measures what is chosen", async () => {

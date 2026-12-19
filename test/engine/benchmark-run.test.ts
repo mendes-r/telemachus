@@ -49,7 +49,8 @@ it("runs one Trial on a Case in a repository of its own, grades each and keeps i
   for (const trial of run.trials) {
     expect(trial.diff).toContain("+42");
     expect(trial.diff).not.toContain("check/answer.sh");
-    expect((await engine.getRun(trial.runId!))!.trial).toMatchObject({ benchmarkRunId: run.id });
+    // Its Run record is deleted with its repository: the summary keeps what is worth keeping.
+    expect(trial.runId).toBeUndefined();
   }
   expect(await engine.getBenchmarkRun(run.id)).toEqual(run);
   expect((await engine.listBenchmarkRuns()).map((r) => r.id)).toEqual([run.id]);
@@ -386,6 +387,7 @@ it("runs a Trial unattended: questions are answered by the Simulated Operator an
 
   const run = await benchmarked(opened, {
     setup: await opened.side("guarded"),
+    keepTrialRepositories: true,
   });
 
   expect(run.trials.map((t) => t.grade)).toEqual([1]);
@@ -402,7 +404,7 @@ it("leaves Trials out of the Run list, pending approvals and Performance", async
   const published: number[] = [];
   opened.engine.onRunsChange((runs) => published.push(runs.length));
 
-  const run = await benchmarked(opened);
+  const run = await benchmarked(opened, { keepTrialRepositories: true });
   await opened.engine.idle();
 
   expect(await opened.engine.listRuns()).toEqual([]);
@@ -437,6 +439,7 @@ it("starts the MCP servers the Case commit configures, not the ones the Workspac
 
   const run = await benchmarked(opened, {
     setup: await opened.side("tooled"),
+    keepTrialRepositories: true,
   });
 
   expect(run.trials.map((t) => [t.error, t.grade])).toEqual([[undefined, 1]]);
@@ -462,6 +465,7 @@ it("cancels a Trial whose Step ran out of attempts, since nothing will resume it
 
   const run = await benchmarked(opened, {
     setup: await opened.side("numbered"),
+    keepTrialRepositories: true,
   });
 
   expect(run.trials.map((t) => t.status)).toEqual(["graded"]);
