@@ -49,8 +49,8 @@ export function Benchmarks({
           </ul>
           {mine === undefined && list.value && (
             <p className="field-note" role="status">
-              This Workflow has no Benchmark Cases yet. Open its Benchmark to add one, or make one from a finished Run
-              in Run mode.
+              This Workflow has no Benchmark Cases yet. In Run mode, start a Run as a Reference Run and freeze it when
+              it ends.
             </p>
           )}
         </>

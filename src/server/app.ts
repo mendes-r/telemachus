@@ -2,7 +2,6 @@ import { Hono, type Context } from "hono";
 import { stream, streamSSE } from "hono/streaming";
 import {
   EngineError,
-  type BenchmarkCaseDoc,
   BenchmarkSettingsDoc,
   type BenchmarkRunRecord,
   type Engine,
@@ -57,7 +56,8 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "uncommitted-benchmark": 409,
   "uncommitted-workflow": 409,
   "unknown-benchmark-case": 404,
-  "benchmark-case-exists": 409,
+  "invalid-reference-run": 400,
+  "not-a-reference-run": 409,
   "unknown-workflow-version": 400,
   "unknown-benchmark-run": 404,
   "invalid-benchmark-run": 400,
@@ -291,15 +291,22 @@ export function createApp(engine: Engine): Hono {
       workflowId?: string;
       inputs?: Record<string, unknown>;
       answering?: unknown;
+      reference?: { grader?: unknown };
     };
     return guarded(c, async () => {
       const run = await engine.startRun(String(body.workflowId ?? ""), body.inputs ?? {}, {
         ...(typeof body.answering === "boolean" ? { answering: body.answering } : {}),
+        // A Reference Run: the criteria its Grader applies when it ends. The engine checks them.
+        ...(body.reference && typeof body.reference === "object"
+          ? { reference: { grader: body.reference.grader } }
+          : {}),
       });
       return c.json({ id: run.id }, 202);
     });
   });
   app.get("/api/runs", async (c) => c.json(await engine.listRuns()));
+  // Reference Runs that have ended and wait for the Designer to freeze or discard them.
+  app.get("/api/reference-runs", async (c) => c.json(await engine.referenceRuns()));
   // One `runs` event, carrying the whole history, per Run that starts, pauses, finishes, is cancelled or discarded.
   // Registered before /api/runs/:id, which would otherwise take "events" for a Run id.
   app.get("/api/runs/events", (c) => sse(c, "runs", (listener) => engine.onRunsChange(listener)));
@@ -319,6 +326,21 @@ export function createApp(engine: Engine): Hono {
   });
   app.get("/api/runs/:id/diff", (c) =>
     guarded(c, async () => c.json({ diff: await engine.runDiff(c.req.param("id")) })),
+  );
+  // A Reference Run: new criteria, `{ grader }`, which grade it again; frozen as a Benchmark Case, with the Designer's
+  // grade `{ label }` if given; or let go.
+  app.put("/api/runs/:id/reference", async (c) => {
+    const { grader } = (await c.req.json().catch(() => ({}))) as { grader?: unknown };
+    return guarded(c, async () => c.json(await engine.setReferenceCriteria(c.req.param("id"), grader)));
+  });
+  app.post("/api/runs/:id/reference/freeze", async (c) => {
+    const { label } = (await c.req.json().catch(() => ({}))) as { label?: LabelGrade };
+    return guarded(c, async () =>
+      c.json(await engine.freezeReferenceRun(c.req.param("id"), label === undefined ? {} : { label }), 201),
+    );
+  });
+  app.post("/api/runs/:id/reference/discard", (c) =>
+    guarded(c, async () => c.json(await engine.discardReferenceRun(c.req.param("id")))),
   );
   app.post("/api/runs/:id/discard", (c) =>
     guarded(c, async () => {
@@ -340,19 +362,6 @@ export function createApp(engine: Engine): Hono {
   // Writing Benchmarks: the engine checks what is given and makes one commit on the branch for each change.
   const given = async (c: Context) => ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
   app.get("/api/benchmarks/:id", (c) => guarded(c, async () => c.json(await engine.benchmark(c.req.param("id")))));
-  // `{ run }` makes the Case from that Run; otherwise the body is the Case, with the `id` to give it.
-  app.post("/api/benchmarks/:id/cases", async (c) => {
-    const { run, ...doc } = await given(c);
-    const id = c.req.param("id")!;
-    return guarded(c, async () =>
-      c.json(
-        typeof run === "string"
-          ? await engine.addBenchmarkCaseFromRun(id, run)
-          : await engine.addBenchmarkCase(id, { ...(doc as BenchmarkCaseDoc), id: String(doc.id ?? "") }),
-        201,
-      ),
-    );
-  });
   app.get("/api/benchmarks/:id/calibration", (c) =>
     guarded(c, async () => c.json(await engine.calibration(c.req.param("id")))),
   );
@@ -366,10 +375,11 @@ export function createApp(engine: Engine): Hono {
     const settings = (await given(c)) as BenchmarkSettingsDoc;
     return guarded(c, async () => c.json(await engine.setBenchmarkSettings(c.req.param("id")!, settings)));
   });
+  // The criteria of a frozen Benchmark Case: `{ grader }`. Nothing else of a Case is changed by hand.
   app.put("/api/benchmarks/:id/cases/:case", async (c) => {
-    const doc = (await given(c)) as BenchmarkCaseDoc;
+    const { grader } = await given(c);
     return guarded(c, async () =>
-      c.json(await engine.saveBenchmarkCase(c.req.param("id")!, c.req.param("case")!, doc)),
+      c.json(await engine.setBenchmarkCaseCriteria(c.req.param("id")!, c.req.param("case")!, grader)),
     );
   });
   app.delete("/api/benchmarks/:id", (c) =>
@@ -384,7 +394,7 @@ export function createApp(engine: Engine): Hono {
       return c.json({ ok: true });
     }),
   );
-  // The commits a Benchmark Case can start from, newest first.
+  // The newest commits of the Workspace, for picking the one a Setup is read from.
   app.get("/api/commits", async (c) => c.json(await engine.recentCommits()));
   const side = (value: unknown) => {
     const { workflowId, commit } = (value ?? {}) as Record<string, unknown>;

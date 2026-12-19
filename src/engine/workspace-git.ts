@@ -205,6 +205,11 @@ export class WorkspaceGit {
     }
   }
 
+  /** Makes the ref name the commit, so that the commit is kept. */
+  async keepRef(ref: string, commit: string): Promise<void> {
+    await git(this.workspaceDir, "update-ref", ref, commit);
+  }
+
   /** The content with this id, byte for byte. */
   async blobBytes(id: string): Promise<Buffer> {
     const { stdout } = await run("git", ["cat-file", "blob", id], {

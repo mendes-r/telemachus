@@ -1115,19 +1115,24 @@ test("a judged Trial's result is labelled in the report, and counted towards the
   await expect(calibration).toContainText("grading: 1 label,");
 });
 
-test("a Workflow's Benchmark gets a Case from a Run and one by hand, kept on its branch, and they are edited and deleted", async ({
+/** In Run mode, starts the Workflow Answer as a Reference Run graded by a command that checks answer.txt. */
+async function startReferenceRun(page: Page) {
+  await page.getByRole("button", { name: "Workflows", exact: true }).click();
+  await page.getByRole("region", { name: "Workflows panel" }).getByRole("button", { name: "Answer" }).click();
+  await page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Start Run" }).click();
+  const sheet = page.getByRole("form", { name: "Run Inputs" });
+  await sheet.getByRole("textbox").fill("42");
+  await sheet.getByRole("checkbox", { name: "Reference Run" }).check();
+  await sheet.getByLabel("Grader command").fill('test "$(cat answer.txt)" = 42');
+  await sheet.getByRole("button", { name: "Start Run" }).click();
+  await expect(page.getByRole("region", { name: "Run view" }).getByText("succeeded", { exact: true })).toBeVisible();
+}
+
+test("a Reference Run is graded when it ends, waits to be frozen, and becomes a Case on the Benchmarks branch", async ({
   page,
 }) => {
-  const onBranch = (path: string) =>
-    execFileSync("git", ["show", `telemachus/benchmarks:${path}`], { cwd: workspaceDir() }).toString();
-  const exists = (path: string) => {
-    try {
-      onBranch(path);
-      return true;
-    } catch {
-      return false;
-    }
-  };
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: workspaceDir() }).toString();
+  const onBranch = (path: string) => git("show", `telemachus/benchmarks:${path}`);
   await page.goto("/");
   await openWorkflow(page, "Inputs");
   await page.getByRole("button", { name: "Benchmark", exact: true }).click();
@@ -1135,95 +1140,104 @@ test("a Workflow's Benchmark gets a Case from a Run and one by hand, kept on its
   await expect(open).toContainText("telemachus/benchmarks");
   await expect(open).toContainText("No Benchmark Cases yet");
 
-  await page.getByRole("button", { name: "Builder", exact: true }).click();
-  if (!(await page.getByRole("group", { name: "Workflows" }).isVisible()))
-    await page.getByRole("button", { name: "Workflows", exact: true }).click();
-  await openWorkflow(page, "Answer");
-  await page.getByRole("button", { name: /^Run( \d+ pending approvals?)?$/ }).click();
-  await page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Start Run" }).click();
-  const inputs = page.getByRole("form", { name: "Run Inputs" });
-  await inputs.getByRole("textbox").fill("42");
-  await inputs.getByRole("button", { name: "Start Run" }).click();
-  await expect(page.getByRole("region", { name: "Run view" }).getByText("succeeded", { exact: true })).toBeVisible();
-  const before = execFileSync("git", ["status", "--porcelain"], { cwd: workspaceDir() }).toString();
-  await page.getByRole("button", { name: "Make a Benchmark Case from this Run" }).click();
-  const make = page.getByRole("form", { name: "New Benchmark Case from this Run" });
-  await make.getByRole("button", { name: "Make Benchmark Case" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "added to the Benchmark of answer" })).toBeVisible();
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await startReferenceRun(page);
+  const note = page.getByRole("region", { name: "Reference Run", exact: true });
+  await expect(note).toContainText("Reference Run, graded 100%");
+  const before = git("status", "--porcelain");
 
-  // Straight to the new Case's editor in Benchmark mode.
-  await page.getByRole("button", { name: "Set its Grader in Benchmark mode" }).click();
-  const answer = page.getByRole("article", { name: "Benchmark of Answer" });
-  const made = answer.getByRole("row", { name: /^Benchmark Case run-/ });
-  await expect(made).toContainText("it has no Grader yet");
-  const editor = page.getByRole("complementary", { name: "Benchmark Case editor" });
-  await editor.getByLabel("Grader command").fill("sh check.sh");
-  await editor.getByRole("button", { name: "Save Benchmark Case" }).click();
-  await expect(editor).toHaveCount(0);
+  // Waiting to be frozen or discarded, it is listed with the Runs.
+  await page.getByRole("button", { name: /^Runs/ }).click();
+  await expect(page.getByRole("region", { name: "Reference Runs waiting" })).toContainText("Answer: freeze or discard");
+  await page.getByRole("button", { name: /^Runs/ }).click();
+
+  await note.getByRole("button", { name: "Freeze or discard…" }).click();
+  const dialog = page.getByRole("form", { name: "Freeze Reference Run" });
+  await expect(dialog).toContainText("Graded 100%");
+  await dialog.getByLabel("Your grade (Calibration Label)").selectOption("pass");
+  await dialog.getByRole("button", { name: "Freeze", exact: true }).click();
+  await expect(note).toContainText("Frozen as Benchmark Case");
+  const id = (await note.locator("code").textContent())!;
+  expect(onBranch(`answer/cases/${id}.yaml`)).toMatch(/commit: [0-9a-f]{40}/);
+  expect(onBranch(`answer/cases/${id}.yaml`)).toContain("label: pass");
+  expect(git("for-each-ref", "--format=%(refname)", `refs/telemachus/cases/${id}/`).trim().split("\n")).toEqual([
+    `refs/telemachus/cases/${id}/result`,
+    `refs/telemachus/cases/${id}/start`,
+  ]);
+  // Frozen on the branch, so the Workspace has nothing new to commit.
+  expect(git("status", "--porcelain")).toBe(before);
+  await page.getByRole("button", { name: /^Runs/ }).click();
+  await expect(page.getByRole("region", { name: "Reference Runs waiting" })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Runs/ }).click();
+
+  // One more is let go: nothing is written.
+  const tip = git("rev-parse", "telemachus/benchmarks");
+  await startReferenceRun(page);
+  await note.getByRole("button", { name: "Freeze or discard…" }).click();
+  await dialog.getByRole("button", { name: "Discard" }).click();
+  await expect(note).toContainText("Discarded");
+  expect(git("rev-parse", "telemachus/benchmarks")).toBe(tip);
+
+  // In Benchmark mode, the Case is read with what its Reference Run did, and its criteria are changed.
+  await page.getByRole("button", { name: "Benchmark", exact: true }).click();
+  const answer = await openBenchmark(page, "Answer");
+  const made = answer.getByRole("row", { name: `Benchmark Case ${id}` });
+  await expect(made).toContainText("100%");
   await expect(made).toContainText("Ready");
-  const name = (await made.getByRole("rowheader").textContent())!;
-  expect(onBranch(`answer/cases/${name}.yaml`)).toContain("run: sh check.sh");
-  // Saved on the branch, so the Workspace has nothing new to commit.
-  expect(execFileSync("git", ["status", "--porcelain"], { cwd: workspaceDir() }).toString()).toBe(before);
+  await made.getByRole("button", { name: id }).click();
+  const panel = page.getByRole("complementary", { name: "Benchmark Case" });
+  await expect(panel).toContainText("Reference Run");
+  await panel.getByLabel("Grader command").fill("test -f answer.txt");
+  await panel.getByRole("button", { name: "Save criteria" }).click();
+  await expect.poll(() => onBranch(`answer/cases/${id}.yaml`)).toContain("run: test -f answer.txt");
 
-  await answer.getByRole("button", { name: "Add Benchmark Case" }).click();
-  const byHand = editor.getByRole("form", { name: "New Benchmark Case" });
-  await byHand.getByLabel("Benchmark Case name").fill("by-hand");
-  await byHand.getByLabel("Commit", { exact: true }).fill("HEAD");
-  await byHand.getByLabel("text *").fill("7");
-  await byHand.getByLabel("Grader command").fill("sh check/answer.sh");
-  await byHand.getByRole("combobox", { name: "Reference", exact: true }).selectOption("commit");
-  await byHand.getByLabel("Reference commit").fill("HEAD");
-  // Its hidden files are added here.
-  const hidden = byHand.getByRole("group", { name: "Hidden files" });
-  await hidden.getByLabel("Path in the Trial repository").fill("check/answer.sh");
-  await hidden.getByLabel("Or paste its content").fill("true\n");
-  await hidden.getByRole("button", { name: "Add hidden file" }).click();
-  await byHand.getByRole("button", { name: "Save Benchmark Case" }).click();
-  const added = answer.getByRole("row", { name: "Benchmark Case by-hand" });
-  await expect(added).toContainText("1 hidden file");
-  expect(onBranch("answer/cases/by-hand.yaml")).toMatch(/commit: [0-9a-f]{40}/);
-  expect(onBranch("answer/cases/by-hand/check/answer.sh")).toBe("true\n");
-
-  // A Judge Grader: its judges are the Benchmark's, named under Settings.
-  await added.getByRole("button", { name: "by-hand" }).click();
-  await editor.getByLabel("Grader type").selectOption({ label: "Judge" });
-  await expect(editor).toContainText("This Benchmark has no judge yet");
-  await editor.getByLabel("Rubric").fill("The answer is complete.");
-  await editor.getByRole("button", { name: "Save Benchmark Case" }).click();
-  await expect(added).toContainText("Needs work");
+  // A Judge Grader's judges are the Benchmark's, named under Settings: three to five make a Judge Panel.
   await answer.getByText("Settings", { exact: true }).click();
   const judges = answer.getByRole("form", { name: "Judges" });
   await judges.getByRole("combobox", { name: "Judge", exact: true }).selectOption("haiku");
-  // A Judge Panel is three to five: two are refused with the reason.
   await judges.getByRole("button", { name: "Add a judge" }).click();
   await judges.getByRole("combobox", { name: "Judge 2", exact: true }).selectOption("slow");
   await judges.getByRole("button", { name: "Save judges" }).click();
   await expect(judges.getByRole("alert")).toContainText("name one, or a Judge Panel of 3 to 5");
   await judges.getByRole("button", { name: "Remove judge 2" }).click();
   await judges.getByRole("button", { name: "Save judges" }).click();
-  await expect(added).toContainText("Ready");
-  expect(onBranch("answer/cases/by-hand.yaml")).toContain("type: judge");
-  expect(onBranch("answer/settings.yaml")).toContain("- haiku");
+  await expect.poll(() => onBranch("answer/settings.yaml")).toContain("- haiku");
 
-  await added.getByRole("button", { name: "by-hand" }).click();
-  await editor.getByRole("button", { name: "Delete Benchmark Case" }).click();
-  await editor.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(added).toHaveCount(0);
-  expect(exists("answer/cases/by-hand.yaml")).toBe(false);
-  expect(exists("answer/cases/by-hand/check/answer.sh")).toBe(false);
   // The Workspace is shared with the tests after this one.
-  await made.getByRole("button", { name }).click();
-  await editor.getByRole("button", { name: "Delete Benchmark Case" }).click();
-  await editor.getByRole("button", { name: "Delete", exact: true }).click();
+  await panel.getByRole("button", { name: "Delete Benchmark Case" }).click();
+  await panel.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(made).toHaveCount(0);
+});
+
+test("a Workflow with no Run Inputs is started as a Reference Run from beside its start button, and can be discarded", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Plain");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page
+    .getByRole("toolbar", { name: "Run actions" })
+    .getByRole("button", { name: "Start as Reference Run" })
+    .click();
+  const sheet = page.getByRole("form", { name: "Reference Run" });
+  await expect(sheet.getByRole("checkbox", { name: "Reference Run" })).toBeChecked();
+  // A Reference Run says what a good result is first.
+  await sheet.getByRole("button", { name: "Start Run" }).click();
+  await expect(page.getByRole("alert")).toContainText("Say what a good result is");
+  await sheet.getByLabel("Grader command").fill("true");
+  await sheet.getByRole("button", { name: "Start Run" }).click();
+
+  const note = page.getByRole("region", { name: "Reference Run", exact: true });
+  await expect(note).toContainText("graded 100%", { timeout: 15_000 });
+  await note.getByRole("button", { name: "Freeze or discard…" }).click();
+  await page.getByRole("form", { name: "Freeze Reference Run" }).getByRole("button", { name: "Discard" }).click();
+  await expect(note).toContainText("Discarded");
 });
 
 test("a Benchmark is deleted after asking, and Compare opens as a card that Escape closes", async ({ page }) => {
   await page.goto("/");
   await openWorkflow(page, "Limited");
   await page.getByRole("button", { name: "Benchmark", exact: true }).click();
-  await page.request.post("/api/benchmarks/limited/cases", { data: { id: "one", commit: "HEAD", inputs: {} } });
   const open = await openBenchmark(page, "Limited");
   await open.getByRole("button", { name: "Delete Benchmark" }).click();
   await open.getByRole("button", { name: "Cancel" }).click();

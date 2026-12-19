@@ -17,12 +17,20 @@ const TIMEOUT_MS = 120_000;
 /** What the Simulated Operator is told. It stands in for the person who gave the task. */
 const SYSTEM_PROMPT = `You are the person who asked for some work to be done, and you are answering a question from whoever is doing it. Answer as that person would: briefly, concretely, in plain text. If the task does not say what you would answer, say you have no preference, and do not invent details.`;
 
-/** What it is told of the task: the Run Inputs the work started with. */
-export function briefOf(inputs: Record<string, unknown>): string {
+/**
+ * What it is told of the task: the Run Inputs the work started with and, from the Reference Run the task was frozen from,
+ * the questions it was asked and what the Designer answered.
+ */
+export function briefOf(
+  inputs: Record<string, unknown>,
+  asked: readonly { question: string; answer: string }[] = [],
+): string {
   const given = Object.entries(inputs).map(([name, value]) => `${name}: ${value}`);
-  return given.length > 0
-    ? `What you gave to start the work:\n${given.join("\n")}`
-    : "You gave no more than the request.";
+  const task =
+    given.length > 0 ? `What you gave to start the work:\n${given.join("\n")}` : "You gave no more than the request.";
+  if (asked.length === 0) return task;
+  const earlier = asked.map(({ question, answer }) => `Question: ${question}\nYour answer: ${answer}`);
+  return `${task}\n\nThe last time this work was done you were asked, and answered:\n\n${earlier.join("\n\n")}`;
 }
 
 /** The Simulated Operator could not answer. The Trial it was answering for fails for it, not for the Workflow. */

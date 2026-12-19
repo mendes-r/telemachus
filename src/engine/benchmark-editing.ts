@@ -1,8 +1,9 @@
 /**
- * Writing a Benchmark on its branch: its settings, and adding, changing and deleting its Benchmark Cases. Each change
- * is one commit on `telemachus/benchmarks`, made without touching the working copy (benchmark-branch.ts).
+ * Writing a Benchmark on its branch: its settings, a Benchmark Case's criteria, and deleting its Benchmark Cases. Each
+ * change is one commit on `telemachus/benchmarks`, made without touching the working copy (benchmark-branch.ts). A Case
+ * is made only by freezing a Reference Run (reference-runs.ts).
  */
-import { parseDocument, stringify } from "yaml";
+import { parseDocument } from "yaml";
 import { z } from "zod";
 import { benchmarkFolder } from "./benchmark-branch.js";
 import {
@@ -10,7 +11,7 @@ import {
   CASE_FILE,
   caseProblems,
   CaseSchema,
-  ID_PATTERN,
+  GraderSchema,
   judgeProblems,
   parseAs,
   readSettings,
@@ -22,21 +23,7 @@ import { withoutDefaults } from "./grader-kinds.js";
 import { findModelProfile, type ModelProfile } from "./model-profile.js";
 import { loadModelProfiles } from "./model-profiles-file.js";
 import type { RunInputDecl } from "./workflow-schema.js";
-import { EngineError, validateInputs, type RunInputValue, type RunRecord } from "./runs.js";
-
-/** Hidden files to write (new ones, or in place of those there) and to remove, by path inside a Trial repository. */
-export const HiddenFileChangesSchema = z.strictObject({
-  write: z.array(z.strictObject({ path: z.string(), content: z.base64() })).default([]),
-  remove: z.array(z.string()).default([]),
-});
-
-export type HiddenFileChanges = z.input<typeof HiddenFileChangesSchema>;
-
-/** A Benchmark Case as it is given to be written. Its `commit` may be any name git knows; the id is what is kept. */
-export type BenchmarkCaseDoc = z.input<typeof CaseSchema> & {
-  /** The hidden files its Grader reads, such as tests, made as the Case is saved. */
-  hiddenFileChanges?: HiddenFileChanges;
-};
+import { EngineError, type RunInputValue } from "./runs.js";
 
 /** A Benchmark Case as the branch has it. */
 export interface BenchmarkCaseDraft {
@@ -45,6 +32,8 @@ export interface BenchmarkCaseDraft {
   inputs: Record<string, RunInputValue>;
   grader?: z.infer<typeof CaseSchema>["grader"];
   reference?: z.infer<typeof CaseSchema>["reference"];
+  /** What the Reference Run it was frozen from left. */
+  referenceRun?: z.infer<typeof CaseSchema>["referenceRun"];
   /** Its hidden files, by path inside the Trial repository. */
   hidden: string[];
   /** Why a Benchmark Run would refuse it. */
@@ -84,46 +73,6 @@ export type BenchmarkSettingsDoc = z.input<typeof SettingsSchema>;
 /** The Model Profiles a judge can be: those in the file, which can be committed. */
 const savedProfiles = async (workspaceDir: string): Promise<ModelProfile[]> =>
   (await loadModelProfiles(workspaceDir)).profiles.filter((p) => p.saved);
-
-const CONTROL = /\p{Cc}/u;
-
-/** Why a path can't name one of a Case's hidden files. */
-function pathProblem(path: string): string | undefined {
-  const parts = path.split("/");
-  const outside = /^([A-Za-z]:|\/)/.test(path) || path.includes("\\") || CONTROL.test(path);
-  if (outside || parts.some((p) => p === "" || p === "." || p === ".."))
-    return `"${path}" can't name a hidden file: give a path inside the Trial repository, such as src/index.js`;
-  if (parts.some((p) => p.toLowerCase() === ".git"))
-    return `"${path}" can't name a hidden file: git can't commit what is in a .git folder`;
-}
-
-/** Checks a change to a Case's hidden files as a whole, and says what it comes to on the branch. */
-function planHiddenFiles(root: string, existing: string[], given: HiddenFileChanges | undefined) {
-  const changes = HiddenFileChangesSchema.safeParse(given ?? {});
-  if (!changes.success) throw unsaved(changes.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
-  const { write, remove } = changes.data;
-  const after = new Set(existing);
-  const problems: string[] = [];
-  for (const path of remove) if (!after.delete(path)) problems.push(`there is no hidden file "${path}" to remove`);
-  for (const { path } of write) {
-    const problem = pathProblem(path);
-    if (problem) problems.push(problem);
-    else after.add(path);
-  }
-  for (const path of after) {
-    const parts = path.split("/");
-    const file = parts.map((_, i) => parts.slice(0, i).join("/")).find((above) => after.has(above));
-    if (file) problems.push(`"${file}" is a hidden file, so "${path}" can't be one under it`);
-  }
-  if (problems.length > 0) throw unsaved([...new Set(problems)]);
-  return {
-    put: Object.fromEntries(write.map(({ path, content }) => [`${root}/${path}`, Buffer.from(content, "base64")])),
-    remove: remove.filter((path) => !write.some((w) => w.path === path)).map((path) => `${root}/${path}`),
-  };
-}
-
-const unsaved = (problems: string[]) =>
-  new EngineError("invalid-benchmark", `The Benchmark Case can't be saved: ${problems.join("; ")}`, problems);
 
 /** What a Case is checked against: its Workflow's Run Inputs, and its Benchmark's judges. */
 interface Header {
@@ -274,52 +223,6 @@ export async function setBenchmarkJudges(
   );
 }
 
-/** Checks a Case, then writes its file, readable and without what is only the default, and its hidden files. */
-async function writeCase(
-  source: BenchmarkSource,
-  workflowId: string,
-  id: string,
-  { hiddenFileChanges, ...doc }: BenchmarkCaseDoc,
-  existingHidden: string[],
-  message: string,
-) {
-  const { git } = source;
-  // A branch or HEAD is pinned here: the Case file holds a commit id.
-  const pin = async (ref: string) => {
-    const commit = await git.resolveCommit(ref);
-    if (!commit) throw unsaved([`there is no commit "${ref}" in this Workspace`]);
-    return commit;
-  };
-  const { reference } = doc;
-  const result = CaseSchema.safeParse({
-    ...doc,
-    commit: doc.commit ? await pin(String(doc.commit)) : undefined,
-    ...(reference && "commit" in reference ? { reference: { commit: await pin(reference.commit) } } : {}),
-    // git applies a patch only when its last line ends.
-    ...(reference && "patch" in reference ? { reference: { patch: reference.patch.replace(/\n?$/, "\n") } } : {}),
-  });
-  if (!result.success) throw unsaved(result.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
-  const { commit, inputs, grader } = result.data;
-  const declared = await source.inputsOf(workflowId);
-  const problems = [
-    ...(commit ? [] : ["it declares no commit: give it one"]),
-    ...(declared ? validateInputs(declared, inputs, "Workflow") : []),
-  ];
-  if (problems.length > 0) throw unsaved(problems);
-  const root = benchmarkFolder(workflowId);
-  const hidden = planHiddenFiles(`${root}/cases/${id}`, existingHidden, hiddenFileChanges);
-  const form = {
-    ...(commit ? { commit } : {}),
-    ...(Object.keys(inputs).length ? { inputs } : {}),
-    ...(grader ? { grader: withoutDefaults(grader) } : {}),
-    ...(result.data.reference ? { reference: result.data.reference } : {}),
-  };
-  await source.branch.write(
-    { put: { ...hidden.put, [`${root}/cases/${id}.yaml`]: stringify(form) }, remove: hidden.remove },
-    message,
-  );
-}
-
 const draftOf = async (source: BenchmarkSource, workflowId: string, id: string) => {
   const found = await caseFiles(source, workflowId);
   const { judges = [] } = await readSettings(source.branch, workflowId);
@@ -332,46 +235,33 @@ const draftOf = async (source: BenchmarkSource, workflowId: string, id: string) 
   );
 };
 
-export async function addBenchmarkCase(
-  source: BenchmarkSource,
-  workflowId: string,
-  { id, ...given }: BenchmarkCaseDoc & { id: string },
-): Promise<BenchmarkCaseDraft> {
-  if (!ID_PATTERN.test(id))
-    throw new EngineError(
-      "invalid-benchmark",
-      `"${id}" can't name a Benchmark Case: use letters, digits, "-" and "_", starting with a letter or digit`,
-    );
-  const found = await caseFiles(source, workflowId);
-  // Its hidden files may have been put there first, so only a Case file makes the name taken.
-  if (found.cases.has(id))
-    throw new EngineError(
-      "benchmark-case-exists",
-      `The Benchmark of "${workflowId}" already has a Benchmark Case "${id}"`,
-    );
-  await writeCase(source, workflowId, id, given, found.hidden.get(id) ?? [], `Add case ${id} to ${workflowId}`);
-  return draftOf(source, workflowId, id);
-}
-
-export async function saveBenchmarkCase(
+/**
+ * Changes the criteria of a frozen Case, leaving the rest of its file as it is. Benchmark Runs made before are then
+ * excluded from Comparisons on the Case, whose Grader hash has changed.
+ */
+export async function setCaseCriteria(
   source: BenchmarkSource,
   workflowId: string,
   caseId: string,
-  given: BenchmarkCaseDoc,
+  grader: unknown,
 ): Promise<BenchmarkCaseDraft> {
   const found = await caseFiles(source, workflowId);
-  if (!found.cases.has(caseId))
+  const blob = found.cases.get(caseId);
+  if (!blob)
     throw new EngineError(
       "unknown-benchmark-case",
       `The Benchmark of "${workflowId}" has no Benchmark Case "${caseId}"`,
     );
-  await writeCase(
-    source,
-    workflowId,
-    caseId,
-    given,
-    found.hidden.get(caseId) ?? [],
-    `Change case ${caseId} of ${workflowId}`,
+  const parsed = GraderSchema.safeParse(grader);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map((i) => ["grader", ...i.path].join(".") + `: ${i.message}`);
+    throw new EngineError("invalid-benchmark", `The criteria can't be saved: ${problems.join("; ")}`, problems);
+  }
+  const doc = parseDocument(await source.branch.text(blob));
+  doc.set("grader", doc.createNode(withoutDefaults(parsed.data)));
+  await source.branch.write(
+    { put: { [`${found.root}/cases/${caseId}.yaml`]: doc.toString() } },
+    `Change the criteria of case ${caseId} of ${workflowId}`,
   );
   return draftOf(source, workflowId, caseId);
 }
@@ -396,22 +286,4 @@ export async function deleteBenchmarkCase(source: BenchmarkSource, workflowId: s
     { remove: [`${root}/cases/${caseId}.yaml`], removeFolders: [`${root}/cases/${caseId}`] },
     `Delete case ${caseId} of ${workflowId}`,
   );
-}
-
-/** Adds a Case with a Run's base commit and Run Inputs, and no Grader yet. */
-export async function caseFromRun(
-  source: BenchmarkSource,
-  workflowId: string,
-  run: RunRecord | undefined,
-  runId: string,
-): Promise<BenchmarkCaseDraft> {
-  if (!run) throw new EngineError("unknown-run", `No Run "${runId}"`);
-  if (run.trial) throw new EngineError("run-is-trial", `Run "${runId}" is a Trial: its Benchmark Case already exists`);
-  if (!run.baseCommit)
-    throw new EngineError("invalid-benchmark", "This Run has no commit it started from, so no Case can be made of it");
-  const taken = (await caseFiles(source, workflowId)).cases;
-  const base = `run-${run.id.slice(0, 8)}`;
-  let id = base;
-  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
-  return addBenchmarkCase(source, workflowId, { id, commit: run.baseCommit, inputs: run.inputs });
 }

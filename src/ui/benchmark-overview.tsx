@@ -74,7 +74,7 @@ function BenchmarkCard({
       ) : (
         <p className="field-note card-empty">
           {empty
-            ? "Add Benchmark Cases to its Benchmark before measuring: open it, or make one from a finished Run."
+            ? "A Benchmark Case is a Reference Run kept: start a Run in Run mode as a Reference Run, and freeze it when it ends."
             : "This Workflow hasn't been measured yet."}
         </p>
       )}

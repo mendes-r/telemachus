@@ -21,15 +21,12 @@ import { listBenchmarks, type BenchmarkSource, type BenchmarkSummary } from "./b
 import { BenchmarkBranch } from "./benchmark-branch.js";
 import { BenchmarkSharing, type SharingPick, type SharingStatus } from "./benchmark-sharing.js";
 import {
-  addBenchmarkCase,
-  caseFromRun,
   deleteBenchmark,
   deleteBenchmarkCase,
   readBenchmarkDraft,
-  saveBenchmarkCase,
   setBenchmarkJudges,
   setBenchmarkSettings,
-  type BenchmarkCaseDoc,
+  setCaseCriteria,
   type BenchmarkCaseDraft,
   type BenchmarkDraft,
   type BenchmarkSettingsDoc,
@@ -49,6 +46,14 @@ import {
   type Side,
 } from "./benchmark-runs.js";
 import { systemSandbox, type Sandbox } from "./confinement.js";
+import {
+  discardReference,
+  freezeReference,
+  gradeReference,
+  referenceRequest,
+  setReferenceCriteria,
+  type ReferenceDeps,
+} from "./reference-runs.js";
 import { readSetup, type StoredSetup } from "./setup.js";
 import type { GuardrailLimits } from "./verdict.js";
 import type { BenchmarkResult, StoredComparison } from "./benchmark-results.js";
@@ -124,16 +129,15 @@ export { questionsOf } from "./runs.js";
 export type { OperatorQuestion, QuestionOutcome, RunEvent, RunHandle, RunInputValue, RunRecord } from "./runs.js";
 export type { SharingPick, SharingConflict, SharingStatus } from "./benchmark-sharing.js";
 export type { BenchmarkSummary, CommandGrader, Grader, JudgeGrader, OutputFieldGrader } from "./benchmarks.js";
+export type { ReferenceGrade, ReferenceState } from "./runs.js";
+/** The criteria a Run is flagged as a Reference Run with; the Grader is checked when the Run starts. */
+export interface ReferenceRequest {
+  grader: unknown;
+}
 export type { CaseCheck, GraderCheck } from "./grader-check.js";
 export type { Agreement, Calibration, CalibrationThresholds, JudgeCalibration, LabelGrade } from "./calibration.js";
 export { findTrial, type TrialKey } from "./benchmark-run-record.js";
-export type {
-  BenchmarkCaseDoc,
-  BenchmarkCaseDraft,
-  BenchmarkDraft,
-  BenchmarkSettingsDoc,
-} from "./benchmark-editing.js";
-export type { HiddenFileChanges } from "./benchmark-editing.js";
+export type { BenchmarkCaseDraft, BenchmarkDraft, BenchmarkSettingsDoc } from "./benchmark-editing.js";
 export type { Commit } from "./workspace-git.js";
 export type { Clock } from "./benchmark-runs.js";
 export type { StoredSetup } from "./setup.js";
@@ -276,7 +280,29 @@ export interface Engine {
   /** The problems `workflow` would have if it were saved as the Workflow `workflowId`: Builder mode's draft. */
   validateDraft(workflowId: string, workflow: unknown): Promise<ValidationResult>;
   /** Validates Inputs and provider keys, then starts a Run in the background. Throws EngineError for fixable problems. */
-  startRun(workflowId: string, inputs: Record<string, unknown>, options?: { answering?: boolean }): Promise<RunHandle>;
+  startRun(
+    workflowId: string,
+    inputs: Record<string, unknown>,
+    options?: { answering?: boolean; reference?: ReferenceRequest },
+  ): Promise<RunHandle>;
+  /**
+   * Reference Runs that have ended, succeeded or failed, and wait for the Designer to freeze or discard them, newest
+   * first. A Reference Run still going is a Run like any other, in `listRuns`.
+   */
+  referenceRuns(): Promise<RunRecord[]>;
+  /**
+   * Changes the criteria of a Reference Run that waits, and grades its result again with them. Throws EngineError for a
+   * Run that is not one, is not over, or whose criteria can't be used.
+   */
+  setReferenceCriteria(runId: string, grader: unknown): Promise<RunRecord>;
+  /**
+   * Freezes a waiting Reference Run into a Benchmark Case of its Workflow, with the Designer's grade as its Calibration
+   * Label if one is given: one commit on the branch `telemachus/benchmarks`, and the refs
+   * `refs/telemachus/cases/<id>/start` and `/result`. Throws EngineError.
+   */
+  freezeReferenceRun(runId: string, options?: { label?: LabelGrade }): Promise<BenchmarkCaseDraft>;
+  /** Lets go of a waiting Reference Run: nothing is written. Throws EngineError. */
+  discardReferenceRun(runId: string): Promise<RunRecord>;
   getRun(id: string): Promise<RunRecord | undefined>;
   /**
    * The Workflow Versions of a Workflow, newest first: every commit that changed its file, a skill its Steps declare or
@@ -369,10 +395,11 @@ export interface Engine {
    * shown, and returns the calibration as it then is. One commit on the branch.
    */
   labelTrial(runId: string, trial: TrialKey, label: LabelGrade): Promise<Calibration>;
-  /** Writes a new Benchmark Case. A commit is kept as its full id. Throws EngineError listing what is wrong. */
-  addBenchmarkCase(workflowId: string, benchmarkCase: BenchmarkCaseDoc & { id: string }): Promise<BenchmarkCaseDraft>;
-  /** Rewrites a Benchmark Case's file, and its hidden files as `hiddenFileChanges` says. */
-  saveBenchmarkCase(workflowId: string, caseId: string, doc: BenchmarkCaseDoc): Promise<BenchmarkCaseDraft>;
+  /**
+   * Changes the criteria of a frozen Benchmark Case and nothing else of it. Benchmark Runs made before are excluded from
+   * Comparisons on it. One commit on the branch. Throws EngineError for criteria that are not a Grader.
+   */
+  setBenchmarkCaseCriteria(workflowId: string, caseId: string, grader: unknown): Promise<BenchmarkCaseDraft>;
   /**
    * Deletes a Workflow's Benchmark with all its Benchmark Cases, Calibration Labels and Benchmark Run summaries. Throws
    * EngineError if a Benchmark Run of it is still running.
@@ -380,9 +407,7 @@ export interface Engine {
   deleteBenchmark(workflowId: string): Promise<void>;
   /** Deletes a Benchmark Case and its hidden files. */
   deleteBenchmarkCase(workflowId: string, caseId: string): Promise<void>;
-  /** Adds a Benchmark Case with a Run's base commit and Run Inputs, and no Grader yet. */
-  addBenchmarkCaseFromRun(workflowId: string, runId: string): Promise<BenchmarkCaseDraft>;
-  /** The newest commits of the Workspace, for picking the one a Benchmark Case starts from. */
+  /** The newest commits of the Workspace, for picking the one a Setup is read from. */
   recentCommits(): Promise<Commit[]>;
   /**
    * Starts a Benchmark Run of one Setup in the background: K Trials on every Benchmark Case, the Workflow as the working
@@ -689,9 +714,28 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
   };
   const git = new WorkspaceGit(workspaceDir);
   const findShell = options.findShell ?? (() => findPosixShell());
+  const branch = new BenchmarkBranch(workspaceDir);
+  const sharing = new BenchmarkSharing(workspaceDir, branch);
+  const benchmarkSource: BenchmarkSource = {
+    workspaceDir,
+    git,
+    branch,
+    inputsOf: async (id) => {
+      const entry = (await listWorkflows(workspaceDir)).find((w) => w.id === id);
+      return entry?.workflow?.inputs;
+    },
+  };
+  const runStore = new RunStore(workspaceDir);
+  const referenceDeps: ReferenceDeps = {
+    source: benchmarkSource,
+    catalog,
+    findShell,
+    save: (record) => runStore.save(record),
+  };
   const runs = new Runs({
+    gradeReference: (record) => gradeReference(referenceDeps, record),
     changed: () => void publishRuns(),
-    store: new RunStore(workspaceDir),
+    store: runStore,
     git,
     env,
     catalog,
@@ -716,17 +760,6 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     openCheckpointer: () => openCheckpointer(workspaceDir),
   });
   const benchmarkListeners = new Set<(runs: BenchmarkRunRecord[]) => void>();
-  const branch = new BenchmarkBranch(workspaceDir);
-  const sharing = new BenchmarkSharing(workspaceDir, branch);
-  const benchmarkSource: BenchmarkSource = {
-    workspaceDir,
-    git,
-    branch,
-    inputsOf: async (id) => {
-      const entry = (await listWorkflows(workspaceDir)).find((w) => w.id === id);
-      return entry?.workflow?.inputs;
-    },
-  };
   const knownWorkflow = async (id: string) => {
     if (!(await listWorkflows(workspaceDir)).some((w) => w.id === id))
       throw new EngineError("unknown-workflow", `No Workflow "${id}" in this Workspace`);
@@ -810,7 +843,30 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     validateWorkflow: validate,
     validateDraft: async (id, doc) =>
       validationOf(await withInventory(draftEntry(id, doc, (await loadModelProfiles(workspaceDir)).profiles))),
-    startRun: (id, inputs, options) => runs.start(id, inputs, options),
+    startRun: async (id, inputs, { reference, ...options } = {}) =>
+      runs.start(id, inputs, {
+        ...options,
+        ...(reference ? { reference: await referenceRequest(referenceDeps, id, reference) } : {}),
+      }),
+    referenceRuns: async () =>
+      (await runs.list()).filter(
+        (r) => r.reference?.state === "waiting" && (r.status === "succeeded" || r.status === "failed"),
+      ),
+    setReferenceCriteria: async (id, grader) => {
+      const record = await setReferenceCriteria(referenceDeps, await runs.get(id), id, grader);
+      void publishRuns();
+      return record;
+    },
+    freezeReferenceRun: async (id, options) => {
+      const frozen = await freezeReference(referenceDeps, await runs.get(id), id, options);
+      void publishRuns();
+      return frozen;
+    },
+    discardReferenceRun: async (id) => {
+      const record = await discardReference(referenceDeps, await runs.get(id), id);
+      void publishRuns();
+      return record;
+    },
     getRun: (id) => runs.get(id),
     workflowVersions: async (id) => {
       const entry = (await listWorkflows(workspaceDir)).find((w) => w.id === id);
@@ -890,11 +946,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     },
     labelTrial: async (runId, trial, label) =>
       labelTrial(benchmarkSource, await benchmarkRuns.get(runId), runId, trial, label),
-    addBenchmarkCase: async (id, benchmarkCase) => {
-      await knownWorkflow(id);
-      return addBenchmarkCase(benchmarkSource, id, benchmarkCase);
-    },
-    saveBenchmarkCase: (id, caseId, doc) => saveBenchmarkCase(benchmarkSource, id, caseId, doc),
+    setBenchmarkCaseCriteria: (id, caseId, grader) => setCaseCriteria(benchmarkSource, id, caseId, grader),
     deleteBenchmark: async (id) => {
       const going = (await benchmarkRuns.list()).some((r) => r.benchmark === id && r.status === "running");
       if (going)
@@ -905,7 +957,6 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       await deleteBenchmark(benchmarkSource, id);
     },
     deleteBenchmarkCase: (id, caseId) => deleteBenchmarkCase(benchmarkSource, id, caseId),
-    addBenchmarkCaseFromRun: async (id, runId) => caseFromRun(benchmarkSource, id, await runs.get(runId), runId),
     recentCommits: () => git.commitsTouching(["."], 50),
     measureBenchmark: (request) => benchmarkRuns.measure(request),
     benchmarkResults: (workflowId) => benchmarkRuns.benchmarkResults(workflowId),

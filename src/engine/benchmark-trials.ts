@@ -165,7 +165,7 @@ async function runOnce(
               const { text, cost } = await askSimulatedOperator(
                 host.catalog,
                 host.simulatedOperator!,
-                briefOf(benchmarkCase.inputs),
+                briefOf(benchmarkCase.inputs, benchmarkCase.referenceRun?.questions),
                 question,
                 signal,
               );

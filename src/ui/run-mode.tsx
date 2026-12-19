@@ -13,18 +13,24 @@ import type { PendingApproval, RunRecord, WorkflowEntry } from "../engine/index.
 import { isFinished } from "../engine/run-state.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { api, errorMessage } from "./api.js";
+import { GraderFieldset } from "./grader-fields.js";
+import { graderForm, graderOf } from "./grader-form.js";
+import { isWaitingToBeFrozen } from "./reference-run.js";
 import { typedInputs } from "./run-inputs.js";
 import { when } from "./format.js";
 import { useLoadedRuns, useLoadedWorkflows } from "./use-live-data.js";
 
 /**
  * The green triangle beside the Workflow's name. It starts the Run at once, or first asks, under the name, for the Run
- * Inputs the Workflow declares.
+ * Inputs the Workflow declares, and whether the Run is a Reference Run, with the criteria its result is graded by.
  */
 function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) => void) {
   const decls = entry?.workflow?.inputs ?? [];
   const [asking, setAsking] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string | boolean>>({});
+  // A Reference Run: its criteria are asked for, and written before the Run starts.
+  const [reference, setReference] = useState(false);
+  const [criteria, setCriteria] = useState(graderForm());
   // Why the last start failed, and of which Workflow: another one doesn't show it.
   const [failure, setFailure] = useState<(Failure & { id: string }) | null>(null);
   // A start takes a moment, and a second press would start a second Run.
@@ -36,7 +42,13 @@ function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) =
     if (starting) return;
     setStarting(true);
     try {
-      const { id } = await api.runs.start(entry!.id, typedInputs(decls, values));
+      const grader = reference ? graderOf(criteria) : undefined;
+      if (reference && !grader) {
+        setFailure({ id: entry!.id, message: "Say what a good result is, or switch Reference Run off." });
+        setStarting(false);
+        return;
+      }
+      const { id } = await api.runs.start(entry!.id, typedInputs(decls, values), grader && { grader });
       setAsking(null);
       setFailure(null);
       onStarted(id);
@@ -50,6 +62,15 @@ function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) =
     setFailure(null);
     if (decls.length === 0) return void start();
     setValues({});
+    setReference(false);
+    setAsking(open ? null : entry!.id);
+  }
+
+  /** The same sheet, with the Reference Run switch on: how a Workflow with no Run Inputs is made one. */
+  function pressReference() {
+    setFailure(null);
+    setValues({});
+    setReference(true);
     setAsking(open ? null : entry!.id);
   }
 
@@ -57,7 +78,8 @@ function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) =
     <div className="start-popup" onKeyDown={(e) => e.key === "Escape" && setAsking(null)}>
       {open && (
         <form
-          aria-label="Run Inputs"
+          aria-label={decls.length > 0 ? "Run Inputs" : "Reference Run"}
+          className="reference-start"
           onSubmit={(e) => {
             e.preventDefault();
             void start();
@@ -87,6 +109,19 @@ function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) =
               {d.description && <small>{d.description}</small>}
             </label>
           ))}
+          <label className="checkbox">
+            <input type="checkbox" checked={reference} onChange={(e) => setReference(e.target.checked)} />
+            Reference Run
+          </label>
+          {reference && (
+            <>
+              <p className="field-note">
+                When it ends it is graded by these criteria, and you can freeze it into a Benchmark Case. It runs like
+                any other Run.
+              </p>
+              <GraderFieldset form={criteria} onChange={setCriteria} />
+            </>
+          )}
           <button type="submit" disabled={starting}>
             {starting ? "Starting…" : "Start Run"}
           </button>
@@ -99,7 +134,7 @@ function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) =
       )}
     </div>
   );
-  return { press, form, starting };
+  return { press, pressReference, form, starting };
 }
 
 /** The Run history, with a way to take a finished Run out of it. */
@@ -152,6 +187,11 @@ function History({
                   <span className="run-status" data-status={r.status}>
                     {r.status}
                   </span>
+                  {r.reference && r.reference.state !== "discarded" && (
+                    <>
+                      {" · "}Reference Run{r.reference.state === "frozen" ? ", frozen" : ""}
+                    </>
+                  )}
                 </small>
               </button>
               {isFinished(r.status) && (
@@ -266,8 +306,27 @@ export function RunMode({
     />
   );
 
+  const waiting = (history ?? []).filter(isWaitingToBeFrozen);
   const runsPanel = (
     <>
+      {waiting.length > 0 && (
+        <section aria-label="Reference Runs waiting" className="pinned">
+          <h3>Reference Runs waiting</h3>
+          <ul className="run-approvals">
+            {waiting.map((r) => (
+              <li key={r.id}>
+                <button onClick={() => open(r.id)}>
+                  {r.workflowName}: freeze or discard
+                  <small>
+                    Started {when(r.startedAt)}
+                    {r.reference?.graded ? ` · graded ${Math.round(r.reference.graded.grade * 100)}%` : ""}
+                  </small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {approvals.length > 0 && (
         <section aria-label="Pending approvals" className="pinned">
           <h3>Pending approvals</h3>
@@ -336,13 +395,18 @@ export function RunMode({
             )}
             <ActionBar label="Run actions" title={shown?.name}>
               {entry?.valid ? (
-                <ActionCircle
-                  className="start"
-                  label="Start Run"
-                  icon={StartIcon}
-                  onClick={start.press}
-                  disabled={start.starting}
-                />
+                <>
+                  <ActionCircle
+                    className="start"
+                    label="Start Run"
+                    icon={StartIcon}
+                    onClick={start.press}
+                    disabled={start.starting}
+                  />
+                  <button type="button" onClick={start.pressReference} disabled={start.starting}>
+                    Start as Reference Run
+                  </button>
+                </>
               ) : null}
             </ActionBar>
             {start.form}

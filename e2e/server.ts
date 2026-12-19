@@ -123,6 +123,12 @@ inputs:
 steps:
   - { id: write, instruction: Write the file., model: { name: m-bench }, files: { write: true } }
 `,
+  // No Run Inputs, and a model of its own: started as a Reference Run.
+  ".telemachus/workflows/plain.yaml": `
+name: Plain
+steps:
+  - { id: only, instruction: Do it., model: { name: m-plain } }
+`,
   // Its subscription Provider reaches its limit once.
   ".telemachus/workflows/limited.yaml": `
 name: Limited
@@ -142,6 +148,7 @@ await new BenchmarkBranch(ws.dir).write(
     put: {
       "judged/settings.yaml": "judges: [grading]\n",
       "judged/cases/forty-two.yaml": `commit: ${start}\ninputs: { text: "42" }\ngrader: { type: judge, rubric: The answer is 42. }\n`,
+      "limited/cases/one.yaml": `commit: ${start}\ngrader: { type: command, run: "true" }\n`,
       "answer/settings.yaml": "# Settings of a Benchmark.\n",
       "answer/cases/forty-two.yaml": `commit: ${start}\ninputs: { text: "42" }\ngrader: { type: command, run: sh check.sh }\n`,
       "answer/cases/forty-two/check.sh": 'test "$(cat answer.txt)" = 42\n',
@@ -173,6 +180,7 @@ git("remote", "add", "origin", remote);
 writeFileSync(join(tmpdir(), "telemachus-e2e-remote.txt"), remote);
 
 const model = new ScriptedChatModel([new AIMessage("Draft v1"), new AIMessage("published")]);
+const plain = new ScriptedChatModel([new AIMessage("Done.")]);
 const bounded = new ScriptedChatModel([new AIMessage("The plan."), new AIMessage("The build.")]);
 const stuck = new ScriptedChatModel([
   new AIMessageChunk({ content: "", tool_calls: [{ name: "extract", args: { title: 42 }, id: "t" }] }),
@@ -290,6 +298,7 @@ const engine = await openEngine({
       "m-judge": judge,
       "m-stuck": stuck,
       "m-bounded": bounded,
+      "m-plain": plain,
       "fake-haiku": guideModel,
       "fake-claude": slowGuide,
     })[spec.model] ?? model,

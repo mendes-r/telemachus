@@ -90,6 +90,6 @@ export function validityNotes(run: BenchmarkRunRecord): string[] {
       : []),
     "Operator Questions in Trials were answered by the Simulated Operator, not a person.",
     "Approval Guards were approved automatically.",
-    "Trials had no git history.",
+    "Trials ran in a clone of the Workspace with its git history up to each case's commit, not in a worktree.",
   ];
 }

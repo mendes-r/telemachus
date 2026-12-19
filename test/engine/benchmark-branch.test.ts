@@ -65,18 +65,26 @@ it("has no Benchmark for a Workflow that has none, and refuses one that does not
 
 it("makes one commit on the branch for each setting, case and Benchmark Run summary, touching nothing else", async () => {
   opened = await benchmarkWorkspace();
-  const before = outside(opened);
   const commits = () => branchLog(opened!).length;
   const start = commits();
 
   await opened.engine.setBenchmarkSettings("writer", { allowedHosts: ["example.com"], timeLimitMinutes: 7 });
   expect(commits()).toBe(start + 1);
-  await opened.engine.addBenchmarkCase("writer", { id: "second", commit: opened.base, inputs: { text: "1" } });
+  const reference = await (
+    await opened.engine.startRun(
+      "writer",
+      { text: "2" },
+      { reference: { grader: { type: "command", run: "test -f answer.txt" } } },
+    )
+  ).done;
+  // The Reference Run is a Run like any, with a branch of its own; what is outside the Benchmarks branch is as it was.
+  const before = outside(opened);
+  await opened.engine.freezeReferenceRun(reference.id);
   expect(commits()).toBe(start + 2);
-  await opened.engine.saveBenchmarkCase("writer", "second", {
-    commit: opened.base,
-    inputs: { text: "2" },
-    grader: { type: "command", run: "test -f answer.txt", timeoutSeconds: 60 },
+  await opened.engine.setBenchmarkCaseCriteria("writer", "forty-two", {
+    type: "command",
+    run: "test -f answer.txt",
+    timeoutSeconds: 60,
   });
   expect(commits()).toBe(start + 3);
   const run = await (await measureOne(opened.engine, { k: 1, concurrency: 1 })).done;
@@ -95,25 +103,14 @@ it("makes one commit on the branch for each setting, case and Benchmark Run summ
 
 it("keeps writes made together, so that none is lost", async () => {
   opened = await benchmarkWorkspace();
+  const grader = { type: "command" as const, run: "true" };
+  const finished = [];
+  for (const text of ["a", "b", "c"])
+    finished.push(await (await opened.engine.startRun("writer", { text }, { reference: { grader } })).done);
 
-  await Promise.all(
-    ["a", "b", "c", "d"].map((id) =>
-      opened!.engine.addBenchmarkCase("writer", { id, commit: opened!.base, inputs: { text: id } }),
-    ),
-  );
+  await Promise.all(finished.map((run) => opened!.engine.freezeReferenceRun(run.id)));
 
-  expect((await opened.engine.benchmarks())[0]!.cases).toEqual(["a", "b", "c", "d", "forty-two"]);
-});
-
-it("checks the Run Inputs of a Case against the Workflow's, since a Benchmark has none of its own", async () => {
-  opened = await benchmarkWorkspace();
-
-  await expect(
-    opened.engine.addBenchmarkCase("writer", { id: "stray", commit: opened.base, inputs: { nope: "x" } }),
-  ).rejects.toMatchObject({ problems: ['Input "text" is required', 'Input "nope" is not declared by the Workflow'] });
-  await expect(
-    opened.engine.addBenchmarkCase("writer", { id: "bad", commit: opened.base, inputs: { text: 1 } }),
-  ).rejects.toMatchObject({ problems: ['Input "text" must be a string'] });
+  expect((await opened.engine.benchmarks())[0]!.cases).toHaveLength(4);
 });
 
 it("measures and compares on cases stored on the branch, without a commit of the Designer's", async () => {

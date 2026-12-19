@@ -3,7 +3,7 @@
  * Benchmark Cases; and the reports of Benchmark Runs and Comparisons. The dock lists all of them.
  */
 import { useEffect, useState } from "react";
-import type { BenchmarkDraft, Commit, StoredComparison, WorkflowEntry } from "../engine/index.js";
+import type { BenchmarkDraft, StoredComparison, WorkflowEntry } from "../engine/index.js";
 import { ActionBar } from "./action-bar.js";
 import { api } from "./api.js";
 import { runsOfWorkflow } from "./benchmark-bands-model.js";
@@ -78,7 +78,6 @@ export function BenchmarkMode({
   const draft = useFetched<BenchmarkDraft | undefined>(`benchmark ${benchmarkId}`, () =>
     benchmarkId ? api.benchmarks.get(benchmarkId) : Promise.resolve(undefined),
   );
-  const commits = useFetched<Commit[]>("commits", api.benchmarks.commits).value ?? [];
 
   const show = (next: BenchmarkView) => {
     setBenchmarkView(next);
@@ -97,7 +96,7 @@ export function BenchmarkMode({
   useEffect(() => {
     if (gone) setBenchmarkView(OVERVIEW);
   }, [gone]);
-  const editing = view.kind === "benchmark" && view.editing ? (view.editing.case ?? "") : undefined;
+  const editing = view.kind === "benchmark" ? view.editing?.case : undefined;
 
   const measure = () => setMeasuring(true);
   const compareWithPrevious = (runId: string) => setComparing({ ids: [runId] });
@@ -132,7 +131,6 @@ export function BenchmarkMode({
         benchmark={draft.value}
         name={pageEntry?.workflow?.name ?? draft.value.id}
         inputs={inputs}
-        commits={commits}
         editing={editing}
         onEdit={(caseId) => show({ kind: "benchmark", id: view.id, editing: { case: caseId } })}
         onDeleted={() => setBenchmarkView(OVERVIEW)}
@@ -252,7 +250,6 @@ export function BenchmarkMode({
           benchmark={draft.value}
           inputs={inputs}
           caseId={editing}
-          commits={commits}
           onClose={() => show({ kind: "benchmark", id: draft.value!.id })}
         />
       )}

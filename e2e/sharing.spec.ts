@@ -14,7 +14,7 @@ test("Benchmark mode fetches the teammates' Cases and Share pushes the branch an
   const line = page.getByRole("status", { name: "Shared Benchmarks" });
 
   await expect(line).toContainText("Kept on the branch telemachus/benchmarks, shared with origin");
-  await expect(line).toContainText("2 Benchmark Cases not shared");
+  await expect(line).toContainText("3 Benchmark Cases not shared");
   await expect(line).toContainText("1 Benchmark Case from teammates");
   await expect(line.getByRole("link", { name: "How sharing works" })).toHaveAttribute(
     "href",

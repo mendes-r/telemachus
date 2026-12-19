@@ -180,7 +180,7 @@ it("always notes how Trials differ from Runs, and names what weakens the verdict
   const unattended = [
     "Operator Questions in Trials were answered by the Simulated Operator, not a person.",
     "Approval Guards were approved automatically.",
-    "Trials had no git history.",
+    "Trials ran in a clone of the Workspace with its git history up to each case's commit, not in a worktree.",
   ];
   expect(notesOf(run({ trials: [trial({ grade: 0 }), trial({ side: "setup" })] }))).toEqual(unattended);
 

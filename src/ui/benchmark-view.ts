@@ -7,8 +7,8 @@ import { useSyncExternalStore } from "react";
 
 export type BenchmarkView =
   | { kind: "overview" }
-  /** A Benchmark's page; with `editing`, a Benchmark Case is open in its editor, a new one when it has no id. */
-  | { kind: "benchmark"; id: string; editing?: { case?: string } }
+  /** A Benchmark's page; with `editing`, a Benchmark Case is open in its panel. */
+  | { kind: "benchmark"; id: string; editing?: { case: string } }
   | { kind: "run"; id: string }
   | { kind: "comparison"; id: string };
 
