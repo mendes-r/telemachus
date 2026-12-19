@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -965,11 +965,10 @@ test("Benchmark mode opens with no Workflow, and a Workflow opened in any mode i
 });
 
 /** Opens the Measure sheet in Benchmark mode, with Trials per Benchmark Case set. */
-async function openMeasure(page: Page, trials: string, benchmark?: string) {
+async function openMeasure(page: Page, trials: string) {
   await page.getByRole("button", { name: "Benchmark", exact: true }).click();
   await page.getByRole("toolbar", { name: "Benchmark actions" }).getByRole("button", { name: "Measure" }).click();
   const sheet = page.getByRole("dialog", { name: "Measure" });
-  if (benchmark) await sheet.getByRole("combobox", { name: "Benchmark", exact: true }).selectOption(benchmark);
   await sheet.getByRole("spinbutton", { name: "Trials per Benchmark Case" }).fill(trials);
   return sheet;
 }
@@ -977,11 +976,11 @@ async function openMeasure(page: Page, trials: string, benchmark?: string) {
 /** The line under a Benchmark Run report's title: its status, start, and how far it has got. */
 const reportStatus = (run: ReturnType<Page["getByRole"]>) => run.locator("header [role=status]");
 
-/** Opens a Benchmark's page from the Benchmarks band. */
+/** Opens the page of the open Workflow's Benchmark from the Benchmarks band. */
 async function openBenchmark(page: Page, name: string) {
   await page.getByRole("button", { name: "Benchmarks", exact: true }).click();
   await page.getByRole("region", { name: "Benchmarks", exact: true }).getByRole("button", { name }).click();
-  return page.getByRole("article", { name: `Benchmark ${name}` });
+  return page.getByRole("article", { name: `Benchmark of ${name}` });
 }
 
 test("Benchmark mode measures one Setup with K Trials per Case and opens a Trial in the Run view", async ({ page }) => {
@@ -992,9 +991,12 @@ test("Benchmark mode measures one Setup with K Trials per Case and opens a Trial
   await expect(sheet.getByText("Estimated cost, from past Runs:", { exact: false })).toBeVisible();
   await sheet.getByText(/^Graders:/).click();
   await expect(sheet.getByRole("list", { name: "Grader check" })).toContainText("forty-two: ready");
+  // A graded Trial keeps its Run record only on request.
+  await sheet.getByText("More", { exact: true }).click();
+  await sheet.getByRole("checkbox", { name: "Keep Trial detail" }).check();
   await sheet.getByRole("button", { name: "Start" }).click();
 
-  const run = page.getByRole("article", { name: "Benchmark Run of answers" });
+  const run = page.getByRole("article", { name: "Benchmark Run of answer" });
   await expect(reportStatus(run)).toContainText("finished", { timeout: 15_000 });
   await expect(run.getByText("2 of 2 Trials done", { exact: false })).toBeVisible();
   await expect(run.getByText("Mean grade 100% over 2 graded Trials", { exact: false })).toBeVisible();
@@ -1002,13 +1004,13 @@ test("Benchmark mode measures one Setup with K Trials per Case and opens a Trial
   await run.getByText("Every Trial, with its Grader output").click();
   await expect(run.getByRole("row", { name: /forty-two \d Setup/ })).toHaveCount(2);
   await page.getByRole("button", { name: "Benchmark Runs" }).click();
-  await expect(page.getByRole("region", { name: "Benchmark Run history" })).toContainText("answers");
+  await expect(page.getByRole("region", { name: "Benchmark Run history" })).toContainText("answer");
   await expect(page.getByRole("region", { name: "Benchmark Run history" })).toContainText("100% mean grade");
   await page.getByRole("button", { name: "Benchmark Runs" }).click();
 
   // The overview has it too, and offers to compare once there is one before it.
   await page.getByRole("button", { name: "Overview" }).click();
-  const card = page.getByRole("listitem", { name: "Benchmark answers" });
+  const card = page.getByRole("listitem", { name: "Benchmark of Answer" });
   await expect(card).toContainText("100%");
   await expect(card).toContainText("Measured as it is now");
   await expect(card.getByRole("button", { name: "Compare with previous" })).toHaveCount(0);
@@ -1026,6 +1028,28 @@ test("Benchmark mode measures one Setup with K Trials per Case and opens a Trial
   // Trials are not part of Run mode's history.
   await page.getByRole("button", { name: "Runs", exact: true }).click();
   await expect(page.getByRole("region", { name: "Runs panel" }).getByText("Answer", { exact: false })).toHaveCount(0);
+});
+
+test("a Benchmark Case is followed across Benchmark Runs, beside what its Reference Run did", async ({ page }) => {
+  await page.goto("/");
+  await openWorkflow(page, "Answer");
+  const sheet = await openMeasure(page, "1");
+  await sheet.getByRole("button", { name: "Start" }).click();
+  await expect(reportStatus(page.getByRole("article", { name: "Benchmark Run of answer" }))).toContainText("finished", {
+    timeout: 15_000,
+  });
+
+  await page.getByRole("button", { name: "Overview" }).click();
+  const answer = await openBenchmark(page, "Answer");
+  await answer
+    .getByRole("row", { name: "Benchmark Case forty-two" })
+    .getByRole("button", { name: "forty-two" })
+    .click();
+  const panel = page.getByRole("complementary", { name: "Benchmark Case" });
+  const runs = panel.getByRole("region", { name: "Benchmark Runs on this Case" });
+  await expect(runs.getByRole("listitem").first()).toContainText("Version ");
+  await expect(runs.getByRole("listitem").first()).toContainText("1 of 1 graded Trial passed");
+  await expect(runs.getByRole("listitem").first()).toContainText("Trial 1: 100%");
 });
 
 test("Builder mode measures the open Workflow, saving its edits first, and says when it changed since", async ({
@@ -1047,10 +1071,10 @@ test("Builder mode measures the open Workflow, saving its edits first, and says 
   await sheet.getByRole("button", { name: "Save and start" }).click();
 
   // Started, Benchmark mode opens on its report.
-  const run = page.getByRole("article", { name: "Benchmark Run of answers" });
+  const run = page.getByRole("article", { name: "Benchmark Run of answer" });
   await expect(reportStatus(run)).toContainText("finished", { timeout: 15_000 });
   await page.getByRole("button", { name: "Builder", exact: true }).click();
-  const note = page.getByRole("button", { name: /^Last measured on answers/ });
+  const note = page.getByRole("button", { name: /^Last measured/ });
   await expect(note).toContainText("Measured as it is now");
 
   await page.getByRole("button", { name: "Details", exact: true }).click();
@@ -1067,6 +1091,10 @@ test("Builder mode measures the open Workflow, saving its edits first, and says 
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("Answer");
   await page.keyboard.press("ControlOrMeta+s");
   await expect(page.getByText("Saved", { exact: false }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Workflows", exact: true }).click();
+  await expect(
+    page.getByRole("group", { name: "Workflows" }).getByRole("button", { name: "Answer", exact: true }),
+  ).toBeVisible();
 });
 
 test("a Benchmark Run can be run unconfined, and is marked so in its report and history", async ({ page }) => {
@@ -1077,7 +1105,7 @@ test("a Benchmark Run can be run unconfined, and is marked so in its report and 
   await sheet.getByRole("checkbox", { name: "Run unconfined" }).check();
   await sheet.getByRole("button", { name: "Start" }).click();
 
-  const run = page.getByRole("article", { name: "Benchmark Run of answers" });
+  const run = page.getByRole("article", { name: "Benchmark Run of answer" });
   await expect(reportStatus(run)).toContainText("finished · unconfined", { timeout: 15_000 });
   await expect(run.getByRole("list", { name: "Validity notes" })).toContainText("without Trial Confinement");
   await page.getByRole("button", { name: "Benchmark Runs" }).click();
@@ -1088,8 +1116,8 @@ test("a judged Trial's result is labelled in the report, and counted towards the
   page,
 }) => {
   await page.goto("/");
-  await openWorkflow(page, "Answer");
-  const sheet = await openMeasure(page, "1", "judged");
+  await openWorkflow(page, "Judged");
+  const sheet = await openMeasure(page, "1");
   await sheet.getByText("Judges", { exact: true }).click();
   await expect(sheet.getByText("grading: 0 labels", { exact: false })).toBeVisible();
   await sheet.getByRole("button", { name: "Start" }).click();
@@ -1112,124 +1140,141 @@ test("a judged Trial's result is labelled in the report, and counted towards the
   await expect(calibration).toContainText("grading: 1 label,");
 });
 
-test("a Benchmark is created, gets a Case from a Run and one by hand, and they are edited and deleted", async ({
+/** In Run mode, starts the Workflow Answer as a Reference Run graded by a command that checks answer.txt. */
+async function startReferenceRun(page: Page) {
+  await page.getByRole("button", { name: "Workflows", exact: true }).click();
+  await page.getByRole("region", { name: "Workflows panel" }).getByRole("button", { name: "Answer" }).click();
+  await page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Start Run" }).click();
+  const sheet = page.getByRole("form", { name: "Run Inputs" });
+  await sheet.getByRole("textbox").fill("42");
+  await sheet.getByRole("checkbox", { name: "Reference Run" }).check();
+  await sheet.getByLabel("Grader command").fill('test "$(cat answer.txt)" = 42');
+  await sheet.getByRole("button", { name: "Start Run" }).click();
+  await expect(page.getByRole("region", { name: "Run view" }).getByText("succeeded", { exact: true })).toBeVisible();
+}
+
+test("a Reference Run is graded when it ends, waits to be frozen, and becomes a Case on the Benchmarks branch", async ({
   page,
 }) => {
-  const benchmarkFile = (path: string) => join(workspaceDir(), ".telemachus/benchmarks/real-problems", `${path}.yaml`);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: workspaceDir() }).toString();
+  const onBranch = (path: string) => git("show", `telemachus/benchmarks:${path}`);
   await page.goto("/");
+  await openWorkflow(page, "Inputs");
   await page.getByRole("button", { name: "Benchmark", exact: true }).click();
-  await page.getByRole("button", { name: "Benchmarks", exact: true }).click();
-  const benchmarks = page.getByRole("region", { name: "Benchmarks", exact: true });
-  await benchmarks.getByRole("button", { name: "New Benchmark" }).click();
-  const fresh = benchmarks.getByRole("form", { name: "New Benchmark" });
-  await fresh.getByLabel("New Benchmark name").fill("Real problems");
-  await fresh.getByRole("button", { name: "Add Run Input" }).click();
-  await fresh.getByLabel("Run Input name").fill("text");
-  await fresh.getByRole("button", { name: "Create Benchmark" }).click();
-  const open = page.getByRole("article", { name: "Benchmark Real problems" });
-  await expect(open).toContainText("commit these files yourself before measuring");
+  const open = await openBenchmark(page, "Inputs");
+  await expect(open).toContainText("telemachus/benchmarks");
   await expect(open).toContainText("No Benchmark Cases yet");
 
-  await page.getByRole("button", { name: "Builder", exact: true }).click();
-  await openWorkflow(page, "Answer");
-  await page.getByRole("button", { name: /^Run( \d+ pending approvals?)?$/ }).click();
-  await page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Start Run" }).click();
-  const inputs = page.getByRole("form", { name: "Run Inputs" });
-  await inputs.getByRole("textbox").fill("42");
-  await inputs.getByRole("button", { name: "Start Run" }).click();
-  await expect(page.getByRole("region", { name: "Run view" }).getByText("succeeded", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Make a Benchmark Case from this Run" }).click();
-  const make = page.getByRole("form", { name: "New Benchmark Case from this Run" });
-  await make.getByLabel("Benchmark").selectOption({ label: "Real problems" });
-  await make.getByRole("button", { name: "Make Benchmark Case" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "added to Real problems" })).toBeVisible();
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await startReferenceRun(page);
+  const note = page.getByRole("region", { name: "Reference Run", exact: true });
+  await expect(note).toContainText("Reference Run, graded 100%");
+  const before = git("status", "--porcelain");
 
-  // Straight to the new Case's editor in Benchmark mode.
-  await page.getByRole("button", { name: "Set its Grader in Benchmark mode" }).click();
-  const made = open.getByRole("row", { name: /^Benchmark Case run-/ });
-  await expect(made).toContainText("it has no Grader yet");
-  const editor = page.getByRole("complementary", { name: "Benchmark Case editor" });
-  await editor.getByLabel("Grader command").fill("sh check.sh");
-  await editor.getByRole("button", { name: "Save Benchmark Case" }).click();
-  await expect(editor).toHaveCount(0);
-  await expect(made).not.toContainText("it has no Grader yet");
+  // Waiting to be frozen or discarded, it is listed with the Runs.
+  await page.getByRole("button", { name: /^Runs/ }).click();
+  await expect(page.getByRole("region", { name: "Reference Runs waiting" })).toContainText("Answer: freeze or discard");
+  await page.getByRole("button", { name: /^Runs/ }).click();
+
+  await note.getByRole("button", { name: "Freeze or discard…" }).click();
+  const dialog = page.getByRole("form", { name: "Freeze Reference Run" });
+  await expect(dialog).toContainText("Graded 100%");
+  await dialog.getByLabel("Your grade (Calibration Label)").selectOption("pass");
+  await dialog.getByRole("button", { name: "Freeze", exact: true }).click();
+  await expect(note).toContainText("Frozen as Benchmark Case");
+  const id = (await note.locator("code").textContent())!;
+  expect(onBranch(`answer/cases/${id}.yaml`)).toMatch(/commit: [0-9a-f]{40}/);
+  expect(onBranch(`answer/cases/${id}.yaml`)).toContain("label: pass");
+  expect(git("for-each-ref", "--format=%(refname)", `refs/telemachus/cases/${id}/`).trim().split("\n")).toEqual([
+    `refs/telemachus/cases/${id}/result`,
+    `refs/telemachus/cases/${id}/start`,
+  ]);
+  // Frozen on the branch, so the Workspace has nothing new to commit.
+  expect(git("status", "--porcelain")).toBe(before);
+  await page.getByRole("button", { name: /^Runs/ }).click();
+  await expect(page.getByRole("region", { name: "Reference Runs waiting" })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Runs/ }).click();
+
+  // One more is let go: nothing is written.
+  const tip = git("rev-parse", "telemachus/benchmarks");
+  await startReferenceRun(page);
+  await note.getByRole("button", { name: "Freeze or discard…" }).click();
+  await dialog.getByRole("button", { name: "Discard" }).click();
+  await expect(note).toContainText("Discarded");
+  expect(git("rev-parse", "telemachus/benchmarks")).toBe(tip);
+
+  // In Benchmark mode, the Case is read with what its Reference Run did, and its criteria are changed.
+  await page.getByRole("button", { name: "Benchmark", exact: true }).click();
+  const answer = await openBenchmark(page, "Answer");
+  const made = answer.getByRole("row", { name: `Benchmark Case ${id}` });
+  await expect(made).toContainText("100%");
   await expect(made).toContainText("Ready");
-  const name = (await made.getByRole("rowheader").textContent())!;
-  expect(readFileSync(benchmarkFile(`cases/${name}`), "utf8")).toContain("run: sh check.sh");
+  await made.getByRole("button", { name: id }).click();
+  const panel = page.getByRole("complementary", { name: "Benchmark Case" });
+  await expect(panel).toContainText("Reference Run");
+  await panel.getByLabel("Grader command").fill("test -f answer.txt");
+  await panel.getByRole("button", { name: "Save criteria" }).click();
+  await expect.poll(() => onBranch(`answer/cases/${id}.yaml`)).toContain("run: test -f answer.txt");
 
-  await open.getByRole("button", { name: "Add Benchmark Case" }).click();
-  const byHand = editor.getByRole("form", { name: "New Benchmark Case" });
-  await byHand.getByLabel("Benchmark Case name").fill("by-hand");
-  await byHand.getByLabel("Commit", { exact: true }).fill("HEAD");
-  await byHand.getByLabel("text *").fill("7");
-  await byHand.getByLabel("Grader command").fill("sh check/answer.sh");
-  await byHand.getByRole("combobox", { name: "Reference", exact: true }).selectOption("commit");
-  await byHand.getByLabel("Reference commit").fill("HEAD");
-  // Its hidden files are added here, not put in its folder by hand.
-  const hidden = byHand.getByRole("group", { name: "Hidden files" });
-  await hidden.getByLabel("Path in the Trial repository").fill("check/answer.sh");
-  await hidden.getByLabel("Or paste its content").fill("true\n");
-  await hidden.getByRole("button", { name: "Add hidden file" }).click();
-  await byHand.getByRole("button", { name: "Save Benchmark Case" }).click();
-  const added = open.getByRole("row", { name: "Benchmark Case by-hand" });
-  await expect(added).toContainText("1 hidden file");
-  expect(readFileSync(benchmarkFile("cases/by-hand"), "utf8")).toMatch(/commit: [0-9a-f]{40}/);
-  expect(
-    readFileSync(join(workspaceDir(), ".telemachus/benchmarks/real-problems/cases/by-hand/check/answer.sh"), "utf8"),
-  ).toBe("true\n");
-
-  // A Judge Grader: its judges are the Benchmark's, named under Settings.
-  await added.getByRole("button", { name: "by-hand" }).click();
-  await editor.getByLabel("Grader type").selectOption({ label: "Judge" });
-  await expect(editor).toContainText("This Benchmark has no judge yet");
-  await editor.getByLabel("Rubric").fill("The answer is complete.");
-  await editor.getByRole("button", { name: "Save Benchmark Case" }).click();
-  await expect(added).toContainText("Needs work");
-  await open.getByText("Settings", { exact: true }).click();
-  const judges = open.getByRole("form", { name: "Judges" });
+  // A Judge Grader's judges are the Benchmark's, named under Settings: three to five make a Judge Panel.
+  await answer.getByText("Settings", { exact: true }).click();
+  const judges = answer.getByRole("form", { name: "Judges" });
   await judges.getByRole("combobox", { name: "Judge", exact: true }).selectOption("haiku");
-  // A Judge Panel is three to five: two are refused with the reason.
   await judges.getByRole("button", { name: "Add a judge" }).click();
   await judges.getByRole("combobox", { name: "Judge 2", exact: true }).selectOption("slow");
   await judges.getByRole("button", { name: "Save judges" }).click();
   await expect(judges.getByRole("alert")).toContainText("name one, or a Judge Panel of 3 to 5");
   await judges.getByRole("button", { name: "Remove judge 2" }).click();
   await judges.getByRole("button", { name: "Save judges" }).click();
-  await expect(added).toContainText("Ready");
-  expect(readFileSync(benchmarkFile("cases/by-hand"), "utf8")).toContain("type: judge");
-  expect(readFileSync(benchmarkFile("benchmark"), "utf8")).toContain("- haiku");
+  await expect.poll(() => onBranch("answer/settings.yaml")).toContain("- haiku");
 
-  // Its Run Inputs change on the page too; a Case that no longer matches says so.
-  const runInputs = open.getByRole("form", { name: "Run Inputs" });
-  await runInputs.getByRole("button", { name: "Add Run Input" }).click();
-  await runInputs.getByLabel("Run Input name").nth(1).fill("level");
-  await runInputs.getByRole("button", { name: "Save Run Inputs" }).click();
-  await expect(added).toContainText('Input "level" is required');
-  expect(readFileSync(benchmarkFile("benchmark"), "utf8")).toContain("name: level");
+  // The Workspace is shared with the tests after this one.
+  await panel.getByRole("button", { name: "Delete Benchmark Case" }).click();
+  await panel.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(made).toHaveCount(0);
+});
 
-  await added.getByRole("button", { name: "by-hand" }).click();
-  await editor.getByRole("button", { name: "Delete Benchmark Case" }).click();
-  await editor.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(added).toHaveCount(0);
+test("a Workflow with no Run Inputs is started as a Reference Run from beside its start button, and can be discarded", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Plain");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page
+    .getByRole("toolbar", { name: "Run actions" })
+    .getByRole("button", { name: "Start as Reference Run" })
+    .click();
+  const sheet = page.getByRole("form", { name: "Reference Run" });
+  await expect(sheet.getByRole("checkbox", { name: "Reference Run" })).toBeChecked();
+  // A Reference Run says what a good result is first.
+  await sheet.getByRole("button", { name: "Start Run" }).click();
+  await expect(page.getByRole("alert")).toContainText("Say what a good result is");
+  await sheet.getByLabel("Grader command").fill("true");
+  await sheet.getByRole("button", { name: "Start Run" }).click();
+
+  const note = page.getByRole("region", { name: "Reference Run", exact: true });
+  await expect(note).toContainText("graded 100%", { timeout: 15_000 });
+  await note.getByRole("button", { name: "Freeze or discard…" }).click();
+  await page.getByRole("form", { name: "Freeze Reference Run" }).getByRole("button", { name: "Discard" }).click();
+  await expect(note).toContainText("Discarded");
 });
 
 test("a Benchmark is deleted after asking, and Compare opens as a card that Escape closes", async ({ page }) => {
   await page.goto("/");
+  await openWorkflow(page, "Limited");
   await page.getByRole("button", { name: "Benchmark", exact: true }).click();
-  await page.getByRole("button", { name: "Benchmarks", exact: true }).click();
-  const benchmarks = page.getByRole("region", { name: "Benchmarks", exact: true });
-  await benchmarks.getByRole("button", { name: "New Benchmark" }).click();
-  const fresh = benchmarks.getByRole("form", { name: "New Benchmark" });
-  await fresh.getByLabel("New Benchmark name").fill("Throwaway");
-  await fresh.getByRole("button", { name: "Create Benchmark" }).click();
-  const open = page.getByRole("article", { name: "Benchmark Throwaway" });
+  const open = await openBenchmark(page, "Limited");
   await open.getByRole("button", { name: "Delete Benchmark" }).click();
   await open.getByRole("button", { name: "Cancel" }).click();
   await expect(open).toBeVisible();
   await open.getByRole("button", { name: "Delete Benchmark" }).click();
   await open.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(open).toHaveCount(0);
-  expect(existsSync(join(workspaceDir(), ".telemachus/benchmarks/throwaway"))).toBe(false);
+  expect(
+    execFileSync("git", ["ls-tree", "-r", "--name-only", "telemachus/benchmarks", "limited"], {
+      cwd: workspaceDir(),
+    }).toString(),
+  ).toBe("");
 
   await page.getByRole("button", { name: "Workflows", exact: true }).click();
   await page.getByRole("region", { name: "Workflows panel" }).getByRole("button", { name: "Answer" }).click();
@@ -1243,79 +1288,11 @@ test("a Benchmark is deleted after asking, and Compare opens as a card that Esca
   await expect(sheet).toHaveCount(0);
 });
 
-test("a portable Benchmark Case is built by hand and made from a Run", async ({ page }) => {
-  const benchmarkFile = (path: string) => join(workspaceDir(), ".telemachus/benchmarks/carried", `${path}.yaml`);
+test("a Benchmark's Trial Confinement settings are edited and kept on its branch", async ({ page }) => {
   await page.goto("/");
-  await page.request.post("/api/benchmarks", { data: { name: "Carried", inputs: [{ name: "text", type: "string" }] } });
+  await openWorkflow(page, "Judged");
   await page.getByRole("button", { name: "Benchmark", exact: true }).click();
-  const open = await openBenchmark(page, "Carried");
-  const editor = page.getByRole("complementary", { name: "Benchmark Case editor" });
-  const byHand = editor.getByRole("form", { name: "New Benchmark Case" });
-
-  // A portable Case built by hand: Starting Files pasted and taken from a file, then replaced and removed.
-  await open.getByRole("button", { name: "Add Benchmark Case" }).click();
-  await byHand.getByLabel("Benchmark Case name").fill("portable");
-  await byHand.getByLabel("Starts from").selectOption({ label: "Starting Files" });
-  await expect(byHand.getByLabel("Commit", { exact: true })).toHaveCount(0);
-  const files = byHand.getByRole("group", { name: "Starting Files" });
-  await files.getByLabel("Path in the Trial repository").fill("docs/notes.txt");
-  await files.getByLabel("Or paste its content").fill("notes\n");
-  await files.getByRole("button", { name: "Add Starting File" }).click();
-  await files
-    .getByLabel("Content from a file")
-    .setInputFiles({ name: "data.bin", mimeType: "application/octet-stream", buffer: Buffer.from([0, 255, 10]) });
-  await files.getByRole("button", { name: "Add Starting File" }).click();
-  await byHand.getByLabel("text *").fill("7");
-  await byHand.getByLabel("Grader command").fill("true");
-  await byHand.getByRole("button", { name: "Save Benchmark Case" }).click();
-  const portable = open.getByRole("row", { name: "Benchmark Case portable" });
-  await expect(portable).toContainText("2 Starting Files");
-  const startingFile = (path: string) =>
-    readFileSync(join(benchmarkFile("cases/portable"), "..", "portable.start", path));
-  expect([...startingFile("data.bin")]).toEqual([0, 255, 10]);
-  expect(readFileSync(benchmarkFile("cases/portable"), "utf8")).not.toContain("commit");
-
-  await portable.getByRole("button", { name: "portable" }).click();
-  await editor.getByRole("button", { name: "Remove data.bin" }).click();
-  await editor.getByRole("button", { name: "Replace docs/notes.txt" }).click();
-  await editor.getByRole("group", { name: "Starting Files" }).getByLabel("Or paste its content").fill("other notes\n");
-  await editor.getByRole("button", { name: "Replace Starting File" }).click();
-  await editor.getByRole("button", { name: "Save Benchmark Case" }).click();
-  await expect(editor).toHaveCount(0);
-  await expect(portable).toContainText("1 Starting File");
-  expect(existsSync(join(benchmarkFile("cases/portable"), "..", "portable.start", "data.bin"))).toBe(false);
-  expect(startingFile("docs/notes.txt").toString()).toBe("other notes\n");
-
-  // From a Run: how much is copied is said first.
-  await page.getByRole("button", { name: "Builder", exact: true }).click();
-  await openWorkflow(page, "Answer");
-  await page.getByRole("button", { name: /^Run( \d+ pending approvals?)?$/ }).click();
-  await page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Start Run" }).click();
-  const inputs = page.getByRole("form", { name: "Run Inputs" });
-  await inputs.getByRole("textbox").fill("42");
-  await inputs.getByRole("button", { name: "Start Run" }).click();
-  await expect(page.getByRole("region", { name: "Run view" }).getByText("succeeded", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Make a Benchmark Case from this Run" }).click();
-  const make = page.getByRole("form", { name: "New Benchmark Case from this Run" });
-  await make.getByLabel("Benchmark").selectOption({ label: "Carried" });
-  await make.getByLabel("With Starting Files").check();
-  await expect(make.getByRole("status")).toContainText(/This copies \d+ files \([\d.]+ k?B\)/);
-  await make.getByRole("button", { name: "Copy files and make Benchmark Case" }).click();
-  const said = page.getByRole("status").filter({ hasText: "with its Starting Files" });
-  await expect(said).toContainText("added to Carried");
-  const copied = (await said.getByRole("code").textContent())!;
-  await page.getByRole("button", { name: "Set its Grader in Benchmark mode" }).click();
-  await expect(open.getByRole("row", { name: `Benchmark Case ${copied}` })).toContainText("Starting Files");
-  await expect(
-    editor.getByRole("group", { name: "Starting Files" }).getByText(".telemachus/workflows/answer.yaml"),
-  ).toBeVisible();
-});
-
-test("a Benchmark's Trial Confinement settings are edited and kept in its file", async ({ page }) => {
-  await page.goto("/");
-  await page.request.post("/api/benchmarks", { data: { name: "Confined" } });
-  await page.getByRole("button", { name: "Benchmark", exact: true }).click();
-  const open = await openBenchmark(page, "Confined");
+  const open = await openBenchmark(page, "Judged");
   await open.getByText("Settings", { exact: true }).click();
   const settings = open.getByRole("form", { name: "Trial Confinement" });
   await settings.getByRole("textbox", { name: "Allowed hosts" }).fill("https://example.com");
@@ -1327,10 +1304,14 @@ test("a Benchmark's Trial Confinement settings are edited and kept in its file",
   await settings.getByRole("spinbutton", { name: "Time limit per Trial, in minutes" }).fill("15");
   await settings.getByRole("button", { name: "Save settings" }).click();
   await expect(settings.getByRole("button", { name: "Save settings" })).toBeDisabled();
+  expect(
+    execFileSync("git", ["show", "telemachus/benchmarks:judged/settings.yaml"], { cwd: workspaceDir() }).toString(),
+  ).toContain("timeLimitMinutes: 15");
 
   await page.reload();
+  await openWorkflow(page, "Judged");
   await page.getByRole("button", { name: "Benchmark", exact: true }).click();
-  await openBenchmark(page, "Confined");
+  await openBenchmark(page, "Judged");
   await open.getByText("Settings", { exact: true }).click();
   await expect(settings.getByRole("textbox", { name: "Allowed hosts" })).toHaveValue("registry.npmjs.org");
   await expect(settings.getByRole("spinbutton", { name: "Time limit per Trial, in minutes" })).toHaveValue("15");

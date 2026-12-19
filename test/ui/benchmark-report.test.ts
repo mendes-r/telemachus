@@ -12,14 +12,13 @@ import { emptyMeasure, type Measure } from "../../src/engine/measurements.js";
 import {
   calibrationLines,
   chipOf,
-  estimateOf,
   estimateOfSetup,
   guardrailsOf,
   headlineOf,
   judgementsOf,
   judgingOf,
+  measuredAs,
   labelledSoFar,
-  marginOf,
   notesOf,
   panelGradeOf,
   pauseOf,
@@ -29,32 +28,32 @@ import {
   splitsOf,
   stripsOf,
 } from "../../src/ui/benchmark-report-model.js";
+import type { Verdicted } from "../../src/ui/benchmark-report-model.js";
 import { when } from "../../src/ui/format.js";
 
 const trial = (more: Partial<TrialRecord> = {}): TrialRecord => ({
   case: "a",
-  side: "baseline",
+  side: "setup",
   number: 1,
   status: "graded",
   grade: 1,
   ...more,
 });
 
-const run = (more: Partial<BenchmarkRunRecord> = {}): BenchmarkRunRecord => ({
+/** A Benchmark Run, with the verdict of a Comparison, which the report of one is read from. */
+const run = (more: Partial<BenchmarkRunRecord & Verdicted> = {}): BenchmarkRunRecord & Verdicted => ({
   id: "r",
-  benchmark: "answers",
+  benchmark: "writer",
   benchmarkCommit: "c",
-  baseline: { workflowId: "writer", version: "v1" },
-  candidate: { workflowId: "writer", version: "v2" },
+  measured: { workflowId: "writer", version: "v1" },
   k: 5,
   margin: 0.1,
-  verdictBy: "wins",
   concurrency: 2,
   keepTrialRepositories: false,
   status: "finished",
   startedAt: "2026-12-14T10:00:00.000Z",
   pid: 1,
-  trials: [trial(), trial({ side: "candidate" })],
+  trials: [trial(), trial()],
   ...more,
 });
 
@@ -153,25 +152,6 @@ describe("the headline", () => {
     expect([none.figures, none.notes]).toEqual([[], []]);
   });
 
-  it("keeps the mean-grade verdict of a Benchmark Run recorded before the win score", () => {
-    const old = run({ verdictBy: undefined, margin: 0.05, comparison: comparison({ wins: undefined }) });
-
-    expect(headlineOf(old)).toEqual({
-      verdict: "better",
-      label: "Better",
-      detail: "The candidate is better than the baseline by more than the 5-point margin.",
-      figures: [
-        { name: "Baseline mean grade", value: "55%" },
-        { name: "Candidate mean grade", value: "70%" },
-        { name: "Paired difference", value: "+15 points" },
-      ],
-      notes: ["95% interval +4 to +26 points"],
-    });
-    expect(chipOf(old)).toEqual({ status: "better", label: "Better" });
-    expect(marginOf(old)).toBe("margin 5 points");
-    expect(marginOf(run())).toBe("Margin 10 pairs in 100");
-  });
-
   it("is absent until the Benchmark Run has a comparison", () => {
     expect(headlineOf(run({ status: "running" }))).toBeUndefined();
   });
@@ -190,22 +170,19 @@ it("counts the Trials done, running and waiting", () => {
   expect(progressOf(run())).toBe("2 of 2 Trials done");
 });
 
-it("shows the verdict in history, or how far a Benchmark Run got", () => {
-  expect(chipOf(run({ comparison: comparison() }))).toEqual({
-    status: "better",
-    label: "Better (+20 pairs in 100)",
-  });
+it("shows how far a Benchmark Run got in history, and no verdict, as it has none", () => {
+  expect(chipOf(run())).toEqual({ status: "finished", label: "Finished" });
   expect(chipOf(run({ status: "running" }))).toEqual({ status: "running", label: "Running" });
   expect(chipOf(run({ status: "failed" }))).toEqual({ status: "failed", label: "Failed" });
 });
 
 it("always notes how Trials differ from Runs, and names what weakens the verdict", () => {
   const unattended = [
-    "Operator Questions in Trials went unanswered.",
+    "Operator Questions in Trials were answered by the Simulated Operator, not a person.",
     "Approval Guards were approved automatically.",
-    "Trials had no git history.",
+    "Trials ran in a clone of the Workspace with its git history up to each case's commit, not in a worktree.",
   ];
-  expect(notesOf(run({ trials: [trial({ grade: 0 }), trial({ side: "candidate" })] }))).toEqual(unattended);
+  expect(notesOf(run({ trials: [trial({ grade: 0 }), trial({ side: "setup" })] }))).toEqual(unattended);
 
   const notes = notesOf(
     run({
@@ -215,7 +192,7 @@ it("always notes how Trials differ from Runs, and names what weakens the verdict
     }),
   );
   expect(notes).toEqual([
-    "Suspect Benchmark Cases, failed by every Trial on both sides: a, b. Check them before blaming a Workflow.",
+    "Suspect Benchmark Cases, failed by every Trial: a, b. Check them before blaming a Workflow.",
     "1 Trial failed for an infrastructure reason, twice, and has no grade.",
     "Without a reference, so nothing shows they can be solved: c.",
     ...unattended,
@@ -251,10 +228,6 @@ it("says both when the candidate is better but breaks a guardrail", () => {
     detail:
       "The candidate is better than the baseline by more than the Margin of 10 pairs in 100. " +
       "Its Turns per Run is 50% above the baseline's, over the limit of 20%.",
-  });
-  expect(chipOf(better)).toEqual({
-    status: "better",
-    label: "Better, but over the Turns guardrail (+20 pairs in 100)",
   });
   expect(
     headlineOf(run({ comparison: comparison({ verdict: "better-within-margin", guardrails: [slower] }) }))!.label,
@@ -360,11 +333,11 @@ it("makes a strip of each Benchmark Case: every Trial's result on both sides, wi
       suspect: ["b"],
       trials: [
         trial({ case: "b", number: 1, grade: 0, runId: "r1" }),
-        trial({ case: "a", number: 2, side: "candidate", grade: 0.5, runId: "r2" }),
-        trial({ case: "a", number: 1, side: "candidate", status: "running", grade: undefined }),
+        trial({ case: "a", number: 2, side: "setup", grade: 0.5, runId: "r2" }),
+        trial({ case: "a", number: 1, side: "setup", status: "running", grade: undefined }),
         trial({ case: "a", number: 1, runId: "r3" }),
         trial({ case: "a", number: 2, status: "ungraded", grade: undefined, errorKind: "infrastructure" }),
-        trial({ case: "b", number: 1, side: "candidate", status: "waiting", grade: undefined }),
+        trial({ case: "b", number: 1, side: "setup", status: "waiting", grade: undefined }),
       ],
     }),
   );
@@ -374,14 +347,13 @@ it("makes a strip of each Benchmark Case: every Trial's result on both sides, wi
     ["b", true],
   ]);
   expect(strips[0]!.sides.map((s) => [s.name, s.trials.map((t) => t.result)])).toEqual([
-    ["Baseline", ["pass", "no grade"]],
-    ["Candidate", ["running", "0.5"]],
+    ["Setup", ["running", "pass", "0.5", "no grade"]],
   ]);
-  expect(strips[0]!.sides[0]!.trials[0]).toEqual({
+  expect(strips[0]!.sides[0]!.trials[1]).toEqual({
     number: 1,
     result: "pass",
     tone: "pass",
-    name: "Baseline Trial 1 of a: pass",
+    name: "Setup Trial 1 of a: pass",
     runId: "r3",
   });
   expect(strips[1]!.sides[0]!.trials[0]).toMatchObject({ result: "fail", tone: "fail" });
@@ -411,18 +383,17 @@ it("notes the Cases that pass everywhere, and the Trials run again", () => {
     run({
       trials: [
         trial({ case: "easy" }),
-        trial({ case: "easy", side: "candidate", retried: { error: "529" } }),
-        // One side only, so nothing is said of it.
+        trial({ case: "easy", side: "setup", retried: { error: "529" } }),
         trial({ case: "half" }),
         trial({ case: "mixed", grade: 0 }),
-        trial({ case: "mixed", side: "candidate" }),
+        trial({ case: "mixed", side: "setup" }),
       ],
     }),
   );
 
   expect(notes.slice(0, 2)).toEqual([
     "1 Trial was run again after an infrastructure failure.",
-    "Passed by every Trial on both sides, so they can show no difference: easy.",
+    "Passed by every Trial, so they can show no difference: easy, half.",
   ]);
 });
 
@@ -430,40 +401,30 @@ const versionOf = (version: string, mean: Partial<Measure>, runCount = 2) => {
   const measure = { ...emptyMeasure(), inputTokens: 10, ...mean };
   return { version, runCount, firstRunAt: "", lastRunAt: "", mean: measure, steps: { write: measure } };
 };
+const side = (version: string) => ({ workflowId: "writer", version });
 const performance = (...versions: ReturnType<typeof versionOf>[]): Performance => ({
   runs: [],
   guards: [],
   workflows: [{ workflowId: "writer", workflowName: "Writer", versions }],
 });
-const side = (version: string) => ({ workflowId: "writer", version });
-const sides = { baseline: side("v1"), candidate: side("v2") };
 
 describe("the cost estimate before a start", () => {
-  it("is each Workflow Version's mean past Run, times the Trials of its side", () => {
-    const past = performance(versionOf("v1", { costUsd: 0.1 }, 3), versionOf("v2", { costUsd: 0.2 }, 1));
+  it("is the mean past Run of the Workflow Version, times the Trials", () => {
+    const past = performance(versionOf("v1", { costUsd: 0.1 }, 3));
 
-    expect(estimateOf(past, sides, 10)).toBe(
-      "Estimated cost, from past Runs: baseline $1.00 (3 Runs), candidate $2.00 (1 Run), $3.00 in all.",
+    expect(estimateOfSetup(past, { workflowId: "writer", version: "v1" }, 10)).toBe(
+      "Estimated cost, from past Runs: $1.00 (3 Runs).",
     );
   });
 
-  it("keeps the units apart in the total", () => {
-    const past = performance(versionOf("v1", { estimatedCostUsd: 0.1 }), versionOf("v2", { credits: 1 }));
-
-    expect(estimateOf(past, sides, 10)).toContain("~$1.00 est. · 10 credits in all.");
-  });
-
-  it("says 'no estimate' for a Version with no past Run, and has no total", () => {
+  it("says there is none for a Version with no past Run, or a draft", () => {
     const past = performance(versionOf("v1", { costUsd: 0.1 }));
 
-    expect(estimateOf(past, sides, 10)).toBe(
-      "Estimated cost, from past Runs: baseline $1.00 (2 Runs), candidate no estimate.",
+    expect(estimateOfSetup(past, { workflowId: "writer", version: "v9" }, 10)).toBe(
+      "Estimated cost, from past Runs: none of this Setup.",
     );
-  });
-
-  it("says 'no estimate' rather than 0 when the past Runs have no price", () => {
-    expect(estimateOf(performance(versionOf("v1", {}), versionOf("v2", {})), sides, 10)).toBe(
-      "Estimated cost, from past Runs: baseline no estimate, candidate no estimate.",
+    expect(estimateOfSetup(past, { workflowId: "writer" }, 10)).toBe(
+      "Estimated cost, from past Runs: none of this Setup.",
     );
   });
 });
@@ -500,7 +461,7 @@ it("says why a Benchmark Run stopped early, first among the validity notes", () 
 it("marks an unconfined Benchmark Run in history and in its validity notes", () => {
   const unconfined = run({ unconfined: true, comparison: comparison() });
 
-  expect(chipOf(unconfined)).toEqual({ status: "better", label: "Better (+20 pairs in 100) · unconfined" });
+  expect(chipOf(unconfined)).toEqual({ status: "finished", label: "Finished · unconfined" });
   expect(chipOf(run({ unconfined: true, status: "running" })).label).toBe("Running · unconfined");
   expect(notesOf(unconfined)[0]).toContain("without Trial Confinement");
 });
@@ -612,10 +573,10 @@ describe("a Judge Panel", () => {
 
   it("lists the Trials the panel split on, with the votes", () => {
     const agreed = voted([1, 1, 1]);
-    const split = voted([1, 0, 1], { case: "b", side: "candidate", number: 2 });
+    const split = voted([1, 0, 1], { case: "b", side: "setup", number: 2 });
 
     expect(splitsOf(run({ judges: judges.slice(0, 3), trials: [agreed, split] }))).toEqual([
-      { trial: split, name: "b, Trial 2, Candidate", votes: "Ann: pass, Otto: fail, Zoe: pass" },
+      { trial: split, name: "b, Trial 2, Setup", votes: "Ann: pass, Otto: fail, Zoe: pass" },
     ]);
     expect(splitsOf(run({ judges: judges.slice(0, 3), trials: [agreed] }))).toEqual([]);
     // One judge can't split: there is no such list.
@@ -661,4 +622,10 @@ describe("the cost estimate before measuring one Setup", () => {
       "Estimated cost, from past Runs: none of this Setup.",
     );
   });
+});
+
+it("names a Setup by the commit it was read from, the Workflow Version it matches, or as a draft", () => {
+  expect(measuredAs({ commit: "abc1234567", version: "abc1234567" })).toBe("as commit abc1234 has it");
+  expect(measuredAs({ version: "def4567890" })).toBe("as committed at def4567");
+  expect(measuredAs({})).toBe("with changes that were not committed, so it is a draft");
 });

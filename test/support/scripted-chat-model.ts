@@ -10,7 +10,7 @@ export type ScriptItem = AIMessage | ((messages: BaseMessage[]) => AIMessage);
  * tool names bound) so tests can assert what the engine offered the model.
  */
 export class ScriptedChatModel extends BaseChatModel {
-  calls: { messages: BaseMessage[]; tools: string[] }[] = [];
+  calls: { messages: BaseMessage[]; tools: string[]; bound?: unknown[] }[] = [];
   boundTools: { name: string }[] = [];
 
   constructor(public script: ScriptItem[]) {
@@ -28,7 +28,7 @@ export class ScriptedChatModel extends BaseChatModel {
   }
 
   async _generate(messages: BaseMessage[]): Promise<ChatResult> {
-    this.calls.push({ messages, tools: this.boundTools.map((t) => t.name) });
+    this.calls.push({ messages, tools: this.boundTools.map((t) => t.name), bound: this.boundTools });
     const next = this.script.shift();
     if (!next) throw new Error("ScriptedChatModel: script exhausted");
     const message = typeof next === "function" ? next(messages) : next;

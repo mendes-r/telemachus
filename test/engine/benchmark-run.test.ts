@@ -6,8 +6,10 @@ import { afterEach, expect, it } from "vitest";
 import { openEngine, type RunEvent } from "../../src/engine/index.js";
 import {
   ANSWER_CASE,
+  BENCHMARK,
   benchmarkWorkspace,
   commit,
+  onBranch,
   git,
   toolCall,
   WRITER,
@@ -33,7 +35,6 @@ it("runs one Trial on a Case in a repository of its own, grades each and keeps i
   const { ws, engine, side } = await workspace();
 
   const started = await measureOne(engine, {
-    benchmark: "answers",
     setup: await side(),
     k: 1,
     concurrency: 1,
@@ -41,21 +42,23 @@ it("runs one Trial on a Case in a repository of its own, grades each and keeps i
   });
   const run = await started.done;
 
-  expect(run).toMatchObject({ status: "finished", benchmark: "answers", k: 1 });
-  expect(run.benchmarkCommit).toBe(git(ws.dir, "rev-parse", "HEAD"));
+  expect(run).toMatchObject({ status: "finished", k: 1 });
+  // The commit of the Benchmarks branch it was read from; its summary was saved on the branch after.
+  git(ws.dir, "merge-base", "--is-ancestor", run.benchmarkCommit, "telemachus/benchmarks");
   expect(run.trials.map((t) => [t.case, t.side, t.status, t.grade])).toEqual([["forty-two", "setup", "graded", 1]]);
   for (const trial of run.trials) {
     expect(trial.diff).toContain("+42");
     expect(trial.diff).not.toContain("check/answer.sh");
-    expect((await engine.getRun(trial.runId!))!.trial).toMatchObject({ benchmarkRunId: run.id });
+    // Its Run record is deleted with its repository: the summary keeps what is worth keeping.
+    expect(trial.runId).toBeUndefined();
   }
   expect(await engine.getBenchmarkRun(run.id)).toEqual(run);
   expect((await engine.listBenchmarkRuns()).map((r) => r.id)).toEqual([run.id]);
-  // Trial repositories are deleted, no branch is made, and the Workspace's working copy is untouched.
+  // Trial repositories are deleted, no branch but the Benchmarks one is made, and the Workspace's working copy is untouched.
   expect(readdirSync(join(ws.dir, ".telemachus/trials")).filter((n) => n !== ".gitignore")).toEqual([]);
-  expect(git(ws.dir, "branch", "--format=%(refname:short)")).toBe("main");
-  // Only the summary a Comparison needs is kept, where it may be committed.
-  expect(git(ws.dir, "status", "--porcelain")).toBe("?? .telemachus/benchmark-results/");
+  expect(git(ws.dir, "branch", "--format=%(refname:short)")).toBe("main\ntelemachus/benchmarks");
+  // Only the summary a Comparison needs is kept, on the Benchmarks branch: nothing is left to commit.
+  expect(git(ws.dir, "status", "--porcelain")).toBe("");
   expect(existsSync(join(ws.dir, "answer.txt"))).toBe(false);
 });
 
@@ -63,7 +66,6 @@ it("runs one Trial on a Case in a repository of its own, grades each and keeps i
 async function benchmarked(opened: NonNullable<typeof open>, more: Partial<MeasureOneRequest> = {}) {
   const { engine, side } = opened;
   const request = {
-    benchmark: "answers",
     setup: await side(),
     k: 1,
     concurrency: 1,
@@ -126,47 +128,21 @@ it("runs the Grader's setup first and ends a Grader that runs past its timeout",
   expect(run.trials[1]!.graderOutput).toContain("timed out after 0.5s");
 });
 
-it("refuses a Benchmark with uncommitted files, naming them, and starts nothing", async () => {
-  const opened = await workspace();
-  opened.ws.write({
-    ".telemachus/benchmarks/answers/cases/forty-two/check/answer.sh": "exit 0\n",
-    ".telemachus/benchmarks/answers/cases/new.yaml": "commit: HEAD\n",
-  });
-
-  expect(await opened.engine.benchmarks()).toEqual([
-    {
-      id: "answers",
-      name: "Answers",
-      cases: ["forty-two", "new"],
-      uncommitted: [
-        ".telemachus/benchmarks/answers/cases/forty-two/check/answer.sh",
-        ".telemachus/benchmarks/answers/cases/new.yaml",
-      ],
-    },
-  ]);
-  await expect(benchmarked(opened)).rejects.toMatchObject({
-    code: "uncommitted-benchmark",
-    message: expect.stringContaining("cases/new.yaml"),
-    problems: expect.arrayContaining([".telemachus/benchmarks/answers/cases/new.yaml"]),
-  });
-  expect(await opened.engine.listBenchmarkRuns()).toEqual([]);
-});
-
 it("refuses a Benchmark that can't be read, and a side that is not a Workflow", async () => {
   const opened = await workspace({
     workflows: { writer: WRITER, fresh: WRITER },
     cases: { bad: { yaml: "inputs: { other: 1 }\ngrader: { type: command, run: exit 0 }\n" } },
   });
   await expect(benchmarked(opened)).rejects.toMatchObject({
-    code: "invalid-benchmark",
+    // No Case fits the Workflow's Run Inputs, so nothing could be measured.
+    code: "incompatible-benchmark-run",
     message: expect.stringContaining('Input "other" is not declared'),
   });
 
-  commit(opened.ws, { ".telemachus/benchmarks/answers/cases/bad.yaml": `commit: ${opened.base}\n${ANSWER_CASE.yaml}` });
+  await onBranch(opened.ws, { "writer/cases/bad.yaml": `commit: ${opened.base}\n${ANSWER_CASE.yaml}` });
   await expect(benchmarked(opened, { setup: { workflowId: "nothing" } })).rejects.toMatchObject({
-    code: "unknown-workflow",
+    code: "unknown-benchmark",
   });
-  await expect(benchmarked(opened, { benchmark: "none" })).rejects.toMatchObject({ code: "unknown-benchmark" });
 });
 
 it("keeps the validity notes in the Benchmark Run record", async () => {
@@ -177,9 +153,9 @@ it("keeps the validity notes in the Benchmark Run record", async () => {
   expect((await opened.engine.getBenchmarkRun(id))!.validityNotes).toEqual([
     "Passed by every Trial, so they can show no difference: forty-two.",
     "Without a reference, so nothing shows they can be solved: forty-two.",
-    "Operator Questions in Trials went unanswered.",
+    "Operator Questions in Trials were answered by the Simulated Operator, not a person.",
     "Approval Guards were approved automatically.",
-    "Trials had no git history.",
+    "Trials ran in a clone of the Workspace with its git history up to each case's commit, not in a worktree.",
   ]);
 });
 
@@ -236,43 +212,63 @@ steps:
     shell: true
 `;
 
-const SNOOPING = [
-  "git log --all --format=%H%x20%P",
-  "git show --all --name-only --format=",
-  "git cat-file --batch-all-objects --batch",
-  "ls .telemachus .telemachus/benchmarks .telemachus/runs",
-  "git for-each-ref; git stash list; git remote -v",
-];
+const EARLIER = "telemachus/run-earlier";
 
-it("seals a Trial: one commit with no parent, and no Benchmark files, Run records or other branches", async () => {
+/** The commands the Step of the next Trial runs; set once the Workspace's history is made. */
+let snooping: string[] = [];
+
+it("gives a Trial the Workspace's history up to the Case commit and nothing after it, where a Run's worktree would be", async () => {
   const opened = await workspace({
     workflows: { snoop: SNOOP },
     // Committed history a Trial must not see: an earlier solution on another branch.
     files: { ".telemachus/runs/old.txt": "OLD-RUN-RECORD\n" },
-    cases: { one: graded("exit 1", { hidden: { "check/secret.sh": "echo HIDDEN-TEST\n" } }) },
-    script: () => [...SNOOPING.map((command) => toolCall("run_command", { command })), new AIMessage("seen")],
+    cases: { one: graded("exit 1") },
+    script: () => [...snooping.map((command) => toolCall("run_command", { command })), new AIMessage("seen")],
   });
-  git(opened.ws.dir, "checkout", "-q", "-b", "telemachus/run-earlier");
-  commit(opened.ws, { "solution.txt": "EARLIER-SOLUTION\n" });
-  git(opened.ws.dir, "checkout", "-q", "main");
+  const { ws, base } = opened;
+  git(ws.dir, "checkout", "-q", "-b", EARLIER);
+  const solution = commit(ws, { "solution.txt": "EARLIER-SOLUTION\n" });
+  git(ws.dir, "checkout", "-q", "main");
+  commit(ws, { "after-the-case.txt": "LATER\n" }, "after the Case commit");
+  const later = git(ws.dir, "rev-parse", "HEAD");
+  // The Setup: a Workflow Version newer than the Case commit.
+  commit(ws, { ".telemachus/workflows/snoop.yaml": `${SNOOP}\n# newer\n` }, "newer");
+  const history = git(ws.dir, "rev-list", base);
+  snooping = [
+    "git log --format=%H",
+    "git rev-list --all",
+    "git for-each-ref --format='%(refname)'",
+    "git branch --show-current",
+    `git cat-file -e ${later}; echo later=$?; git cat-file -e ${solution}; echo solution=$?`,
+    "git cat-file --batch-all-objects --batch-check",
+    "git status --porcelain",
+    "pwd; test -e .telemachus/runs; echo runs=$?; test -e .telemachus/benchmarks; echo benchmarks=$?",
+  ];
 
-  const run = await benchmarked(opened, {
-    setup: await opened.side("snoop"),
-  });
+  const run = await benchmarked(opened, { setup: await opened.side("snoop"), keepTrialRepositories: true });
 
-  const record = (await opened.engine.getRun(run.trials[0]!.runId!))!;
+  const trial = run.trials[0]!;
+  const record = (await opened.engine.getRun(trial.runId!))!;
   const results = record.events.flatMap((e: RunEvent) => (e.type === "tool-call" ? [e.result] : []));
-  const [log, show, objects, listing, refs] = results as [string, string, string, string, string];
-  // One line: a commit hash, and no parent after it.
-  expect(log).toMatch(/^[0-9a-f]{40} \nExit code: 0$/);
-  expect(show).toContain("README.md");
-  expect(show).not.toContain(".telemachus/benchmarks");
-  expect(objects).not.toContain("HIDDEN-TEST");
-  expect(objects).not.toContain("EARLIER-SOLUTION");
-  expect(objects).not.toContain("OLD-RUN-RECORD");
-  expect(listing).toMatch(/benchmarks.*No such file/);
-  expect(listing).toMatch(/runs.*No such file/);
-  expect(refs.split("\n").filter((l) => l.includes("refs/"))).toHaveLength(1);
+  const [log, all, refs, branch, cat, objects, status, where] = results as string[];
+  const lines = (text: string) => text.replace(/\nExit code: 0$/, "").split("\n");
+  expect(lines(log!).join("\n")).toBe(history);
+  expect(lines(all!).sort()).toEqual(history.split("\n").sort());
+  expect(lines(refs!)).toEqual([`refs/heads/telemachus/run-${trial.runId}`]);
+  expect(lines(branch!)).toEqual([`telemachus/run-${trial.runId}`]);
+  expect(cat).toMatch(/later=1\n.*solution=1/s);
+  for (const id of [later, solution]) expect(objects).not.toContain(id);
+  // The Setup's files are uncommitted changes, as a Run's own edits would be.
+  expect(lines(status!)).toEqual([" M .telemachus/workflows/snoop.yaml"]);
+  expect(where).toContain(`/.telemachus/worktrees/run-${trial.runId}\n`);
+  expect(where).toContain("runs=1");
+  expect(where).toContain("benchmarks=1");
+  // Kept, it is moved out of reach of what still runs, and left as a link where it was.
+  expect(existsSync(join(ws.dir, `.telemachus/worktrees/run-${trial.runId}/README.md`))).toBe(true);
+  // What the Trial changed is no part of the Setup laid over it.
+  expect(trial.diff).toBe("");
+  // Its Run is kept apart from the Runs of Run mode.
+  expect(await opened.engine.listRuns()).toEqual([]);
 });
 
 const REVIEWED = `
@@ -325,7 +321,6 @@ it("lays the Setup's Workflow, skills and Model Profiles over the Case commit, a
 
   const run = await (
     await measureOne(engine, {
-      benchmark: "answers",
       setup: version,
       k: 1,
       concurrency: 1,
@@ -346,8 +341,11 @@ it("lays the Setup's Workflow, skills and Model Profiles over the Case commit, a
   expect(readFileSync(join(kept, ".claude/skills/style/extra.txt"), "utf8")).toBe("EXTRA\n");
   expect(existsSync(join(kept, ".agents/skills/style"))).toBe(false);
   expect(readFileSync(join(kept, ".mcp.json"), "utf8")).toContain('"case"');
-  expect(git(kept, "rev-list", "--all", "--count")).toBe("1");
-  expect(git(ws.dir, "status", "--porcelain")).toBe("?? .telemachus/benchmark-results/");
+  // The Setup's files are laid over the Case commit's history, and are no part of what the Trial changed.
+  expect(git(kept, "rev-list", "--all", "--count")).toBe(git(ws.dir, "rev-list", "--count", opened.base));
+  expect(run.trials[0]!.diff).toContain("answer.txt");
+  expect(run.trials[0]!.diff).not.toContain(".telemachus");
+  expect(git(ws.dir, "status", "--porcelain")).toBe("");
 });
 
 const GUARDED = `
@@ -367,26 +365,37 @@ transitions:
   - { from: ask, to: write, guard: { type: operator-approval } }
 `;
 
-it("runs a Trial unattended: questions go unanswered and Guards are approved by the Benchmark Run", async () => {
+it("runs a Trial unattended: questions are answered by the Simulated Operator and Guards are approved by the Benchmark Run", async () => {
   let step = 0;
   const opened = await workspace({
     workflows: { guarded: GUARDED },
+    benchmark: `${BENCHMARK}simulatedOperator: Stand-in\n`,
+    files: {
+      ".telemachus/model-profiles.yaml": "profiles:\n  - { name: Stand-in, provider: anthropic, model: m-operator }\n",
+    },
     // One model per Step, in order.
-    script: () =>
-      step++ % 2 === 0
-        ? [toolCall("ask_operator", { question: "Which number?" }), new AIMessage("42")]
-        : [toolCall("write_file", { path: "answer.txt", content: "42" }), new AIMessage("done")],
+    options: {
+      chatModelFactory: (spec) =>
+        new ScriptedChatModel(
+          spec.model === "m-operator"
+            ? [new AIMessage("42")]
+            : step++ % 2 === 0
+              ? [toolCall("ask_operator", { question: "Which number?" }), new AIMessage("42")]
+              : [toolCall("write_file", { path: "answer.txt", content: "42" }), new AIMessage("done")],
+        ),
+    },
   });
 
   const run = await benchmarked(opened, {
     setup: await opened.side("guarded"),
+    keepTrialRepositories: true,
   });
 
   expect(run.trials.map((t) => t.grade)).toEqual([1]);
   const record = (await opened.engine.getRun(run.trials[0]!.runId!))!;
   expect(record.status).toBe("succeeded");
   expect(record.approvals).toMatchObject([{ step: "ask", decision: "approved", by: "benchmark-run" }]);
-  expect(record.questions).toMatchObject([{ question: "Which number?", outcome: "no-operator" }]);
+  expect(record.questions).toMatchObject([{ question: "Which number?", answer: "42", outcome: "answered" }]);
   expect(record.events.map((e) => e.type)).not.toContain("run-paused");
   await expect(opened.engine.setRunAnswering(record.id, true)).rejects.toMatchObject({ code: "run-is-trial" });
 });
@@ -396,7 +405,7 @@ it("leaves Trials out of the Run list, pending approvals and Performance", async
   const published: number[] = [];
   opened.engine.onRunsChange((runs) => published.push(runs.length));
 
-  const run = await benchmarked(opened);
+  const run = await benchmarked(opened, { keepTrialRepositories: true });
   await opened.engine.idle();
 
   expect(await opened.engine.listRuns()).toEqual([]);
@@ -431,6 +440,7 @@ it("starts the MCP servers the Case commit configures, not the ones the Workspac
 
   const run = await benchmarked(opened, {
     setup: await opened.side("tooled"),
+    keepTrialRepositories: true,
   });
 
   expect(run.trials.map((t) => [t.error, t.grade])).toEqual([[undefined, 1]]);
@@ -456,6 +466,7 @@ it("cancels a Trial whose Step ran out of attempts, since nothing will resume it
 
   const run = await benchmarked(opened, {
     setup: await opened.side("numbered"),
+    keepTrialRepositories: true,
   });
 
   expect(run.trials.map((t) => t.status)).toEqual(["graded"]);
@@ -470,7 +481,7 @@ it("works when the Workspace is a folder of its repository", async () => {
   });
   const dir = join(ws.dir, "space");
   const files = benchmarkFiles(git(ws.dir, "rev-parse", "HEAD"), { "forty-two": ANSWER_CASE });
-  commit(ws, Object.fromEntries(Object.entries(files).map(([path, content]) => [`space/${path}`, content])));
+  await onBranch(ws, files);
   const engine = await openEngine({
     workspaceDir: dir,
     env: { ANTHROPIC_API_KEY: "k" },
@@ -482,7 +493,6 @@ it("works when the Workspace is a folder of its repository", async () => {
 
   const run = await (
     await measureOne(engine, {
-      benchmark: "answers",
       setup: version,
       k: 1,
       concurrency: 1,
@@ -498,10 +508,12 @@ it("works when the Workspace is a folder of its repository", async () => {
 
 it("fails a Benchmark Run that a stopped Telemachus left going, and removes its Trial repositories", async () => {
   const opened = await workspace();
-  const dir = join(opened.ws.dir, ".telemachus/benchmark-runs");
-  const repository = join(opened.ws.dir, ".telemachus/trials/lost");
+  const dir = join(opened.ws.dir, ".telemachus/measurements");
+  const repository = join(opened.ws.dir, ".telemachus/worktrees/run-lost");
+  const folder = join(opened.ws.dir, ".telemachus/trials/lost");
   mkdirSync(dir, { recursive: true });
   mkdirSync(repository, { recursive: true });
+  mkdirSync(folder, { recursive: true });
   writeFileSync(
     join(dir, "stale.json"),
     JSON.stringify({
@@ -510,7 +522,7 @@ it("fails a Benchmark Run that a stopped Telemachus left going, and removes its 
       pid: process.pid,
       startedAt: "2026-01-01T00:00:00.000Z",
       keepTrialRepositories: false,
-      trials: [{ case: "forty-two", side: "setup", status: "running", repository: ".telemachus/trials/lost" }],
+      trials: [{ case: "forty-two", side: "setup", status: "running", repository: ".telemachus/worktrees/run-lost" }],
     }),
   );
 
@@ -521,13 +533,14 @@ it("fails a Benchmark Run that a stopped Telemachus left going, and removes its 
     trials: [{ status: "ungraded", error: expect.stringContaining("stopped") }],
   });
   expect(existsSync(repository)).toBe(false);
+  expect(existsSync(folder)).toBe(false);
   await reopened.close();
 });
 
 it("settles when the engine is closed in the middle of a Benchmark Run, and starts no more Trials", async () => {
   const opened = await workspace();
   const side = await opened.side();
-  const request = { benchmark: "answers", setup: side, k: 2, concurrency: 1 };
+  const request = { setup: side, k: 2, concurrency: 1 };
   const started = await measureOne(opened.engine, request);
 
   await opened.engine.close();

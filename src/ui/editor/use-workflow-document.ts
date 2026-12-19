@@ -97,11 +97,11 @@ export function useWorkflowDocument() {
     }
   }
 
-  async function remove() {
+  async function remove(benchmark?: "keep" | "delete") {
     const { id } = state;
     if (!id) return;
     try {
-      await api.workflows.remove(id);
+      await api.workflows.remove(id, benchmark);
       live.workflows.update((list) => (list ?? []).filter((w) => w.id !== id));
       dispatch({ type: "deleted" });
     } catch (e) {

@@ -16,6 +16,9 @@ vi.mock("../../src/ui/api.js", async (original) => ({
       list: () => list(),
       check: (...args: unknown[]) => check(...args),
       calibration: async () => ({ judges: [] }),
+      commits: async () => [
+        { commit: "abc1234567", parents: [], date: "2026-01-02T00:00:00Z", message: "Tighten the review" },
+      ],
     },
     benchmarkRuns: { measure: (...args: unknown[]) => measure(...args) },
     performance: { get: async () => ({ runs: [], guards: [], workflows: [] }) },
@@ -23,11 +26,7 @@ vi.mock("../../src/ui/api.js", async (original) => ({
   },
 }));
 
-const BENCHMARKS = [
-  { id: "empty", name: "Empty", cases: [], uncommitted: [] },
-  { id: "answers", name: "Answers", cases: [{ id: "a" }, { id: "b" }], uncommitted: [] },
-  { id: "judged", name: "Judged", cases: [{ id: "c" }], uncommitted: [] },
-];
+const BENCHMARKS = [{ id: "writer", cases: ["a", "b"] }];
 
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
 const click = (host: HTMLElement, name: string) =>
@@ -52,22 +51,23 @@ async function mount(props: Partial<Parameters<typeof MeasureSheet>[0]> = {}) {
 beforeEach(() => {
   list.mockReset().mockResolvedValue(BENCHMARKS);
   measure.mockReset().mockResolvedValue({ id: "run-1" });
-  check.mockReset().mockResolvedValue({ cases: [], mismatches: [], uncommitted: {} });
+  check.mockReset().mockResolvedValue({ cases: [], mismatches: [], excluded: [], uncommitted: {} });
 });
 
 describe("the Measure sheet", () => {
-  it("shows the choices and what they run on one screen, skipping a Benchmark with no Cases", async () => {
+  it("shows the choices and what they run on one screen, for the Benchmark of the open Workflow", async () => {
     const { host } = await mount();
-    const select = host.querySelector("select")!;
-    expect(select.value).toBe("answers");
-    expect(host.querySelector<HTMLOptionElement>("option[value=empty]")!.disabled).toBe(true);
+    expect(host.querySelector("select:not([aria-label='Setup from'])")).toBeNull();
     expect(host.textContent).toContain("10 Trials · 5 on each of 2 Benchmark Cases");
-    expect(check).toHaveBeenCalledWith("answers", { setup: { workflowId: "writer" } }, false);
+    expect(check).toHaveBeenCalledWith("writer", { setup: { workflowId: "writer" } }, false);
   });
 
-  it("opens on the Benchmark it is given", async () => {
-    const { host } = await mount({ benchmarkId: "judged" });
-    expect(host.querySelector("select")!.value).toBe("judged");
+  it("can't start while the Workflow has no Benchmark Cases", async () => {
+    list.mockResolvedValue([{ id: "writer", cases: [] }]);
+    const { host } = await mount();
+    expect(button(host, "Start")).toBeUndefined();
+    expect(host.textContent).toContain("no Benchmark Case yet");
+    expect(check).not.toHaveBeenCalled();
   });
 
   it("closes on Escape, wherever focus is", async () => {
@@ -79,18 +79,15 @@ describe("the Measure sheet", () => {
   });
 
   it("says what of the Setup is not committed, and that its Benchmark Run is a draft", async () => {
-    check.mockResolvedValue({ cases: [], mismatches: [], uncommitted: { setup: ["workflows/writer.yaml"] } });
+    check.mockResolvedValue({
+      cases: [],
+      mismatches: [],
+      excluded: [],
+      uncommitted: { setup: ["workflows/writer.yaml"] },
+    });
     const { host } = await mount();
     expect(host.textContent).toContain("workflows/writer.yaml");
     expect(host.textContent).toContain("draft");
-  });
-
-  it("can't start on a Benchmark whose files are not committed, and says which", async () => {
-    list.mockResolvedValue([{ ...BENCHMARKS[1], uncommitted: ["benchmarks/answers/cases/a.yaml"] }]);
-    const { host } = await mount();
-    expect(host.textContent).toContain("benchmarks/answers/cases/a.yaml");
-    expect(button(host, "Start")!.disabled).toBe(true);
-    expect(check).not.toHaveBeenCalled();
   });
 
   it("starts a measurement of the open Workflow and hands over its id", async () => {
@@ -102,8 +99,38 @@ describe("the Measure sheet", () => {
     });
     await click(host, "Start");
     expect(measure).toHaveBeenCalledWith(
-      expect.objectContaining({ benchmark: "answers", workflowId: "writer", k: 3, unconfined: false }),
+      expect.objectContaining({ workflowId: "writer", k: 3, unconfined: false, keepTrialRepositories: false }),
     );
+    expect(onStarted).toHaveBeenCalledWith("run-1");
+  });
+
+  it("keeps only each Trial's summary unless Keep Trial detail is ticked", async () => {
+    const { host } = await mount();
+    const keep = [...host.querySelectorAll("label")].find((l) => l.textContent?.includes("Keep Trial detail"))!;
+    await act(async () => keep.querySelector("input")!.click());
+    await click(host, "Start");
+    expect(measure).toHaveBeenLastCalledWith(expect.objectContaining({ keepTrialRepositories: true }));
+  });
+
+  it("offers the working copy or a commit as where the Setup comes from, and measures what is chosen", async () => {
+    const onSave = vi.fn();
+    const { host, onStarted } = await mount({ dirty: true, onSave });
+    const source = host.querySelector<HTMLSelectElement>("select[aria-label='Setup from']")!;
+    expect(source.value).toBe("");
+    expect(source.options[0]!.textContent).toBe("Working copy");
+    expect(source.options[1]!.textContent).toBe("abc1234 Tighten the review");
+
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(source, "abc1234567");
+      source.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await flush();
+    expect(check).toHaveBeenLastCalledWith("writer", { setup: { workflowId: "writer", commit: "abc1234567" } }, false);
+    // Unsaved edits are not what is measured, so they are neither saved nor mentioned.
+    expect(host.textContent).not.toContain("unsaved edits");
+    await click(host, "Start");
+    expect(onSave).not.toHaveBeenCalled();
+    expect(measure).toHaveBeenCalledWith(expect.objectContaining({ workflowId: "writer", commit: "abc1234567" }));
     expect(onStarted).toHaveBeenCalledWith("run-1");
   });
 

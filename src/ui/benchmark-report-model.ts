@@ -3,6 +3,8 @@ import type {
   Agreement,
   BenchmarkRunRecord,
   Calibration,
+  Comparison,
+  GuardrailLimits,
   MeasuredSide,
   Guardrail,
   GuardrailMeasure,
@@ -12,7 +14,7 @@ import type {
   Verdict,
   Wins,
 } from "../engine/index.js";
-import { COST_UNITS, costUncounted, type Measure } from "../engine/measurements.js";
+import { COST_UNITS, costUncounted } from "../engine/measurements.js";
 import { kappaText } from "../engine/calibration.js";
 import { isPassingGrade, splitTrials } from "../engine/judge-panel.js";
 import { validityNotes } from "../engine/validity-notes.js";
@@ -33,8 +35,14 @@ const signed = (value: number) => `${points(value) > 0 ? "+" : ""}${points(value
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 const gradeWords = (grade: number) => (grade === 1 ? "pass" : grade === 0 ? "fail" : String(Number(grade.toFixed(2))));
 
-export const SIDE_NAMES = { baseline: "Baseline", candidate: "Candidate", setup: "Setup" } as const;
-const SIDES = ["baseline", "candidate"] as const;
+export const SIDE_NAMES = { setup: "Setup" } as const;
+
+/** What the figures of a verdict are read from: a Comparison, with the Margin and Guardrails it used. */
+export interface Verdicted {
+  comparison?: Comparison;
+  margin?: number;
+  guardrails?: GuardrailLimits;
+}
 
 const MEASURES: Record<GuardrailMeasure, { name: string; limit: GuardrailName; format(value: number): string }> = {
   costUsd: { name: "Cost per Run", limit: "cost", format: (v) => cost({ costUsd: v }) },
@@ -52,10 +60,10 @@ export const LIMIT_NAMES: Record<GuardrailName, string> = {
 };
 
 const isBetter = (verdict: Verdict) => verdict === "better" || verdict === "better-within-margin";
-const brokenOf = (run: BenchmarkRunRecord) => run.comparison?.guardrails?.filter((g) => g.broken) ?? [];
+const brokenOf = (run: Verdicted) => run.comparison?.guardrails?.filter((g) => g.broken) ?? [];
 
 /** The verdict in words: a gain that breaks a guardrail says both. */
-function labelOf(run: BenchmarkRunRecord): string {
+function labelOf(run: Verdicted): string {
   const { verdict } = run.comparison!;
   const label = VERDICT_LABELS[verdict];
   const names = [...new Set(brokenOf(run).map((g) => LIMIT_NAMES[MEASURES[g.measure].limit]))];
@@ -75,22 +83,17 @@ export interface Headline {
   verdict: Verdict;
   label: string;
   detail: string;
-  /** The large figures: who won the pairs of Trials, or each side's mean grade in an older Benchmark Run. */
+  /** The large figures: who won the pairs of Trials. */
   figures: { name: string; value: string }[];
   /** What goes with them, one line each. */
   notes: string[];
 }
 
 /** The margin in the words of what the verdict rests on. */
-const marginWords = ({ verdictBy, margin }: BenchmarkRunRecord) =>
-  verdictBy === "wins" ? `Margin of ${points(margin ?? 0)} pairs in 100` : `${points(margin ?? 0)}-point margin`;
+const marginWords = ({ margin }: Verdicted) => `Margin of ${points(margin ?? 0)} pairs in 100`;
 
 /** How many Trials each Benchmark Case got, per side. */
 export const trialsPerCase = ({ k }: BenchmarkRunRecord) => `${count(k, "Trial")} per Benchmark Case`;
-
-/** The margin among the settings fixed at the start. */
-export const marginOf = ({ verdictBy, margin }: BenchmarkRunRecord) =>
-  verdictBy === "wins" ? `Margin ${points(margin ?? 0)} pairs in 100` : `margin ${points(margin ?? 0)} points`;
 
 const pOf = (p: number) => (p < 0.001 ? "p < 0.001" : `p = ${Number(p.toFixed(3))}`);
 /** The level the 95% intervals go by. */
@@ -99,7 +102,7 @@ const SIGNIFICANT = 0.05;
 const CONFIRMABLE_CASES = 6;
 
 /** What to say when the permutation test and the interval don't agree on whether the sides differ. */
-function disagreement({ verdict, cases, wins }: NonNullable<BenchmarkRunRecord["comparison"]>): string[] {
+function disagreement({ verdict, cases, wins }: Comparison): string[] {
   const p = wins?.pValue;
   if (p === undefined) return [];
   const differs = isBetter(verdict) || verdict === "worse";
@@ -115,7 +118,7 @@ function disagreement({ verdict, cases, wins }: NonNullable<BenchmarkRunRecord["
   return [];
 }
 
-function verdictDetail(run: BenchmarkRunRecord): string {
+function verdictDetail(run: Verdicted): string {
   const { verdict, cases, casesNeeded } = run.comparison!;
   const margin = marginWords(run);
   switch (verdict) {
@@ -135,7 +138,7 @@ function verdictDetail(run: BenchmarkRunRecord): string {
   }
 }
 
-const detailOf = (run: BenchmarkRunRecord) =>
+const detailOf = (run: Verdicted) =>
   [verdictDetail(run), ...disagreement(run.comparison!), ...brokenOf(run).map(breachOf)].join(" ");
 
 const range = ([low, high]: [number, number]) => `${signed(low)} to ${signed(high)}`;
@@ -158,7 +161,7 @@ function winNotes({ pairs, interval, pValue }: Wins): string[] {
 }
 
 /** The mean grades beside the win score, in one line. */
-function gradeNote({ baseline, candidate, difference, interval }: NonNullable<BenchmarkRunRecord["comparison"]>) {
+function gradeNote({ baseline, candidate, difference, interval }: Comparison) {
   if (difference === undefined) return [];
   const within = interval ? ` (95% interval ${range(interval)} points)` : "";
   return [
@@ -166,28 +169,16 @@ function gradeNote({ baseline, candidate, difference, interval }: NonNullable<Be
   ];
 }
 
-export function headlineOf(run: BenchmarkRunRecord): Headline | undefined {
-  const comparison = run.comparison;
+export function headlineOf(run: Verdicted): Headline | undefined {
+  const { comparison } = run;
   if (!comparison) return undefined;
-  const { verdict, wins, baseline, candidate, difference, interval } = comparison;
-  const said = { verdict, label: labelOf(run), detail: detailOf(run) };
-  if (run.verdictBy === "wins")
-    return {
-      ...said,
-      figures: wins ? winFigures(wins) : [],
-      notes: [...(wins ? winNotes(wins) : []), ...gradeNote(comparison)],
-    };
+  const { verdict, wins } = comparison;
   return {
-    ...said,
-    figures:
-      difference === undefined
-        ? []
-        : [
-            { name: "Baseline mean grade", value: `${points(baseline!)}%` },
-            { name: "Candidate mean grade", value: `${points(candidate!)}%` },
-            { name: "Paired difference", value: `${signed(difference)} points` },
-          ],
-    notes: interval ? [`95% interval ${range(interval)} points`] : [],
+    verdict,
+    label: labelOf(run),
+    detail: detailOf(run),
+    figures: wins ? winFigures(wins) : [],
+    notes: [...(wins ? winNotes(wins) : []), ...gradeNote(comparison)],
   };
 }
 
@@ -212,20 +203,16 @@ export function pauseOf({ pause }: BenchmarkRunRecord): string | undefined {
   return `Paused at a subscription limit: ${reason.replace(/\.$/, "")}. ${next}`;
 }
 
-/** How a Benchmark Run is marked in history: by its verdict once it has one, else by where it stands. */
+/** How a Benchmark Run is marked in history: by where it stands. */
 export function chipOf(run: BenchmarkRunRecord): { status: string; label: string } {
   const { status, label } = standingOf(run);
   return { status, label: run.unconfined ? `${label} · unconfined` : label };
 }
 
 function standingOf(run: BenchmarkRunRecord): { status: string; label: string } {
-  const { status, comparison, pause, stopped } = run;
+  const { status, pause, stopped } = run;
   if (status === "running" && pause) return { status: "paused", label: "Paused" };
   if (status === "running" && stopped) return { status, label: "Stopping" };
-  if (comparison) {
-    const net = comparison.wins ? ` (${signed(comparison.wins.score)} pairs in 100)` : "";
-    return { status: comparison.verdict, label: `${labelOf(run)}${net}` };
-  }
   const finished = run.collectingLabels ? "To label" : "Finished";
   return { status, label: { running: "Running", failed: "Failed", finished }[status] };
 }
@@ -273,7 +260,7 @@ function guardrailRow({ measure, baseline, candidate, difference, interval, limi
 }
 
 /** The guardrails of both sides, and what could not be said of them. */
-export function guardrailsOf(run: BenchmarkRunRecord): { rows: GuardrailRow[]; notes: string[] } {
+export function guardrailsOf(run: Verdicted): { rows: GuardrailRow[]; notes: string[] } {
   const { guardrails = [], costUnknown } = run.comparison ?? {};
   const costs = guardrails.filter((g) => MEASURES[g.measure].limit === "cost");
   const apart = costs.some((g) => g.difference === undefined);
@@ -296,7 +283,7 @@ export function guardrailsOf(run: BenchmarkRunRecord): { rows: GuardrailRow[]; n
 }
 
 /** pass^k and pass@k of each side; nothing when grades are scores. */
-export function reliabilityOf(run: BenchmarkRunRecord): FigureRow[] {
+export function reliabilityOf(run: Verdicted): FigureRow[] {
   const reliability = run.comparison?.reliability;
   if (!reliability) return [];
   const { k, baseline, candidate } = reliability;
@@ -324,8 +311,8 @@ export interface StripTrial {
 export interface Strip {
   case: string;
   suspect: boolean;
-  /** What a Benchmark Run of one Setup came to on the Case; absent in a legacy one, which compares sides. */
-  mean?: string;
+  /** What a Benchmark Run came to on the Case. */
+  mean: string;
   sides: { name: string; trials: StripTrial[] }[];
 }
 
@@ -336,20 +323,20 @@ function resultOf({ status, grade }: TrialRecord): Pick<StripTrial, "result" | "
 }
 
 /** The mean grade of a Case's graded Trials, in words. */
-function meanOf(trials: TrialRecord[]): { mean?: string } {
+function meanOf(trials: TrialRecord[]): { mean: string } {
   const graded = trials.flatMap((t) => (t.grade === undefined ? [] : [t.grade]));
   if (graded.length === 0) return { mean: "no graded Trial" };
   const mean = graded.reduce((a, b) => a + b, 0) / graded.length;
   return { mean: `mean grade ${points(mean)}%, ${count(graded.length, "graded Trial")}` };
 }
 
-/** A strip for each Benchmark Case: its Trials on both sides, in their order. */
-export function stripsOf({ trials, suspect = [], measured }: BenchmarkRunRecord): Strip[] {
-  const sides = measured ? (["setup"] as const) : SIDES;
+/** A strip for each Benchmark Case: its Trials, in their order. */
+export function stripsOf({ trials, suspect = [] }: BenchmarkRunRecord): Strip[] {
+  const sides = ["setup"] as const;
   return [...new Set(trials.map((t) => t.case))].sort().map((id) => ({
     case: id,
     suspect: suspect.includes(id),
-    ...(measured ? meanOf(trials.filter((t) => t.case === id)) : {}),
+    ...meanOf(trials.filter((t) => t.case === id)),
     sides: sides.map((side) => ({
       name: SIDE_NAMES[side],
       trials: trials
@@ -373,29 +360,6 @@ function pastRun(performance: Performance, { workflowId, version }: MeasuredSide
   if (!found) return undefined;
   const unpriced = Object.values(found.steps).some(costUncounted);
   return unpriced || cost(found.mean) === "-" ? undefined : found;
-}
-
-/** What the Trials are likely to cost, from past Runs of each side's Workflow Version. */
-export function estimateOf(
-  performance: Performance,
-  sides: Record<(typeof SIDES)[number], MeasuredSide>,
-  trialsPerSide: number,
-): string {
-  const total: Pick<Measure, (typeof COST_UNITS)[number]> = { costUsd: 0, estimatedCostUsd: 0, credits: 0 };
-  let known = 0;
-  const parts = SIDES.map((side) => {
-    const past = pastRun(performance, sides[side]);
-    if (!past) return `${side} no estimate`;
-    known++;
-    const estimate = { ...total };
-    for (const unit of COST_UNITS) {
-      estimate[unit] = past.mean[unit] * trialsPerSide;
-      total[unit] += estimate[unit];
-    }
-    return `${side} ${cost(estimate)} (${count(past.runCount, "Run")})`;
-  });
-  const sum = known === SIDES.length ? `, ${cost(total)} in all` : "";
-  return `Estimated cost, from past Runs: ${parts.join(", ")}${sum}.`;
 }
 
 /** What the Trials of one Setup are likely to cost, from past Runs of the Workflow Version it matches. */
@@ -479,3 +443,11 @@ export function labelledSoFar({ passes, fails }: Pick<Calibration, "passes" | "f
 
 /** A commit as shown: its first seven characters, or "draft" for a Setup that matches none. */
 export const short = (commit: string | undefined) => (commit ? commit.slice(0, 7) : "draft");
+
+/** How a measured Setup is named: a commit it was read from, the commit it matches, or a draft of the working copy. */
+export const measuredAs = ({ commit, version }: { commit?: string; version?: string }) =>
+  commit
+    ? `as commit ${short(commit)} has it`
+    : version
+      ? `as committed at ${short(version)}`
+      : "with changes that were not committed, so it is a draft";

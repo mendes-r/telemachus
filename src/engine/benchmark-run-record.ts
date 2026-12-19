@@ -6,22 +6,18 @@ import type { JudgeScale } from "./judge-panel.js";
 import type { Measurements } from "./measurements.js";
 import type { ResolvedModel } from "./model-profile.js";
 import type { Cost } from "./provider-catalog.js";
-import type { Comparison, GuardrailLimits } from "./verdict.js";
 
-/** The two sides of a legacy Benchmark Run, which measured two Setups and compared them as it went. */
-export type CompareSide = "baseline" | "candidate";
-export const SIDES: readonly CompareSide[] = ["baseline", "candidate"];
-/** Which Setup of a Benchmark Run a Trial ran: `setup` is the one a Benchmark Run measures alone. */
-export type Side = CompareSide | "setup";
+/** Which Setup of a Benchmark Run a Trial ran: the one a Benchmark Run measures, alone. */
+export type Side = "setup";
 /** Every side a Benchmark Run or a check can name. */
-export const ALL_SIDES: readonly Side[] = [...SIDES, "setup"];
-export const isSide = (name: string): name is Side => (ALL_SIDES as readonly string[]).includes(name);
-/** The field of a Benchmark Run's record that keeps one side: the one Setup it measures is `measured`. */
-export const sideKey = (side: Side): "baseline" | "candidate" | "measured" => (side === "setup" ? "measured" : side);
+export const ALL_SIDES: readonly Side[] = ["setup"];
+export const isSide = (name: string): name is Side => name === "setup";
 
-/** One side of a comparison: a Workflow, measured as the working copy has it (a Setup). */
+/** A Workflow, measured as the working copy has it (a Setup). */
 export interface BenchmarkSide {
   workflowId: string;
+  /** Reads the Setup from this commit, with no checkout, instead of from the working copy. */
+  commit?: string;
 }
 
 /** A side as a Benchmark Run kept it. */
@@ -30,7 +26,12 @@ export interface MeasuredSide extends BenchmarkSide {
   workflowFile?: string;
   /** The hash of its Setup. Absent in a Benchmark Run recorded before Setups. */
   setup?: string;
-  /** The commit of the Workflow Version the Setup matches, as `workflowVersions` lists it; absent for a draft Setup. */
+  /** Set when the Setup was read from this commit instead of the working copy; the Setup is kept as this id. */
+  commit?: string;
+  /**
+   * The commit of the Workflow Version the Setup matches, as `workflowVersions` lists it; absent for a draft Setup.
+   * For a Setup read from a commit, that commit.
+   */
   version?: string;
 }
 
@@ -38,6 +39,8 @@ export interface MeasuredSide extends BenchmarkSide {
 export interface BenchmarkCheck extends GraderCheck {
   /** Why a Benchmark Run of these sides would be refused, one mismatch each; empty without sides. */
   mismatches: string[];
+  /** The Cases a Benchmark Run of the side would leave out, because its Workflow can't be given their Run Inputs. */
+  excluded: { case: string; problems: string[] }[];
   /** What of each side's Setup is not committed, by side: such a side is measured as it is, and is a draft. */
   uncommitted: Partial<Record<Side, string[]>>;
   /** Why Trials can't be confined on this machine: a Benchmark Run is refused unless it is run unconfined. */
@@ -48,51 +51,21 @@ export interface BenchmarkCheck extends GraderCheck {
 
 /** What measures one Setup: a Benchmark Run that compares nothing. A Comparison is made later, from two of them. */
 export interface MeasureRequest {
-  benchmark: string;
-  /** The Workflow, measured as the working copy has it, committed or not. */
+  /** The Workflow, measured as the working copy has it, committed or not, or as `commit` has it. Its Benchmark is the one measured. */
   workflowId: string;
+  /** Reads the Setup from this commit, which is not checked out, instead of from the working copy. */
+  commit?: string;
   /** Trials per Benchmark Case; 5 by default. */
   k?: number;
   /** How many Trials run at once, 1 to 8; 2 by default. */
   concurrency?: number;
-  /** In USD, as `BenchmarkRunRequest.budget`. */
-  budget?: number;
-  keepTrialRepositories?: boolean;
-  unconfined?: boolean;
-  collectLabels?: boolean;
-}
-
-export interface BenchmarkRunRequest {
-  benchmark: string;
-  baseline: BenchmarkSide;
-  candidate: BenchmarkSide;
-  /** Trials per side per Benchmark Case; 5 by default. */
-  k?: number;
-  /**
-   * The smallest gain worth having, as a win score: how many more pairs of Trials the candidate must win than lose, as
-   * a share of them. 0.1, the default, is 10 pairs out of 100.
-   */
-  margin?: number;
-  /** How many Trials run at once, 1 to 8; 2 by default. */
-  concurrency?: number;
-  /** The most the candidate may cost or take above the baseline, as a share of it. None by default. */
-  guardrails?: GuardrailLimits;
   /**
    * In USD: once the Trials have spent more, no more start. It counts money, and a subscription's API-equivalent
    * estimate. Refused when what a Step spends can't be counted.
    */
   budget?: number;
-  /** Keeps each Trial repository after its Trial is graded, to look at. */
   keepTrialRepositories?: boolean;
-  /**
-   * Runs the Trials without Trial Confinement (ADR 0017): their shells reach whatever Telemachus can. Where there is no
-   * sandbox, a start is refused without it.
-   */
   unconfined?: boolean;
-  /**
-   * Runs the Trials of a Benchmark with a Judge Grader to have results to label, however little its judge is calibrated.
-   * It gives no verdict.
-   */
   collectLabels?: boolean;
 }
 
@@ -155,6 +128,8 @@ export interface TrialRecord {
   /** What each judge of a Judge Grader said; `grade` is what they come to. */
   judgements?: Judgement[];
   measurements?: Measurements;
+  /** What the Simulated Operator spent answering its Operator Questions, when it was asked any. */
+  operatorCost?: Cost;
   /** Its Trial repository, relative to the Workspace root, while it exists. */
   repository?: string;
 }
@@ -174,25 +149,15 @@ export interface BenchmarkRunRecord {
   benchmark: string;
   /** The commit the Benchmark was read at. */
   benchmarkCommit: string;
-  /** The Setup a Benchmark Run measured alone. Absent in a legacy Benchmark Run, which has two sides. */
-  measured?: MeasuredSide;
-  /** The sides of a legacy Benchmark Run, which compared two Setups as it went. Absent when `measured` is there. */
-  baseline?: MeasuredSide;
-  candidate?: MeasuredSide;
+  /** The Setup it measured. */
+  measured: MeasuredSide;
+  /** The Benchmark Cases left out because the Setup's Workflow can't be given their Run Inputs, and why. */
+  excluded?: { case: string; problems: string[] }[];
   /** The hashes of each Benchmark Case and its Grader, by Case id, as they were when it started. */
   caseHashes?: Record<string, CaseHashes>;
-  /** Trials per side per Benchmark Case. K, the margin and the concurrency are fixed at the start. */
+  /** Trials per Benchmark Case. K and the concurrency are fixed at the start. */
   k: number;
-  /** Absent in a Benchmark Run that measured one Setup: a Comparison chooses its own. */
-  margin?: number;
-  /**
-   * `wins`: the verdict rests on the win score, and the margin is one. Absent in a Benchmark Run recorded before that:
-   * its verdict rests on the mean grades, and its margin is on their scale.
-   */
-  verdictBy?: "wins";
   concurrency: number;
-  /** The guardrail limits set at the start, if any. */
-  guardrails?: GuardrailLimits;
   /** What each side's Steps resolved to, by Step id, once a Trial of the side has started. */
   models?: Partial<Record<Side, Record<string, ResolvedModel>>>;
   keepTrialRepositories: boolean;
@@ -210,7 +175,7 @@ export interface BenchmarkRunRecord {
    * the Benchmark Run goes on at `resumesAt`.
    */
   pause?: { reason: string; resetsAt?: string; resumesAt: string };
-  /** In USD, as `BenchmarkRunRequest.budget`. */
+  /** In USD, as `MeasureRequest.budget`. */
   budget?: number;
   /** What the Runs that have ended spent against the budget, in USD. Only kept when there is one. */
   spentUsd?: number;
@@ -223,13 +188,9 @@ export interface BenchmarkRunRecord {
   pid: number;
   /** Every Trial planned, in the order they start. */
   trials: TrialRecord[];
-  /** What the grades say, once no more Trials are to run. */
-  comparison?: Comparison;
-  /** The Benchmark Cases that started from Starting Files instead of a Workspace commit. */
-  fromStartingFiles?: string[];
   /** The Benchmark Cases without a reference: nothing shows that they can be solved. */
   unreferenced?: string[];
-  /** The Benchmark Cases every graded Trial of both sides failed: check them before blaming a Workflow. */
+  /** The Benchmark Cases every graded Trial failed: check them before blaming a Workflow. */
   suspect?: string[];
   /** What to have in mind when reading the verdict, once it is over. */
   validityNotes?: string[];
@@ -241,8 +202,4 @@ export interface BenchmarkRunHandle {
 }
 
 /** The Setup a Trial of a Benchmark Run ran. */
-export function sideOf(record: BenchmarkRunRecord, side: Side): MeasuredSide {
-  const found = record[sideKey(side)];
-  if (!found) throw new Error(`Benchmark Run ${record.id} has no ${side}`);
-  return found;
-}
+export const sideOf = (record: BenchmarkRunRecord, _side: Side): MeasuredSide => record.measured;

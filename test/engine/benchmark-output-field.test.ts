@@ -42,7 +42,7 @@ const expecting = (grader: string): CaseFiles => ({
 });
 
 async function benchmarked(made: Opened) {
-  return (await measureOne(made.engine, { benchmark: "answers", workflowId: "judge", k: 1 })).done;
+  return (await measureOne(made.engine, { workflowId: "judge", k: 1 })).done;
 }
 
 it("grades a choice, yes/no, number or text field of the Output by exact match, and text also by pattern", async () => {
@@ -148,7 +148,7 @@ it("tries nothing on the untouched commit or the reference of an Output Field Gr
     },
   });
 
-  const check = await made.engine.checkGraders("answers");
+  const check = await made.engine.checkGraders("judge");
   expect(check.cases).toEqual([
     { case: "plain", referenced: false, unchecked: true, problems: [] },
     { case: "referenced", referenced: true, unchecked: true, problems: [] },
@@ -161,18 +161,19 @@ it("tries nothing on the untouched commit or the reference of an Output Field Gr
 
 it("refuses an Output Field Grader without exactly one of `equals` and `pattern`, or with a broken pattern", async () => {
   const made = await workspace({ workflows: { judge: JUDGE }, script: judged });
-  const add = (grader: Record<string, unknown>) =>
-    made.engine.addBenchmarkCase("answers", {
-      id: "new",
-      commit: made.base,
-      inputs: { text: "hi" },
-      grader: { type: "output-field", field: "ok", ...grader },
-    });
+  const start = (grader: Record<string, unknown>) =>
+    made.engine.startRun(
+      "judge",
+      { text: "hi" },
+      { reference: { grader: { type: "output-field", field: "ok", ...grader } } },
+    );
 
   for (const grader of [{}, { equals: "yes", pattern: "y" }, { pattern: "(" }])
-    await expect(add(grader)).rejects.toMatchObject({ code: "invalid-benchmark" });
+    await expect(start(grader)).rejects.toMatchObject({ code: "invalid-reference-run" });
 
-  const saved = await add({ equals: "yes" });
+  const run = await (await start({ equals: "yes" })).done;
+  expect(run.reference?.graded?.grade).toBe(1);
+  const saved = await made.engine.freezeReferenceRun(run.id);
   expect(saved.grader).toEqual({ type: "output-field", field: "ok", equals: "yes" });
   expect(saved.problems).toEqual([]);
 });

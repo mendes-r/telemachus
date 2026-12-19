@@ -27,4 +27,4 @@ Keep it short. Detail belongs in `docs/` or the ADRs, linked from the README. Ch
 - Work is tracked as tickets in `.scratch/<feature>/issues/`, each with a `Status:`. Close a ticket by setting it to `resolved` and ticking its criteria. When every ticket of a feature is resolved, delete the whole `.scratch/<feature>/` folder, spec included, in the same change that resolves the last one; git history keeps it. Lasting decisions belong in an ADR or `docs/`, not `.scratch`.
 - Record decisions that are hard to reverse as an ADR in `docs/adr/`.
 - The opt-in smoke tests (`TELEMACHUS_CLAUDE_SMOKE`, `TELEMACHUS_COPILOT_SMOKE`) use the user's own subscriptions. Don't run them without being asked.
-- Telemachus never merges or pushes the user's branches. Keep it that way.
+- Telemachus never merges or pushes the user's branches. Keep it that way. The one exception is its own `telemachus/benchmarks` branch: it merges diverged copies of it, and pushes it only when the Designer clicks Share ([ADR 0019](docs/adr/0019-benchmark-cases-are-frozen-reference-runs.md)). Don't widen it.

@@ -3,7 +3,6 @@ import {
   BENCHMARK,
   benchmarkWorkspace,
   toolCall,
-  WRITER,
   writesAnswer,
   type BenchmarkSetup,
   measureOne,
@@ -76,7 +75,6 @@ async function panel({ judges = THREE, votes = {}, files = {} }: Panel = {}, set
 async function benchmarked(made: Opened, more: Record<string, unknown> = {}) {
   const side = await made.side();
   const handle = await measureOne(made.engine, {
-    benchmark: "answers",
     setup: side,
     k: 2,
     concurrency: 1,
@@ -154,8 +152,8 @@ const refusal = async (judges: Record<string, string>, named = Object.keys(judge
   );
   expect(error?.code).toBe("invalid-benchmark");
   expect(await made.engine.listBenchmarkRuns()).toEqual([]);
-  expect((await made.engine.benchmark("answers")).cases[0]!.problems).toEqual(error!.problems);
-  await expect(made.engine.setBenchmarkJudges("answers", named)).rejects.toMatchObject({ problems: error!.problems });
+  expect((await made.engine.benchmark("writer")).cases[0]!.problems).toEqual(error!.problems);
+  await expect(made.engine.setBenchmarkJudges("writer", named)).rejects.toMatchObject({ problems: error!.problems });
   return error!.problems;
 };
 
@@ -194,18 +192,6 @@ it("refuses a panel with two members that are the same model", async () => {
   });
 });
 
-it("says in the check that a panel member is from a provider that only one side uses", async () => {
-  const writerOn = (provider: string) =>
-    WRITER.replace("model: { name: m }", `model: { provider: ${provider}, name: m }`);
-  const made = await panel({}, { workflows: { writer: writerOn("anthropic"), other: writerOn("openai") } });
-  const sides = { baseline: await made.side("writer"), candidate: await made.side("other") };
-
-  expect((await made.engine.checkGraders("answers", sides)).mismatches).toEqual([
-    'Judge "Ann" is from anthropic, a Provider that only the baseline uses',
-    'Judge "Otto" is from openai, a Provider that only the candidate uses',
-  ]);
-});
-
 it("lists the Trials the panel split on", async () => {
   const made = await panel({
     votes: { Ann: ["pass", "pass"], Otto: ["pass", "pass"], Zoe: ["pass", "fail"] },
@@ -237,7 +223,7 @@ function labels(...kinds: [count: number, label: "pass" | "fail", grades: (0 | 1
           .slice(0, grades.length)
           .map(([name, provider], i) => `{ provider: ${provider}, model: ${modelOf(name)}, grade: ${grades[i]} }`);
         return [
-          `.telemachus/benchmarks/answers/labels/forty-two-${n++}.yaml`,
+          `writer/labels/forty-two-${n++}.yaml`,
           `case: forty-two\nlabel: ${label}\njudged: [${judged.join(", ")}]\nshown: result ${n}\n`,
         ];
       }),
@@ -258,7 +244,7 @@ it("measures each member and the panel's majority against the labels", async () 
     ),
   });
 
-  const calibration = await made.engine.calibration("answers");
+  const calibration = await made.engine.calibration("writer");
 
   expect(calibration.judges.map((j) => [j.judge.profile, j.labels, j.kappa!.toFixed(2)])).toEqual([
     ["Ann", 30, "0.33"],
@@ -305,7 +291,7 @@ it("counts only the labels every member has graded, so a new member starts the p
   await expect(benchmarked(made, { collectLabels: false })).rejects.toMatchObject({
     problems: ["the Judge Panel rests on 0 Calibration Labels, and needs at least 30"],
   });
-  const calibration = await made.engine.calibration("answers");
+  const calibration = await made.engine.calibration("writer");
   expect(calibration.judges.map((j) => j.labels)).toEqual([40, 0, 0]);
 });
 
@@ -313,7 +299,6 @@ it("gathers labels with a panel, each carrying every member's grade", async () =
   const made = await panel({ votes: { Ann: ["pass", "pass"], Otto: ["pass", "pass"], Zoe: ["fail", "fail"] } });
   const run = await benchmarked(made);
   expect(run.collectingLabels).toBe(true);
-  expect(run.comparison).toBeUndefined();
 
   const calibration = await made.engine.labelTrial(run.id, { case: "forty-two", side: "setup", number: 1 }, "pass");
 

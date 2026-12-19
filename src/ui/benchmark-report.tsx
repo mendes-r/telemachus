@@ -1,22 +1,22 @@
 /** One Benchmark Run: its verdict, how far it has got, and each Trial. */
 import { useState } from "react";
 import type { BenchmarkRunRecord, Calibration, TrialRecord } from "../engine/index.js";
+import type { Verdicted } from "./benchmark-report-model.js";
 import { api, errorMessage } from "./api.js";
 import {
   guardrailsOf,
   headlineOf,
   judgementsOf,
   judgingOf,
-  marginOf,
   notesOf,
   panelGradeOf,
   pauseOf,
   progressOf,
   reliabilityOf,
-  short,
   SIDE_NAMES,
   splitsOf,
   stripsOf,
+  measuredAs,
   trialsPerCase,
 } from "./benchmark-report-model.js";
 import { attentionOf, summaryLine } from "./benchmark-overview-model.js";
@@ -25,7 +25,7 @@ import { CalibrationSummary, LabelTrial } from "./calibration.js";
 import { when } from "./format.js";
 import { useFetched } from "./use-fetched.js";
 
-export function Headline({ run }: { run: BenchmarkRunRecord }) {
+export function Headline({ run }: { run: Verdicted }) {
   const headline = headlineOf(run);
   if (!headline) return null;
   const { verdict, label, detail, figures, notes } = headline;
@@ -58,7 +58,7 @@ export function Headline({ run }: { run: BenchmarkRunRecord }) {
 }
 
 /** Reliability and Guardrails: what the verdict already says in words, with the figures behind it. */
-export function Figures({ run }: { run: BenchmarkRunRecord }) {
+export function Figures({ run }: { run: Verdicted }) {
   const { rows, notes } = guardrailsOf(run);
   if (reliabilityOf(run).length === 0 && rows.length === 0 && notes.length === 0) return null;
   return (
@@ -70,7 +70,7 @@ export function Figures({ run }: { run: BenchmarkRunRecord }) {
   );
 }
 
-function Reliability({ run }: { run: BenchmarkRunRecord }) {
+function Reliability({ run }: { run: Verdicted }) {
   const rows = reliabilityOf(run);
   if (rows.length === 0) return null;
   return (
@@ -96,7 +96,7 @@ function Reliability({ run }: { run: BenchmarkRunRecord }) {
   );
 }
 
-function Guardrails({ run }: { run: BenchmarkRunRecord }) {
+function Guardrails({ run }: { run: Verdicted }) {
   const { rows, notes } = guardrailsOf(run);
   if (rows.length === 0 && notes.length === 0) return null;
   return (
@@ -303,11 +303,7 @@ function ValidityNotes({ run }: { run: BenchmarkRunRecord }) {
 /** What was measured, in words: the Workflow, as committed or with changes that were not. */
 function measuredText(run: BenchmarkRunRecord): string {
   const side = run.measured;
-  if (!side) return "";
-  const as = side.version
-    ? `as committed at ${short(side.version)}`
-    : "with changes that were not committed, so it is a draft";
-  return `Measured ${side.workflowId} ${as}. ${trialsPerCase(run)}, ${run.concurrency} at a time.`;
+  return `Measured ${side.workflowId} ${measuredAs(side)}. ${trialsPerCase(run)}, ${run.concurrency} at a time.`;
 }
 
 export function BenchmarkReport({
@@ -339,7 +335,7 @@ export function BenchmarkReport({
           {" · "}
           {progressOf(run)}
         </p>
-        {run.measured && <p className="report-summary">{summaryLine(run)}</p>}
+        <p className="report-summary">{summaryLine(run)}</p>
         {onCompare && finished && (
           <p className="page-actions">
             <button type="button" className="primary" onClick={onCompare}>
@@ -356,21 +352,11 @@ export function BenchmarkReport({
       )}
       <Stop run={run} />
       {run.error && <p role="alert">{run.error}</p>}
-      <Headline run={run} />
-      {run.baseline && run.candidate ? (
-        <p>
-          Baseline <code>{run.baseline.workflowId}</code> at <code>{short(run.baseline.version)}</code>, candidate{" "}
-          <code>{run.candidate.workflowId}</code> at <code>{short(run.candidate.version)}</code>. {trialsPerCase(run)},{" "}
-          {marginOf(run)}, {run.concurrency} at a time.
-        </p>
-      ) : (
-        <p className="field-note">{measuredText(run)}</p>
-      )}
+      <p className="field-note">{measuredText(run)}</p>
       <Attention run={run} />
       {judgingOf(run) && <p>{judgingOf(run)}</p>}
       {run.judges && <CalibrationSummary calibration={calibration.value} error={calibration.error} />}
       <Splits run={run} calibration={calibration.value} />
-      <Figures run={run} />
       <Strips run={run} onOpenRun={onOpenRun} />
       <ValidityNotes run={run} />
       <details>

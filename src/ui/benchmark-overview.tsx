@@ -1,6 +1,6 @@
 /**
- * Benchmark mode's overview of the open Workflow: one card for each Benchmark, with how the Workflow did on it last
- * and whether it has changed since, and the ways on from there.
+ * Benchmark mode's overview of the open Workflow: a card for its Benchmark, with how the Workflow did on it last and
+ * whether it has changed since, and the ways on from there.
  */
 import type { BenchmarkRunRecord, BenchmarkSummary } from "../engine/index.js";
 import { figuresLine, freshnessOf, latestOf, meanGradeOf, previousOf } from "./benchmark-overview-model.js";
@@ -15,11 +15,11 @@ export interface OverviewActions {
   onMeasure(benchmarkId: string): void;
   /** Compares a Benchmark Run with the one before it. */
   onCompare(runId: string): void;
-  onNewBenchmark(): void;
 }
 
 function BenchmarkCard({
   benchmark,
+  name,
   runs,
   workflowId,
   hash,
@@ -27,6 +27,8 @@ function BenchmarkCard({
   actions,
 }: {
   benchmark: BenchmarkSummary;
+  /** Its Workflow's name. */
+  name: string;
   runs: readonly BenchmarkRunRecord[];
   workflowId: string;
   hash?: string;
@@ -38,17 +40,14 @@ function BenchmarkCard({
   const { fresh, label } = freshnessOf(latest, hash, dirty);
   const empty = benchmark.cases.length === 0;
   return (
-    <li className="benchmark-card" aria-label={`Benchmark ${benchmark.name}`}>
+    <li className="benchmark-card" aria-label={`Benchmark of ${name}`}>
       <header>
         <h3>
           <button type="button" className="link" onClick={() => actions.onOpenBenchmark(benchmark.id)}>
-            {benchmark.name}
+            Benchmark of {name}
           </button>
         </h3>
-        <small>
-          {casesText(benchmark.cases.length)}
-          {benchmark.uncommitted.length > 0 && " · not committed"}
-        </small>
+        <small>{casesText(benchmark.cases.length)}</small>
       </header>
       {latest ? (
         <>
@@ -74,7 +73,9 @@ function BenchmarkCard({
         </>
       ) : (
         <p className="field-note card-empty">
-          {empty ? "Add Benchmark Cases to it before measuring." : "This Workflow hasn't been measured on it yet."}
+          {empty
+            ? "A Benchmark Case is a Reference Run kept: start a Run in Run mode as a Reference Run, and freeze it when it ends."
+            : "This Workflow hasn't been measured yet."}
         </p>
       )}
       <p className="card-actions">
@@ -123,16 +124,12 @@ export function BenchmarkOverview({
   dirty: boolean;
   actions: OverviewActions;
 }) {
-  // Those it was measured on first, the most recently measured first.
-  const sorted = [...(benchmarks ?? [])].sort((a, b) => {
-    const at = (id: string) => latestOf(runs, workflowId, id)?.startedAt ?? "";
-    return at(b.id).localeCompare(at(a.id)) || a.name.localeCompare(b.name);
-  });
+  const mine = benchmarks?.find((b) => b.id === workflowId) ?? (benchmarks ? { id: workflowId, cases: [] } : undefined);
   return (
     <section className="benchmark-overview" aria-label="Overview">
       <h2>How {workflowName} measures up</h2>
       <p className="field-note">
-        Measure it on a Benchmark, change it in Builder mode, then measure it again: Compare tells you whether the
+        Measure it on its Benchmark, change it in Builder mode, then measure it again: Compare tells you whether the
         change made it better.
       </p>
       {dirty && (
@@ -142,29 +139,17 @@ export function BenchmarkOverview({
         </p>
       )}
       {error && <p role="alert">{error}</p>}
-      {benchmarks?.length === 0 ? (
-        <div className="card-empty-state" role="status">
-          <p>
-            No Benchmarks yet. A Benchmark is a set of fixed problems, its Benchmark Cases, each with a Grader that says
-            whether a result is right. Measuring runs the Workflow on each of them several times.
-          </p>
-          <button type="button" className="primary" onClick={actions.onNewBenchmark}>
-            New Benchmark
-          </button>
-        </div>
-      ) : (
+      {mine && (
         <ul className="benchmark-cards">
-          {sorted.map((b) => (
-            <BenchmarkCard
-              key={b.id}
-              benchmark={b}
-              runs={runs}
-              workflowId={workflowId}
-              hash={hash}
-              dirty={dirty}
-              actions={actions}
-            />
-          ))}
+          <BenchmarkCard
+            benchmark={mine}
+            name={workflowName}
+            runs={runs}
+            workflowId={workflowId}
+            hash={hash}
+            dirty={dirty}
+            actions={actions}
+          />
         </ul>
       )}
     </section>

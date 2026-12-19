@@ -22,11 +22,11 @@ export function checkBudget(
   const problems: string[] = judges
     .filter((judge) => !countsInUsd(judge))
     .map((j) => `judge "${j.profile}": the cost of ${j.model} on ${j.provider} is not known in USD`);
-  for (const [side, setup] of Object.entries(setups))
+  for (const setup of Object.values(setups))
     for (const [step, model] of modelsAt(setup))
       if (!model || !countsInUsd(model))
         problems.push(
-          `${side === "setup" ? "" : `${side} `}Step "${step}": the cost of ${model ? `${model.model} on ${model.provider}` : "its model"} is not known in USD`,
+          `Step "${step}": the cost of ${model ? `${model.model} on ${model.provider}` : "its model"} is not known in USD`,
         );
   if (problems.length > 0)
     throw new EngineError(
@@ -37,8 +37,9 @@ export function checkBudget(
 }
 
 /** What a Trial's ended Runs and its judges spent: money, and a subscription's API-equivalent estimate. */
-const spentUsd = ({ measurements, retried, interrupted = [], judgements = [] }: TrialRecord) =>
+const spentUsd = ({ measurements, retried, interrupted = [], judgements = [], operatorCost }: TrialRecord) =>
   [
+    ...(operatorCost ? [operatorCost] : []),
     ...[measurements, retried?.measurements, ...interrupted.map((i) => i.measurements)].map((m) => m?.total),
     ...judgements.map((j) => j.cost),
   ].reduce((sum, cost) => sum + (cost ? cost.costUsd + cost.estimatedCostUsd : 0), 0);

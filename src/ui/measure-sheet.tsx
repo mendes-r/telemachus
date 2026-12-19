@@ -29,6 +29,22 @@ function CheckResults({ check }: { check: BenchmarkCheck }) {
           </ul>
         </div>
       )}
+      {check.excluded.length > 0 && (
+        <div role="status">
+          <p>
+            {check.excluded.length === 1 ? "1 Benchmark Case is" : `${check.excluded.length} Benchmark Cases are`} left
+            out of this Benchmark Run: this Workflow can&apos;t be given {check.excluded.length === 1 ? "its" : "their"}{" "}
+            Run Inputs.
+          </p>
+          <ul aria-label="Excluded Benchmark Cases">
+            {check.excluded.map((e) => (
+              <li key={e.case}>
+                {e.case}: {e.problems.join("; ")}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <details open={unusable.length > 0}>
         <summary>
           Graders: {unusable.length ? `${unusable.length} can't be used` : `${check.cases.length} checked`}
@@ -59,15 +75,12 @@ function CheckResults({ check }: { check: BenchmarkCheck }) {
 
 export function MeasureSheet({
   workflowId,
-  benchmarkId,
   dirty,
   onSave,
   onStarted,
   onClose,
 }: {
   workflowId: string;
-  /** The Benchmark to choose first. */
-  benchmarkId?: string;
   /** The open Workflow has edits that are not saved: a Benchmark Run measures only what is on disk. */
   dirty?: boolean;
   /** Saves the open Workflow, resolving to why it was refused, if it was. */
@@ -76,9 +89,8 @@ export function MeasureSheet({
   onClose(): void;
 }) {
   const benchmarks = useFetched("benchmarks", api.benchmarks.list);
-  const [chosen, setChosen] = useState(benchmarkId ?? "");
-  const usable = benchmarks.value?.filter((b) => b.cases.length > 0) ?? [];
-  const benchmark = usable.find((b) => b.id === chosen) ?? usable[0];
+  // The Workflow's own Benchmark: a Workflow has at most one.
+  const benchmark = benchmarks.value?.find((b) => b.id === workflowId && b.cases.length > 0);
   const [k, setK] = useState("5");
   const [concurrency, setConcurrency] = useState("2");
   /** In USD; empty for none. */
@@ -86,6 +98,9 @@ export function MeasureSheet({
   const [keep, setKeep] = useState(false);
   const [unconfined, setUnconfined] = useState(false);
   const [collect, setCollect] = useState(false);
+  /** The commit the Setup is read from; empty for the working copy. */
+  const [commit, setCommit] = useState("");
+  const commits = useFetched("commits", api.benchmarks.commits);
   const past = useFetched("performance", api.performance.get);
   const versions = useFetched(`versions ${workflowId}`, () => api.workflows.versions(workflowId));
   /** Empty of judges while the Benchmark has no Judge Grader. */
@@ -110,17 +125,16 @@ export function MeasureSheet({
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const blocked = !!benchmark?.uncommitted.length;
-  const picked = JSON.stringify([benchmark?.id, workflowId, unconfined]);
+  const picked = JSON.stringify([benchmark?.id, workflowId, unconfined, commit]);
   const check = checked?.of === picked ? checked.check : null;
   const checkFailure = checkFailed?.of === picked ? checkFailed.message : null;
 
   // The Graders are tried, and the Setup read, whenever what is measured on changes. It spends nothing.
   useEffect(() => {
-    if (!benchmark || blocked || check) return;
+    if (!benchmark || check) return;
     let current = true;
     api.benchmarks
-      .check(benchmark.id, { setup: { workflowId } }, unconfined)
+      .check(benchmark.id, { setup: { workflowId, ...(commit ? { commit } : {}) } }, unconfined)
       .then((result) => current && setChecked({ of: picked, check: result }))
       .catch((e) => current && setCheckFailed({ of: picked, message: errorMessage(e) }));
     return () => {
@@ -128,22 +142,22 @@ export function MeasureSheet({
     };
     // `picked` says what the check is of.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [picked, blocked]);
+  }, [picked]);
 
   const trials = Number(k) * (benchmark?.cases.length ?? 0);
   const uncommitted = check?.uncommitted.setup ?? [];
-  const valid = !!benchmark && !blocked && Number(k) >= 1 && Number(concurrency) >= 1;
+  const valid = !!benchmark && Number(k) >= 1 && Number(concurrency) >= 1;
 
   async function start() {
     if (!benchmark) return;
     setStarting(true);
     setFailure(null);
     try {
-      const refused = dirty && onSave ? await onSave() : undefined;
+      const refused = dirty && !commit && onSave ? await onSave() : undefined;
       if (refused) throw new Error(`The Workflow can't be saved, so it can't be measured: ${refused}`);
       const { id } = await api.benchmarkRuns.measure({
-        benchmark: benchmark.id,
         workflowId,
+        ...(commit ? { commit } : {}),
         k: Number(k),
         concurrency: Number(concurrency),
         ...(budget === "" ? {} : { budget: Number(budget) }),
@@ -167,12 +181,8 @@ export function MeasureSheet({
         </button>
       </header>
       {benchmarks.error && <p role="alert">{benchmarks.error}</p>}
-      {benchmarks.value && usable.length === 0 ? (
-        <p role="status">
-          {benchmarks.value.length === 0
-            ? "No Benchmarks yet. Create one under Benchmarks, add Benchmark Cases to it, then commit it."
-            : "No Benchmark has a Benchmark Case yet. Add some under Benchmarks, then commit them."}
-        </p>
+      {benchmarks.value && !benchmark ? (
+        <p role="status">This Workflow has no Benchmark Case yet. Add some under Benchmarks.</p>
       ) : (
         <form
           className="measure-columns"
@@ -183,14 +193,19 @@ export function MeasureSheet({
         >
           <div className="measure-choices">
             <label>
-              Benchmark
-              <select value={benchmark?.id ?? ""} onChange={(e) => setChosen(e.target.value)}>
-                {benchmarks.value?.map((b) => (
-                  <option key={b.id} value={b.id} disabled={b.cases.length === 0}>
-                    {b.name} ({b.cases.length === 0 ? "no Benchmark Cases" : casesText(b.cases.length)})
+              Setup from
+              <select aria-label="Setup from" value={commit} onChange={(e) => setCommit(e.target.value)}>
+                <option value="">Working copy</option>
+                {commits.value?.map((c) => (
+                  <option key={c.commit} value={c.commit}>
+                    {c.commit.slice(0, 7)} {c.message}
                   </option>
                 ))}
               </select>
+              <small>
+                The Workflow, its skills and Model Profiles, read from a commit without checking it out, or as the files
+                are now.
+              </small>
             </label>
             <label>
               Trials per Benchmark Case
@@ -239,7 +254,7 @@ export function MeasureSheet({
               </label>
               <label className="checkbox">
                 <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
-                Keep Trial repositories
+                Keep Trial detail
               </label>
               <label className="checkbox">
                 <input type="checkbox" checked={unconfined} onChange={(e) => setUnconfined(e.target.checked)} />
@@ -270,22 +285,10 @@ export function MeasureSheet({
                 {estimateOfSetup(past.value, { workflowId, version: versions.value[0]?.commit }, trials)}
               </p>
             )}
-            {blocked && (
-              <div role="alert">
-                <p>Commit this Benchmark&apos;s files first: a Benchmark Run only uses what is committed.</p>
-                <ul>
-                  {benchmark!.uncommitted.map((file) => (
-                    <li key={file}>
-                      <code>{file}</code>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {dirty && (
+            {dirty && !commit && (
               <p role="status">This Workflow has unsaved edits. Starting saves them first, so they are measured.</p>
             )}
-            {uncommitted.length > 0 && (
+            {!commit && uncommitted.length > 0 && (
               <p role="status">
                 Not committed, so the Benchmark Run is marked draft, measured as the files are now:{" "}
                 {uncommitted.map((file, i) => (
@@ -296,7 +299,7 @@ export function MeasureSheet({
                 ))}
               </p>
             )}
-            {benchmark && !blocked && !check && !checkFailure && <p role="status">Checking Graders…</p>}
+            {benchmark && !check && !checkFailure && <p role="status">Checking Graders…</p>}
             {check && <CheckResults check={check} />}
             {checkFailure && <p role="alert">{checkFailure}</p>}
             {failure && <p role="alert">{failure}</p>}
@@ -305,7 +308,7 @@ export function MeasureSheet({
                 Cancel
               </button>
               <button type="submit" className="primary" disabled={!valid || starting}>
-                {starting ? "Starting…" : dirty ? "Save and start" : "Start"}
+                {starting ? "Starting…" : dirty && !commit ? "Save and start" : "Start"}
               </button>
             </div>
           </section>

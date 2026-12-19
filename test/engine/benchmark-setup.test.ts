@@ -4,6 +4,8 @@ import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { afterEach, expect, it } from "vitest";
 import {
   benchmarkWorkspace,
+  onBranch,
+  readOnBranch,
   commit,
   toolCall,
   WRITER,
@@ -36,7 +38,6 @@ async function measure(opened: Awaited<ReturnType<typeof benchmarkWorkspace>>) {
   const side = { workflowId: "writer" };
   return (
     await measureOne(opened.engine, {
-      benchmark: "answers",
       setup: side,
       k: 1,
       concurrency: 1,
@@ -159,14 +160,14 @@ it("hashes each Benchmark Case and its Grader, so a changed one can be told", as
   expect(first.caseHashes!["forty-two"]!.case).toMatch(/^[0-9a-f]{64}$/);
   expect(again.caseHashes).toEqual(first.caseHashes);
 
-  const root = ".telemachus/benchmarks/answers/cases";
-  const yaml = readFileSync(join(opened.ws.dir, `${root}/forty-two.yaml`), "utf8");
-  commit(opened.ws, { [`${root}/forty-two/check/answer.sh`]: 'test "$(cat answer.txt)" = 42 || exit 1\n' });
+  const root = "writer/cases";
+  const yaml = (await readOnBranch(opened.ws, `${root}/forty-two.yaml`))!;
+  await onBranch(opened.ws, { [`${root}/forty-two/check/answer.sh`]: 'test "$(cat answer.txt)" = 42 || exit 1\n' });
   const regraded = await measure(opened);
   expect(regraded.caseHashes!["forty-two"]!.case).toBe(first.caseHashes!["forty-two"]!.case);
   expect(regraded.caseHashes!["forty-two"]!.grader).not.toBe(first.caseHashes!["forty-two"]!.grader);
 
-  commit(opened.ws, { [`${root}/forty-two.yaml`]: yaml.replace('text: "42"', 'text: "43"') });
+  await onBranch(opened.ws, { [`${root}/forty-two.yaml`]: yaml.replace('text: "42"', 'text: "43"') });
   const reinput = await measure(opened);
   expect(reinput.caseHashes!["forty-two"]!.case).not.toBe(first.caseHashes!["forty-two"]!.case);
 });

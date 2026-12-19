@@ -1,6 +1,6 @@
 /**
  * What a Benchmark Run keeps to tell, later, whether a Benchmark Case or its Grader is the one another Benchmark Run
- * measured: a hash of each, by the content of the files they read.
+ * measured: a hash of each.
  */
 import { createHash } from "node:crypto";
 import type { Benchmark } from "./benchmarks.js";
@@ -21,7 +21,7 @@ const canonical = (value: unknown): string =>
 
 const sha = (value: unknown) => createHash("sha256").update(canonical(value)).digest("hex");
 
-/** By Case id. A Case's hash covers its start and Run Inputs; its Grader's, the Grader itself and its hidden files. */
+/** By Case id. A Case's hash covers its start commit and Run Inputs; its Grader's, the Grader itself and its hidden files. */
 export function caseHashes({ cases }: Benchmark): Record<string, CaseHashes> {
   const tree = (files: { path: string; mode: string; id: string }[]) =>
     files.map(({ path, mode, id }) => [path, mode, id]).sort();
@@ -29,7 +29,7 @@ export function caseHashes({ cases }: Benchmark): Record<string, CaseHashes> {
     cases.map(({ id, start, inputs, grader, hidden }) => [
       id,
       {
-        case: sha({ start: "commit" in start ? start.commit : tree(start.files), inputs }),
+        case: sha({ start: start.commit, inputs }),
         grader: sha({ grader, hidden: tree(hidden) }),
       },
     ]),

@@ -1,0 +1,163 @@
+/**
+ * A Reference Run in the Run view: its grade once it has ended, and the dialog to freeze it into a Benchmark Case or
+ * discard it. Whatever the Run's model sees is the same as for any Run: this is only what the Designer sees.
+ */
+import { useState, type FormEvent } from "react";
+import type { LabelGrade, RunRecord } from "../engine/index.js";
+import { api } from "./api.js";
+import { showInBenchmarkMode } from "./benchmark-view.js";
+import { GraderFieldset } from "./grader-fields.js";
+import { graderForm, graderOf } from "./grader-form.js";
+import { failureOf, type Failure } from "./model-profile-refusal.js";
+import { useRuns } from "./use-live-data.js";
+
+export const gradeText = (grade: number) => `${Math.round(grade * 100)}%`;
+
+/** Whether a Reference Run has ended in a way that can be frozen. */
+export const isWaitingToBeFrozen = (run: RunRecord) =>
+  run.reference?.state === "waiting" && (run.status === "succeeded" || run.status === "failed");
+
+function FreezeDialog({ run, onClose }: { run: RunRecord; onClose(): void }) {
+  const reference = run.reference!;
+  const [form, setForm] = useState(() => graderForm(reference.grader));
+  const [label, setLabel] = useState("");
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [busy, setBusy] = useState(false);
+  const scored = reference.grader.type === "judge" && reference.grader.scale === "score";
+  const labelGrade = (): LabelGrade | undefined =>
+    label === "" ? undefined : label === "pass" || label === "fail" ? label : Number(label);
+
+  async function act(action: () => Promise<unknown>) {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await action();
+      return true;
+    } catch (e) {
+      setFailure(failureOf(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function gradeAgain() {
+    const grader = graderOf(form);
+    if (!grader) return setFailure({ message: "Say what a good result is first." });
+    await act(() => api.runs.setReferenceCriteria(run.id, grader));
+  }
+  async function freeze(event: FormEvent) {
+    event.preventDefault();
+    if (await act(() => api.runs.freezeReference(run.id, labelGrade()))) onClose();
+  }
+
+  return (
+    <form aria-label="Freeze Reference Run" className="case-panel freeze-dialog" onSubmit={freeze}>
+      {reference.graded ? (
+        <section aria-label="Grade">
+          <p>
+            Graded <strong>{gradeText(reference.graded.grade)}</strong> by its criteria.
+          </p>
+          <details open>
+            <summary>What the Grader said</summary>
+            <pre>{reference.graded.reasoning}</pre>
+          </details>
+        </section>
+      ) : (
+        <p role="status">
+          {reference.gradeError ? `It could not be graded: ${reference.gradeError}` : "It is being graded…"}
+        </p>
+      )}
+      <GraderFieldset form={form} onChange={setForm} />
+      <button type="button" disabled={busy} onClick={() => void gradeAgain()}>
+        Grade again with these criteria
+      </button>
+      <label>
+        Your grade (Calibration Label)
+        {scored ? (
+          <input
+            type="number"
+            min="0"
+            max="1"
+            step="any"
+            placeholder="0 to 1"
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+          />
+        ) : (
+          <select value={label} onChange={(e) => setLabel(e.target.value)}>
+            <option value="">None</option>
+            <option value="pass">Pass</option>
+            <option value="fail">Fail</option>
+          </select>
+        )}
+      </label>
+      <button type="submit" className="primary" disabled={busy}>
+        Freeze
+      </button>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => void act(() => api.runs.discardReference(run.id)).then((ok) => ok && onClose())}
+      >
+        Discard
+      </button>
+      <button type="button" onClick={onClose}>
+        Close
+      </button>
+      {failure && <p role="alert">{failure.message}</p>}
+    </form>
+  );
+}
+
+/** What a Reference Run says of itself in its Run view; nothing for any other Run. */
+export function ReferenceRunNote({ run: seen }: { run: RunRecord }) {
+  // The list is live: it carries the grade, which comes after the Run has ended.
+  const run = useRuns().find((r) => r.id === seen.id) ?? seen;
+  const [open, setOpen] = useState(false);
+  const { reference } = run;
+  if (!reference) return null;
+  if (reference.state === "frozen")
+    return (
+      <section aria-label="Reference Run">
+        <p role="status">
+          Frozen as Benchmark Case <code>{reference.caseId}</code> of {run.workflowName}.
+        </p>
+        <button
+          type="button"
+          onClick={() =>
+            showInBenchmarkMode({ kind: "benchmark", id: run.workflowId, editing: { case: reference.caseId! } })
+          }
+        >
+          Open it in Benchmark mode
+        </button>
+      </section>
+    );
+  if (reference.state === "discarded")
+    return (
+      <section aria-label="Reference Run">
+        <p role="status">Discarded: this Run is not kept as a Benchmark Case.</p>
+      </section>
+    );
+  const over = run.status === "succeeded" || run.status === "failed";
+  return (
+    <section aria-label="Reference Run">
+      <p role="status">
+        {over
+          ? reference.graded
+            ? `Reference Run, graded ${gradeText(reference.graded.grade)}. Freeze it into a Benchmark Case, or discard it.`
+            : reference.gradeError
+              ? `Reference Run that could not be graded: ${reference.gradeError}`
+              : "Reference Run, being graded…"
+          : run.status === "cancelled"
+            ? "A cancelled Reference Run is not graded and can't be frozen."
+            : "Reference Run: it is graded when it ends, and then yours to freeze or discard."}
+      </p>
+      {over && (
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+          Freeze or discard…
+        </button>
+      )}
+      {over && open && <FreezeDialog run={run} onClose={() => setOpen(false)} />}
+    </section>
+  );
+}

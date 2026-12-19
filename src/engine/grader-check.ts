@@ -1,6 +1,6 @@
 /**
  * The Grader check, before anything is spent: each Benchmark Case's Grader must judge the untouched start of the Case
- * (its commit or Starting Files) and fail it, and pass on the Case's reference when it has one, so that a broken or
+ * (its commit) and fail it, and pass on the Case's reference when it has one, so that a broken or
  * already solved Case is caught.
  *
  * An Output Field Grader reads the Output of the Step a Trial ended on, and neither commit has one: it fails on the
@@ -76,7 +76,7 @@ export async function checkGraders(
         problems.push(`the Grader could not be checked on ${what}: ${(e as Error).message}`);
       }
     };
-    const untouched = "commit" in of.start ? "the untouched Case commit" : "the untouched Starting Files";
+    const untouched = "the untouched Case commit";
     await tryOn(untouched, async () => {
       const result = await graded(of, of.start);
       // A Grader that never judged has not failed the start: it would fail every Trial in the same way.

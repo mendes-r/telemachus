@@ -1,4 +1,0 @@
-name: Code tasks
-inputs:
-  - { name: task, type: string }
-timeLimitMinutes: 20
