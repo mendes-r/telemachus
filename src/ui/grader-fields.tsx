@@ -87,8 +87,19 @@ function kindFields<K extends keyof GraderForms>(
   return GRADER_FIELDS[kind](graders[kind], (fields) => onChange({ ...form, graders: { ...graders, [kind]: fields } }));
 }
 
-/** What a good result is: the kind of Grader, and its fields. */
-export function GraderFieldset({ form, onChange }: { form: GraderForm; onChange(form: GraderForm): void }) {
+/**
+ * What a good result is: the kind of Grader, and its fields. `noJudge` is for a Benchmark that names no judge: its judge
+ * Grader can't be chosen, and the reason is said beside the Grader's kind.
+ */
+export function GraderFieldset({
+  form,
+  onChange,
+  noJudge = false,
+}: {
+  form: GraderForm;
+  onChange(form: GraderForm): void;
+  noJudge?: boolean;
+}) {
   return (
     <fieldset>
       <legend>Criteria</legend>
@@ -96,7 +107,7 @@ export function GraderFieldset({ form, onChange }: { form: GraderForm; onChange(
         Grader type
         <select value={form.kind} onChange={(e) => onChange({ ...form, kind: e.target.value as GraderForm["kind"] })}>
           {Object.entries(GRADER_KINDS).map(([value, { label }]) => (
-            <option key={value} value={value}>
+            <option key={value} value={value} disabled={noJudge && value === "judge"}>
               {label}
             </option>
           ))}

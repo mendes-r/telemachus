@@ -7,6 +7,7 @@ import type { BenchmarkCheck } from "../engine/index.js";
 import { api, errorMessage } from "./api.js";
 import { calibrationLines, estimateOfSetup, setupOf } from "./benchmark-report-model.js";
 import { useFetched } from "./use-fetched.js";
+import { Notice } from "./notice.js";
 
 const casesText = (n: number) => `${n} ${n === 1 ? "Benchmark Case" : "Benchmark Cases"}`;
 
@@ -15,22 +16,22 @@ function CheckResults({ check }: { check: BenchmarkCheck }) {
   return (
     <>
       {check.unconfinable && (
-        <p role="alert">
+        <Notice level="error">
           Trials can&apos;t be confined on this machine: tick Run unconfined to start. {check.unconfinable}
-        </p>
+        </Notice>
       )}
       {check.mismatches.length > 0 && (
-        <div role="alert">
+        <Notice level="error">
           <p>This Workflow can&apos;t be measured on this Benchmark:</p>
           <ul aria-label="Mismatches">
             {check.mismatches.map((mismatch) => (
               <li key={mismatch}>{mismatch}</li>
             ))}
           </ul>
-        </div>
+        </Notice>
       )}
       {check.excluded.length > 0 && (
-        <div role="status">
+        <Notice level="info">
           <p>
             {check.excluded.length === 1 ? "1 Benchmark Case is" : `${check.excluded.length} Benchmark Cases are`} left
             out of this Benchmark Run: this Workflow can&apos;t be given {check.excluded.length === 1 ? "its" : "their"}{" "}
@@ -43,7 +44,7 @@ function CheckResults({ check }: { check: BenchmarkCheck }) {
               </li>
             ))}
           </ul>
-        </div>
+        </Notice>
       )}
       <details open={unusable.length > 0}>
         <summary>
@@ -54,9 +55,9 @@ function CheckResults({ check }: { check: BenchmarkCheck }) {
             <li key={c.case}>
               <strong>{c.case}</strong>: {c.problems.length > 0 ? "can't be used" : c.untried ? "not checked" : "ready"}
               {c.problems.map((problem) => (
-                <p key={problem} role="alert">
+                <Notice key={problem} level="error">
                   {problem}
-                </p>
+                </Notice>
               ))}
               {c.untried ? (
                 <p>Its Grader could only run unconfined. Tick Run unconfined to check it.</p>
@@ -180,7 +181,7 @@ export function MeasureSheet({
           <span aria-hidden="true">×</span>
         </button>
       </header>
-      {benchmarks.error && <p role="alert">{benchmarks.error}</p>}
+      {benchmarks.error && <Notice level="error">{benchmarks.error}</Notice>}
       {benchmarks.value && !benchmark ? (
         <p role="status">This Workflow has no Benchmark Case yet. Add some under Benchmarks.</p>
       ) : (
@@ -237,7 +238,7 @@ export function MeasureSheet({
                 </p>
               </details>
             )}
-            {calibration.error && <p role="alert">{calibration.error}</p>}
+            {calibration.error && <Notice level="error">{calibration.error}</Notice>}
             <details>
               <summary>More</summary>
               <label>
@@ -301,8 +302,8 @@ export function MeasureSheet({
             )}
             {benchmark && !check && !checkFailure && <p role="status">Checking Graders…</p>}
             {check && <CheckResults check={check} />}
-            {checkFailure && <p role="alert">{checkFailure}</p>}
-            {failure && <p role="alert">{failure}</p>}
+            {checkFailure && <Notice level="error">{checkFailure}</Notice>}
+            {failure && <Notice level="error">{failure}</Notice>}
             <div className="measure-buttons">
               <button type="button" onClick={onClose}>
                 Cancel

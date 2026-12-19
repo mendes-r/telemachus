@@ -22,6 +22,7 @@ import { useSkillDocument } from "./use-skill-document.js";
 import type { useWorkflowDocument } from "./use-workflow-document.js";
 import { DeleteConfirm } from "./delete-confirm.js";
 import { WorkflowList } from "./workflow-list.js";
+import { Notice } from "../notice.js";
 
 const InventoryIcon = (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
@@ -257,12 +258,12 @@ export function WorkflowEditor({
       <section aria-label="Workflow editor" className="dock-content">
         <h2>Workflow editor</h2>
         {unsaved.length > 0 && (
-          <p className="new-profiles" role="status" aria-label="New Model Profiles">
+          <Notice level="info" className="new-profiles" id="new-model-profiles">
             New from this file, kept when you save: {unsaved.join(", ")}.{" "}
             <button type="button" onClick={() => openSettings()}>
               Review Model Profiles
             </button>
-          </p>
+          </Notice>
         )}
         {openId && (
           <ProblemsPopup
@@ -313,28 +314,26 @@ export function WorkflowEditor({
               <ActionCircle label="Delete Workflow" icon={DeleteIcon} onClick={() => setConfirmingDelete(true)} />
             ))}
           {openId && <MeasurementNote workflowId={openId} setupHash={setupHash} dirty={doc.dirty} />}
-          {doc.status && (
-            <span className="status-pill" role="status">
-              {doc.status}
-            </span>
-          )}
-          {notes.length > 0 && (
-            <span className="status-pill" role="status" aria-label="Context Bound changes">
-              {notes.join(" ")}{" "}
-              <button type="button" onClick={() => setNotes([])}>
-                Dismiss
-              </button>
-            </span>
-          )}
-          {doc.fileChanged && (
-            <span className="status-pill" role="alert">
-              The file changed on disk. Save overwrites it; reloading drops your edits.{" "}
+        </ActionBar>
+        {/* Messages sit in the page's flow, below the action bar, so that they never cover its buttons. */}
+        {doc.status && <Notice level="info">{doc.status}</Notice>}
+        {notes.length > 0 && (
+          <Notice level="info" onDismiss={() => setNotes([])}>
+            {notes.join(" ")}
+          </Notice>
+        )}
+        {doc.fileChanged && (
+          <Notice
+            level="warning"
+            action={
               <button type="button" onClick={doc.reload}>
                 Reload from file
               </button>
-            </span>
-          )}
-        </ActionBar>
+            }
+          >
+            The file changed on disk. Save overwrites it; reloading drops your edits.
+          </Notice>
+        )}
       </section>
       {measuring && openId && (
         <MeasureSheet

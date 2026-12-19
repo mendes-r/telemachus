@@ -6,6 +6,7 @@ import type { BenchmarkRunRecord, BenchmarkSummary } from "../engine/index.js";
 import { figuresLine, freshnessOf, latestOf, meanGradeOf, previousOf } from "./benchmark-overview-model.js";
 import { chipOf } from "./benchmark-report-model.js";
 import { when } from "./format.js";
+import { Notice } from "./notice.js";
 
 const casesText = (n: number) => `${n} ${n === 1 ? "Benchmark Case" : "Benchmark Cases"}`;
 
@@ -138,7 +139,7 @@ export function BenchmarkOverview({
           them first.
         </p>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <Notice level="error">{error}</Notice>}
       {mine && (
         <ul className="benchmark-cards">
           <BenchmarkCard

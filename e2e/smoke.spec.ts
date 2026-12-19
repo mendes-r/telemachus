@@ -1224,6 +1224,11 @@ test("a Reference Run is graded when it ends, waits to be frozen, and becomes a 
   await judges.getByRole("combobox", { name: "Judge 2", exact: true }).selectOption("slow");
   await judges.getByRole("button", { name: "Save judges" }).click();
   await expect(judges.getByRole("alert")).toContainText("name one, or a Judge Panel of 3 to 5");
+  // The message is in the page's flow: it covers neither its own button nor the one that fixes it.
+  const message = await judges.getByRole("alert").boundingBox();
+  const save = await judges.getByRole("button", { name: "Save judges" }).boundingBox();
+  await expect(judges.getByRole("button", { name: "Save judges" })).toBeEnabled();
+  expect(message!.y + message!.height <= save!.y || save!.y + save!.height <= message!.y).toBe(true);
   await judges.getByRole("button", { name: "Remove judge 2" }).click();
   await judges.getByRole("button", { name: "Save judges" }).click();
   await expect.poll(() => onBranch("answer/settings.yaml")).toContain("- haiku");
@@ -1248,7 +1253,7 @@ test("a Workflow with no Run Inputs is started as a Reference Run from beside it
   await expect(sheet.getByRole("checkbox", { name: "Reference Run" })).toBeChecked();
   // A Reference Run says what a good result is first.
   await sheet.getByRole("button", { name: "Start Run" }).click();
-  await expect(page.getByRole("alert")).toContainText("Say what a good result is");
+  await expect(page.getByRole("alert").filter({ hasText: "Say what a good result is" })).toBeVisible();
   await sheet.getByLabel("Grader command").fill("true");
   await sheet.getByRole("button", { name: "Start Run" }).click();
 
@@ -1257,6 +1262,37 @@ test("a Workflow with no Run Inputs is started as a Reference Run from beside it
   await note.getByRole("button", { name: "Freeze or discard…" }).click();
   await page.getByRole("form", { name: "Freeze Reference Run" }).getByRole("button", { name: "Discard" }).click();
   await expect(note).toContainText("Discarded");
+});
+
+test("a Reference Run whose Benchmark names no judge says why beside its criteria, and a refused start is shown in view, clear of the buttons", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Plain");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const actions = page.getByRole("toolbar", { name: "Run actions" });
+  await actions.getByRole("button", { name: "Start as Reference Run" }).click();
+  const sheet = page.getByRole("form", { name: "Reference Run" });
+  // Plain has no Benchmark, so nothing can judge it: the judge kind is not offered, and the reason is said.
+  await expect(sheet.getByRole("alert")).toContainText("names no judge");
+  await expect(sheet.getByLabel("Grader type").locator('option[value="judge"]')).toBeDisabled();
+
+  await sheet.getByRole("button", { name: "Start Run" }).click();
+  const refused = page.getByRole("alert").filter({ hasText: "Say what a good result is" });
+  await expect(refused).toBeVisible();
+  const box = await refused.boundingBox();
+  const viewport = page.viewportSize()!;
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
+  const button = await actions.getByRole("button", { name: "Start as Reference Run" }).boundingBox();
+  const overlap =
+    box!.x < button!.x + button!.width &&
+    button!.x < box!.x + box!.width &&
+    box!.y < button!.y + button!.height &&
+    button!.y < box!.y + box!.height;
+  expect(overlap).toBe(false);
+  await refused.getByRole("button", { name: "Dismiss" }).click();
+  await expect(refused).toHaveCount(0);
 });
 
 test("a Benchmark is deleted after asking, and Compare opens as a card that Escape closes", async ({ page }) => {

@@ -1,4 +1,5 @@
 import type { SkillDocument } from "./use-skill-document.js";
+import { Notice } from "../notice.js";
 
 /** The skill editor shown in Details when a skill is selected in the Inventory. Saves with its own Save, never the Workflow's. */
 export function SkillPanel({ doc }: { doc: SkillDocument }) {
@@ -72,12 +73,16 @@ export function SkillPanel({ doc }: { doc: SkillDocument }) {
         </>
       )}
       {fileChanged && (
-        <p role="alert">
-          The file changed on disk. Save overwrites it; reloading drops your edits.{" "}
-          <button type="button" onClick={doc.reload}>
-            Reload from file
-          </button>
-        </p>
+        <Notice
+          level="warning"
+          action={
+            <button type="button" onClick={doc.reload}>
+              Reload from file
+            </button>
+          }
+        >
+          The file changed on disk. Save overwrites it; reloading drops your edits.
+        </Notice>
       )}
       {otherFiles.length > 0 && (
         <>
