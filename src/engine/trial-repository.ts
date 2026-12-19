@@ -22,13 +22,13 @@ import {
 } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { CaseStart } from "./benchmarks.js";
-import type { Confinement } from "./confinement.js";
+import { makeWritable, type Confinement } from "./confinement.js";
 import { MODEL_PROFILES_FILE } from "./model-profiles-file.js";
 import type { SetupFile } from "./setup.js";
 import { declaredBy, skillFilesByName, skillFolder } from "./workflow-versions.js";
 import { git, runBranch, runWorktree, WORKTREES_DIR, type TreeFile, type WorkspaceGit } from "./workspace-git.js";
 
-/** What a Trial keeps beside its repository, out of its reach: Telemachus's own git directory, and its `HOME`. */
+/** What a Trial keeps beside its repository, out of its reach: Telemachus's own git directory. */
 export const TRIALS_DIR = ".telemachus/trials";
 
 /** What of the Case's starting tree a Trial never gets. */
@@ -241,21 +241,10 @@ async function build(workspaceDir: string, dir: string, id: string, start: CaseS
     if (!ids.has(f)) ids.set(f, (await inTrial(dir, ["hash-object", "-w", "--stdin"], f.content)).trim());
     return ids.get(f)!;
   };
-  if ("commit" in start) {
-    // Every object that commit reaches, and none other: no later commit, no other branch.
-    const pack = await gitWithInput(workspaceDir, ["pack-objects", "-q", "--revs", "--stdout"], `${start.commit}\n`);
-    await inTrial(dir, ["unpack-objects", "-q"], pack);
-    await inTrial(dir, ["update-ref", branch, start.commit]);
-  } else {
-    // Only the content of these files is copied: no commit, tree or other blob of the Workspace.
-    const blobs = [...new Set(held.flatMap((f) => (hasContent(f) ? [] : [f.id])))];
-    const pack = await gitWithInput(
-      workspaceDir,
-      ["pack-objects", "-q", "--stdout"],
-      blobs.map((b) => `${b}\n`).join(""),
-    );
-    await inTrial(dir, ["unpack-objects", "-q"], pack);
-  }
+  // Every object that commit reaches, and none other: no later commit, no other branch.
+  const pack = await gitWithInput(workspaceDir, ["pack-objects", "-q", "--revs", "--stdout"], `${start.commit}\n`);
+  await inTrial(dir, ["unpack-objects", "-q"], pack);
+  await inTrial(dir, ["update-ref", branch, start.commit]);
   await inTrial(dir, ["read-tree", "--empty"]);
   await inTrial(
     dir,
@@ -264,8 +253,6 @@ async function build(workspaceDir: string, dir: string, id: string, start: CaseS
   );
   await inTrial(dir, ["checkout-index", "-a", "-f"]);
   const baseTree = (await inTrial(dir, ["write-tree"])).trim();
-  if (!("commit" in start))
-    await inTrial(dir, ["commit", "-q", "--allow-empty", "--no-verify", "-m", "Initial commit"]);
   // The index is the commit's, so that what was laid over it shows as changes of the working tree.
   await inTrial(dir, ["read-tree", "HEAD"]);
   // What the commit holds of Telemachus's own records, and its submodules, is left out of the files, not reported as removed.
@@ -295,7 +282,7 @@ function trialId(repository: string) {
   return parent.endsWith(WORKTREES_DIR) ? basename(repository).replace(/^run-/, "") : basename(parent);
 }
 
-/** The folder, out of the Trial's reach, where its `HOME` and Telemachus's own git directory are. */
+/** The folder, out of the Trial's reach, where Telemachus's own git directory is. */
 export function trialFolder(repository: string) {
   const parent = dirname(repository);
   return parent.endsWith(WORKTREES_DIR) ? join(dirname(parent), "trials", trialId(repository)) : parent;
@@ -306,13 +293,6 @@ export function trialFolder(repository: string) {
  * `.git/config` would otherwise be run by Telemachus's git, outside the sandbox.
  */
 const ownGitDir = (repository: string) => join(trialFolder(repository), "git");
-
-/** Gives back the folders a Trial made read-only, in which nothing could be replaced or removed. No link is followed. */
-async function makeWritable(folder: string): Promise<void> {
-  await chmod(folder, (await lstat(folder)).mode | 0o700);
-  for (const entry of await readdir(folder, { withFileTypes: true }))
-    if (entry.isDirectory()) await makeWritable(join(folder, entry.name));
-}
 
 /**
  * Removes every `.git` under `folder` but `kept`, at any depth and however its letters are cased, without following a

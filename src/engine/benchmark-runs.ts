@@ -32,7 +32,6 @@ import type { GuardrailLimits } from "./verdict.js";
 import { BenchmarkRunStore } from "./benchmark-run-store.js";
 import { caseHashes } from "./benchmark-hashes.js";
 import { messageOf, runTrial, type TrialHost } from "./benchmark-trials.js";
-import { trialFolder } from "./trial-repository.js";
 import { checkSides, settingsOf, sideMismatches, sideSetup, type SideEvidence } from "./benchmark-validation.js";
 import { fitting, type ExcludedCase } from "./benchmark-compatibility.js";
 import { readBenchmark, type Benchmark, type BenchmarkSource } from "./benchmarks.js";
@@ -90,7 +89,6 @@ export class BenchmarkRuns {
       this.deps.sandbox.confine({
         workspaceDir: this.deps.workspaceDir,
         repository,
-        folder: trialFolder(repository),
         ...(alias === undefined ? {} : { alias }),
         hosts: allowedHosts,
         variables: allowedEnv,

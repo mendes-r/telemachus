@@ -1,6 +1,6 @@
 /**
  * The Simulated Operator: a Model Profile that answers the Operator Questions of a Trial, in place of a person. It is
- * told the task the Trial was given and nothing else, and it is not an Agent: it has no tools.
+ * told what the Trial was given and nothing else, and it has no tools.
  */
 import { tmpdir } from "node:os";
 import type { Benchmark } from "./benchmarks.js";
@@ -14,11 +14,11 @@ import { runTurns } from "./turn-loop.js";
 /** How long the Simulated Operator has to answer one question. */
 const TIMEOUT_MS = 120_000;
 
-/** What the Simulated Operator is told. It stands in for the person who gave the task. */
+/** What the Simulated Operator is told. It stands in for the person who started the Run. */
 const SYSTEM_PROMPT = `You are the person who asked for some work to be done, and you are answering a question from whoever is doing it. Answer as that person would: briefly, concretely, in plain text. If the task does not say what you would answer, say you have no preference, and do not invent details.`;
 
 /**
- * What it is told of the task: the Run Inputs the work started with and, from the Reference Run the task was frozen from,
+ * What it is told of the work: the Run Inputs the Trial started with and, from the Reference Run its Benchmark Case was frozen from,
  * the questions it was asked and what the Designer answered.
  */
 export function briefOf(
@@ -26,11 +26,11 @@ export function briefOf(
   asked: readonly { question: string; answer: string }[] = [],
 ): string {
   const given = Object.entries(inputs).map(([name, value]) => `${name}: ${value}`);
-  const task =
+  const brief =
     given.length > 0 ? `What you gave to start the work:\n${given.join("\n")}` : "You gave no more than the request.";
-  if (asked.length === 0) return task;
+  if (asked.length === 0) return brief;
   const earlier = asked.map(({ question, answer }) => `Question: ${question}\nYour answer: ${answer}`);
-  return `${task}\n\nThe last time this work was done you were asked, and answered:\n\n${earlier.join("\n\n")}`;
+  return `${brief}\n\nThe last time this work was done you were asked, and answered:\n\n${earlier.join("\n\n")}`;
 }
 
 /** The Simulated Operator could not answer. The Trial it was answering for fails for it, not for the Workflow. */

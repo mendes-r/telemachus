@@ -8,7 +8,7 @@
  */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import type { ListenOptions } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
@@ -39,8 +39,6 @@ export interface ConfinedTrial {
   workspaceDir: string;
   /** The Trial repository, which is read and written. */
   repository: string;
-  /** Where its `HOME` is made, if not beside the repository. */
-  folder?: string;
   /** A path the repository was moved from, left as a link to it, by which it can still be named. */
   alias?: string;
   /** The hosts that can be reached, each a name, held to one port by `name:port`. */
@@ -343,6 +341,13 @@ function environment(plan: Plan, variables: string[], port: number | undefined):
   return env;
 }
 
+/** Gives back the folders a Trial made read-only, in which nothing could be replaced or removed. No link is followed. */
+export async function makeWritable(folder: string): Promise<void> {
+  await chmod(folder, (await lstat(folder)).mode | 0o700);
+  for (const entry of await readdir(folder, { withFileTypes: true }))
+    if (entry.isDirectory()) await makeWritable(join(folder, entry.name));
+}
+
 /** The first file of this name on the `PATH`, so that a Trial's `PATH` can't name another. */
 const onPath = (name: string) =>
   (process.env.PATH ?? "")
@@ -354,15 +359,16 @@ const onPath = (name: string) =>
 async function confine(platform: PlatformSandbox, trial: ConfinedTrial): Promise<Confinement> {
   const workspace = await realpath(trial.workspaceDir);
   const repository = await realpath(trial.repository);
-  const folder = trial.folder ? await realpath(trial.folder) : dirname(repository);
-  // Made anew for each confinement, so that a Grader finds nothing its Trial left in its HOME.
-  const home = await mkdtemp(join(folder, "home-"));
   // Node looks for one above the repository, and fails on one it may not read.
   await writeFile(join(dirname(repository), "package.json"), "{}\n");
   // Short, so that a unix socket's path fits in it: under the Workspace it would not.
   const scratch = await realpath(await mkdtemp("/tmp/telemachus-"));
   const tmp = join(scratch, "tmp");
   await mkdir(tmp);
+  // Made anew for each confinement, so that a Grader finds nothing its Trial left in its HOME. Beside the scratch
+  // folder and not in the Trial's, so that no path a Step can see names Benchmarks or Trials.
+  const home = join(scratch, "home");
+  await mkdir(home);
   const socket = join(scratch, "proxy", "socket");
   const alias = trial.alias && join(await realpath(dirname(trial.alias)), basename(trial.alias));
   const plan: Plan = {
@@ -397,6 +403,8 @@ async function confine(platform: PlatformSandbox, trial: ConfinedTrial): Promise
       // Moved first: what was left running could go on writing into it, so that it is never empty.
       const doomed = `${scratch}-removing`;
       await rename(scratch, doomed);
+      // A Trial or a Grader can leave folders read-only in its HOME: Go's module cache is so.
+      await makeWritable(doomed).catch(() => {});
       await rm(doomed, { recursive: true, force: true });
     },
   };

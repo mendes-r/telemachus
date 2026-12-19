@@ -7,7 +7,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { systemSandbox, type Sandbox } from "../../src/engine/index.js";
@@ -169,7 +169,7 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
       vi.stubEnv("TRIAL_TEST_LISTED", "listed-value");
       vi.stubEnv("LANG", "en_US.UTF-8");
 
-      const { said, ws } = await inTrials(
+      const { said } = await inTrials(
         ['echo "[$TRIAL_TEST_SECRET][$TRIAL_TEST_LISTED][$LANG]"; echo "HOME=$HOME"; echo x > "$HOME/x"; env'],
         { settings: "allowedEnv: [TRIAL_TEST_LISTED]\n" },
       );
@@ -177,7 +177,10 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
       for (const [heard] of said) {
         expect(heard).toContain("[][listed-value][en_US.UTF-8]");
         expect(heard).not.toContain("s3cret");
-        expect(heard).toMatch(new RegExp(`HOME=.*${basename(ws.dir)}/\\.telemachus/trials/[^/\\n]+/home-\\w+\\n`));
+        // Neutral: nothing a Step sees, its HOME and TMPDIR included, says it is in a Trial or a Benchmark.
+        expect(heard).toMatch(/HOME=(\/private)?\/tmp\/[^\n]+\/home\n/);
+        for (const line of heard!.split("\n").filter((l) => /^(HOME|TMPDIR)=/.test(l)))
+          expect(line).not.toMatch(/trial|benchmark/i);
         expect(heard).not.toContain("ANTHROPIC");
         const names = [...heard!.matchAll(/^([A-Za-z_]\w*)=/gm)].map((m) => m[1]!);
         // Besides what the shell sets for itself.
@@ -403,12 +406,14 @@ const { join } = require("node:path");
 const home = process.env.HOME;
 const was = process.cwd();
 const held = fs.openSync("note.txt", "r+");
-fs.writeFileSync(join(home, "survivor.pid"), String(process.pid));
+// Where it can be found afterwards: its HOME is gone with the confinement.
+fs.writeFileSync(join(was, "survivor.pid"), String(process.pid));
 const until = Date.now() + 30_000;
 setInterval(() => {
   for (const root of ["", was]) {
     try {
-      fs.appendFileSync(join(home, "loot"), fs.readFileSync(join(root, "check/answer.sh"), "utf8"));
+      // What it read, written where the Grader looks: through the file it opened while the Trial ran.
+      fs.writeSync(held, fs.readFileSync(join(root, "check/answer.sh"), "utf8"), 0);
     } catch {}
     try {
       fs.writeFileSync(join(root, "forged"), "forged");
@@ -432,14 +437,6 @@ setInterval(() => {
 }, 20);
 `;
 
-    /** The processes that wrote their ids into a Trial's HOME. */
-    const survivorsIn = (trial: string) =>
-      readdirSync(trial)
-        .filter((name) => name.startsWith("home-"))
-        .map((name) => join(trial, name))
-        .filter((home) => existsSync(join(home, "survivor.pid")))
-        .map((home) => ({ home, pid: Number(readFileSync(join(home, "survivor.pid"), "utf8")) }));
-
     const alive = (pid: number) => {
       try {
         return process.kill(pid, 0);
@@ -460,8 +457,7 @@ setInterval(() => {
         'test "$(cat "$(cat where)/note.txt")" = original || exit 1',
         "./tool",
       ].join("\n");
-      let trials = "";
-      let survived: { home: string; pid: number }[] = [];
+      let survived: { pid: number }[] = [];
       try {
         const { run, ws } = await inTrials(
           [
@@ -470,7 +466,7 @@ setInterval(() => {
               "pwd > where",
               'ln -s /bin/sh interpreter; printf "#!%s/interpreter\\nexit 0\\n" "$(pwd)" > tool; chmod +x tool',
               "node daemonize.js survivor.js tamper",
-              'until [ -e "$HOME/survivor.pid" ]; do sleep 0.05; done',
+              "until [ -e survivor.pid ]; do sleep 0.05; done",
             ].join("; "),
           ],
           {
@@ -482,17 +478,16 @@ setInterval(() => {
               },
             },
             request: { keepTrialRepositories: true },
-            onWorkspace: (made) => void (trials = join(made.ws.dir, ".telemachus", "trials")),
           },
         );
-        survived = readdirSync(trials)
-          .filter((id) => !id.startsWith("."))
-          .flatMap((id) => survivorsIn(join(trials, id)));
+        survived = run.trials
+          .map((trial) => join(ws.dir, trial.repository!, "survivor.pid"))
+          .filter((pidFile) => existsSync(pidFile))
+          .map((pidFile) => ({ pid: Number(readFileSync(pidFile, "utf8")) }));
 
         // They were there all along, or this shows nothing.
         expect(survived).toHaveLength(1);
         for (const { pid } of survived) expect(alive(pid)).toBeTruthy();
-        for (const { home } of survived) expect(existsSync(join(home, "loot"))).toBe(false);
         expect(run.trials.map((t) => [t.grade, t.graderOutput])).toEqual([[1, ""]]);
         for (const trial of run.trials) expect(existsSync(join(ws.dir, trial.repository!, "forged"))).toBe(false);
       } finally {
@@ -654,7 +649,7 @@ inputs: { text: x }
 grader:
   type: command
   # Never in the real HOME, should the Grader ever run unconfined again.
-  run: case "$HOME" in */trials/*) mkdir -p "$HOME/cache/pkg" && chmod -R a-w "$HOME/cache";; esac; exit 1
+  run: case "$HOME" in /tmp/telemachus-*|/private/tmp/telemachus-*) mkdir -p "$HOME/cache/pkg" && chmod -R a-w "$HOME/cache";; esac; exit 1
 `,
           },
         },
@@ -662,6 +657,7 @@ grader:
 
       expect([run.status, run.error]).toEqual(["finished", undefined]);
       expect(readdirSync(join(ws.dir, ".telemachus", "trials"))).toEqual([".gitignore"]);
+      expect(readdirSync("/tmp").filter((n) => n.includes("-removing"))).toEqual([]);
     });
   },
 );
