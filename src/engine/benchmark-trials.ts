@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { overBudget } from "./benchmark-budget.js";
 import { judgeTrial, type JudgingHost } from "./benchmark-judging.js";
 import { halt, pause, resumed, type Clock, type Going } from "./benchmark-pauses.js";
-import { sideOf, type TrialErrorKind, type TrialRecord } from "./benchmark-run-record.js";
+import { sideOf, type TrialErrorKind, type TrialRecord } from "./measurement-record.js";
 import type { BenchmarkCase, JudgeGrader } from "./benchmarks.js";
 import type { Confinement } from "./confinement.js";
 import { grade, readHiddenFiles } from "./grader.js";
@@ -190,7 +190,7 @@ async function runOnce(
       workflowId,
       version,
       inputs: benchmarkCase.inputs,
-      benchmarkRunId: record.id,
+      measurementId: record.id,
       repository: repository.path,
       ...(confinement ? { confinement } : {}),
     });

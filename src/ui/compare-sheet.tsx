@@ -24,7 +24,7 @@ export interface CompareSheetProps {
 export function CompareSheet({ workflowId, preselected, onCompared, onClose }: CompareSheetProps) {
   const [others, setOthers] = useState(false);
   const fetched = useFetched(`${others ? "*" : workflowId}`, () =>
-    api.benchmarkRuns.results(others ? undefined : (workflowId ?? undefined)),
+    api.measurements.results(others ? undefined : (workflowId ?? undefined)),
   );
   const results = fetched.value;
   const [pair, setPair] = useState<Pair>({});
@@ -65,7 +65,7 @@ export function CompareSheet({ workflowId, preselected, onCompared, onClose }: C
     );
     setBusy(true);
     setError(undefined);
-    api.benchmarkRuns
+    api.measurements
       .compare({
         baseline: pair.baseline,
         candidate: pair.candidate,

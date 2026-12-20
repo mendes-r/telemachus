@@ -2,7 +2,7 @@
  * A Benchmark Run waiting out a subscription limit, by the time it is given: every Trial is held back until the reset
  * time, or for a while when the Provider gives none.
  */
-import type { BenchmarkRunRecord } from "./benchmark-run-record.js";
+import type { MeasurementRecord } from "./measurement-record.js";
 import type { SubscriptionLimit } from "./host.js";
 
 /** How long to wait at a limit with no reset time: twice as long each time nothing was graded in between. */
@@ -37,8 +37,8 @@ export const systemClock: Clock = {
 
 /** A Benchmark Run this process drives. */
 export interface Going {
-  record: BenchmarkRunRecord;
-  done?: Promise<BenchmarkRunRecord>;
+  record: MeasurementRecord;
+  done?: Promise<MeasurementRecord>;
   /** Aborted when nothing is to be waited for any more: stopped, or the engine is closing. */
   halt: AbortController;
   /** The wait for the end of the pause, shared by everything held back by it. */

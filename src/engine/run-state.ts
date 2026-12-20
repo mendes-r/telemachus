@@ -20,6 +20,7 @@ export interface ApprovalRecord {
   comment?: string;
   at: string;
   /** Set when a Benchmark Run approved a Trial's Guard: no Operator decided it. */
+  /** Stored in Run logs; the name predates the rename of "Benchmark Run" to Measurement. */
   by?: "benchmark-run";
 }
 

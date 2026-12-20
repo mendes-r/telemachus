@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { BenchmarkRunRecord, StoredComparison } from "../../src/engine/index.js";
+import type { MeasurementRecord, StoredComparison } from "../../src/engine/index.js";
 import type { Workflow } from "../../src/engine/workflow-schema.js";
 import {
   changedSteps,
@@ -11,7 +11,7 @@ import {
 } from "../../src/ui/benchmark-bands-model.js";
 
 const run = (id: string, workflowId: string, startedAt: string, version?: string) =>
-  ({ id, benchmark: "b", startedAt, measured: { workflowId, ...(version ? { version } : {}) } }) as BenchmarkRunRecord;
+  ({ id, benchmark: "b", startedAt, measured: { workflowId, ...(version ? { version } : {}) } }) as MeasurementRecord;
 
 const step = (id: string, instruction = "do it") => ({ id, instruction }) as Workflow["steps"][number];
 const wf = (...steps: Workflow["steps"]) => ({ name: "w", steps, transitions: [] }) as unknown as Workflow;
@@ -33,7 +33,7 @@ describe("Benchmark Runs band", () => {
   });
 });
 
-const done = (r: BenchmarkRunRecord) => ({ ...r, status: "finished" }) as BenchmarkRunRecord;
+const done = (r: MeasurementRecord) => ({ ...r, status: "finished" }) as MeasurementRecord;
 const comparison = (id: string, baseline: string, candidate: string, workflowId = "a") =>
   ({
     id,
@@ -44,7 +44,7 @@ const comparison = (id: string, baseline: string, candidate: string, workflowId 
 describe("the Benchmark Runs band's timeline", () => {
   const runs = [
     done(run("r3", "a", "2026-01-03T00:00:00Z", "ccc1234")),
-    { ...run("r2", "a", "2026-01-02T00:00:00Z"), status: "failed" } as BenchmarkRunRecord,
+    { ...run("r2", "a", "2026-01-02T00:00:00Z"), status: "failed" } as MeasurementRecord,
     done(run("r1", "a", "2026-01-01T00:00:00Z", "aaa1234")),
   ];
 

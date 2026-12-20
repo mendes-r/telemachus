@@ -1,7 +1,7 @@
 /** What a Benchmark Run's report says, worked out from its record. */
 import type {
   Agreement,
-  BenchmarkRunRecord,
+  MeasurementRecord,
   Calibration,
   Comparison,
   GuardrailLimits,
@@ -93,7 +93,7 @@ export interface Headline {
 const marginWords = ({ margin }: Verdicted) => `Margin of ${points(margin ?? 0)} pairs in 100`;
 
 /** How many Trials each Benchmark Case got, per side. */
-export const trialsPerCase = ({ k }: BenchmarkRunRecord) => `${count(k, "Trial")} per Benchmark Case`;
+export const trialsPerCase = ({ k }: MeasurementRecord) => `${count(k, "Trial")} per Benchmark Case`;
 
 const pOf = (p: number) => (p < 0.001 ? "p < 0.001" : `p = ${Number(p.toFixed(3))}`);
 /** The level the 95% intervals go by. */
@@ -182,7 +182,7 @@ export function headlineOf(run: Verdicted): Headline | undefined {
   };
 }
 
-export function progressOf({ trials }: BenchmarkRunRecord): string {
+export function progressOf({ trials }: MeasurementRecord): string {
   const of = (status: string) => trials.filter((t) => t.status === status).length;
   const [running, waiting, notRun] = [of("running"), of("waiting"), of("not-run")];
   return [
@@ -194,7 +194,7 @@ export function progressOf({ trials }: BenchmarkRunRecord): string {
 }
 
 /** What holds a Benchmark Run back, and until when. */
-export function pauseOf({ pause }: BenchmarkRunRecord): string | undefined {
+export function pauseOf({ pause }: MeasurementRecord): string | undefined {
   if (!pause) return undefined;
   const { reason, resetsAt, resumesAt } = pause;
   const next = resetsAt
@@ -204,12 +204,12 @@ export function pauseOf({ pause }: BenchmarkRunRecord): string | undefined {
 }
 
 /** How a Benchmark Run is marked in history: by where it stands. */
-export function chipOf(run: BenchmarkRunRecord): { status: string; label: string } {
+export function chipOf(run: MeasurementRecord): { status: string; label: string } {
   const { status, label } = standingOf(run);
   return { status, label: run.unconfined ? `${label} · unconfined` : label };
 }
 
-function standingOf(run: BenchmarkRunRecord): { status: string; label: string } {
+function standingOf(run: MeasurementRecord): { status: string; label: string } {
   const { status, pause, stopped } = run;
   if (status === "running" && pause) return { status: "paused", label: "Paused" };
   if (status === "running" && stopped) return { status, label: "Stopping" };
@@ -218,7 +218,7 @@ function standingOf(run: BenchmarkRunRecord): { status: string; label: string } 
 }
 
 /** The record's validity notes; while it is still running, what they are so far. */
-export const notesOf = (run: BenchmarkRunRecord): string[] => run.validityNotes ?? validityNotes(run);
+export const notesOf = (run: MeasurementRecord): string[] => run.validityNotes ?? validityNotes(run);
 
 /** What a Benchmark Run of this many Benchmark Cases would run, and what it could show. */
 export function setupOf(cases: number, k: number): string {
@@ -331,7 +331,7 @@ function meanOf(trials: TrialRecord[]): { mean: string } {
 }
 
 /** A strip for each Benchmark Case: its Trials, in their order. */
-export function stripsOf({ trials, suspect = [] }: BenchmarkRunRecord): Strip[] {
+export function stripsOf({ trials, suspect = [] }: MeasurementRecord): Strip[] {
   const sides = ["setup"] as const;
   return [...new Set(trials.map((t) => t.case))].sort().map((id) => ({
     case: id,
@@ -393,7 +393,7 @@ export function panelGradeOf({ judgements = [], grade, judgeScale }: TrialRecord
 }
 
 /** The Trials a Judge Panel split on, each with its votes; nothing when one judge or none judged. */
-export function splitsOf({ judges, trials }: BenchmarkRunRecord) {
+export function splitsOf({ judges, trials }: MeasurementRecord) {
   if (!judges || judges.length < 2) return undefined;
   return splitTrials(trials).map((trial) => ({
     trial,
@@ -405,7 +405,7 @@ export function splitsOf({ judges, trials }: BenchmarkRunRecord) {
 }
 
 /** Who judged a Benchmark Run, and what asking them cost; nothing without a Judge Grader. */
-export function judgingOf({ judges, trials }: BenchmarkRunRecord): string | undefined {
+export function judgingOf({ judges, trials }: MeasurementRecord): string | undefined {
   if (!judges) return undefined;
   const named = judges.map((j) => `${j.profile} (${j.model} on ${j.provider})`).join(", ");
   const who = `${judges.length === 1 ? "Judge" : "Judge Panel"}: ${named}.`;

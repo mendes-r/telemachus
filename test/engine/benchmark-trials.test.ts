@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import type { BenchmarkRunRecord } from "../../src/engine/index.js";
+import type { MeasurementRecord } from "../../src/engine/index.js";
 import {
   ANSWER_CASE,
   benchmarkWorkspace,
@@ -41,7 +41,7 @@ function seeded(seed: number) {
     return seed / 2147483647;
   };
 }
-const orderOf = (run: BenchmarkRunRecord) => run.trials.map((t) => `${t.case} ${t.number}`);
+const orderOf = (run: MeasurementRecord) => run.trials.map((t) => `${t.case} ${t.number}`);
 const TWO = { a: ANSWER_CASE, b: ANSWER_CASE };
 
 it("plans Cases × K Trials, 5 by default, and records what was fixed at the start", async () => {
@@ -74,8 +74,8 @@ it("refuses a K or concurrency out of range, and starts nothing", async () => {
   const made = await workspace();
 
   for (const bad of [{ k: 0 }, { k: 1.5 }, { concurrency: 0 }, { concurrency: 9 }])
-    await expect(benchmarked(made, bad)).rejects.toMatchObject({ code: "invalid-benchmark-run" });
-  expect(await made.engine.listBenchmarkRuns()).toEqual([]);
+    await expect(benchmarked(made, bad)).rejects.toMatchObject({ code: "invalid-measurement" });
+  expect(await made.engine.listMeasurements()).toEqual([]);
 });
 
 /** Counts how many model calls are going at once; each Trial makes its calls one after another. */
@@ -155,7 +155,7 @@ it("checks each Grader before any Trial: it must fail on the untouched Case comm
       expect.stringContaining("c-broken-reference"),
     ],
   });
-  expect(await made.engine.listBenchmarkRuns()).toEqual([]);
+  expect(await made.engine.listMeasurements()).toEqual([]);
   expect(made.models).toEqual([]);
   expect(readdirSync(join(made.ws.dir, ".telemachus/trials"))).toEqual([".gitignore"]);
 });
@@ -299,7 +299,7 @@ it("reports a Trial that fails for an infrastructure reason twice apart, with no
 it("saves and announces the record after every Trial", async () => {
   const made = await workspace();
   const seen: number[] = [];
-  made.engine.onBenchmarkRunsChange(([run]) => seen.push(run!.trials.filter((t) => t.status === "graded").length));
+  made.engine.onMeasurements(([run]) => seen.push(run!.trials.filter((t) => t.status === "graded").length));
 
   await benchmarked(made, { k: 2, concurrency: 1 });
   await made.engine.idle();

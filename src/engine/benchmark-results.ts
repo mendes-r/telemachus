@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { benchmarkFolder, FOLDER_NAME, type BenchmarkBranch } from "./benchmark-branch.js";
 import type { CaseHashes } from "./benchmark-hashes.js";
-import type { BenchmarkRunRecord, Judgement, TrialErrorKind, TrialRecord } from "./benchmark-run-record.js";
+import type { MeasurementRecord, Judgement, TrialErrorKind, TrialRecord } from "./measurement-record.js";
 import type { Measure, Measurements } from "./measurements.js";
 import { EngineError } from "./runs.js";
 import { compare, type Comparison, type GuardrailLimits, type GuardrailName } from "./verdict.js";
@@ -112,7 +112,7 @@ export interface StoredComparison {
 const GUARDRAIL_NAMES: readonly GuardrailName[] = ["cost", "turns", "duration", "visits"];
 
 /** The summary of a finished Benchmark Run of one Setup. */
-export function summarize(run: BenchmarkRunRecord): BenchmarkResult {
+export function summarize(run: MeasurementRecord): BenchmarkResult {
   const { measured } = run;
   if (!measured?.setup || !measured.workflowFile) throw new Error(`Benchmark Run ${run.id} measured no Setup`);
   const cases = [...new Set(run.trials.map((t) => t.case))].map((id): ResultCase => {

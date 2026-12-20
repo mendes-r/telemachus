@@ -21,7 +21,7 @@ vi.mock("../../src/ui/api.js", async (original) => ({
         { commit: "abc1234567", parents: [], date: "2026-01-02T00:00:00Z", message: "Tighten the review" },
       ],
     },
-    benchmarkRuns: { measure: (...args: unknown[]) => measure(...args) },
+    measurements: { measure: (...args: unknown[]) => measure(...args) },
     performance: { get: async () => ({ runs: [], guards: [], workflows: [] }) },
     workflows: { versions: async () => [] },
   },

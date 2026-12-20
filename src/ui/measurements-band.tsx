@@ -2,7 +2,7 @@
  * The Benchmark Runs band: the open Workflow's Benchmark Runs, newest first, each joined to the one before it by the
  * verdict of their Comparison, or by a way to make one. Below, the Workflow's other Comparisons.
  */
-import type { BenchmarkRunRecord, StoredComparison } from "../engine/index.js";
+import type { MeasurementRecord, StoredComparison } from "../engine/index.js";
 import { comparisonTitle, runLabel, runTimeline } from "./benchmark-bands-model.js";
 import { figuresLine, meanGradeOf } from "./benchmark-overview-model.js";
 import { chipOf, VERDICT_LABELS } from "./benchmark-report-model.js";
@@ -17,7 +17,7 @@ function Verdict({ comparison }: { comparison: StoredComparison }) {
   );
 }
 
-export function BenchmarkRunsBand({
+export function MeasurementsBand({
   runs,
   comparisons,
   workflowId,
@@ -27,7 +27,7 @@ export function BenchmarkRunsBand({
   onOpenComparison,
   onCompare,
 }: {
-  runs: readonly BenchmarkRunRecord[];
+  runs: readonly MeasurementRecord[];
   comparisons: readonly StoredComparison[];
   workflowId: string | null;
   /** Whether the Workflow has changed since it was last measured, in words. */
@@ -41,7 +41,7 @@ export function BenchmarkRunsBand({
 }) {
   const { rows, others } = runTimeline(runs, comparisons, workflowId);
   return (
-    <section className="benchmark-runs" aria-label="Benchmark Run history">
+    <section className="measurements" aria-label="Benchmark Run history">
       {rows.length > 0 && freshness.label && (
         <p className="field-note">
           <span className="freshness" data-fresh={freshness.fresh}>

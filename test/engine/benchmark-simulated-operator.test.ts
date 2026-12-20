@@ -115,7 +115,7 @@ it("refuses a Benchmark Run without a Simulated Operator when a Step may ask, be
 
   await expect(measure(made)).rejects.toMatchObject({ code: "simulated-operator-required" });
 
-  expect(await made.engine.listBenchmarkRuns()).toEqual([]);
+  expect(await made.engine.listMeasurements()).toEqual([]);
   expect(made.seen.steps).toEqual([]);
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type {
-  BenchmarkRunRecord,
+  MeasurementRecord,
   Comparison,
   Guardrail,
   Performance,
@@ -41,7 +41,7 @@ const trial = (more: Partial<TrialRecord> = {}): TrialRecord => ({
 });
 
 /** A Benchmark Run, with the verdict of a Comparison, which the report of one is read from. */
-const run = (more: Partial<BenchmarkRunRecord & Verdicted> = {}): BenchmarkRunRecord & Verdicted => ({
+const run = (more: Partial<MeasurementRecord & Verdicted> = {}): MeasurementRecord & Verdicted => ({
   id: "r",
   benchmark: "writer",
   benchmarkCommit: "c",

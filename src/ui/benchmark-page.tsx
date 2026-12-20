@@ -15,7 +15,7 @@ import { SidePanel } from "./side-panel.js";
 import { caseRunRows } from "./benchmark-case-model.js";
 import { when } from "./format.js";
 import { benchmarksChanged, useFetched } from "./use-fetched.js";
-import { useBenchmarkRuns } from "./use-live-data.js";
+import { useMeasurements } from "./use-live-data.js";
 import { Notice } from "./notice.js";
 
 const casesText = (n: number) => `${n} ${n === 1 ? "Benchmark Case" : "Benchmark Cases"}`;
@@ -298,7 +298,7 @@ function ReferenceResult({ found }: { found: BenchmarkCaseDraft }) {
 
 /** Every Benchmark Run's Trials on the Case, beside the Reference Run's numbers: one task followed across versions. */
 function CaseRuns({ benchmarkId, caseId }: { benchmarkId: string; caseId: string }) {
-  const runs = useBenchmarkRuns();
+  const runs = useMeasurements();
   // A Benchmark Run that starts, progresses or ends changes what is shown.
   const key = `${benchmarkId}/${caseId}:${runs.map((r) => `${r.id}${r.status}${r.trials.filter((t) => t.status === "graded").length}`).join()}`;
   const fetched = useFetched(key, () => api.benchmarks.caseView(benchmarkId, caseId));

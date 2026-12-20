@@ -9,17 +9,17 @@ import { checkJudges, judgeMismatches } from "./benchmark-judge-rules.js";
 import type { BenchmarkBranch } from "./benchmark-branch.js";
 import { halt, resumed, type Clock, type Going } from "./benchmark-pauses.js";
 import { planTrials } from "./benchmark-planning.js";
-import { recoverBenchmarkRuns } from "./benchmark-recovery.js";
+import { recoverMeasurements } from "./benchmark-recovery.js";
 import {
   type BenchmarkCheck,
-  type BenchmarkRunHandle,
-  type BenchmarkRunRecord,
+  type MeasurementHandle,
+  type MeasurementRecord,
   type BenchmarkSide,
   type MeasureRequest,
   type MeasuredSide,
   type Side,
   ALL_SIDES,
-} from "./benchmark-run-record.js";
+} from "./measurement-record.js";
 import {
   BenchmarkResultStore,
   compareResults,
@@ -29,7 +29,7 @@ import {
   type StoredComparison,
 } from "./benchmark-results.js";
 import type { GuardrailLimits } from "./verdict.js";
-import { BenchmarkRunStore } from "./benchmark-run-store.js";
+import { MeasurementStore } from "./measurement-store.js";
 import { caseHashes } from "./benchmark-hashes.js";
 import { messageOf, runTrial, type TrialHost } from "./benchmark-trials.js";
 import { checkSides, settingsOf, sideMismatches, sideSetup, type SideEvidence } from "./benchmark-validation.js";
@@ -50,10 +50,10 @@ const calibrationFor = ({ judges, labels, thresholds }: Benchmark): Calibration 
   judges.length ? calibrationOf(labels, judges, thresholds) : undefined;
 
 export { systemClock, type Clock } from "./benchmark-pauses.js";
-export type * from "./benchmark-run-record.js";
+export type * from "./measurement-record.js";
 
-export class BenchmarkRuns {
-  private readonly store: BenchmarkRunStore;
+export class MeasurementService {
+  private readonly store: MeasurementStore;
   private readonly results: BenchmarkResultStore;
   private live = new Map<string, Going>();
   private closed = false;
@@ -76,10 +76,10 @@ export class BenchmarkRuns {
       /** From 0 to 1, for the order of the Trials. */
       random(): number;
       /** Called with the history whenever a Benchmark Run changes. */
-      changed(list: BenchmarkRunRecord[]): void;
+      changed(list: MeasurementRecord[]): void;
     },
   ) {
-    this.store = new BenchmarkRunStore(deps.workspaceDir);
+    this.store = new MeasurementStore(deps.workspaceDir);
     this.results = new BenchmarkResultStore(deps.branch);
   }
 
@@ -147,7 +147,7 @@ export class BenchmarkRuns {
   }
 
   /** Starts a Benchmark Run of one Setup: it compares nothing, and keeps a summary to be compared with later. */
-  measure(request: MeasureRequest): Promise<BenchmarkRunHandle> {
+  measure(request: MeasureRequest): Promise<MeasurementHandle> {
     const { workflowId, commit } = request;
     return this.begin(
       request,
@@ -160,7 +160,7 @@ export class BenchmarkRuns {
     request: Pick<MeasureRequest, "workflowId" | "keepTrialRepositories" | "unconfined" | "collectLabels">,
     sides: Partial<Record<Side, BenchmarkSide>>,
     settings: ReturnType<typeof settingsOf>,
-  ): Promise<BenchmarkRunHandle> {
+  ): Promise<MeasurementHandle> {
     const shell = this.shell();
     const unconfined = request.unconfined === true;
     const unconfinable = unconfined ? undefined : await this.deps.sandbox.unavailable();
@@ -216,7 +216,7 @@ export class BenchmarkRuns {
         ...(version ? { version } : {}),
       };
     };
-    const record: BenchmarkRunRecord = {
+    const record: MeasurementRecord = {
       id,
       benchmark: benchmark.id,
       benchmarkCommit: benchmark.commit,
@@ -314,12 +314,12 @@ export class BenchmarkRuns {
   }
 
   /** Ends a Benchmark Run early: running Trials finish, and the verdict covers the completed ones. */
-  async stop(id: string): Promise<BenchmarkRunRecord> {
+  async stop(id: string): Promise<MeasurementRecord> {
     const going = this.live.get(id);
     if (!going || going.record.status !== "running") {
       if (!going && !(await this.store.get(id)))
-        throw new EngineError("unknown-benchmark-run", `No Benchmark Run "${id}"`);
-      throw new EngineError("benchmark-run-not-active", `Benchmark Run "${id}" is not running`);
+        throw new EngineError("unknown-measurement", `No Benchmark Run "${id}"`);
+      throw new EngineError("measurement-not-active", `Benchmark Run "${id}" is not running`);
     }
     halt(going, "operator");
     await this.save(going.record);
@@ -331,7 +331,7 @@ export class BenchmarkRuns {
     benchmark: Benchmark,
     setups: Partial<Record<Side, Setup>>,
     shell: string,
-  ): Promise<BenchmarkRunRecord> {
+  ): Promise<MeasurementRecord> {
     const { record } = going;
     const host: TrialHost = {
       catalog: this.deps.catalog,
@@ -387,7 +387,7 @@ export class BenchmarkRuns {
     return record;
   }
 
-  private save(record: BenchmarkRunRecord): Promise<void> {
+  private save(record: MeasurementRecord): Promise<void> {
     const saved = this.saving.then(async () => {
       await this.store.save(record);
       await this.publish();
@@ -400,12 +400,12 @@ export class BenchmarkRuns {
     if (!this.closed) this.deps.changed(await this.list());
   }
 
-  async get(id: string): Promise<BenchmarkRunRecord | undefined> {
+  async get(id: string): Promise<MeasurementRecord | undefined> {
     const live = this.live.get(id);
     return live ? structuredClone(live.record) : this.store.get(id);
   }
 
-  async list(): Promise<BenchmarkRunRecord[]> {
+  async list(): Promise<MeasurementRecord[]> {
     const stored = await this.store.list();
     return stored.map((r) => {
       const live = this.live.get(r.id);
@@ -426,6 +426,6 @@ export class BenchmarkRuns {
 
   /** Fails every Benchmark Run left going by a Telemachus that has since stopped. */
   recover(): Promise<void> {
-    return recoverBenchmarkRuns(this.deps.workspaceDir, this.store);
+    return recoverMeasurements(this.deps.workspaceDir, this.store);
   }
 }

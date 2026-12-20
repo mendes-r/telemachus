@@ -20,7 +20,7 @@ afterEach(async () => {
 });
 
 const post = (app: ReturnType<typeof createApp>, body: unknown) =>
-  app.request("/api/benchmark-runs", {
+  app.request("/api/measurements", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -36,16 +36,16 @@ it("lists Benchmarks, starts a Benchmark Run, and reads it and the history back"
   const { id } = (await res.json()) as { id: string };
   await open.engine.idle();
 
-  expect(await (await app.request(`/api/benchmark-runs/${id}`)).json()).toMatchObject({
+  expect(await (await app.request(`/api/measurements/${id}`)).json()).toMatchObject({
     id,
     status: "finished",
     k: 1,
     concurrency: 1,
     trials: [{ grade: 1 }],
   });
-  expect(await (await app.request("/api/benchmark-runs")).json()).toMatchObject([{ id, status: "finished" }]);
+  expect(await (await app.request("/api/measurements")).json()).toMatchObject([{ id, status: "finished" }]);
   expect(await (await app.request("/api/runs")).json()).toEqual([]);
-  expect((await app.request("/api/benchmark-runs/none")).status).toBe(404);
+  expect((await app.request("/api/measurements/none")).status).toBe(404);
 });
 
 it("measures a Setup from a commit, and opens the Setup it kept from the Benchmark Run", async () => {
@@ -56,10 +56,10 @@ it("measures a Setup from a commit, and opens the Setup it kept from the Benchma
   expect(res.status).toBe(202);
   const { id } = (await res.json()) as { id: string };
   await open.engine.idle();
-  expect(await (await app.request(`/api/benchmark-runs/${id}`)).json()).toMatchObject({
+  expect(await (await app.request(`/api/measurements/${id}`)).json()).toMatchObject({
     measured: { commit: open.base },
   });
-  const setup = await app.request(`/api/benchmark-runs/${id}/setup/setup`);
+  const setup = await app.request(`/api/measurements/${id}/setup/setup`);
   expect(setup.status).toBe(200);
   expect(await setup.json()).toMatchObject({ workflowFile: ".telemachus/workflows/writer.yaml", version: open.base });
   expect((await post(app, { workflowId: "writer", commit: "nope" })).status).toBe(404);
@@ -100,13 +100,13 @@ it("checks a Benchmark's Graders, and refuses settings out of range", async () =
 
   const refused = await post(app, { workflowId: "writer", concurrency: 20 });
   expect(refused.status).toBe(400);
-  expect(await refused.json()).toMatchObject({ code: "invalid-benchmark-run" });
+  expect(await refused.json()).toMatchObject({ code: "invalid-measurement" });
 });
 
 it("passes a budget to the Benchmark Run, and stops one", async () => {
   open = await benchmarkWorkspace();
   const app = createApp(open.engine);
-  const stop = (id: string) => app.request(`/api/benchmark-runs/${id}/stop`, { method: "POST" });
+  const stop = (id: string) => app.request(`/api/measurements/${id}/stop`, { method: "POST" });
 
   const refused = await post(app, { workflowId: "writer", budget: 1 });
   expect(refused.status).toBe(400);
@@ -185,17 +185,17 @@ it("labels a Trial of a judged Benchmark Run, and keeps what judges were shown o
 
   const trial = { case: "forty-two", side: "setup", number: 1 };
   const query = "case=forty-two&side=setup&number=1";
-  const shown = await app.request(`/api/benchmark-runs/${id}/shown?${query}`);
+  const shown = await app.request(`/api/measurements/${id}/shown?${query}`);
   expect(((await shown.json()) as { shown: string }).shown).toContain("It holds it.");
-  expect((await app.request(`/api/benchmark-runs/${id}/shown?case=none`)).status).toBe(404);
-  expect(await (await app.request("/api/benchmark-runs")).text()).not.toContain("judgeShown");
+  expect((await app.request(`/api/measurements/${id}/shown?case=none`)).status).toBe(404);
+  expect(await (await app.request("/api/measurements")).text()).not.toContain("judgeShown");
 
-  const labelled = await send(`/api/benchmark-runs/${id}/labels`, { ...trial, label: "fail" });
+  const labelled = await send(`/api/measurements/${id}/labels`, { ...trial, label: "fail" });
   expect(labelled.status).toBe(201);
   expect(await labelled.json()).toMatchObject({ fails: 1 });
   expect(await calibration()).toMatchObject({ fails: 1, judges: [{ labels: 1 }] });
-  expect((await send(`/api/benchmark-runs/${id}/labels`, { ...trial, label: "maybe" })).status).toBe(400);
-  expect((await send("/api/benchmark-runs/none/labels", { ...trial, label: "pass" })).status).toBe(404);
+  expect((await send(`/api/measurements/${id}/labels`, { ...trial, label: "maybe" })).status).toBe(400);
+  expect((await send("/api/measurements/none/labels", { ...trial, label: "pass" })).status).toBe(404);
   expect((await app.request("/api/benchmarks/none/calibration")).status).toBe(404);
 });
 
@@ -215,11 +215,11 @@ it("measures one Setup, lists its stored result, and compares two stored results
   expect((await app.request(`/api/benchmark-results/${first}`)).status).toBe(200);
   expect((await app.request("/api/benchmark-results/none")).status).toBe(404);
   // The Setup kept with it, read as the Workflow it holds, to be drawn.
-  const drawn = (await (await app.request(`/api/benchmark-runs/${first}/setup/setup/workflow`)).json()) as {
+  const drawn = (await (await app.request(`/api/measurements/${first}/setup/setup/workflow`)).json()) as {
     workflow: { steps: unknown[] };
   };
   expect(drawn.workflow.steps.length).toBeGreaterThan(0);
-  expect((await app.request(`/api/benchmark-runs/${first}/setup/baseline/workflow`)).status).toBe(404);
+  expect((await app.request(`/api/measurements/${first}/setup/baseline/workflow`)).status).toBe(404);
 
   const made = await app.request("/api/benchmark-comparisons", {
     method: "POST",
@@ -279,4 +279,17 @@ it("shares the Benchmarks branch with a remote, and tells a missing remote from 
   } finally {
     rmSync(remote, { recursive: true, force: true });
   }
+});
+
+it("no longer answers the routes from before Benchmark Runs became Measurements", async () => {
+  open = await benchmarkWorkspace();
+  const app = createApp(open.engine);
+  const res = await post(app, { workflowId: "writer", k: 1, concurrency: 1 });
+  const { id } = (await res.json()) as { id: string };
+  await open.engine.idle();
+
+  expect((await app.request(`/api/measurements/${id}`)).status).toBe(200);
+  expect((await app.request("/api/benchmark-runs")).status).toBe(404);
+  expect((await app.request(`/api/benchmark-runs/${id}`)).status).toBe(404);
+  expect((await app.request("/api/benchmark-runs/events")).status).toBe(404);
 });

@@ -11,7 +11,7 @@ import { api } from "./api.js";
 import { freshnessOf, latestOf, meanGradeOf, previousOf } from "./benchmark-overview-model.js";
 import { BenchmarkCases, CasePanel } from "./benchmark-page.js";
 import { BenchmarkReport } from "./benchmark-report.js";
-import { BenchmarkRunsBand } from "./benchmark-runs-band.js";
+import { MeasurementsBand } from "./measurements-band.js";
 import { BenchmarkSettings } from "./benchmark-settings.js";
 import { SharingNotice } from "./benchmark-sharing.js";
 import { setBenchmarkView, useBenchmarkView, WORKFLOW, type BenchmarkView } from "./benchmark-view.js";
@@ -23,7 +23,7 @@ import { withLayout } from "./editor/geometry.js";
 import { MeasureSheet } from "./measure-sheet.js";
 import { Notice } from "./notice.js";
 import { benchmarksChanged, useFetched } from "./use-fetched.js";
-import { useBenchmarkRuns } from "./use-live-data.js";
+import { useMeasurements } from "./use-live-data.js";
 import { onWorkflowChosen, openWorkflowSwitcher } from "./workflow-switcher.js";
 
 const svgIcon = (path: string) => (
@@ -78,7 +78,7 @@ export function BenchmarkMode({
   /** Saves the open Workflow, resolving to why it was refused, if it was. */
   onSave?(): Promise<string | undefined>;
 }) {
-  const runs = useBenchmarkRuns();
+  const runs = useMeasurements();
   const view = useBenchmarkView();
   /** The band open while the view is the Workflow itself: Benchmark Runs' list, or Settings. */
   const [listBand, setListBand] = useState<Band | null>(null);
@@ -89,7 +89,7 @@ export function BenchmarkMode({
   /** The Compare sheet is open, with these Benchmark Runs preselected. */
   const [comparing, setComparing] = useState<{ ids?: string[] } | null>(null);
   // Read again when a Comparison is made (`benchmarksChanged`) and when the window is focused.
-  const fetched = useFetched("comparisons", api.benchmarkRuns.comparisons).value ?? [];
+  const fetched = useFetched("comparisons", api.measurements.comparisons).value ?? [];
   // Those made here show at once, before the list is read again.
   const [made, setMade] = useState<StoredComparison[]>([]);
   const comparisons = [...made.filter((m) => !fetched.some((c) => c.id === m.id)), ...fetched];
@@ -192,7 +192,7 @@ export function BenchmarkMode({
     );
   else
     runsBody = (
-      <BenchmarkRunsBand
+      <MeasurementsBand
         runs={runs}
         comparisons={comparisons}
         workflowId={openId}

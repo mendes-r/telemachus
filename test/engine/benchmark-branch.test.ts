@@ -120,7 +120,7 @@ it("measures and compares on cases stored on the branch, without a commit of the
   const first = await (await measureOne(opened.engine, { k: 1, concurrency: 1 })).done;
   opened.ws.write({ ".telemachus/workflows/writer.yaml": `${WRITER}\n# edited\n` });
   const second = await (await measureOne(opened.engine, { k: 1, concurrency: 1 })).done;
-  const compared = await opened.engine.compareBenchmarkRuns({ baseline: first.id, candidate: second.id });
+  const compared = await opened.engine.compareMeasurements({ baseline: first.id, candidate: second.id });
 
   expect(first.benchmark).toBe("writer");
   expect(first.benchmarkCommit).toMatch(/^[0-9a-f]{40}$/);

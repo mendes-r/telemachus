@@ -9,7 +9,7 @@ import { setBenchmarkView, WORKFLOW } from "../../src/ui/benchmark-view.js";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock("../../src/ui/use-live-data.js", () => ({
-  useBenchmarkRuns: () => [],
+  useMeasurements: () => [],
   useWorkflows: () => [],
   useLoadedWorkflows: () => [],
   useModelProfiles: () => [],
@@ -28,7 +28,7 @@ const kase = (id: string) => ({ id, inputs: {}, hidden: [], problems: [], grader
 let cases: ReturnType<typeof kase>[] = [];
 vi.mock("../../src/ui/api.js", () => ({
   api: {
-    benchmarkRuns: { comparisons: () => Promise.resolve([]) },
+    measurements: { comparisons: () => Promise.resolve([]) },
     benchmarks: {
       list: () => Promise.resolve([{ id: "answer", cases: cases.map((c) => c.id) }]),
       get: (id: string) =>

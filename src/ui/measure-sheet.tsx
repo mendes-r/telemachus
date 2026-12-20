@@ -156,7 +156,7 @@ export function MeasureSheet({
     try {
       const refused = dirty && !commit && onSave ? await onSave() : undefined;
       if (refused) throw new Error(`The Workflow can't be saved, so it can't be measured: ${refused}`);
-      const { id } = await api.benchmarkRuns.measure({
+      const { id } = await api.measurements.measure({
         workflowId,
         ...(commit ? { commit } : {}),
         k: Number(k),

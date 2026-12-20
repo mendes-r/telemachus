@@ -1,9 +1,9 @@
 /** What the Benchmark Runs band lists, and what a Comparison's split canvas highlights. */
-import type { BenchmarkRunRecord, StoredComparison } from "../engine/index.js";
+import type { MeasurementRecord, StoredComparison } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 
 export interface RunRow {
-  run: BenchmarkRunRecord;
+  run: MeasurementRecord;
   /** Its Setup matches no commit. */
   draft: boolean;
 }
@@ -11,7 +11,7 @@ export interface RunRow {
 const short = (commit: string | undefined) => (commit ? commit.slice(0, 7) : "draft");
 
 /** The Benchmark Runs of one Workflow's Setups, newest first. */
-export function runsOfWorkflow(runs: readonly BenchmarkRunRecord[], workflowId: string | null): RunRow[] {
+export function runsOfWorkflow(runs: readonly MeasurementRecord[], workflowId: string | null): RunRow[] {
   return runs
     .filter((run) => workflowId !== null && run.measured?.workflowId === workflowId)
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
@@ -19,16 +19,16 @@ export function runsOfWorkflow(runs: readonly BenchmarkRunRecord[], workflowId: 
 }
 
 /** How a Benchmark Run is named in the Benchmark Runs band: by the commit it measured, or as a draft. */
-export const runLabel = ({ measured }: BenchmarkRunRecord) => {
+export const runLabel = ({ measured }: MeasurementRecord) => {
   const commit = measured?.commit ?? measured?.version;
   return commit ? `at ${short(commit)}` : "draft";
 };
 
 export interface TimelineRow {
-  run: BenchmarkRunRecord;
+  run: MeasurementRecord;
   /** What joins it to the Benchmark Run before it, when there is one. */
   next?: {
-    older: BenchmarkRunRecord;
+    older: MeasurementRecord;
     /** The Comparison of the two, when one was made. */
     comparison?: StoredComparison;
     /** Both finished, so they can be compared. */
@@ -41,7 +41,7 @@ export interface TimelineRow {
  * made; and the Workflow's other Comparisons, of two that are not next to each other or of another Workflow's.
  */
 export function runTimeline(
-  runs: readonly BenchmarkRunRecord[],
+  runs: readonly MeasurementRecord[],
   comparisons: readonly StoredComparison[],
   workflowId: string | null,
 ): { rows: TimelineRow[]; others: StoredComparison[] } {
