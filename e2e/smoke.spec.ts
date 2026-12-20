@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createWorkflow, openSwitcher, openWorkflow } from "./workflows.js";
+import { message, messages, said, sign } from "./messages.js";
 
 /** The e2e server writes its fixture Workspace's path here on start. */
 const workspaceDir = () => readFileSync(join(tmpdir(), "telemachus-e2e-workspace.txt"), "utf8");
@@ -35,7 +36,7 @@ async function openSettings(page: Page, within: Locator) {
 
 /** The refusal lists each Model Profile on its own, and leads to the settings view. */
 async function expectRefusal(page: Page) {
-  const refusal = page.getByRole("alert").filter({ hasText: "can't be used" });
+  const refusal = await message(page, "can't be used");
   await expect(refusal.getByRole("listitem")).toHaveText(unusableModelProfiles.json.problems);
   await openSettings(page, refusal);
 }
@@ -141,7 +142,7 @@ test("a Workflow created and edited in the UI is saved to its file and reloads u
   await page.getByTestId("step-step-1").click();
   await page.getByLabel("Instruction").fill("Say hello to the Operator.");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Saved.")).toBeVisible();
+  await expect(said(page)).toContainText("Saved.");
 
   const file = readFileSync(join(workspaceDir(), ".telemachus/workflows/greeter.yaml"), "utf8");
   expect(file).toContain("Say hello to the Operator.");
@@ -161,23 +162,26 @@ test("a Workflow saved with an empty instruction stays open, says why it can't r
   await page.getByLabel("Instruction").fill("");
   await page.getByRole("button", { name: "Save", exact: true }).click();
 
-  // The save is confirmed, and a warning sign counts what is wrong.
-  const popup = page.getByRole("complementary", { name: "Workflow problems" });
-  const sign = popup.getByRole("button", { name: /^1 problem:/ });
-  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
-  await expect(sign).toHaveAttribute("aria-expanded", "false");
+  // The save is confirmed, and the messages sign turns red for what is wrong, without opening.
+  const saved = sign(page).getByRole("status");
+  await expect(saved).toContainText("Saved.");
+  await expect(sign(page)).toHaveAttribute("data-worst", "problems");
+  await expect(sign(page).getByRole("button", { name: "Messages", exact: true })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
 
   // The file watcher then reports the file the editor just wrote. It has landed once the switcher marks the Workflow
   // as having problems. The editor must not take that report for a hand edit.
   // The wait is generous: a recursive file watcher can deliver late when the machine is busy.
   await expect(page.getByTitle(/^Open or create a Workflow/)).toContainText("has problems", { timeout: 15_000 });
 
-  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  await expect(saved).toContainText("Saved.");
   await expect(page.getByTestId("step-step-1")).toBeVisible();
   await expect(page.getByLabel("Instruction")).toHaveValue("");
-  // The problems float over the canvas, not inside Details.
-  await sign.click();
-  await expect(popup.getByRole("list", { name: "Validation problems" })).toContainText("has no instruction");
+  // The problems are in the messages sign, not inside Details.
+  const list = await messages(page);
+  await expect(list.getByRole("list", { name: "Validation problems" })).toContainText("has no instruction");
 
   // Until the Workflow is ready for a Run, Run mode can't be opened.
   const run = page.getByRole("group", { name: "Mode" }).getByRole("button", { name: "Run" });
@@ -186,7 +190,7 @@ test("a Workflow saved with an empty instruction stays open, says why it can't r
 
   await page.getByLabel("Instruction").fill("Say hello.");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  await expect(saved).toContainText("Saved.");
   await expect(page.getByRole("list", { name: "Validation problems" })).toHaveCount(0);
   await expect(run).toBeEnabled();
 });
@@ -236,7 +240,7 @@ test("a Workflow's Turn limit and attempts can be cleared, retyped and saved to 
   await attempts.fill("5");
 
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  await expect(said(page)).toContainText("Saved.");
   const file = readFileSync(join(workspaceDir(), ".telemachus/workflows/limits.yaml"), "utf8");
   expect(file).toContain("maxTurns: 40");
   expect(file).toContain("maxAttempts: 5");
@@ -251,7 +255,7 @@ test("a Workflow's Turn limit and attempts can be cleared, retyped and saved to 
   await expect(unlimited).toHaveAttribute("aria-pressed", "true");
   await expect(turns).toBeDisabled();
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  await expect(said(page)).toContainText("Saved.");
   expect(readFileSync(join(workspaceDir(), ".telemachus/workflows/limits.yaml"), "utf8")).toContain(
     "maxTurns: unlimited",
   );
@@ -274,7 +278,7 @@ test("Output fields are built in Details, and one of them decides the next Step"
   await page.keyboard.type("verdict");
   await output.getByLabel("Type").selectOption("choice");
   // Validation's own words, for the draft: nothing is saved yet.
-  await expect(output.getByRole("alert")).toContainText("is a choice with no options");
+  await expect(await messages(page)).toContainText("is a choice with no options");
   await output.getByRole("button", { name: "Add option" }).click();
   await page.keyboard.type("pass");
   await output.getByRole("button", { name: "Add option" }).click();
@@ -287,7 +291,7 @@ test("Output fields are built in Details, and one of them decides the next Step"
   await expect(output.getByRole("button", { name: /verdict/ })).toBeVisible();
 
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  await expect(said(page)).toContainText("Saved.");
   const file = readFileSync(join(workspaceDir(), ".telemachus/workflows/fields.yaml"), "utf8");
   expect(file).toContain("name: verdict");
   expect(file).toContain("- revise");
@@ -500,7 +504,8 @@ test("a Step whose model differs inside a Context Bound is warned about, on the 
   await expect(warnings.getByText(warning)).toHaveCount(0);
   await sign.click();
   await warnings.getByRole("button", { name: "build:" }).click();
-  await expect(page.getByLabel("Step settings").getByText(warning)).toBeVisible();
+  // And in the messages sign while its settings are open.
+  await expect(await messages(page)).toContainText(warning);
 });
 
 test("Run mode fills the screen with the open Workflow, with Steps where Builder mode left them", async ({ page }) => {
@@ -640,7 +645,7 @@ test("Operator Questions are turned on and off in a Step's details and saved to 
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  await expect(said(page)).toContainText("Saved.");
   const path = join(workspaceDir(), ".telemachus/workflows/questioner.yaml");
   expect(readFileSync(path, "utf8")).toContain("questions: true");
 
@@ -648,7 +653,7 @@ test("Operator Questions are turned on and off in a Step's details and saved to 
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await page.getByLabel("Instruction").fill("Still the same Step.");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  await expect(said(page)).toContainText("Saved.");
   const file = readFileSync(path, "utf8");
   expect(file).not.toContain("questions");
   expect(file).toContain("Still the same Step.");
@@ -896,10 +901,9 @@ test("a Workflow whose Model Profile can't be used here says why and links to th
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await openWorkflow(page, "Signed out");
 
-  const popup = page.getByRole("complementary", { name: "Workflow problems" });
-  await popup.getByRole("button", { name: /^1 problem:/ }).click();
-  await expect(popup).toContainText(/Model Profile "Copilot · m", which can't be used: Copilot is not signed in/);
-  await openSettings(page, popup);
+  const problems = await message(page, "1 problem:");
+  await expect(problems).toContainText(/Model Profile "Copilot · m", which can't be used: Copilot is not signed in/);
+  await openSettings(page, problems);
 });
 
 test("Start from lists Blank first, and a Workflow made from the Review loop opens with its Steps on the canvas", async ({
@@ -1092,7 +1096,7 @@ test("a judged Trial's result is labelled in the report, and counted towards the
   await sheet.getByText("Judges", { exact: true }).click();
   await expect(sheet.getByText("grading: 0 labels", { exact: false })).toBeVisible();
   await sheet.getByRole("button", { name: "Start" }).click();
-  await expect(sheet.getByRole("alert").filter({ hasText: "needs at least 30" })).toBeVisible();
+  await expect(await message(page, "needs at least 30")).toBeVisible();
   await sheet.getByRole("checkbox", { name: "Only collect results to label" }).check();
   await sheet.getByRole("button", { name: "Start" }).click();
 
@@ -1193,12 +1197,20 @@ test("a Reference Run is graded when it ends, waits to be frozen, and becomes a 
   await judges.getByRole("button", { name: "Add a judge" }).click();
   await judges.getByRole("combobox", { name: "Judge 2", exact: true }).selectOption("slow");
   await judges.getByRole("button", { name: "Save judges" }).click();
-  await expect(judges.getByRole("alert")).toContainText("name one, or a Judge Panel of 3 to 5");
-  // The message is in the page's flow: it covers neither its own button nor the one that fixes it.
-  const message = await judges.getByRole("alert").boundingBox();
-  const save = await judges.getByRole("button", { name: "Save judges" }).boundingBox();
+  const refusal = await message(page, "name one, or a Judge Panel of 3 to 5");
+  await expect(refusal).toBeVisible();
+  // The message is in the messages sign: it covers neither its own button nor the one that fixes it.
+  const box = (await refusal.boundingBox())!;
+  for (const name of ["Save judges", "Remove judge 2"]) {
+    const button = (await judges.getByRole("button", { name }).boundingBox())!;
+    const apart =
+      box.x + box.width <= button.x ||
+      button.x + button.width <= box.x ||
+      box.y + box.height <= button.y ||
+      button.y + button.height <= box.y;
+    expect(apart, name).toBe(true);
+  }
   await expect(judges.getByRole("button", { name: "Save judges" })).toBeEnabled();
-  expect(message!.y + message!.height <= save!.y || save!.y + save!.height <= message!.y).toBe(true);
   await judges.getByRole("button", { name: "Remove judge 2" }).click();
   await judges.getByRole("button", { name: "Save judges" }).click();
   await expect.poll(() => onBranch("answer/settings.yaml")).toContain("- haiku");
@@ -1223,7 +1235,7 @@ test("a Workflow with no Run Inputs is started as a Reference Run from beside it
   await expect(sheet.getByRole("checkbox", { name: "Reference Run" })).toBeChecked();
   // A Reference Run says what a good result is first.
   await sheet.getByRole("button", { name: "Start Run" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Say what a good result is" })).toBeVisible();
+  await expect(await message(page, "Say what a good result is")).toBeVisible();
   await sheet.getByLabel("Grader command").fill("true");
   await sheet.getByRole("button", { name: "Start Run" }).click();
 
@@ -1234,7 +1246,7 @@ test("a Workflow with no Run Inputs is started as a Reference Run from beside it
   await expect(note).toContainText("Discarded");
 });
 
-test("a Reference Run whose Benchmark names no judge says why beside its criteria, and a refused start is shown in view, clear of the buttons", async ({
+test("a Reference Run whose Benchmark names no judge says why in the messages sign, and a refused start is shown there, clear of the buttons", async ({
   page,
 }) => {
   await page.goto("/");
@@ -1244,11 +1256,11 @@ test("a Reference Run whose Benchmark names no judge says why beside its criteri
   await actions.getByRole("button", { name: "Start as Reference Run" }).click();
   const sheet = page.getByRole("form", { name: "Reference Run" });
   // Plain has no Benchmark, so nothing can judge it: the judge kind is not offered, and the reason is said.
-  await expect(sheet.getByRole("alert")).toContainText("names no judge");
+  await expect(await messages(page)).toContainText("names no judge");
   await expect(sheet.getByLabel("Grader type").locator('option[value="judge"]')).toBeDisabled();
 
   await sheet.getByRole("button", { name: "Start Run" }).click();
-  const refused = page.getByRole("alert").filter({ hasText: "Say what a good result is" });
+  const refused = await message(page, "Say what a good result is");
   await expect(refused).toBeVisible();
   const box = await refused.boundingBox();
   const viewport = page.viewportSize()!;
@@ -1302,7 +1314,7 @@ test("a Benchmark's Trial Confinement settings are edited and kept on its branch
   const settings = open.getByRole("form", { name: "Trial Confinement" });
   await settings.getByRole("textbox", { name: "Allowed hosts" }).fill("https://example.com");
   await settings.getByRole("button", { name: "Save settings" }).click();
-  await expect(settings.getByRole("alert")).toContainText("allowedHosts");
+  await expect(await message(page, "allowedHosts")).toBeVisible();
 
   await settings.getByRole("textbox", { name: "Allowed hosts" }).fill("registry.npmjs.org");
   await settings.getByRole("textbox", { name: "Allowed environment variables" }).fill("CI");

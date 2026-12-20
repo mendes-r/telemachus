@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createWorkflow, openWorkflow } from "./workflows.js";
+import { message, sign } from "./messages.js";
 
 const tab = (page: Page) => page.getByRole("button", { name: "Show Guide panel" });
 const panel = (page: Page) => page.getByRole("complementary", { name: "Guide panel" });
@@ -91,10 +92,10 @@ test("a failed question says why in the panel and can be tried again", async ({ 
   await tab(page).click();
   await model(page).selectOption("sonnet");
   await ask(page, "Where are Guards set?");
-  await expect(panel(page).getByRole("alert")).toContainText("Weekly limit reached");
-  await panel(page).getByRole("button", { name: "Try again" }).click();
+  const failed = await message(page, "Weekly limit reached");
+  await failed.getByRole("button", { name: "Try again" }).click();
   await expect(conversation(page)).toContainText("Open the Details band.");
-  await expect(panel(page).getByRole("alert")).toHaveCount(0);
+  await expect(sign(page).getByRole("alert")).toBeEmpty();
   await expect(conversation(page).getByText("Where are Guards set?")).toHaveCount(1);
 });
 

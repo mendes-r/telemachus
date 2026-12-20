@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Provider } from "../../engine/workflow-schema.js";
+import { Notice } from "../notice.js";
 import { useProviders } from "./providers.js";
 import { modelOnProviderSwitch, modelWarning, providerOptions } from "./pickers.js";
 
@@ -106,11 +107,7 @@ export function ModelFields({
           {models.length === 0 && " Type the model's name instead."}
         </span>
       )}
-      {error && (
-        <span role="status" className="field-note">
-          Could not load the Providers: {error}
-        </span>
-      )}
+      {error && <Notice level="error">Could not load the Providers: {error}</Notice>}
     </>
   );
 }

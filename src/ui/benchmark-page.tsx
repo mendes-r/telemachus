@@ -335,13 +335,18 @@ function CriteriaForm({
   return (
     <form aria-label={`Criteria of Benchmark Case ${found.id}`} onSubmit={save}>
       <GraderFieldset form={form} onChange={setForm} />
-      {form.kind === "judge" && (
-        <p className="field-note" role="status">
-          {benchmark.judges.length === 0
-            ? "This Benchmark has no judge yet. Name one under Settings on the Benchmark's page."
-            : `Graded by this Benchmark's ${benchmark.judges.length === 1 ? "judge" : "Judge Panel"}: ${benchmark.judges.join(", ")}.`}
-        </p>
-      )}
+      {form.kind === "judge" &&
+        (benchmark.judges.length === 0 ? (
+          <Notice level="warning">
+            This Benchmark has no judge yet, so a judge Grader can't grade this Benchmark Case. Name one under Settings
+            on the Benchmark's page.
+          </Notice>
+        ) : (
+          <p className="field-note">
+            Graded by this Benchmark's {benchmark.judges.length === 1 ? "judge" : "Judge Panel"}:{" "}
+            {benchmark.judges.join(", ")}.
+          </p>
+        ))}
       <p className="field-note">
         Changing the criteria leaves the Benchmark Runs made before out of Comparisons on this Benchmark Case.
       </p>

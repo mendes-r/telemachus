@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { act, createElement } from "react";
+import { act, createElement, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MeasureSheet } from "../../src/ui/measure-sheet.js";
+import { NoticeSign } from "../../src/ui/notice-sign.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -42,7 +43,15 @@ async function mount(props: Partial<Parameters<typeof MeasureSheet>[0]> = {}) {
   const onStarted = vi.fn();
   const onClose = vi.fn();
   await act(async () =>
-    createRoot(host).render(createElement(MeasureSheet, { workflowId: "writer", onStarted, onClose, ...props })),
+    createRoot(host).render(
+      // Its messages go to the Notice sign, as in the app.
+      createElement(
+        Fragment,
+        null,
+        createElement(MeasureSheet, { workflowId: "writer", onStarted, onClose, ...props }),
+        createElement(NoticeSign),
+      ),
+    ),
   );
   await flush();
   return { host, onStarted, onClose };

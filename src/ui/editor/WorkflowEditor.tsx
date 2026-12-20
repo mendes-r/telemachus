@@ -7,7 +7,7 @@ import type { useGuide } from "../guide/use-guide.js";
 import { InventoryScreen } from "../inventory.js";
 import { showInBenchmarkMode } from "../benchmark-view.js";
 import { MeasureSheet } from "../measure-sheet.js";
-import { ProblemsPopup } from "../problems-popup.js";
+import { WorkflowProblems } from "../workflow-problems.js";
 import { unsavedProfiles } from "../model-profile-options.js";
 import { openSettings } from "../settings/open-settings.js";
 import { useInventory, useModelProfiles } from "../use-live-data.js";
@@ -234,7 +234,7 @@ export function WorkflowEditor({
           </Notice>
         )}
         {openId && (
-          <ProblemsPopup
+          <WorkflowProblems
             // Its own for each Workflow, so one opened for one is not open for the next.
             key={`${openId}:${!!draft}`}
             defaultOpen={!draft}

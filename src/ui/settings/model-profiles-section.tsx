@@ -14,9 +14,10 @@ interface Refusal {
   steps?: string[];
 }
 
-const refusalOf = (e: unknown): Refusal =>
+/** The refusal is shown in the messages sign, away from the Model Profile, so it names it. */
+const refusalOf = (e: unknown, name: string): Refusal =>
   e instanceof ApiError && e.code === "model-profile-in-use"
-    ? { message: "It is in use, so it can't be deleted. These Steps name it:", steps: e.problems }
+    ? { message: `${name} is in use, so it can't be deleted. These Steps name it:`, steps: e.problems }
     : { message: errorMessage(e) };
 
 function RefusalNote({ refusal }: { refusal: Refusal }) {
@@ -73,7 +74,7 @@ function ProfileForm({
         setSaving(true);
         setRefusal(undefined);
         onSubmit(profile).catch((error: unknown) => {
-          setRefusal(refusalOf(error));
+          setRefusal(refusalOf(error, profile.name));
           setSaving(false);
         });
       }}
@@ -112,7 +113,7 @@ function ProfileItem({
   const { name } = profile;
   const change = (promise: Promise<ModelProfiles>) => {
     setRefusal(undefined);
-    applied(promise, onRename).catch((e: unknown) => setRefusal(refusalOf(e)));
+    applied(promise, onRename).catch((e: unknown) => setRefusal(refusalOf(e, name)));
   };
   const save = async (next: NewModelProfile) => {
     const to = next.name.trim();

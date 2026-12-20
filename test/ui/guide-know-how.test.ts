@@ -6,7 +6,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { act, createElement, type ReactElement } from "react";
+import { act, createElement, Fragment, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Inventory, ModelProfileInfo, ProviderInfo } from "../../src/engine/index.js";
@@ -16,6 +16,7 @@ import { BoundPanel, StepContext, StepsPanel } from "../../src/ui/editor/bound-p
 import { NextStepSection } from "../../src/ui/editor/output-fields.js";
 import { TransitionPanel } from "../../src/ui/editor/panels.js";
 import { ModeToggle } from "../../src/ui/mode-toggle.js";
+import { NoticeSign } from "../../src/ui/notice-sign.js";
 import { SettingsButton } from "../../src/ui/settings/settings-button.js";
 import { openSettings } from "../../src/ui/settings/open-settings.js";
 import { SettingsView } from "../../src/ui/settings/settings-view.js";
@@ -203,8 +204,10 @@ interface Page {
   read(selector?: string): void;
 }
 
-/** The problems' warning sign, for the one problem the sample is given. */
-const PROBLEMS = "1 problem: this Workflow can't run until they are fixed";
+/** The Notice sign, holding the one problem the sample is given. */
+const PROBLEMS = "Messages";
+/** Builder mode with the Notice sign beside it, as the app has it. */
+const withSign = (element: ReactElement) => createElement(Fragment, null, element, createElement(NoticeSign));
 
 /** The settings view, with the form for a new Model Profile and one for changing one. */
 async function settingsView() {
@@ -224,14 +227,14 @@ async function builderMode() {
   return {
     // What is there whichever band is open: the bands, the Workflow's actions, its problems and the mode switch.
     frame: new Set([
-      ...(await screen(editor(true), async (page) => {
+      ...(await screen(withSign(editor(true)), async (page) => {
         page.read(".dock");
         page.read(panel("Guide"));
         page.read(".dock-content > :not(.canvas)");
         await page.click("Delete Workflow");
         page.read('[role="toolbar"]');
         await page.click(PROBLEMS);
-        page.read('[aria-label="Workflow problems"]');
+        page.read(".notice-sign");
       })),
       // The same, when the Workflow has a Benchmark that is to be kept or deleted with it.
       ...(await screen(editor(true), async (page) => {
@@ -282,7 +285,7 @@ async function builderMode() {
       await page.click("{name}");
       page.read(panel("Details"));
     }),
-    step: await screen(editor(true), async (page) => {
+    step: await screen(withSign(editor(true)), async (page) => {
       await page.click(PROBLEMS);
       await page.click("second:");
       page.read(panel("Details"));

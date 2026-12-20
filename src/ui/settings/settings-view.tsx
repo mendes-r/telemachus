@@ -26,6 +26,8 @@ function Dialog({ request, onRename }: Props & { request: SettingsRequest }) {
     >
       <header>
         <h2>Settings</h2>
+        {/* The messages sign, while this covers the rest of the screen. */}
+        <div className="notice-slot" data-notice-slot />
         <button type="button" className="icon-only" aria-label="Close settings" onClick={closeSettings}>
           ×
         </button>
