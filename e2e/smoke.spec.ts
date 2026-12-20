@@ -1011,7 +1011,7 @@ async function openBenchmark(page: Page, name: string) {
 }
 
 /** Back from a report to the list of Benchmark Runs. */
-async function allBenchmarkRuns(page: Page) {
+async function allMeasurements(page: Page) {
   await page.getByRole("button", { name: "All Benchmark Runs" }).click();
   return page.getByRole("region", { name: "Benchmark Run history" });
 }
@@ -1038,7 +1038,7 @@ test("Benchmark mode measures one Setup with K Trials per Case and opens a Trial
   await expect(run.getByRole("row", { name: /forty-two \d Setup/ })).toHaveCount(2);
   // Beside the Workflow's name, and in the Benchmark Runs band, which offers to compare once there is one before it.
   await expect(page.getByRole("toolbar", { name: "Benchmark actions" })).toContainText("100% mean grade");
-  const history = await allBenchmarkRuns(page);
+  const history = await allMeasurements(page);
   await expect(history).toContainText("100%");
   await expect(history).toContainText("Measured as it is now");
   await expect(history.getByRole("button", { name: /^Compare with/ })).toHaveCount(0);
@@ -1133,7 +1133,7 @@ test("a Benchmark Run can be run unconfined, and is marked so in its report and 
   const run = page.getByRole("article", { name: "Benchmark Run of answer" });
   await expect(reportStatus(run)).toContainText("finished · unconfined", { timeout: 15_000 });
   await expect(run.getByRole("list", { name: "Validity notes" })).toContainText("without Trial Confinement");
-  await expect(await allBenchmarkRuns(page)).toContainText("unconfined");
+  await expect(await allMeasurements(page)).toContainText("unconfined");
 });
 
 test("a judged Trial's result is labelled in the report, and counted towards the judge's calibration", async ({

@@ -34,18 +34,18 @@ import {
 } from "./benchmark-editing.js";
 import type { Calibration, LabelGrade } from "./calibration.js";
 import { labelTrial, workingCalibration } from "./calibration-labels.js";
-import type { TrialKey } from "./benchmark-run-record.js";
+import type { TrialKey } from "./measurement-record.js";
 import {
-  BenchmarkRuns,
+  MeasurementService,
   systemClock,
   type Clock,
-  type BenchmarkRunHandle,
-  type BenchmarkRunRecord,
+  type MeasurementHandle,
+  type MeasurementRecord,
   type MeasureRequest,
   type BenchmarkCheck,
   type BenchmarkSide,
   type Side,
-} from "./benchmark-runs.js";
+} from "./measurement-service.js";
 import { systemSandbox, type Sandbox } from "./confinement.js";
 import {
   discardReference,
@@ -137,18 +137,18 @@ export interface ReferenceRequest {
 }
 export type { CaseCheck, GraderCheck } from "./grader-check.js";
 export type { Agreement, Calibration, CalibrationThresholds, JudgeCalibration, LabelGrade } from "./calibration.js";
-export { findTrial, type TrialKey } from "./benchmark-run-record.js";
+export { findTrial, type TrialKey } from "./measurement-record.js";
 export type { BenchmarkCaseView, CaseRun, CaseTrial } from "./benchmark-case-history.js";
 export type { BenchmarkCaseDraft, BenchmarkDraft, BenchmarkSettingsDoc } from "./benchmark-editing.js";
 export type { Commit } from "./workspace-git.js";
-export type { Clock } from "./benchmark-runs.js";
+export type { Clock } from "./measurement-service.js";
 export type { StoredSetup } from "./setup.js";
 export { systemSandbox, type ConfinedTrial, type Confinement, type Launch, type Sandbox } from "./confinement.js";
 export type { BenchmarkResult, ExclusionReason, ResultCase, ResultRef, StoredComparison } from "./benchmark-results.js";
 export type {
   BenchmarkCheck,
-  BenchmarkRunHandle,
-  BenchmarkRunRecord,
+  MeasurementHandle,
+  MeasurementRecord,
   BenchmarkSide,
   MeasureRequest,
   MeasuredSide,
@@ -156,7 +156,7 @@ export type {
   Judgement,
   TrialErrorKind,
   TrialRecord,
-} from "./benchmark-runs.js";
+} from "./measurement-service.js";
 export type { Guardrail, GuardrailLimits, GuardrailMeasure, GuardrailName, Reliability } from "./verdict.js";
 export type { CaseGrades, Comparison, Verdict, Wins } from "./verdict.js";
 export type { PendingApproval, RunPause, RunState } from "./run-state.js";
@@ -426,10 +426,10 @@ export interface Engine {
   /**
    * Starts a Benchmark Run of one Setup in the background: K Trials on every Benchmark Case, the Workflow as the working
    * copy has it, committed or not. It compares nothing. When it finishes it keeps a summary on the
-   * Benchmark's branch, for `compareBenchmarkRuns`. Throws EngineError for a Workflow with no Benchmark or an invalid
+   * Benchmark's branch, for `compareMeasurements`. Throws EngineError for a Workflow with no Benchmark or an invalid
    * one, a Workflow that does not match the Benchmark, a budget that could not be enforced, or a Grader that fails the Grader check.
    */
-  measureBenchmark(request: MeasureRequest): Promise<BenchmarkRunHandle>;
+  measureBenchmark(request: MeasureRequest): Promise<MeasurementHandle>;
   /** The summaries of finished Benchmark Runs of one Setup, newest first: one Workflow's, or every Workflow's. */
   benchmarkResults(workflowId?: string): Promise<BenchmarkResult[]>;
   benchmarkResult(id: string): Promise<BenchmarkResult | undefined>;
@@ -439,7 +439,7 @@ export interface Engine {
    * Graders whose hashes match; the rest are `excluded`. Throws EngineError for an unknown result, a Benchmark that
    * differs, the same Benchmark Run twice, or a value out of range.
    */
-  compareBenchmarkRuns(request: {
+  compareMeasurements(request: {
     baseline: string;
     candidate: string;
     margin?: number;
@@ -452,14 +452,14 @@ export interface Engine {
    * Stops a Benchmark Run: no more Trials start, running ones finish, and the verdict covers the completed ones.
    * Returns the record as it stands. Throws EngineError if it is not running here.
    */
-  stopBenchmarkRun(id: string): Promise<BenchmarkRunRecord>;
-  getBenchmarkRun(id: string): Promise<BenchmarkRunRecord | undefined>;
+  stopMeasurement(id: string): Promise<MeasurementRecord>;
+  getMeasurement(id: string): Promise<MeasurementRecord | undefined>;
   /** What one side of a Benchmark Run measured, as it was kept when it started; undefined when nothing was kept. */
-  benchmarkRunSetup(id: string, side: Side): Promise<StoredSetup | undefined>;
+  measurementSetup(id: string, side: Side): Promise<StoredSetup | undefined>;
   /** Benchmark Run history, newest first. */
-  listBenchmarkRuns(): Promise<BenchmarkRunRecord[]>;
+  listMeasurements(): Promise<MeasurementRecord[]>;
   /** Calls `listener` with the history whenever a Benchmark Run changes. Returns an unsubscribe function. */
-  onBenchmarkRunsChange(listener: (runs: BenchmarkRunRecord[]) => void): () => void;
+  onMeasurements(listener: (runs: MeasurementRecord[]) => void): () => void;
   /** Replays a Run's events, then streams new ones. Returns an unsubscribe function. */
   subscribe(id: string, listener: (event: RunEvent) => void): Promise<() => void>;
 }
@@ -774,20 +774,20 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     openCheckpointer: () => openCheckpointer(workspaceDir),
   });
   const removeBenchmark = async (id: string) => {
-    const going = (await benchmarkRuns.list()).some((r) => r.benchmark === id && r.status === "running");
+    const going = (await measurements.list()).some((r) => r.benchmark === id && r.status === "running");
     if (going)
       throw new EngineError(
-        "benchmark-running",
+        "benchmark-measuring",
         `A Benchmark Run of "${id}" is still running: stop it before deleting the Benchmark.`,
       );
     await deleteBenchmark(benchmarkSource, id);
   };
-  const benchmarkListeners = new Set<(runs: BenchmarkRunRecord[]) => void>();
+  const benchmarkListeners = new Set<(runs: MeasurementRecord[]) => void>();
   const knownWorkflow = async (id: string) => {
     if (!(await listWorkflows(workspaceDir)).some((w) => w.id === id))
       throw new EngineError("unknown-workflow", `No Workflow "${id}" in this Workspace`);
   };
-  const benchmarkRuns = new BenchmarkRuns({
+  const measurements = new MeasurementService({
     branch,
     source: benchmarkSource,
     clock: options.clock ?? systemClock,
@@ -806,7 +806,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     },
   });
   await runs.recover();
-  await benchmarkRuns.recover();
+  await measurements.recover();
   return {
     workspaceDir,
     inventory,
@@ -954,7 +954,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     cancelRun: (id) => runs.cancel(id),
     idle: async () => {
       // A Benchmark Run starts Runs, so it ends first.
-      await benchmarkRuns.idle();
+      await measurements.idle();
       await runs.idle();
     },
     benchmarkSharing: () => sharing.status(),
@@ -962,12 +962,12 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     shareBenchmarks: () => sharing.share(),
     resolveBenchmarkConflicts: (picks) => sharing.resolve(picks),
     benchmarks: () => listBenchmarks(benchmarkSource),
-    checkGraders: (id, sides, options) => benchmarkRuns.check(id, sides, options),
+    checkGraders: (id, sides, options) => measurements.check(id, sides, options),
     benchmark: async (id) => {
       await knownWorkflow(id);
       return readBenchmarkDraft(benchmarkSource, id);
     },
-    benchmarkCase: async (id, caseId) => readCaseView(benchmarkSource, id, caseId, await benchmarkRuns.list()),
+    benchmarkCase: async (id, caseId) => readCaseView(benchmarkSource, id, caseId, await measurements.list()),
     setBenchmarkJudges: async (id, judges) => {
       await knownWorkflow(id);
       return setBenchmarkJudges(benchmarkSource, id, judges);
@@ -981,22 +981,22 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       return workingCalibration(benchmarkSource, id);
     },
     labelTrial: async (runId, trial, label) =>
-      labelTrial(benchmarkSource, await benchmarkRuns.get(runId), runId, trial, label),
+      labelTrial(benchmarkSource, await measurements.get(runId), runId, trial, label),
     setBenchmarkCaseCriteria: (id, caseId, grader) => setCaseCriteria(benchmarkSource, id, caseId, grader),
     deleteBenchmark: removeBenchmark,
     deleteBenchmarkCase: (id, caseId) => deleteBenchmarkCase(benchmarkSource, id, caseId),
     recentCommits: () => git.commitsTouching(["."], 50),
-    measureBenchmark: (request) => benchmarkRuns.measure(request),
-    benchmarkResults: (workflowId) => benchmarkRuns.benchmarkResults(workflowId),
-    benchmarkResult: (id) => benchmarkRuns.benchmarkResult(id),
-    compareBenchmarkRuns: (request) => benchmarkRuns.compare(request),
-    benchmarkComparisons: () => benchmarkRuns.benchmarkComparisons(),
-    benchmarkComparison: (id) => benchmarkRuns.benchmarkComparison(id),
-    stopBenchmarkRun: (id) => benchmarkRuns.stop(id),
-    getBenchmarkRun: (id) => benchmarkRuns.get(id),
-    benchmarkRunSetup: (id, side) => benchmarkRuns.setup(id, side),
-    listBenchmarkRuns: () => benchmarkRuns.list(),
-    onBenchmarkRunsChange(listener) {
+    measureBenchmark: (request) => measurements.measure(request),
+    benchmarkResults: (workflowId) => measurements.benchmarkResults(workflowId),
+    benchmarkResult: (id) => measurements.benchmarkResult(id),
+    compareMeasurements: (request) => measurements.compare(request),
+    benchmarkComparisons: () => measurements.benchmarkComparisons(),
+    benchmarkComparison: (id) => measurements.benchmarkComparison(id),
+    stopMeasurement: (id) => measurements.stop(id),
+    getMeasurement: (id) => measurements.get(id),
+    measurementSetup: (id, side) => measurements.setup(id, side),
+    listMeasurements: () => measurements.list(),
+    onMeasurements(listener) {
       benchmarkListeners.add(listener);
       return () => void benchmarkListeners.delete(listener);
     },
@@ -1016,7 +1016,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       wfListeners.clear();
       runListeners.clear();
       benchmarkListeners.clear();
-      benchmarkRuns.close();
+      measurements.close();
       runs.close();
       forgetChanges(workspaceDir);
       await Promise.all(Object.values(options.hosts ?? {}).map((h) => h.close?.()));

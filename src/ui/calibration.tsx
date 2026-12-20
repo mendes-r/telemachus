@@ -46,7 +46,7 @@ export function LabelTrial({
   };
   const label = (grade: LabelGrade) =>
     attempt(async () => {
-      await api.benchmarkRuns.label(runId, trial, grade);
+      await api.measurements.label(runId, trial, grade);
       setLabelled(grade);
       // Its files are written: the counts, and what is not committed, are read again.
       benchmarksChanged();
@@ -61,7 +61,7 @@ export function LabelTrial({
       {shown === null ? (
         <button
           type="button"
-          onClick={() => attempt(async () => setShown((await api.benchmarkRuns.shown(runId, trial)).shown))}
+          onClick={() => attempt(async () => setShown((await api.measurements.shown(runId, trial)).shown))}
         >
           Label this result
         </button>

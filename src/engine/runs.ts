@@ -26,7 +26,7 @@ import type { Confinement } from "./confinement.js";
 import { trialLaunch } from "./trial-repository.js";
 import { versionOf } from "./draft-detection.js";
 import { unusableProfileText } from "./validation.js";
-import type { Judgement } from "./benchmark-run-record.js";
+import type { Judgement } from "./measurement-record.js";
 import type { Grader } from "./benchmarks.js";
 import type { JudgeScale } from "./judge-panel.js";
 
@@ -84,6 +84,7 @@ export type RunEvent =
       comment?: string;
       at?: string;
       /** Set when a Benchmark Run approved a Trial's Guard: no Operator decided it. */
+      /** Stored in Run logs; the name predates the rename of "Benchmark Run" to Measurement. */
       by?: "benchmark-run";
     }
   /** The Operator switched answering on or off, or started the Run with it off. */
@@ -244,6 +245,7 @@ export interface RunRecord {
    * relative to the Workspace root.
    */
   trial?: {
+    /** Stored in Run records written before the rename of "Benchmark Run" to Measurement: the key keeps its name. */
     benchmarkRunId: string;
     repository: string;
     /** Set when the Trial's Run failed through no doing of its Workflow: its Benchmark Run retries it. */
@@ -272,7 +274,7 @@ export interface TrialStart {
   /** The Workflow Version the Trial repository holds; absent when it holds a draft Setup. */
   version?: string;
   inputs: Record<string, unknown>;
-  benchmarkRunId: string;
+  measurementId: string;
   /** The Trial repository, relative to the Workspace root. */
   repository: string;
   /** What its processes are launched through. Absent in an unconfined Benchmark Run. */
@@ -290,7 +292,7 @@ export interface RunHandle {
 }
 
 export type EngineErrorCode =
-  | "benchmark-running"
+  | "benchmark-measuring"
   | "workflow-has-benchmark"
   | "invalid-connection"
   | "unknown-workflow"
@@ -317,11 +319,11 @@ export type EngineErrorCode =
   | "invalid-reference-run"
   | "not-a-reference-run"
   | "unknown-workflow-version"
-  | "unknown-benchmark-run"
-  | "invalid-benchmark-run"
-  | "incompatible-benchmark-run"
+  | "unknown-measurement"
+  | "invalid-measurement"
+  | "incompatible-measurement"
   | "unenforceable-budget"
-  | "benchmark-run-not-active"
+  | "measurement-not-active"
   | "unknown-benchmark-result"
   | "invalid-comparison"
   | "grader-check-failed"
@@ -570,7 +572,7 @@ export class Runs {
           ? { workflowVersion: trial.version }
           : { draft: true as const, draftWorkflow: workflow, draftReason: "workflow" as const }),
         ...(trial.operator ? {} : { answering: false }),
-        trial: { benchmarkRunId: trial.benchmarkRunId, repository: trial.repository },
+        trial: { benchmarkRunId: trial.measurementId, repository: trial.repository },
       },
       workflow,
       host,

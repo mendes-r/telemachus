@@ -151,7 +151,7 @@ const refusal = async (judges: Record<string, string>, named = Object.keys(judge
     (e: { code: string; problems: string[] }) => e,
   );
   expect(error?.code).toBe("invalid-benchmark");
-  expect(await made.engine.listBenchmarkRuns()).toEqual([]);
+  expect(await made.engine.listMeasurements()).toEqual([]);
   expect((await made.engine.benchmark("writer")).cases[0]!.problems).toEqual(error!.problems);
   await expect(made.engine.setBenchmarkJudges("writer", named)).rejects.toMatchObject({ problems: error!.problems });
   return error!.problems;

@@ -23,7 +23,7 @@ const setups: Record<string, unknown> = {
 const asked: string[] = [];
 vi.mock("../../src/ui/api.js", () => ({
   api: {
-    benchmarkRuns: {
+    measurements: {
       setupWorkflow: (id: string, side = "setup") => {
         asked.push(`${id} ${side}`);
         return Promise.resolve(setups[id === "old" ? (side === "baseline" ? "one" : "two") : id]);

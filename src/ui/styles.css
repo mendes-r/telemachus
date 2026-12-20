@@ -2459,7 +2459,7 @@ button.primary:disabled:hover {
 .band-widen {
   margin-left: auto;
 }
-.benchmark-layout .dock-panel :is(.benchmark-report, .benchmark-cases, .benchmark-runs) {
+.benchmark-layout .dock-panel :is(.benchmark-report, .benchmark-cases, .measurements) {
   max-width: 64rem;
 }
 /* Show Workflows: the two stored Setups side by side, filling the sheet under the verdict. */

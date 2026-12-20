@@ -141,10 +141,10 @@ export interface TrialKey {
   number: number;
 }
 
-export const findTrial = ({ trials }: BenchmarkRunRecord, at: TrialKey): TrialRecord | undefined =>
+export const findTrial = ({ trials }: MeasurementRecord, at: TrialKey): TrialRecord | undefined =>
   trials.find((t) => t.case === at.case && t.side === at.side && t.number === at.number);
 
-export interface BenchmarkRunRecord {
+export interface MeasurementRecord {
   id: string;
   benchmark: string;
   /** The commit the Benchmark was read at. */
@@ -196,10 +196,10 @@ export interface BenchmarkRunRecord {
   validityNotes?: string[];
 }
 
-export interface BenchmarkRunHandle {
+export interface MeasurementHandle {
   id: string;
-  done: Promise<BenchmarkRunRecord>;
+  done: Promise<MeasurementRecord>;
 }
 
 /** The Setup a Trial of a Benchmark Run ran. */
-export const sideOf = (record: BenchmarkRunRecord, _side: Side): MeasuredSide => record.measured;
+export const sideOf = (record: MeasurementRecord, _side: Side): MeasuredSide => record.measured;

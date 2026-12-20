@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { BenchmarkRunRecord, TrialRecord } from "../../src/engine/index.js";
+import type { MeasurementRecord, TrialRecord } from "../../src/engine/index.js";
 import {
   attentionOf,
   freshnessOf,
@@ -19,7 +19,7 @@ const trial = (caseId: string, grade?: number, costUsd = 0): TrialRecord =>
     measurements: { steps: {}, total: { costUsd } },
   }) as unknown as TrialRecord;
 
-const run = (over: Partial<BenchmarkRunRecord> & { id: string }): BenchmarkRunRecord =>
+const run = (over: Partial<MeasurementRecord> & { id: string }): MeasurementRecord =>
   ({
     benchmark: "b",
     status: "finished",
@@ -28,7 +28,7 @@ const run = (over: Partial<BenchmarkRunRecord> & { id: string }): BenchmarkRunRe
     trials: [],
     measured: { workflowId: "w", setup: "h1" },
     ...over,
-  }) as BenchmarkRunRecord;
+  }) as MeasurementRecord;
 
 describe("a Benchmark Run's summary", () => {
   it("gives the mean grade of its graded Trials, what they cost and how long it took", () => {

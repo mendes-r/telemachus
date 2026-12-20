@@ -3,7 +3,7 @@ import type {
   BenchmarkCaseView,
   BenchmarkDraft,
   BenchmarkSettingsDoc,
-  BenchmarkRunRecord,
+  MeasurementRecord,
   BenchmarkResult,
   GuardrailLimits,
   Grader,
@@ -298,12 +298,12 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** The newest commits of the Workspace. */
       commits: () => request<Commit[]>("GET", "/api/commits"),
     },
-    benchmarkRuns: {
+    measurements: {
       /** Starts a Benchmark Run of one Setup, which compares nothing. */
-      measure: (run: MeasureRequest) => request<{ id: string }>("POST", "/api/benchmark-runs", run),
+      measure: (run: MeasureRequest) => request<{ id: string }>("POST", "/api/measurements", run),
       /** The Workflow a Benchmark Run's stored Setup holds, to be drawn. */
       setupWorkflow: (id: string, side: "setup" = "setup") =>
-        request<WorkflowEntry>("GET", `/api/benchmark-runs/${enc(id)}/setup/${side}/workflow`),
+        request<WorkflowEntry>("GET", `/api/measurements/${enc(id)}/setup/${side}/workflow`),
       /** The summaries of finished Benchmark Runs of one Setup, newest first; one Workflow's when it is given. */
       results: (workflowId?: string) =>
         request<BenchmarkResult[]>(
@@ -315,21 +315,21 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
         request<StoredComparison>("POST", "/api/benchmark-comparisons", comparison),
       comparisons: () => request<StoredComparison[]>("GET", "/api/benchmark-comparisons"),
       /** Starts no more Trials; running ones finish. */
-      stop: (id: string) => request<BenchmarkRunRecord>("POST", `/api/benchmark-runs/${enc(id)}/stop`),
+      stop: (id: string) => request<MeasurementRecord>("POST", `/api/measurements/${enc(id)}/stop`),
       /** What the judges of one Trial were shown. */
       shown: (id: string, { case: caseId, side, number }: TrialKey) =>
         request<{ shown: string }>(
           "GET",
-          `/api/benchmark-runs/${enc(id)}/shown?case=${enc(caseId)}&side=${side}&number=${number}`,
+          `/api/measurements/${enc(id)}/shown?case=${enc(caseId)}&side=${side}&number=${number}`,
         ),
       /** Writes a Calibration Label into the Benchmark, for the Designer to commit. */
       label: (id: string, { case: caseId, side, number }: TrialKey, label: LabelGrade) =>
-        request<Calibration>("POST", `/api/benchmark-runs/${enc(id)}/labels`, { case: caseId, side, number, label }),
+        request<Calibration>("POST", `/api/measurements/${enc(id)}/labels`, { case: caseId, side, number, label }),
       /** Benchmark Run history, newest first. */
-      list: () => request<BenchmarkRunRecord[]>("GET", "/api/benchmark-runs"),
+      list: () => request<MeasurementRecord[]>("GET", "/api/measurements"),
       /** Calls `listener` with the history whenever a Benchmark Run changes. */
-      subscribe: (listener: (runs: BenchmarkRunRecord[]) => void, onOpen?: () => void) =>
-        stream("/api/benchmark-runs/events", "benchmark-runs", listener, { onOpen }),
+      subscribe: (listener: (runs: MeasurementRecord[]) => void, onOpen?: () => void) =>
+        stream("/api/measurements/events", "measurements", listener, { onOpen }),
     },
     approvals: {
       list: () => request<PendingApproval[]>("GET", "/api/approvals"),

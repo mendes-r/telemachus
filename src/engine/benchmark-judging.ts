@@ -4,7 +4,7 @@
  * Judge Panel grades only when every member did: a grade from the rest would be another panel's.
  */
 import { pause, resumed, type Clock, type Going } from "./benchmark-pauses.js";
-import type { BenchmarkRunRecord, Judgement, TrialRecord } from "./benchmark-run-record.js";
+import type { MeasurementRecord, Judgement, TrialRecord } from "./measurement-record.js";
 import type { JudgeGrader } from "./benchmarks.js";
 import { askJudge } from "./judge-grader.js";
 import { panelGrade } from "./judge-panel.js";
@@ -15,7 +15,7 @@ import type { Cost, ProviderCatalog } from "./provider-catalog.js";
 export interface JudgingHost {
   catalog: Pick<ProviderCatalog, "adapterFor" | "costOf" | "countsInUsd">;
   clock: Clock;
-  save(record: BenchmarkRunRecord): Promise<void>;
+  save(record: MeasurementRecord): Promise<void>;
   closed(): boolean;
 }
 

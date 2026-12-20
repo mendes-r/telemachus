@@ -8,6 +8,8 @@
  *     <workflow>/cases/<case>/...       its hidden Grader files, at the paths the Grader finds them in a Trial repository
  *     <workflow>/labels/<label>.yaml    one Calibration Label
  *     <workflow>/runs/<id>.json         the summary of one Benchmark Run
+ *                                       (the folder and every JSON key keep their names from before "Benchmark Run" became
+ *                                       Measurement, so older records load and older copies still combine)
  *     <workflow>/comparisons/<id>.json  one Comparison of two of them
  */
 import { execFile } from "node:child_process";

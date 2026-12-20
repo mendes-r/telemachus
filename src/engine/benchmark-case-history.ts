@@ -4,7 +4,7 @@
  */
 import { caseHashes } from "./benchmark-hashes.js";
 import { draftOf, type BenchmarkCaseDraft } from "./benchmark-editing.js";
-import type { BenchmarkRunRecord, MeasuredSide, TrialRecord } from "./benchmark-run-record.js";
+import type { MeasurementRecord, MeasuredSide, TrialRecord } from "./measurement-record.js";
 import { readBenchmark, type BenchmarkSource } from "./benchmarks.js";
 import type { Measurements } from "./measurements.js";
 import { EngineError } from "./runs.js";
@@ -23,7 +23,7 @@ export interface CaseRun {
   /** The Benchmark Run's id. */
   id: string;
   startedAt: string;
-  status: BenchmarkRunRecord["status"];
+  status: MeasurementRecord["status"];
   /** The Setup it measured: its Workflow Version, when it matches one, and its commit, when it was read from one. */
   measured: Pick<MeasuredSide, "setup" | "version" | "commit">;
   trials: CaseTrial[];
@@ -47,7 +47,7 @@ export async function readCaseView(
   source: BenchmarkSource,
   workflowId: string,
   caseId: string,
-  records: BenchmarkRunRecord[],
+  records: MeasurementRecord[],
 ): Promise<BenchmarkCaseView> {
   const draft = await readCase(source, workflowId, caseId);
   // What the Case is now; when the Benchmark can't be read whole, nothing is said to have changed.

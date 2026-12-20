@@ -139,7 +139,7 @@ it("keeps the Setup it measured, to be opened later", async () => {
   const run = await measure(opened);
   ws.write({ ".claude/skills/style/SKILL.md": skill("CHANGED-AFTER") });
 
-  const kept = (await engine.benchmarkRunSetup(run.id, "setup"))!;
+  const kept = (await engine.measurementSetup(run.id, "setup"))!;
 
   expect(kept.hash).toBe(run.measured!.setup);
   expect(kept.workflowFile).toBe(WORKFLOW_FILE);
@@ -149,7 +149,7 @@ it("keeps the Setup it measured, to be opened later", async () => {
     WORKFLOW_FILE,
   ]);
   expect(kept.files.find((f) => f.path.endsWith("SKILL.md"))!.content).toContain("MEASURED");
-  expect(await engine.benchmarkRunSetup("missing", "setup")).toBeUndefined();
+  expect(await engine.measurementSetup("missing", "setup")).toBeUndefined();
 });
 
 it("hashes each Benchmark Case and its Grader, so a changed one can be told", async () => {

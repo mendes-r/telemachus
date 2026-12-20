@@ -821,7 +821,7 @@ describe("Trial Confinement where there is no sandbox", () => {
       code: "confinement-unavailable",
       message: expect.stringContaining("bubblewrap"),
     });
-    expect(await engine.listBenchmarkRuns()).toEqual([]);
+    expect(await engine.listMeasurements()).toEqual([]);
     expect(models).toEqual([]);
   });
 
@@ -833,7 +833,7 @@ describe("Trial Confinement where there is no sandbox", () => {
     expect(run.status).toBe("finished");
     expect(run.trials.map((t) => t.grade)).toEqual([1]);
     expect(run.unconfined).toBe(true);
-    expect((await engine.getBenchmarkRun(run.id))!.unconfined).toBe(true);
+    expect((await engine.getMeasurement(run.id))!.unconfined).toBe(true);
     expect(run.validityNotes).toContainEqual(expect.stringContaining("without Trial Confinement"));
   });
 

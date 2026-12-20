@@ -60,7 +60,7 @@ it("measures a Setup from a commit, whatever the working copy has, without touch
   // A commit is stored as its id: no tree of its own, and no copy of its files.
   expect(git(ws.dir, "for-each-ref", "refs/telemachus/setups")).toBe("");
   expect(existsSync(join(ws.dir, ".telemachus/measurements", run.id))).toBe(false);
-  const stored = await opened.engine.benchmarkRunSetup(run.id, "setup");
+  const stored = await opened.engine.measurementSetup(run.id, "setup");
   expect(stored?.hash).toBe(run.measured!.setup);
   expect(stored?.files.find((f) => f.path === FILE)?.content).toContain("OLD-INSTRUCTION");
 }, 60_000);
@@ -92,7 +92,7 @@ it("stores a working-copy Setup as a git tree under its hash, once, and opens it
 
   // Edited since: what was measured still opens.
   writeFileSync(join(ws.dir, FILE), STYLED);
-  const stored = await opened.engine.benchmarkRunSetup(first.id, "setup");
+  const stored = await opened.engine.measurementSetup(first.id, "setup");
   expect(stored?.hash).toBe(hash);
   expect(stored?.files.find((f) => f.path === FILE)?.content).toContain("DRAFT-INSTRUCTION");
 }, 60_000);

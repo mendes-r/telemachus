@@ -35,6 +35,7 @@ export const TRIALS_DIR = ".telemachus/trials";
 const LEFT_OUT = [
   // Benchmarks were once committed here, and a commit from then still holds them.
   ".telemachus/benchmarks",
+  // Stored name: the folder predates the rename of "Benchmark Run" to Measurement (now `.telemachus/measurements`).
   ".telemachus/benchmark-runs",
   ".telemachus/benchmark-results",
   ".telemachus/runs",
