@@ -1059,8 +1059,7 @@ test("Benchmark mode measures one Setup with K Trials per Case and opens a Trial
 
   // Delete the Measurement: its band is left empty, and the overview has no grade to show.
   await page.getByRole("button", { name: "Benchmark", exact: true }).click();
-  await openBand(page, "Measurements");
-  const band = page.getByRole("region", { name: "Measurement history" });
+  const band = await allMeasurements(page);
   await band.getByRole("button", { name: /^Delete Measurement/ }).click();
   await expect(band.getByRole("group", { name: "Confirm delete" })).toContainText("No Comparison uses it.");
   await band
