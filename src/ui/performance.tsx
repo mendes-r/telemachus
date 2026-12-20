@@ -49,24 +49,31 @@ const detail = (m: Measure, step = false): [string, string][] => [
   ...(m.waitedMs ? ([["Waited for you", duration(m.waitedMs)]] as [string, string][]) : []),
 ];
 
-/** What went wrong, and what to change about it. Nothing when nothing did. */
-function Problems({ problems }: { problems: LogProblem[] }) {
+/**
+ * What went wrong, and what to change about it, as an error log that folds: one line for each problem, opened to read
+ * why and what to fix. Nothing when nothing did.
+ */
+export function Problems({ problems }: { problems: LogProblem[] }) {
   if (problems.length === 0) return null;
   return (
-    <section aria-label="Problems" className="perf-log">
-      <h3>Problems</h3>
-      <ul>
-        {problems.map((p, i) => (
-          <li key={i} className="perf-problem">
-            <strong>
-              {p.step ? `${p.step}: ` : ""}
-              {p.title}
-            </strong>
-            <pre>{p.reason}</pre>
-            {p.fix && <p>Fix: {p.fix}</p>}
-          </li>
-        ))}
-      </ul>
+    <section aria-label="Problems" className="perf-log perf-errors">
+      <details open>
+        <summary>Problems ({problems.length})</summary>
+        <ul>
+          {problems.map((p, i) => (
+            <li key={i}>
+              <details>
+                <summary>
+                  <span className="log-level">ERROR</span> {p.step ? `${p.step}: ` : ""}
+                  {p.title}
+                </summary>
+                <pre>{p.reason}</pre>
+                {p.fix && <p>Fix: {p.fix}</p>}
+              </details>
+            </li>
+          ))}
+        </ul>
+      </details>
     </section>
   );
 }

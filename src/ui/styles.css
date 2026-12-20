@@ -1571,14 +1571,28 @@ button.icon-only.settings-gear:hover {
 .perf-log details > details {
   margin-left: 0.75rem;
 }
-.perf-problem {
-  margin-bottom: 0.75rem;
-  padding-left: 0.5rem;
-  border-left: 2px solid var(--status-failed);
-  overflow-wrap: anywhere;
+/* Problems: an error log that folds, one line for each, opened to read why and what to fix. */
+.perf-errors > details > summary {
+  font-weight: 600;
+  margin-bottom: 0.25rem;
 }
-.perf-problem p {
+.perf-errors li {
+  border-left: 2px solid var(--status-failed);
+  padding-left: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+.perf-errors li summary {
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+}
+.perf-errors .log-level {
+  color: var(--status-failed);
+  font-weight: 700;
+}
+.perf-errors li p {
   margin: 0.25rem 0;
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
 }
 
 /* The Guide's panel: its model above the conversation. Replies are plain text, shown as written. */
