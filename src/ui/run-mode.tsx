@@ -157,7 +157,7 @@ function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) =
 }
 
 /** The Run history, with a way to take a finished Run out of it. */
-function History({
+export function History({
   runs,
   openId,
   onOpen,
@@ -242,7 +242,10 @@ function History({
                 }}
               >
                 <span>
-                  Delete this Run from history?{r.branch && !r.discarded ? ` Its branch ${r.branch} is kept.` : ""}
+                  {isWaitingToBeFrozen(r)
+                    ? "This Reference Run is still waiting to be frozen. It will be lost as a Benchmark Case. Delete it from history?"
+                    : "Delete this Run from history?"}
+                  {r.branch && !r.discarded ? ` Its branch ${r.branch} is kept.` : ""}
                 </span>
                 <button type="button" className="danger" onClick={() => void remove(r.id)}>
                   Delete
