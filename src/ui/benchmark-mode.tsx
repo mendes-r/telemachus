@@ -217,11 +217,6 @@ export function BenchmarkMode({
             </button>
           )}
           {openId && (
-            <button type="button" className="action-pill" onClick={measure}>
-              Measure
-            </button>
-          )}
-          {openId && (
             <button type="button" className="action-pill" onClick={() => setComparing({})}>
               Compare
             </button>

@@ -984,7 +984,16 @@ test("Benchmark mode opens with no Workflow, and a Workflow opened in any mode i
 /** Opens the Measure sheet in Benchmark mode, with Trials per Benchmark Case set. */
 async function openMeasure(page: Page, trials: string) {
   await page.getByRole("button", { name: "Benchmark", exact: true }).click();
-  await page.getByRole("toolbar", { name: "Benchmark actions" }).getByRole("button", { name: "Measure" }).click();
+  // Measure is on the overview's card, the only place it is.
+  const overview = page.getByRole("button", { name: "Overview", exact: false });
+  if (await overview.isVisible()) await overview.click();
+  await page
+    .getByRole("region", { name: "Overview" })
+    .getByRole("button", { name: /^Measure( again)?$/ })
+    .click();
+  await expect(
+    page.getByRole("toolbar", { name: "Benchmark actions" }).getByRole("button", { name: /Measure/ }),
+  ).toHaveCount(0);
   const sheet = page.getByRole("dialog", { name: "Measure" });
   await sheet.getByRole("spinbutton", { name: "Trials per Benchmark Case" }).fill(trials);
   return sheet;
