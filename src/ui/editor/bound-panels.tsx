@@ -32,7 +32,7 @@ export function ShareContext({ workflow, steps, onChange }: Props & { steps: str
   );
 }
 
-/** What the Details panel shows when more than one Step is selected. */
+/** What the Outline shows when more than one Step is selected. */
 export function StepsPanel({ workflow, steps, onChange }: Props & { steps: string[] }) {
   return (
     <fieldset aria-label="Selected Steps" className="panel-subject">

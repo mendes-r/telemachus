@@ -12,6 +12,7 @@ import { useInventory, useModelProfiles } from "../use-live-data.js";
 import { openWorkflowSwitcher } from "../workflow-switcher.js";
 import { WorkflowCanvas } from "./canvas.js";
 import { edgeId } from "./geometry.js";
+import { Outline, type OutlineSubject } from "./outline.js";
 import { MeasurementNote } from "./measurement-note.js";
 import { BoundPanel, StepsPanel } from "./bound-panels.js";
 import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
@@ -33,13 +34,21 @@ const icon = (d: string) => (
 );
 const SaveIcon = icon("M5 3h11l3 3v15H5zM8 3v6h7V3M8 21v-7h8v7");
 const DeleteIcon = icon("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13");
-const DetailsIcon = (
+const OutlineIcon = (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
     <path d="M4 6h16M4 12h16M4 18h10" />
   </svg>
 );
 
-type Selection = { step?: string; steps?: string[]; bound?: string; transition?: string; skill?: string };
+type Selection = {
+  step?: string;
+  steps?: string[];
+  bound?: string;
+  transition?: string;
+  skill?: string;
+  /** Everything in the Outline is closed. With no selection at all, the Workflow's own settings are open. */
+  closed?: boolean;
+};
 
 /** Builder mode: create, open, edit, save and delete Workflows on a canvas. */
 export function WorkflowEditor({
@@ -91,16 +100,16 @@ export function WorkflowEditor({
     guarded(() => {
       if (skillDoc.path) skillDoc.close();
       setSelection(next);
-      // Selecting a Step or Transition always opens Details, whichever band was open. Clicking empty canvas leaves
+      // Selecting a Step or Transition always opens the Outline, whichever band was open. Clicking empty canvas leaves
       // the dock as it is.
-      if (next) setBand("details");
+      if (next) setBand("outline");
     });
   };
   const selectSkill = (skill: SkillResource) => {
     guarded(() => {
       setSelection({ skill: skill.path });
       void skillDoc.openSkill(skill);
-      setBand("details");
+      setBand("outline");
     });
   };
 
@@ -131,7 +140,20 @@ export function WorkflowEditor({
   const openName = draft?.name ?? doc.entry?.workflow?.name ?? openId ?? "";
   const fileProblems = doc.entry?.problems ?? [];
 
-  const details = selection?.skill ? (
+  const subject: OutlineSubject | null = selection?.skill
+    ? { kind: "skill", name: skillDoc.draft?.name ?? "Skill" }
+    : step
+      ? { kind: "step", id: step.id }
+      : steps.length > 1
+        ? { kind: "steps", count: steps.length }
+        : boundId
+          ? { kind: "bound", id: boundId }
+          : transition
+            ? { kind: "transition", id: edgeId(transition.from, transition.to) }
+            : selection?.closed
+              ? null
+              : { kind: "workflow" };
+  const settings = selection?.skill ? (
     <SkillPanel doc={skillDoc} />
   ) : !draft ? (
     openId ? (
@@ -160,7 +182,7 @@ export function WorkflowEditor({
       {steps.length > 1 && <StepsPanel workflow={draft} steps={steps} onChange={doc.edit} />}
       {boundId && <BoundPanel workflow={draft} boundId={boundId} onChange={doc.edit} />}
       {transition && <TransitionPanel workflow={draft} from={transition.from} to={transition.to} onChange={doc.edit} />}
-      {!step && !transition && steps.length < 2 && !boundId && (
+      {subject?.kind === "workflow" && (
         <>
           <p>
             <label>
@@ -210,10 +232,22 @@ export function WorkflowEditor({
             ),
           },
           {
-            id: "details",
-            label: "Details",
-            icon: DetailsIcon,
-            panel: <div className="details-form">{details}</div>,
+            id: "outline",
+            label: "Outline",
+            icon: OutlineIcon,
+            panel:
+              draft || subject?.kind === "skill" ? (
+                <Outline
+                  workflow={draft}
+                  subject={subject}
+                  onSelect={(to) => select(to.kind === "workflow" ? null : { [to.kind]: to.id })}
+                  onClose={() => select({ closed: true })}
+                >
+                  {settings}
+                </Outline>
+              ) : (
+                <div className="details-form">{settings}</div>
+              ),
           },
         ]}
         openId={band}

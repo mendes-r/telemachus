@@ -1,7 +1,7 @@
 import type { SkillDocument } from "./use-skill-document.js";
 import { Notice } from "../notice.js";
 
-/** The skill editor shown in Details when a skill is selected in the Inventory. Saves with its own Save, never the Workflow's. */
+/** The skill editor shown in the Outline when a skill is selected in the Inventory. Saves with its own Save, never the Workflow's. */
 export function SkillPanel({ doc }: { doc: SkillDocument }) {
   const { path, draft, editable, reason, otherPaths, otherFiles, dirty, fileChanged, status } = doc;
   if (!path || !draft) return null;

@@ -203,6 +203,10 @@ _Avoid_: User, runner
 The view for designing **Workflows**. It is a view, not a role: switching modes never changes what anyone may do.
 _Avoid_: Editor mode, design mode
 
+**Outline**:
+The band of **Builder mode** that lists everything in the open **Workflow** and opens what is selected in its place in the list, with its settings under its name.
+_Avoid_: Details, inspector, properties
+
 **Guide**:
 The help in **Builder mode** that a **Designer** converses with to find their way around the editor and to design a **Workflow**. It only gives instructions for the **Designer** to carry out: it never changes a **Workflow** and has no tools. It answers through a **Model Profile** each **Designer** picks for themselves. It is not a **Step**, and a conversation with it is not a **Run**.
 _Avoid_: Bot, assistant, agent, copilot

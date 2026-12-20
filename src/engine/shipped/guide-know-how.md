@@ -7,12 +7,12 @@ Names in bold below are labels as they are on screen. A part in braces, as in `{
 ## Around the screen
 
 - The canvas, in the middle, shows the open Workflow.
-- The bands on the left are **Inventory** and **Details**. One is open at a time. Click a band to open or close it; Esc closes it too.
+- The bands on the left are **Inventory** and **Outline**. One is open at a time. Click a band to open or close it; Esc closes it too. The Inventory holds what can be added; the Outline holds the settings of what is in the Workflow (see "The Outline band").
 - The gear at the left of the mode switch, **Settings**, opens the settings view: the Workspace's Model Profiles and this machine's Connections (see "Model Profiles and Connections"). It is there in Run mode too.
 - At the top left are the open Workflow's name and two icon buttons, **Save** and **Delete Workflow**. Ctrl+S (Cmd+S on a Mac) saves too. Nothing is saved until you do.
 - Once the Workflow has been measured, a note beside the buttons gives the newest Benchmark Run: its mean grade and its date, and whether the Workflow has changed since (or has unsaved edits, which are never measured). Clicking it opens that report in Benchmark mode. To measure it, switch to Benchmark mode and press Measure there; measure again after a change, then compare the two.
 - A Workflow file may still give a Step its own Provider and model, as older files did. Opening it makes a Model Profile for each, named after them, and a message in the messages sign lists the new ones. **Review Model Profiles** opens the settings view, where they can be renamed before you save; to merge two, pick one of them on every Step. Nothing is written until you save, renaming them included.
-- **Delete Workflow** asks first: **Delete** removes the Workflow's file, **Cancel** keeps it. When the Workflow has a Benchmark (its Benchmark Cases, kept on the branch `telemachus/benchmarks`), it asks what becomes of that too: **Delete, keep its Benchmark** removes only the file, and a Workflow made later with the same file name takes the Benchmark up again; **Delete with its Benchmark** removes both. A Benchmark follows its Workflow when the Workflow is renamed (its name changed in Details), because it is found by the Workflow's file name.
+- **Delete Workflow** asks first: **Delete** removes the Workflow's file, **Cancel** keeps it. When the Workflow has a Benchmark (its Benchmark Cases, kept on the branch `telemachus/benchmarks`), it asks what becomes of that too: **Delete, keep its Benchmark** removes only the file, and a Workflow made later with the same file name takes the Benchmark up again; **Delete with its Benchmark** removes both. A Benchmark follows its Workflow when the Workflow is renamed (its name changed in the Outline), because it is found by the Workflow's file name.
 - If the file changes on disk while you have unsaved edits, **Reload from file** appears. It takes the file's content and drops your edits; saving instead overwrites the file. With no unsaved edits the change is loaded by itself.
 - Every message, in every mode, goes to one place: the messages sign at the top right of the window. It shows only when there is something to say, takes the colour of the most serious new message (red for a problem or an error, amber for a warning, blue for news), counts the new ones, and pulses when one arrives. A new error, warning or info opens its list at once, so it isn't missed; a click anywhere else, Esc, or the sign again closes it, and it stays closed until something new arrives. The Workflow's problems open it only for a file that can't be shown at all; otherwise click the sign to list them. Each message has × to put it away, and some carry a button that deals with the cause. While the settings view is open the sign is inside it.
 - A Workflow with problems is saved but can't run. Its problems are listed first in the messages sign, which stays red until they are fixed. Click a Step's name there to open that Step. The list is of the Workflow as it is on screen, unsaved edits included: it is checked again a moment after each edit, so a fix shows there before you save.
@@ -42,12 +42,13 @@ Names in bold below are labels as they are on screen. A part in braces, as in `{
 
 ## The canvas
 
-- Each Step is a box showing its name and its model, and every box is the same height. Its skills and tools are not drawn on it: click the Step to see them in **Details**. Drag a box to move it. Where it sits is saved with the Workflow and has no effect on Runs.
+- Each Step is a box showing its name and its model, and, once unfolded, its skills and tools. Drag a box to move it. Where it sits is saved with the Workflow and has no effect on Runs.
 - To join two Steps with a Transition, drag from the dot on one Step's right side to the dot on another Step's left side. Both dots sit at the middle of the Step's title, so Steps whose tops line up get level Transitions.
 - Transitions are drawn as smooth curves that keep clear of Steps, forward or back; one that has to get round a Step runs in wide rounded bends. Lines never lie along one another, and where two cross, one hops over the other with a small bump. Steps never overlap: a Step you drop on another is moved to the nearest free spot.
 - Steps snap to the canvas grid when moved or dropped, and every Step is a whole number of grid cells high, so Steps can be lined up by their edges or centres.
-- Click a Step or a Transition to open its settings in **Details**. Click empty canvas to select nothing.
-- To select more than one Step, hold Shift or Command (Ctrl on Windows) while clicking, or drag a box with Shift held. **Details** then lists them, and lets them share a context (see "Context Bounds").
+- Every Step starts folded to its name and model, all the same height. The small arrow at the right of its title unfolds it to show its skills and tools, and folds it again. The button among the zoom controls unfolds or folds every Step. This is only how the canvas is drawn: it is kept in this browser, not in the Workflow.
+- Click a Step or a Transition to open its settings in the **Outline** band. Click empty canvas to select nothing.
+- To select more than one Step, hold Shift or Command (Ctrl on Windows) while clicking, or drag a box with Shift held. The **Outline** then lists them, and lets them share a context (see "Context Bounds").
 - To remove the selected Step or Transition, press Delete or Backspace. Removing a Step removes its Transitions too.
 - The buttons in the canvas's corner are **Zoom In**, **Zoom Out** and **Fit View**.
 
@@ -56,17 +57,24 @@ Names in bold below are labels as they are on screen. A part in braces, as in `{
 It holds what can be put on the canvas. Hover over a skill or tool to see what it is.
 
 - **New Step**: click it, or drag it onto the canvas. It is there only while a Workflow is open. The new Step gets the Workspace's default Model Profile. With no Model Profiles yet, no Step is added: the settings view opens so you can make one first.
-- **Skills**: the Workspace's skills. Drag one onto a Step. Each Step splits in two while you drag: drop on **Required** for a Required Skill (loaded before the Step begins) or **Available** for an Available Skill (loaded only if the Step asks for it). To switch, drag it again onto the other half. Click a skill, rather than dragging it, to edit it in Details (see "Skill settings" below).
-- **New skill**: makes a skill. Give its **Name** (lowercase letters, digits and hyphens), **Description** and **Location** (one of the Workspace's three known skills folders), then press **Create**. It opens in **Details** at once, ready to use on a Step.
+- **Skills**: the Workspace's skills. Drag one onto a Step. The Step splits in two while you drag (an unfolded one only in its skills area): drop on **Required** for a Required Skill (loaded before the Step begins) or **Available** for an Available Skill (loaded only if the Step asks for it). Dropped elsewhere on an unfolded Step it is Required. To switch, drag it again onto the other half. Click a skill, rather than dragging it, to edit it in the Outline (see "Skill settings" below).
+- **New skill**: makes a skill. Give its **Name** (lowercase letters, digits and hyphens), **Description** and **Location** (one of the Workspace's three known skills folders), then press **Create**. It opens in the **Outline** at once, ready to use on a Step.
 - **Built-in tools**: **Files: read**, **Files: read & write** and **Shell**. Drag one onto a Step.
 - One group for each of the Workspace's MCP servers, holding its tools. Drag a tool onto a Step. A server that needs setup or has failed is listed with its state and offers no tools.
 - A skill or tool dropped on empty canvas makes a new Step that has it.
 
 MCP servers are added in the Workspace's own files, not in Telemachus. A skill can also be made and edited here, in Telemachus (see "Skill settings" below).
 
+## The Outline band
+
+- It lists everything in the open Workflow: the Workflow itself, then under **Steps and Transitions** each Step with the Transitions out of it, then its **Context Bounds**, if it has any. Each item says what it is.
+- What is selected is open in the list, with its settings under its name. Clicking an item here selects it on the canvas too, and selecting something on the canvas opens it here. Only one is open at a time; click its name to close it.
+- With nothing selected, the Workflow's own settings are open.
+- Several Steps selected together, or a skill clicked in the Inventory, are shown above the list, as they have no place of their own in it.
+
 ## Step settings
 
-Click a Step; its settings are in **Details**.
+Click a Step; its settings open under its name in the **Outline**.
 
 - **Step name**: renaming the Step keeps its Transitions.
 - **Instruction**: what the Step should do.
@@ -95,7 +103,7 @@ A Model Profile is a name the Workspace gives to one model of one Provider. Step
 
 ## Skill settings
 
-Click a skill in the Inventory; it opens in **Details** for editing, separate from any open Workflow.
+Click a skill in the Inventory; it opens at the top of the **Outline** for editing, separate from any open Workflow.
 
 - **Name**, **Description** and **Body**: the skill's frontmatter and instructions. **Body** is plain text: no preview, no formatting toolbar.
 - **Save**: writes the change to the skill's file at once, uncommitted. It is separate from a Workflow's own **Save**.
@@ -109,7 +117,7 @@ Click a skill in the Inventory; it opens in **Details** for editing, separate fr
 
 ## Transition settings
 
-Click a Transition; its settings are in **Details**.
+Click a Transition; its settings open under its name in the **Outline**.
 
 - **Taken when**: if it is the only Transition out of its Step, it is always taken. Otherwise tick the values of the deciding field that take it; ticking a value moves it from any other Transition. On the canvas each branch carries a small chip with its values (hover it to see the deciding field).
 - **Before it is taken**: tick **Operator approval** to have the Run wait for the Operator to approve the Step's Output. It is the only Guard, and it is asked only when this Transition is the one taken. The canvas labels it "Needs approval".
@@ -121,9 +129,9 @@ To change which Steps a Transition joins, remove it and drag a new one.
 
 A Context Bound is a set of connected Steps that share one model context. Builder mode draws a soft outline that wraps all its Steps as one rounded shape, and moves it with them. A Step that is not in the bound is never inside the outline: if you drop or drag one there, it is moved to the nearest free spot.
 
-- To make one, select two or more Steps joined by Transitions (see "The canvas") and choose **Share context** in **Details**. It is shown once more than one Step is selected, and is disabled, with the reason beside it, when the selected Steps are not joined by Transitions between them, use different Providers, or when one is already in a bound. A Step can be in only one bound.
+- To make one, select two or more Steps joined by Transitions (see "The canvas") and choose **Share context** in the **Outline**. It is shown once more than one Step is selected, and is disabled, with the reason beside it, when the selected Steps are not joined by Transitions between them, use different Providers, or when one is already in a bound. A Step can be in only one bound.
 - To add a Step to a bound, first join it by a Transition to one of the bound's Steps. Then either click the Step and choose **Add to Context Bound** under Context, or select the bound and pick it under **Add Step**.
-- Click the outline to select the bound: its line turns darker. **Details** then shows its **Bound name**, which is optional and shown as a tag above the outline, and **Delete Context Bound**. Deleting a bound leaves its Steps and Transitions as they are.
+- Click the outline to select the bound: its line turns darker. The **Outline** band then shows its **Bound name**, which is optional and shown as a tag above the outline, and **Delete Context Bound**. Deleting a bound leaves its Steps and Transitions as they are.
 - A single Step's settings show its bound under Context, or, when it is in none, how to share one. **Remove from Context Bound** takes just that Step out. A bound left with one Step is removed.
 - Removing a Step or a Transition can leave a bound's Steps no longer joined. The bound is then split into its joined pieces, a piece left with one Step is removed, and a message in the messages sign says what changed.
 - All Steps of a bound must use the same Provider: Steps that use different ones can't share a context or join a bound, and changing the Provider of a Step already in one gives the Workflow a problem. A Step whose model differs from that of the Step before it in the bound is marked with a warning sign in the top right corner of the bound's outline (click it to read the warning) and warned about in the messages sign while its settings are open, because it re-reads the whole context.
@@ -132,7 +140,7 @@ A Context Bound is a set of connected Steps that share one model context. Builde
 
 ## Workflow settings
 
-Click empty canvas, then open **Details**.
+Open the **Outline**: the Workflow is its first item. If something else is open there, click the Workflow's name, or empty canvas.
 
 - **Name**: the Workflow's name. Changing it does not rename the file.
 - **Step limits**: one value each, which every Step gets for itself.

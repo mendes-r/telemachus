@@ -285,17 +285,17 @@ async function builderMode() {
     skill: await screen(editor(true), async (page) => {
       await page.click("Inventory");
       await page.click("{name}");
-      page.read(panel("Details"));
+      page.read(panel("Outline"));
     }),
     step: await screen(withSign(editor(true)), async (page) => {
       await page.click(PROBLEMS);
       await page.click("second:");
-      page.read(panel("Details"));
+      page.read(panel("Outline"));
       // One field is open at a time, and a Choice and a List show different controls.
       await page.click("{field}Choice");
-      page.read(panel("Details"));
+      page.read(panel("Outline"));
       await page.click("itemsList");
-      page.read(panel("Details"));
+      page.read(panel("Outline"));
     }),
     // A branching Step with no field that could decide.
     undecided: await screen(
@@ -323,8 +323,8 @@ async function builderMode() {
       async (page) => page.read(),
     ),
     workflow: await screen(editor(true), async (page) => {
-      await page.click("Details");
-      page.read(panel("Details"));
+      await page.click("Outline");
+      page.read(panel("Outline"));
     }),
     guide: await screen(editor(true), async (page) => {
       await page.click("Guide");
@@ -342,6 +342,7 @@ const SECTIONS: Record<string, Part[]> = {
   "The Workflow switcher": ["workflows", "empty"],
   "The canvas": ["canvas"],
   "The Inventory band": ["inventory", "canvas"],
+  "The Outline band": ["workflow"],
   "Step settings": ["step", "undecided"],
   "Model Profiles and Connections": ["settings"],
   "Skill settings": ["skill"],
