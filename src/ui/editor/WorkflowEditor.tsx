@@ -10,10 +10,10 @@ import { MeasureSheet } from "../measure-sheet.js";
 import { ProblemsPopup } from "../problems-popup.js";
 import { unsavedProfiles } from "../model-profile-options.js";
 import { openSettings } from "../settings/open-settings.js";
-import { useInventory, useLoadedWorkflows, useModelProfiles, useWorkflowTemplates } from "../use-live-data.js";
+import { useInventory, useModelProfiles } from "../use-live-data.js";
+import { openWorkflowSwitcher } from "../workflow-switcher.js";
 import { WorkflowCanvas } from "./canvas.js";
 import { edgeId } from "./geometry.js";
-import { GraphPreview } from "./graph-preview.js";
 import { MeasurementNote } from "./measurement-note.js";
 import { BoundPanel, StepsPanel } from "./bound-panels.js";
 import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
@@ -21,7 +21,7 @@ import { SkillPanel } from "./skill-panel.js";
 import { useSkillDocument } from "./use-skill-document.js";
 import type { useWorkflowDocument } from "./use-workflow-document.js";
 import { DeleteConfirm } from "./delete-confirm.js";
-import { WorkflowList } from "./workflow-list.js";
+import { Notice } from "../notice.js";
 
 const InventoryIcon = (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
@@ -36,7 +36,6 @@ const icon = (d: string) => (
 const SaveIcon = icon("M5 3h11l3 3v15H5zM8 3v6h7V3M8 21v-7h8v7");
 const DeleteIcon = icon("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13");
 const MeasureIcon = icon("M4 20h16M7 16v-5M12 16V6M17 16v-8");
-const WorkflowsIcon = icon("M4 5h7v6H4zM13 13h7v6h-7zM11 8h3a2 2 0 0 1 2 2v3");
 const DetailsIcon = (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
     <path d="M4 6h16M4 12h16M4 18h10" />
@@ -66,14 +65,16 @@ export function WorkflowEditor({
     if (skillDoc.path && skillDoc.dirty) setConfirmDiscard(() => action);
     else action();
   };
-  // With no Workflow open, the Workflows band starts open so one can be chosen or created.
-  const [band, setBand] = useState<string | null>(doc.id ? null : "workflows");
-  const [startFrom, setStartFrom] = useState<string | undefined>();
-  const workflowTemplates = useWorkflowTemplates();
-  const ghost = band === "workflows" ? workflowTemplates.find((t) => t.id === startFrom) : undefined;
-  // With no Workflows at all, the name field for a new one has focus.
-  const loaded = useLoadedWorkflows();
-  const focusNewName = loaded !== undefined && loaded.length === 0 && !doc.id ? 1 : 0;
+  const [band, setBand] = useState<string | null>(null);
+  // Another Workflow opened from the switcher: a skill left open closes with the old one, unless it has unsaved edits.
+  const shownWorkflow = useRef(doc.id);
+  useEffect(() => {
+    if (doc.id === shownWorkflow.current) return;
+    shownWorkflow.current = doc.id;
+    if (skillDoc.path && !skillDoc.dirty) skillDoc.close();
+    // Only a change of Workflow matters here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc.id]);
 
   // Selection and the delete confirmation belong to one draft: when the draft is replaced by the file's content,
   // or the Workflow is deleted, they start again.
@@ -201,38 +202,6 @@ export function WorkflowEditor({
       <Dock
         bands={[
           {
-            id: "workflows",
-            label: "Workflows",
-            icon: WorkflowsIcon,
-            panel: (
-              <WorkflowList
-                entries={doc.entries.map((w) => ({ id: w.id, name: w.workflow?.name ?? w.id, valid: w.valid }))}
-                openId={openId}
-                loading={loaded === undefined}
-                onOpen={(id) =>
-                  guarded(() => {
-                    if (skillDoc.path) skillDoc.close();
-                    doc.open(id);
-                    setBand(null);
-                  })
-                }
-                onCreate={(name, template) =>
-                  new Promise<void>((resolve) =>
-                    guarded(() => {
-                      if (skillDoc.path) skillDoc.close();
-                      void doc.create(name, template).then(() => {
-                        setBand((open) => (open === "workflows" ? null : open));
-                        resolve();
-                      });
-                    }),
-                  )
-                }
-                onPreview={setStartFrom}
-                focusNewName={focusNewName}
-              />
-            ),
-          },
-          {
             id: "inventory",
             label: "Inventory",
             icon: InventoryIcon,
@@ -257,12 +226,12 @@ export function WorkflowEditor({
       <section aria-label="Workflow editor" className="dock-content">
         <h2>Workflow editor</h2>
         {unsaved.length > 0 && (
-          <p className="new-profiles" role="status" aria-label="New Model Profiles">
+          <Notice level="info" className="new-profiles" id="new-model-profiles">
             New from this file, kept when you save: {unsaved.join(", ")}.{" "}
             <button type="button" onClick={() => openSettings()}>
               Review Model Profiles
             </button>
-          </p>
+          </Notice>
         )}
         {openId && (
           <ProblemsPopup
@@ -274,15 +243,16 @@ export function WorkflowEditor({
             onSelectStep={draft ? (id) => select({ step: id }) : undefined}
           />
         )}
-        {ghost && (
-          <div className="template-ghost" aria-hidden="true">
-            <GraphPreview workflow={ghost.workflow} />
-          </div>
-        )}
         {!openId && (
-          <p className="canvas-empty">
-            No Workflow open. Choose one in the Workflows panel on the left, or create one there.
-          </p>
+          <div className="canvas-empty">
+            <p>No Workflow open.</p>
+            <button type="button" onClick={() => openWorkflowSwitcher()}>
+              Open a Workflow
+            </button>
+            <button type="button" className="primary" onClick={() => openWorkflowSwitcher({ create: true })}>
+              Create a new Workflow
+            </button>
+          </div>
         )}
         {openId && draft && (
           <WorkflowCanvas
@@ -313,28 +283,26 @@ export function WorkflowEditor({
               <ActionCircle label="Delete Workflow" icon={DeleteIcon} onClick={() => setConfirmingDelete(true)} />
             ))}
           {openId && <MeasurementNote workflowId={openId} setupHash={setupHash} dirty={doc.dirty} />}
-          {doc.status && (
-            <span className="status-pill" role="status">
-              {doc.status}
-            </span>
-          )}
-          {notes.length > 0 && (
-            <span className="status-pill" role="status" aria-label="Context Bound changes">
-              {notes.join(" ")}{" "}
-              <button type="button" onClick={() => setNotes([])}>
-                Dismiss
-              </button>
-            </span>
-          )}
-          {doc.fileChanged && (
-            <span className="status-pill" role="alert">
-              The file changed on disk. Save overwrites it; reloading drops your edits.{" "}
+        </ActionBar>
+        {/* Messages sit in the page's flow, below the action bar, so that they never cover its buttons. */}
+        {doc.status && <Notice level="info">{doc.status}</Notice>}
+        {notes.length > 0 && (
+          <Notice level="info" onDismiss={() => setNotes([])}>
+            {notes.join(" ")}
+          </Notice>
+        )}
+        {doc.fileChanged && (
+          <Notice
+            level="warning"
+            action={
               <button type="button" onClick={doc.reload}>
                 Reload from file
               </button>
-            </span>
-          )}
-        </ActionBar>
+            }
+          >
+            The file changed on disk. Save overwrites it; reloading drops your edits.
+          </Notice>
+        )}
       </section>
       {measuring && openId && (
         <MeasureSheet

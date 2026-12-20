@@ -9,6 +9,7 @@ import {
   type Workflow,
 } from "../../engine/workflow-schema.js";
 import * as form from "./form-state.js";
+import { Notice } from "../notice.js";
 
 export const TYPE_LABELS: Record<FieldType, string> = {
   text: "Text",
@@ -56,7 +57,7 @@ function NameInput({
         }}
         onBlur={() => setTyped(null)}
       />
-      {clash && <span role="alert">{taking(text)}</span>}
+      {clash && <Notice level="error">{taking(text)}</Notice>}
     </>
   );
 }
@@ -172,9 +173,9 @@ function FieldList({
                 </small>
               </button>
               {problem && (
-                <p role="alert" className="field-problem">
+                <Notice level="error" className="field-problem">
                   {problem.message}
-                </p>
+                </Notice>
               )}
               {isOpen && (
                 <div className="field-body">

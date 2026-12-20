@@ -19,6 +19,7 @@ import { ModeToggle } from "../../src/ui/mode-toggle.js";
 import { SettingsButton } from "../../src/ui/settings/settings-button.js";
 import { openSettings } from "../../src/ui/settings/open-settings.js";
 import { SettingsView } from "../../src/ui/settings/settings-view.js";
+import { WorkflowSwitcher } from "../../src/ui/workflow-switcher.js";
 
 // What the server would send. Names in braces stand for the Designer's own, as the know-how writes them.
 const inventory = vi.hoisted(() => ({
@@ -165,7 +166,7 @@ function labelsIn(root: ParentNode): string[] {
           .join(""),
       ),
     ),
-    ...all("option, legend, h3, h4, [draggable=true], .tag, .skill-drop, .start-from-name").map((el) =>
+    ...all('option, [role="option"], legend, h3, h4, [draggable=true], .tag, .skill-drop, .start-from-name').map((el) =>
       tidy(el.textContent),
     ),
   ].filter(Boolean);
@@ -181,7 +182,7 @@ async function screen(element: ReactElement, visit: (page: Page) => Promise<void
     async click(name) {
       // Most clickable controls are buttons; a skill block in the Inventory is a clickable list item instead, so
       // dragging it still starts from the item itself, not from a nested button.
-      const button = [...host.querySelectorAll('button, [role="button"]')].find(
+      const button = [...host.querySelectorAll('button, [role="button"], [role="option"]')].find(
         (b) => (b.getAttribute("aria-label") ?? visibleText(b)) === name || visibleText(b) === name,
       );
       if (!button) throw new Error(`Builder mode has no "${name}" control to get to this part of the screen`);
@@ -246,7 +247,30 @@ async function builderMode() {
       ...(await screen(createElement(SettingsButton), async (page) => page.read())),
     ]),
     canvas: await screen(editor(true), async (page) => page.read(".canvas")),
-    workflows: await screen(editor(false), async (page) => page.read(panel("Workflows"))),
+    empty: await screen(editor(false), async (page) => page.read(".canvas-empty")),
+    // The switcher's palette, its question about unsaved edits, and its form for a new Workflow.
+    workflows: await screen(
+      createElement(WorkflowSwitcher, {
+        workflows: [
+          { id: "sample", valid: true, workflow },
+          { id: "other", valid: true, workflow: { ...workflow, name: "Other" } },
+        ],
+        loaded: true,
+        openId: "sample",
+        dirty: true,
+        onOpen: () => {},
+        onCreate: async () => {},
+      }),
+      async (page) => {
+        await page.click("Sample");
+        page.read('[role="dialog"]');
+        await page.click("Other");
+        page.read('[role="dialog"]');
+        await page.click("Cancel");
+        await page.click("Create a new Workflow");
+        page.read('[role="dialog"]');
+      },
+    ),
     inventory: await screen(editor(true), async (page) => {
       await page.click("Inventory");
       page.read(panel("Inventory"));
@@ -310,7 +334,7 @@ type Part = keyof Awaited<ReturnType<typeof builderMode>>;
 /** Which parts of the screen each `##` section of the know-how is about. The frame is in view from all of them. */
 const SECTIONS: Record<string, Part[]> = {
   "Around the screen": [],
-  "The Workflows band": ["workflows"],
+  "The Workflow switcher": ["workflows", "empty"],
   "The canvas": ["canvas"],
   "The Inventory band": ["inventory", "canvas"],
   "Step settings": ["step", "undecided"],

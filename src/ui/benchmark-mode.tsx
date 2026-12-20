@@ -22,40 +22,35 @@ import { Dock } from "./dock.js";
 import { MeasureSheet } from "./measure-sheet.js";
 import { benchmarksChanged, useFetched } from "./use-fetched.js";
 import { useBenchmarkRuns } from "./use-live-data.js";
-import { WorkflowsBand } from "./workflows-band.js";
+import { Notice } from "./notice.js";
+import { onWorkflowChosen, openWorkflowSwitcher } from "./workflow-switcher.js";
 
 const svgIcon = (path: string) => (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
     <path d={path} />
   </svg>
 );
-const WorkflowsIcon = svgIcon("M3 4h7v6H3zM14 14h7v6h-7zM10 7h7v7");
 const BenchmarksIcon = svgIcon("M4 4h16v5H4zM4 15h16v5H4z");
 const HistoryIcon = svgIcon("M4 6h16M4 12h16M4 18h16");
 const ComparisonsIcon = svgIcon("M4 5h7v14H4zM13 5h7v14h-7z");
 
-type Band = "workflows" | "benchmarks" | "benchmark-runs" | "comparisons";
+type Band = "benchmarks" | "benchmark-runs" | "comparisons";
 
 export function BenchmarkMode({
   workflows,
-  loaded,
   openId,
   dirty,
   setupHash,
-  onOpenWorkflow,
   onOpenRun,
   onSave,
 }: {
   workflows: WorkflowEntry[];
-  /** The Workspace's Workflows have arrived. */
-  loaded: boolean;
   /** The Workflow open in every mode, or null. */
   openId: string | null;
   /** The open Workflow has edits that are not saved. */
   dirty: boolean;
   /** The hash of the open Workflow's Setup as its files are now, once known. */
   setupHash?: string;
-  onOpenWorkflow(id: string): void;
   onOpenRun(runId: string): void;
   /** Saves the open Workflow, resolving to why it was refused, if it was. */
   onSave?(): Promise<string | undefined>;
@@ -84,6 +79,10 @@ export function BenchmarkMode({
     setBand(null);
     setComparing(null);
   };
+  // A Workflow chosen in the switcher, the open one too: back to how it measures up.
+  // `show` is made anew on each render, from setters that never change.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => onWorkflowChosen(() => show(OVERVIEW)), []);
   const openedRun = view.kind === "run" ? runs.find((r) => r.id === view.id) : undefined;
   const openedComparison = view.kind === "comparison" ? comparisons.find((c) => c.id === view.id) : undefined;
   const entry = workflows.find((w) => w.id === openId);
@@ -125,7 +124,7 @@ export function BenchmarkMode({
     );
   } else if (view.kind === "benchmark") {
     main = draft.error ? (
-      <p role="alert">{draft.error}</p>
+      <Notice level="error">{draft.error}</Notice>
     ) : draft.value ? (
       <BenchmarkPage
         benchmark={draft.value}
@@ -155,7 +154,11 @@ export function BenchmarkMode({
       />
     ) : (
       <p className="field-note" role="status">
-        No Workflow is open. Open one from the Workflows band to measure it.
+        No Workflow is open.{" "}
+        <button type="button" className="link" onClick={() => openWorkflowSwitcher()}>
+          Open one
+        </button>{" "}
+        to measure it.
       </p>
     );
   }
@@ -164,24 +167,6 @@ export function BenchmarkMode({
     <div className="dock-layout">
       <Dock
         bands={[
-          {
-            id: "workflows",
-            label: "Workflows",
-            icon: WorkflowsIcon,
-            panel: (
-              <WorkflowsBand
-                workflows={workflows}
-                loaded={loaded}
-                openId={openId}
-                dirty={dirty}
-                onOpen={(id) => {
-                  onOpenWorkflow(id);
-                  // Back to how the Workflow measures up.
-                  show(OVERVIEW);
-                }}
-              />
-            ),
-          },
           {
             id: "benchmarks",
             label: "Benchmarks",

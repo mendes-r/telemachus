@@ -1,18 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
+import { createWorkflow, openWorkflow } from "./workflows.js";
 
 const tab = (page: Page) => page.getByRole("button", { name: "Show Guide panel" });
 const panel = (page: Page) => page.getByRole("complementary", { name: "Guide panel" });
 const conversation = (page: Page) => panel(page).getByRole("log", { name: "Conversation" });
 const question = (page: Page) => panel(page).getByLabel("Your question");
 const send = (page: Page) => panel(page).getByRole("button", { name: "Send", exact: true });
-
-async function openWorkflow(page: Page, name: string) {
-  // With nothing open yet, the Workflows band is already open.
-  const list = page.getByRole("group", { name: "Workflows" });
-  const heading = page.getByRole("button", { name: "Workflows", exact: true });
-  if ((await heading.getAttribute("aria-expanded")) !== "true") await heading.click();
-  await list.getByRole("button", { name, exact: true }).click();
-}
 
 const model = (page: Page) => panel(page).getByRole("combobox", { name: "Guide Model Profile", exact: true });
 
@@ -57,8 +50,7 @@ test("a conversation works with no Workflow open and lasts until a different Wor
   await expect(conversation(page)).toContainText("Guide answer after 2 questions.");
 
   // Creating a first Workflow, hiding the panel and visiting Run mode keep it.
-  await page.getByLabel("New Workflow name").fill("Guided");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await createWorkflow(page, "Guided");
   await expect(page.getByTestId("step-step-1")).toBeVisible();
   await expect(conversation(page)).toContainText("How do I make a Workflow?");
   await panel(page).getByRole("button", { name: "Hide Guide panel" }).click();
@@ -84,8 +76,7 @@ test("a conversation works with no Workflow open and lasts until a different Wor
 
 test("the next question is about the draft as it is on screen, saved or not", async ({ page }) => {
   await page.goto("/");
-  // With nothing open yet, the Workflows band is already open.
-  await page.getByRole("group", { name: "Workflows" }).getByRole("button", { name: "Approved", exact: true }).click();
+  await openWorkflow(page, "Approved");
   await page.getByRole("button", { name: "Details", exact: true }).click();
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("Renamed but not saved");
   await expect(page.getByText("Unsaved changes")).toBeVisible();

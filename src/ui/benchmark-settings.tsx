@@ -11,6 +11,7 @@ import { ModelProfileSelect } from "./model-profile-select.js";
 import { settingsDoc, settingsForm, type SettingsForm } from "./benchmark-settings-form.js";
 import { failureOf } from "./model-profile-refusal.js";
 import { benchmarksChanged } from "./use-fetched.js";
+import { Notice } from "./notice.js";
 
 export function BenchmarkSettingsForm({ benchmark }: { benchmark: BenchmarkDraft }) {
   /** What has been typed; the file's settings until something is. */
@@ -73,7 +74,7 @@ export function BenchmarkSettingsForm({ benchmark }: { benchmark: BenchmarkDraft
         <button type="submit" disabled={!typed}>
           Save settings
         </button>
-        {error && <p role="alert">{error}</p>}
+        {error && <Notice level="error">{error}</Notice>}
       </fieldset>
     </form>
   );
@@ -155,7 +156,7 @@ export function JudgesForm({ benchmark }: { benchmark: BenchmarkDraft }) {
           Save judges
         </button>
         {setting.saved && <p role="status">Saved.</p>}
-        {setting.error && <p role="alert">{setting.error}</p>}
+        {setting.error && <Notice level="error">{setting.error}</Notice>}
       </fieldset>
     </form>
   );
@@ -181,7 +182,7 @@ export function SimulatedOperatorForm({ benchmark }: { benchmark: BenchmarkDraft
           Save Simulated Operator
         </button>
         {setting.saved && <p role="status">Saved.</p>}
-        {setting.error && <p role="alert">{setting.error}</p>}
+        {setting.error && <Notice level="error">{setting.error}</Notice>}
       </fieldset>
     </form>
   );
