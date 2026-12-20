@@ -14,6 +14,7 @@ import { SettingsButton } from "./settings/settings-button.js";
 import { SettingsView } from "./settings/settings-view.js";
 import { useApprovals, useLoadedWorkflows } from "./use-live-data.js";
 import { useSetupHash } from "./use-setup-hash.js";
+import { WorkflowSwitcher } from "./workflow-switcher.js";
 
 function App() {
   const [mode, setMode] = useState<Mode>("builder");
@@ -49,42 +50,49 @@ function App() {
         {mode === "builder" ? (
           <WorkflowEditor doc={doc} guide={guide} setupHash={setupHash} />
         ) : mode === "run" ? (
-          <RunMode
-            approvals={approvals}
-            openWorkflowId={doc.id}
-            openLayout={doc.draft?.layout}
-            openRunId={linkedRun}
-            dirty={doc.dirty}
-            onOpenWorkflow={doc.open}
-          />
+          <RunMode approvals={approvals} openWorkflowId={doc.id} openLayout={doc.draft?.layout} openRunId={linkedRun} />
         ) : (
           <BenchmarkMode
             workflows={loadedWorkflows ?? []}
-            loaded={!!loadedWorkflows}
             openId={doc.id}
             dirty={doc.dirty}
             setupHash={setupHash}
-            onOpenWorkflow={doc.open}
             onOpenRun={openRun}
             onSave={doc.save}
           />
         )}
       </main>
-      <SettingsButton />
-      <ModeToggle
-        mode={mode}
-        onChange={(next) => {
-          setLinkedRun(null);
-          setMode(next);
-        }}
-        pendingApprovals={approvals.length}
-        runDisabled={runBlocker({
-          id: doc.id,
-          draft: doc.draft,
-          problems: doc.problems,
-          savedValid: doc.entry?.valid,
-        })}
-      />
+      {/* Rendered once, outside every mode, so they stay put and the switch's thumb can slide across. */}
+      <div className="mode-bar">
+        <SettingsButton />
+        <WorkflowSwitcher
+          workflows={loadedWorkflows ?? []}
+          loaded={!!loadedWorkflows}
+          openId={doc.id}
+          dirty={doc.dirty}
+          onOpen={doc.open}
+          onCreate={async (name, template) => {
+            await doc.create(name, template);
+            // A new Workflow is built next.
+            setLinkedRun(null);
+            setMode("builder");
+          }}
+        />
+        <ModeToggle
+          mode={mode}
+          onChange={(next) => {
+            setLinkedRun(null);
+            setMode(next);
+          }}
+          pendingApprovals={approvals.length}
+          runDisabled={runBlocker({
+            id: doc.id,
+            draft: doc.draft,
+            problems: doc.problems,
+            savedValid: doc.entry?.valid,
+          })}
+        />
+      </div>
       <SettingsView
         onRename={(from, to) => {
           doc.renameModelProfile(from, to);

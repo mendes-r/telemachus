@@ -13,22 +13,20 @@ vi.mock("../../src/ui/use-live-data.js", () => ({
 }));
 
 describe("Benchmark mode", () => {
-  it("says to open a Workflow in Builder mode when none is open", async () => {
+  it("offers to open a Workflow when none is open", async () => {
     const host = document.createElement("div");
     document.body.append(host);
     await act(async () =>
       createRoot(host).render(
         createElement(BenchmarkMode, {
           workflows: [],
-          loaded: true,
           openId: null,
           dirty: false,
-          onOpenWorkflow: () => {},
           onOpenRun: () => {},
         }),
       ),
     );
-    expect(host.textContent).toContain("Open one from the Workflows band");
+    expect(host.textContent).toContain("No Workflow is open. Open one to measure it.");
     expect(host.querySelector(".canvas")).toBeNull();
   });
 });

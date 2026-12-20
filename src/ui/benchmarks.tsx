@@ -29,7 +29,7 @@ export function Benchmarks({
       {list.error && <Notice level="error">{list.error}</Notice>}
       {workflowId === null ? (
         <p className="field-note" role="status">
-          No Workflow is open. Open one from the Workflows band to see its Benchmark.
+          No Workflow is open. Open one with the Workflow switcher, beside the mode switch, to see its Benchmark.
         </p>
       ) : (
         <>
