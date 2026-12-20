@@ -4,11 +4,11 @@
  * Every change is one commit on the branch `telemachus/benchmarks`.
  */
 import { useState, type FormEvent } from "react";
-import type { BenchmarkCaseDraft, BenchmarkDraft } from "../engine/index.js";
+import type { BenchmarkCaseDraft, BenchmarkDraft, Grader } from "../engine/index.js";
 import type { RunInputDecl } from "../engine/workflow-schema.js";
 import { api } from "./api.js";
 import { GraderFieldset } from "./grader-fields.js";
-import { graderForm, graderOf, GRADER_KINDS } from "./grader-form.js";
+import { criteriaSummary, graderForm, graderOf, GRADER_KINDS } from "./grader-form.js";
 import { gradeText } from "./reference-run.js";
 import { failureOf, type Failure } from "./model-profile-refusal.js";
 import { SidePanel } from "./side-panel.js";
@@ -77,6 +77,16 @@ function ConfirmDelete({
 /** What a Case starts from, in a few words. */
 const startOf = (found: BenchmarkCaseDraft) => (found.commit ? <code>{found.commit.slice(0, 7)}</code> : "–");
 
+/** One line of how a Case is graded, cut short by the layout, whole as a tooltip. */
+function Criteria({ grader }: { grader: Grader }) {
+  const text = criteriaSummary(grader);
+  return (
+    <small className="case-criteria" title={text}>
+      {text}
+    </small>
+  );
+}
+
 function CaseRow({ found, open, onEdit }: { found: BenchmarkCaseDraft; open: boolean; onEdit(): void }) {
   const ready = found.problems.length === 0 && !found.unavailable;
   const reference = found.referenceRun;
@@ -90,6 +100,7 @@ function CaseRow({ found, open, onEdit }: { found: BenchmarkCaseDraft; open: boo
       <td>{startOf(found)}</td>
       <td>
         {found.grader ? GRADER_KINDS[found.grader.type].label : "–"}
+        {found.grader && <Criteria grader={found.grader} />}
         {found.hidden.length > 0 && <small>{filesText(found.hidden.length, "hidden file")}</small>}
         {found.reference && <small>with a reference</small>}
       </td>
@@ -199,6 +210,7 @@ export function BenchmarkCases({
                     {stateText(found)}
                   </span>
                 </small>
+                {found.grader && <Criteria grader={found.grader} />}
               </button>
             </li>
           ))}
