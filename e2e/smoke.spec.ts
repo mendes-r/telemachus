@@ -984,16 +984,8 @@ test("Benchmark mode opens with no Workflow, and a Workflow opened in any mode i
 /** Opens the Measure sheet in Benchmark mode, with Trials per Benchmark Case set. */
 async function openMeasure(page: Page, trials: string) {
   await page.getByRole("button", { name: "Benchmark", exact: true }).click();
-  // Measure is on the overview's card, the only place it is.
-  const overview = page.getByRole("button", { name: "Overview", exact: false });
-  if (await overview.isVisible()) await overview.click();
-  await page
-    .getByRole("region", { name: "Overview" })
-    .getByRole("button", { name: /^Measure( again)?$/ })
-    .click();
-  await expect(
-    page.getByRole("toolbar", { name: "Benchmark actions" }).getByRole("button", { name: /Measure/ }),
-  ).toHaveCount(0);
+  // Measure is beside the Workflow's name, the only place it is.
+  await page.getByRole("toolbar", { name: "Benchmark actions" }).getByRole("button", { name: "Measure" }).click();
   const sheet = page.getByRole("dialog", { name: "Measure" });
   await sheet.getByRole("spinbutton", { name: "Trials per Benchmark Case" }).fill(trials);
   return sheet;
@@ -1002,11 +994,26 @@ async function openMeasure(page: Page, trials: string) {
 /** The line under a Benchmark Run report's title: its status, start, and how far it has got. */
 const reportStatus = (run: ReturnType<Page["getByRole"]>) => run.locator("header [role=status]");
 
-/** Opens the page of the open Workflow's Benchmark from the Benchmarks band. */
+/** Opens one of Benchmark mode's bands, unless it is open already. */
+async function openBand(page: Page, name: "Benchmark Runs" | "Benchmark Cases" | "Settings") {
+  const band = page.getByRole("complementary", { name: "Dock" }).getByRole("button", { name, exact: true });
+  if ((await band.getAttribute("aria-expanded")) !== "true") await band.click();
+}
+
+/** Opens the open Workflow's Benchmark Cases at the full width, where they are a table. */
 async function openBenchmark(page: Page, name: string) {
-  await page.getByRole("button", { name: "Benchmarks", exact: true }).click();
-  await page.getByRole("region", { name: "Benchmarks", exact: true }).getByRole("button", { name }).click();
+  await openBand(page, "Benchmark Cases");
+  const widen = page
+    .getByRole("region", { name: "Benchmark Cases panel" })
+    .getByRole("button", { name: /^(Use the full width|Narrow the band)$/ });
+  if ((await widen.getAttribute("aria-label")) === "Use the full width") await widen.click();
   return page.getByRole("article", { name: `Benchmark of ${name}` });
+}
+
+/** Back from a report to the list of Benchmark Runs. */
+async function allBenchmarkRuns(page: Page) {
+  await page.getByRole("button", { name: "All Benchmark Runs" }).click();
+  return page.getByRole("region", { name: "Benchmark Run history" });
 }
 
 test("Benchmark mode measures one Setup with K Trials per Case and opens a Trial in the Run view", async ({ page }) => {
@@ -1029,18 +1036,13 @@ test("Benchmark mode measures one Setup with K Trials per Case and opens a Trial
   await expect(run.getByRole("region", { name: "Read this first" })).toContainText("Every Trial passed");
   await run.getByText("Every Trial, with its Grader output").click();
   await expect(run.getByRole("row", { name: /forty-two \d Setup/ })).toHaveCount(2);
-  await page.getByRole("button", { name: "Benchmark Runs" }).click();
-  await expect(page.getByRole("region", { name: "Benchmark Run history" })).toContainText("answer");
-  await expect(page.getByRole("region", { name: "Benchmark Run history" })).toContainText("100% mean grade");
-  await page.getByRole("button", { name: "Benchmark Runs" }).click();
-
-  // The overview has it too, and offers to compare once there is one before it.
-  await page.getByRole("button", { name: "Overview" }).click();
-  const card = page.getByRole("listitem", { name: "Benchmark of Answer" });
-  await expect(card).toContainText("100%");
-  await expect(card).toContainText("Measured as it is now");
-  await expect(card.getByRole("button", { name: "Compare with previous" })).toHaveCount(0);
-  await card.getByRole("button", { name: "Open report" }).click();
+  // Beside the Workflow's name, and in the Benchmark Runs band, which offers to compare once there is one before it.
+  await expect(page.getByRole("toolbar", { name: "Benchmark actions" })).toContainText("100% mean grade");
+  const history = await allBenchmarkRuns(page);
+  await expect(history).toContainText("100%");
+  await expect(history).toContainText("Measured as it is now");
+  await expect(history.getByRole("button", { name: /^Compare with/ })).toHaveCount(0);
+  await history.getByRole("button", { name: /^100%/ }).first().click();
   await run.getByText("Every Trial, with its Grader output").click();
 
   await run
@@ -1065,7 +1067,6 @@ test("a Benchmark Case is followed across Benchmark Runs, beside what its Refere
     timeout: 15_000,
   });
 
-  await page.getByRole("button", { name: "Overview" }).click();
   const answer = await openBenchmark(page, "Answer");
   await answer
     .getByRole("row", { name: "Benchmark Case forty-two" })
@@ -1132,8 +1133,7 @@ test("a Benchmark Run can be run unconfined, and is marked so in its report and 
   const run = page.getByRole("article", { name: "Benchmark Run of answer" });
   await expect(reportStatus(run)).toContainText("finished · unconfined", { timeout: 15_000 });
   await expect(run.getByRole("list", { name: "Validity notes" })).toContainText("without Trial Confinement");
-  await page.getByRole("button", { name: "Benchmark Runs" }).click();
-  await expect(page.getByRole("region", { name: "Benchmark Run history" })).toContainText("unconfined");
+  await expect(await allBenchmarkRuns(page)).toContainText("unconfined");
 });
 
 test("a judged Trial's result is labelled in the report, and counted towards the judge's calibration", async ({
@@ -1239,9 +1239,9 @@ test("a Reference Run is graded when it ends, waits to be frozen, and becomes a 
   await panel.getByRole("button", { name: "Save criteria" }).click();
   await expect.poll(() => onBranch(`answer/cases/${id}.yaml`)).toContain("run: test -f answer.txt");
 
-  // A Judge Grader's judges are the Benchmark's, named under Settings: three to five make a Judge Panel.
-  await answer.getByText("Settings", { exact: true }).click();
-  const judges = answer.getByRole("form", { name: "Judges" });
+  // A Judge Grader's judges are the Benchmark's, named in the Settings band: three to five make a Judge Panel.
+  await openBand(page, "Settings");
+  const judges = page.getByRole("form", { name: "Judges" });
   await judges.getByRole("combobox", { name: "Judge", exact: true }).selectOption("haiku");
   await judges.getByRole("button", { name: "Add a judge" }).click();
   await judges.getByRole("combobox", { name: "Judge 2", exact: true }).selectOption("slow");
@@ -1265,6 +1265,7 @@ test("a Reference Run is graded when it ends, waits to be frozen, and becomes a 
   await expect.poll(() => onBranch("answer/settings.yaml")).toContain("- haiku");
 
   // The Workspace is shared with the tests after this one.
+  await (await openBenchmark(page, "Answer")).getByRole("button", { name: id }).click();
   await panel.getByRole("button", { name: "Delete Benchmark Case" }).click();
   await panel.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(made).toHaveCount(0);
@@ -1344,8 +1345,8 @@ test("a Benchmark is deleted after asking, and Compare opens as a card that Esca
   ).toBe("");
 
   await openWorkflow(page, "Answer");
-  await expect(page.getByRole("region", { name: "Overview" })).toContainText("How Answer measures up");
-  await page.getByRole("button", { name: "Compare", exact: true }).click();
+  await openBand(page, "Benchmark Runs");
+  await page.getByRole("region", { name: "Benchmark Run history" }).getByRole("button", { name: "Compare…" }).click();
   const sheet = page.getByRole("dialog", { name: "Compare Benchmark Runs" });
   await expect(sheet).toBeVisible();
   const box = (await sheet.boundingBox())!;
@@ -1358,9 +1359,8 @@ test("a Benchmark's Trial Confinement settings are edited and kept on its branch
   await page.goto("/");
   await openWorkflow(page, "Judged");
   await page.getByRole("button", { name: "Benchmark", exact: true }).click();
-  const open = await openBenchmark(page, "Judged");
-  await open.getByText("Settings", { exact: true }).click();
-  const settings = open.getByRole("form", { name: "Trial Confinement" });
+  await openBand(page, "Settings");
+  const settings = page.getByRole("form", { name: "Trial Confinement" });
   await settings.getByRole("textbox", { name: "Allowed hosts" }).fill("https://example.com");
   await settings.getByRole("button", { name: "Save settings" }).click();
   await expect(await message(page, "allowedHosts")).toBeVisible();
@@ -1377,8 +1377,7 @@ test("a Benchmark's Trial Confinement settings are edited and kept on its branch
   await page.reload();
   await openWorkflow(page, "Judged");
   await page.getByRole("button", { name: "Benchmark", exact: true }).click();
-  await openBenchmark(page, "Judged");
-  await open.getByText("Settings", { exact: true }).click();
+  await openBand(page, "Settings");
   await expect(settings.getByRole("textbox", { name: "Allowed hosts" })).toHaveValue("registry.npmjs.org");
   await expect(settings.getByRole("spinbutton", { name: "Time limit per Trial, in minutes" })).toHaveValue("15");
 });

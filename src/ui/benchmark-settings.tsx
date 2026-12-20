@@ -187,3 +187,14 @@ export function SimulatedOperatorForm({ benchmark }: { benchmark: BenchmarkDraft
     </form>
   );
 }
+
+/** The Settings band: every setting of the open Workflow's Benchmark, each form saved on its own. */
+export function BenchmarkSettings({ benchmark }: { benchmark: BenchmarkDraft }) {
+  return (
+    <div className="benchmark-settings">
+      <JudgesForm key={JSON.stringify(benchmark.judges)} benchmark={benchmark} />
+      <SimulatedOperatorForm key={benchmark.simulatedOperator ?? ""} benchmark={benchmark} />
+      <BenchmarkSettingsForm benchmark={benchmark} />
+    </div>
+  );
+}

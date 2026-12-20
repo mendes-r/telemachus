@@ -2,7 +2,7 @@ import "./styles.css";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BenchmarkMode } from "./benchmark-mode.js";
-import { onBenchmarkModeRequested } from "./benchmark-view.js";
+import { onBenchmarkModeRequested, setBenchmarkView, WORKFLOW } from "./benchmark-view.js";
 import { ProvidersProvider } from "./editor/providers.js";
 import { useWorkflowDocument } from "./editor/use-workflow-document.js";
 import { WorkflowEditor } from "./editor/WorkflowEditor.js";
@@ -43,6 +43,8 @@ function App() {
       }),
     [],
   );
+  // Benchmark mode's bands are the open Workflow's: another one opened, in any mode, closes them.
+  useEffect(() => setBenchmarkView(WORKFLOW), [doc.id]);
   // Read here, so that every mode tells alike whether the open Workflow is measured as it is.
   const setupHash = useSetupHash(doc.id, doc.entry);
   return (

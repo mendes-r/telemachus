@@ -1,20 +1,21 @@
 /**
- * What Benchmark mode shows: its overview of the open Workflow, a Benchmark's page, a Benchmark Run's report or a
- * Comparison's. Kept outside the mode, so that it survives switching modes and so that any mode can show something
+ * What Benchmark mode shows: the open Workflow with its bands closed, a Benchmark's Cases (with one open in its panel),
+ * a Benchmark Run's report or a Comparison's. Kept outside the mode, so that it survives switching modes and so that any mode can show something
  * there with `showInBenchmarkMode`: the app then switches to Benchmark mode.
  */
 import { useSyncExternalStore } from "react";
 
 export type BenchmarkView =
-  | { kind: "overview" }
-  /** A Benchmark's page; with `editing`, a Benchmark Case is open in its panel. */
+  /** The open Workflow, every band closed. */
+  | { kind: "workflow" }
+  /** A Benchmark's Cases; with `editing`, a Benchmark Case is open in its panel. */
   | { kind: "benchmark"; id: string; editing?: { case: string } }
   | { kind: "run"; id: string }
   | { kind: "comparison"; id: string };
 
-export const OVERVIEW: BenchmarkView = { kind: "overview" };
+export const WORKFLOW: BenchmarkView = { kind: "workflow" };
 
-let view: BenchmarkView = OVERVIEW;
+let view: BenchmarkView = WORKFLOW;
 const listeners = new Set<() => void>();
 const requests = new Set<() => void>();
 
