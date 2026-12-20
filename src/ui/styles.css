@@ -2511,6 +2511,10 @@ button.primary:disabled:hover {
   display: block;
   color: var(--text-secondary);
 }
+.timeline-delete,
+.timeline-confirm {
+  margin: 0.25rem 0 0 0.5rem;
+}
 .timeline-grade {
   min-width: 3rem;
   font-size: var(--text-title);

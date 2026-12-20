@@ -325,6 +325,8 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Writes a Calibration Label into the Benchmark, for the Designer to commit. */
       label: (id: string, { case: caseId, side, number }: TrialKey, label: LabelGrade) =>
         request<Calibration>("POST", `/api/measurements/${enc(id)}/labels`, { case: caseId, side, number, label }),
+      /** Deletes a finished Measurement, and the Comparisons that use it. */
+      remove: (id: string) => request<{ comparisons: string[] }>("DELETE", `/api/measurements/${enc(id)}`),
       /** Measurement history, newest first. */
       list: () => request<MeasurementRecord[]>("GET", "/api/measurements"),
       /** Calls `listener` with the history whenever a Measurement changes. */

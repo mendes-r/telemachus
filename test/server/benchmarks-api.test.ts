@@ -5,6 +5,8 @@ import {
   ANSWER_CASE,
   BENCHMARK,
   benchmarkWorkspace,
+  git,
+  readOnBranch,
   toolCall,
   WRITER,
   writesAnswer,
@@ -292,4 +294,89 @@ it("no longer answers the routes from before Benchmark Runs became Measurements"
   expect((await app.request("/api/benchmark-runs")).status).toBe(404);
   expect((await app.request(`/api/benchmark-runs/${id}`)).status).toBe(404);
   expect((await app.request("/api/benchmark-runs/events")).status).toBe(404);
+});
+
+it("deletes a finished Measurement with its summary and the Comparisons that use it, and keeps the rest", async () => {
+  open = await benchmarkWorkspace();
+  const app = createApp(open.engine);
+  const measure = async () => {
+    const { id } = (await (await post(app, { workflowId: "writer", k: 1, concurrency: 1 })).json()) as { id: string };
+    await open!.engine.idle();
+    return id;
+  };
+  const compare = async (baseline: string, candidate: string) =>
+    (
+      (await (
+        await app.request("/api/benchmark-comparisons", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ baseline, candidate }),
+        })
+      ).json()) as { id: string }
+    ).id;
+  const [a, b, c] = [await measure(), await measure(), await measure()];
+  const [ab, bc] = [await compare(a, b), await compare(b, c)];
+  const summary = `writer/runs/${a}.json`;
+  expect(await readOnBranch(open.ws, summary)).toBeDefined();
+  const heads = await open.engine.benchmarkResults("writer");
+  expect(heads).toHaveLength(3);
+
+  const res = await app.request(`/api/measurements/${a}`, { method: "DELETE" });
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ comparisons: [ab] });
+
+  expect((await app.request(`/api/measurements/${a}`)).status).toBe(404);
+  expect(((await (await app.request("/api/measurements")).json()) as { id: string }[]).map((r) => r.id).sort()).toEqual(
+    [b, c].sort(),
+  );
+  expect(await readOnBranch(open.ws, summary)).toBeUndefined();
+  expect(await readOnBranch(open.ws, `writer/comparisons/${ab}.json`)).toBeUndefined();
+  expect(await readOnBranch(open.ws, `writer/comparisons/${bc}.json`)).toBeDefined();
+  expect(await readOnBranch(open.ws, `writer/runs/${b}.json`)).toBeDefined();
+  // Nothing is pushed: it is a commit of the local branch.
+  expect(git(open.ws.dir, "log", "-1", "--format=%s", "telemachus/benchmarks")).toContain(a.slice(0, 8));
+  expect((await app.request(`/api/measurements/${a}`, { method: "DELETE" })).status).toBe(404);
+});
+
+it("refuses to delete a Measurement that is still measuring", async () => {
+  open = await benchmarkWorkspace();
+  const app = createApp(open.engine);
+  const { id } = (await (await post(app, { workflowId: "writer", k: 1, concurrency: 1 })).json()) as { id: string };
+  const refused = await app.request(`/api/measurements/${id}`, { method: "DELETE" });
+  expect(refused.status).toBe(409);
+  expect(await refused.json()).toMatchObject({ code: "measurement-not-finished" });
+  await open.engine.idle();
+  expect((await app.request(`/api/measurements/${id}`)).status).toBe(200);
+});
+
+it("keeps the Calibration Labels of a deleted Measurement's Trials", async () => {
+  const judge = new ScriptedChatModel([
+    toolCall("extract", { reasoning: "Fine.", verdict: "pass" }),
+    new AIMessage("unused"),
+  ]);
+  open = await benchmarkWorkspace({
+    benchmark: `${BENCHMARK}judges: [Grading]\n`,
+    files: {
+      ".telemachus/model-profiles.yaml": "profiles:\n  - { name: Grading, provider: anthropic, model: m-judge }\n",
+    },
+    cases: { "forty-two": { yaml: 'inputs: { text: "42" }\ngrader: { type: judge, rubric: It holds it. }\n' } },
+    options: {
+      chatModelFactory: (spec) => (spec.model === "m-judge" ? judge : new ScriptedChatModel(writesAnswer())),
+    },
+  });
+  const app = createApp(open.engine);
+  const { id } = (await (
+    await post(app, { workflowId: "writer", k: 1, concurrency: 1, collectLabels: true })
+  ).json()) as { id: string };
+  await open.engine.idle();
+  await app.request(`/api/measurements/${id}/labels`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ case: "forty-two", side: "setup", number: 1, label: "fail" }),
+  });
+  const labels = async () => (await (await app.request("/api/benchmarks/writer/calibration")).json()) as object;
+  expect(await labels()).toMatchObject({ fails: 1 });
+
+  expect((await app.request(`/api/measurements/${id}`, { method: "DELETE" })).status).toBe(200);
+  expect(await labels()).toMatchObject({ fails: 1, judges: [{ labels: 1 }] });
 });

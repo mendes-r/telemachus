@@ -169,3 +169,30 @@ it("lists a case whose start commit is missing as unavailable, and one with no r
   expect(byId["forty-two"]).toMatchObject({ unavailable: false, referenceResult: "here" });
   expect(byId["lost"]!.referenceResult).toBe("not-on-this-machine");
 });
+
+it("keeps a Measurement deleted on one copy deleted after combining with a copy that didn't change it", async () => {
+  const remote = bareRemote();
+  const a = await machine(remote);
+  const b = await machine(remote, {});
+  const { id } = await a.engine.measureBenchmark({ workflowId: "writer", k: 1, concurrency: 1 });
+  await a.engine.idle();
+  const summary = `writer/runs/${id}.json`;
+  await a.engine.shareBenchmarks();
+  await b.engine.fetchBenchmarks();
+  expect(await readOnBranch(b.ws, summary)).toBeDefined();
+
+  await a.engine.deleteMeasurement(id);
+  // Nothing is pushed by the delete.
+  expect(await readOnBranch(a.ws, summary)).toBeUndefined();
+  expect(git(remote, "show", `telemachus/benchmarks:${summary}`)).toContain(id);
+  // The other copy goes on, changing something else, and shares it.
+  await onBranch(b.ws, { "writer/cases/later.yaml": "commit: x\n" }, "another change");
+  await b.engine.shareBenchmarks();
+
+  await a.engine.fetchBenchmarks();
+  expect(await readOnBranch(a.ws, summary)).toBeUndefined();
+  expect(await readOnBranch(a.ws, "writer/cases/later.yaml")).toBeDefined();
+  await a.engine.shareBenchmarks();
+  // Only Share spreads the delete.
+  expect(() => git(remote, "cat-file", "-e", `telemachus/benchmarks:${summary}`)).toThrow();
+});

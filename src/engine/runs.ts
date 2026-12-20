@@ -324,6 +324,7 @@ export type EngineErrorCode =
   | "incompatible-measurement"
   | "unenforceable-budget"
   | "measurement-not-active"
+  | "measurement-not-finished"
   | "unknown-benchmark-result"
   | "invalid-comparison"
   | "grader-check-failed"

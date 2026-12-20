@@ -271,6 +271,21 @@ export class BenchmarkResultStore {
     );
   }
 
+  /**
+   * Removes the summary of a Measurement and every Comparison that has it as baseline or candidate, as one commit of
+   * the branch. Returns the ids of the Comparisons removed.
+   */
+  async removeResult(id: string, workflowId: string): Promise<string[]> {
+    const uses = (await this.comparisons()).filter((c) => c.baseline.id === id || c.candidate.id === id);
+    const remove = uses
+      .filter((c) => FOLDER_NAME.test(c.candidate.workflowId))
+      .map((c) => `${benchmarkFolder(c.candidate.workflowId)}/comparisons/${c.id}.json`);
+    if (await this.result(id)) remove.push(`${benchmarkFolder(workflowId)}/runs/${id}.json`);
+    if (remove.length > 0)
+      await this.branch.write({ remove }, `Deleted Measurement ${id.slice(0, 8)} of ${workflowId}`);
+    return uses.map((c) => c.id);
+  }
+
   /** Newest first. */
   async comparisons(): Promise<StoredComparison[]> {
     const all = await Promise.all(

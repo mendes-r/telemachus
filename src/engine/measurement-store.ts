@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { MeasurementRecord } from "./measurement-record.js";
 
@@ -29,6 +29,10 @@ export class MeasurementStore {
     } catch {
       return undefined;
     }
+  }
+
+  async delete(id: string): Promise<void> {
+    if (/^[\w-]+$/.test(id)) await rm(join(this.dir, `${id}.json`), { force: true });
   }
 
   async list(): Promise<MeasurementRecord[]> {

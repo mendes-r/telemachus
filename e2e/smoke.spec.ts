@@ -1056,6 +1056,19 @@ test("Benchmark mode measures one Setup with K Trials per Case and opens a Trial
   // Trials are not part of Run mode's history.
   await page.getByRole("button", { name: "Runs", exact: true }).click();
   await expect(page.getByRole("region", { name: "Runs panel" }).getByText("Answer", { exact: false })).toHaveCount(0);
+
+  // Delete the Measurement: its band is left empty, and the overview has no grade to show.
+  await page.getByRole("button", { name: "Benchmark", exact: true }).click();
+  await openBand(page, "Measurements");
+  const band = page.getByRole("region", { name: "Measurement history" });
+  await band.getByRole("button", { name: /^Delete Measurement/ }).click();
+  await expect(band.getByRole("group", { name: "Confirm delete" })).toContainText("No Comparison uses it.");
+  await band
+    .getByRole("group", { name: "Confirm delete" })
+    .getByRole("button", { name: "Delete", exact: true })
+    .click();
+  await expect(band).toContainText("No Measurements of this Workflow yet.");
+  await expect(page.getByRole("toolbar", { name: "Benchmark actions" })).not.toContainText("mean grade");
 });
 
 test("a Benchmark Case is followed across Measurements, beside what its Reference Run did", async ({ page }) => {

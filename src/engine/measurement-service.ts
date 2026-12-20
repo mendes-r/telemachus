@@ -31,6 +31,7 @@ import {
 import type { GuardrailLimits } from "./verdict.js";
 import { MeasurementStore } from "./measurement-store.js";
 import { caseHashes } from "./benchmark-hashes.js";
+import { removeTrialRepository } from "./trial-repository.js";
 import { messageOf, runTrial, type TrialHost } from "./benchmark-trials.js";
 import { checkSides, settingsOf, sideMismatches, sideSetup, type SideEvidence } from "./benchmark-validation.js";
 import { fitting, type ExcludedCase } from "./benchmark-compatibility.js";
@@ -323,6 +324,27 @@ export class MeasurementService {
     halt(going, "operator");
     await this.save(going.record);
     return structuredClone(going.record);
+  }
+
+  /**
+   * Deletes a finished Measurement: the Comparisons that use it and its summary on the Benchmarks branch (one local
+   * commit, never pushed), then its local record and the Trial detail it kept. Calibration Labels are the Benchmark's
+   * own and stay. Returns the ids of the Comparisons deleted.
+   */
+  async remove(id: string): Promise<{ comparisons: string[] }> {
+    const record = await this.get(id);
+    if (!record) throw new EngineError("unknown-measurement", `No Measurement "${id}"`);
+    if (this.live.has(id) || record.status === "running")
+      throw new EngineError("measurement-not-finished", `Measurement "${id}" is still measuring: stop it first`);
+    const comparisons = await this.results.removeResult(id, record.measured.workflowId);
+    for (const trial of record.trials) {
+      const runs = [trial.runId, ...(trial.interrupted ?? []).map((i) => i.runId), trial.retried?.runId];
+      for (const runId of runs) if (runId) await this.deps.runs.deleteTrial(runId).catch(() => {});
+      if (trial.repository) await removeTrialRepository(this.deps.workspaceDir, trial.repository).catch(() => {});
+    }
+    await this.store.delete(id);
+    await this.publish();
+    return { comparisons };
   }
 
   private async drive(

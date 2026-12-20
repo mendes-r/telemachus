@@ -65,6 +65,7 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "incompatible-measurement": 409,
   "unenforceable-budget": 400,
   "measurement-not-active": 409,
+  "measurement-not-finished": 409,
   "unknown-benchmark-result": 404,
   "invalid-comparison": 400,
   "uncalibrated-judge": 409,
@@ -450,6 +451,10 @@ export function createApp(engine: Engine): Hono {
     const run = await engine.getMeasurement(c.req.param("id"));
     return run ? c.json(run) : c.json({ error: "No such Measurement" }, 404);
   });
+  // Deletes a finished Measurement and the Comparisons that use it; the ids of those are answered.
+  app.delete("/api/measurements/:id", (c) =>
+    guarded(c, async () => c.json(await engine.deleteMeasurement(c.req.param("id")))),
+  );
   // What one side measured, as it was kept when the Measurement started.
   app.get("/api/measurements/:id/setup/:side", async (c) => {
     const side = c.req.param("side");

@@ -201,6 +201,11 @@ export function BenchmarkMode({
         onOpenRun={(id) => show({ kind: "run", id })}
         onOpenComparison={(id) => show({ kind: "comparison", id })}
         onCompare={(ids) => setComparing(ids ? { ids } : {})}
+        onDelete={async (id) => {
+          await api.measurements.remove(id);
+          setMade((was) => was.filter((c) => c.baseline.id !== id && c.candidate.id !== id));
+          benchmarksChanged();
+        }}
       />
     );
 

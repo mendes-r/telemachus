@@ -453,6 +453,12 @@ export interface Engine {
    * Returns the record as it stands. Throws EngineError if it is not running here.
    */
   stopMeasurement(id: string): Promise<MeasurementRecord>;
+  /**
+   * Deletes a finished Measurement: its summary on the Benchmarks branch (a local commit, never pushed), the
+   * Comparisons that use it, its record and the Trial detail it kept. Calibration Labels stay. Returns the ids of the
+   * Comparisons deleted. Throws EngineError if it is unknown, or still measuring.
+   */
+  deleteMeasurement(id: string): Promise<{ comparisons: string[] }>;
   getMeasurement(id: string): Promise<MeasurementRecord | undefined>;
   /** What one side of a Measurement measured, as it was kept when it started; undefined when nothing was kept. */
   measurementSetup(id: string, side: Side): Promise<StoredSetup | undefined>;
@@ -993,6 +999,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     benchmarkComparisons: () => measurements.benchmarkComparisons(),
     benchmarkComparison: (id) => measurements.benchmarkComparison(id),
     stopMeasurement: (id) => measurements.stop(id),
+    deleteMeasurement: (id) => measurements.remove(id),
     getMeasurement: (id) => measurements.get(id),
     measurementSetup: (id, side) => measurements.setup(id, side),
     listMeasurements: () => measurements.list(),
