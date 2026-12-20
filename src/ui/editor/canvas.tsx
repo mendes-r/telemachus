@@ -1,7 +1,6 @@
 import {
   Background,
   BaseEdge,
-  ControlButton,
   Controls,
   EdgeLabelRenderer,
   Handle,
@@ -20,7 +19,7 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/style.css";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { decidingField, transitionsFrom } from "../../engine/output-fields.js";
 import { resolveModel } from "../../engine/model-profile.js";
 import type { StepStatus } from "../../engine/run-state.js";
@@ -35,33 +34,6 @@ import { addStepWithDefault } from "./new-step.js";
 import { BOUND_PAD, GRID, fitHeight, hullPath, settle, snap } from "./layout.js";
 import { autoLayout, boundGeometries, edgeId, stepPositions, transitionRoutes, withLayout } from "./geometry.js";
 import { blendRoutes, isRouteJump, labelPoint, routePath, type Point } from "./route.js";
-
-/** The Steps of a Workflow folded to their title and model. Kept on this machine, not in the Workflow file. */
-function useCollapsedSteps(workflow: string) {
-  const key = `telemachus.collapsed-steps.${workflow}`;
-  const read = (): Set<string> => {
-    try {
-      const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
-      return new Set(Array.isArray(saved) ? saved.filter((x): x is string => typeof x === "string") : []);
-    } catch {
-      return new Set();
-    }
-  };
-  const [state, setState] = useState({ key, steps: read() });
-  // Another Workflow has its own set.
-  const steps = state.key === key ? state.steps : read();
-  if (state.key !== key) setState({ key, steps });
-  const set = (next: Set<string> | ((was: Set<string>) => Set<string>)) => {
-    const value = typeof next === "function" ? next(steps) : next;
-    setState({ key, steps: value });
-    try {
-      localStorage.setItem(key, JSON.stringify([...value]));
-    } catch {
-      // Without storage, the Steps are folded for as long as the page is open.
-    }
-  };
-  return [steps, set] as const;
-}
 
 const STATUS: Record<StepStatus, { label: string; icon: string }> = {
   "not-started": {
@@ -81,8 +53,6 @@ type StepNodeData = {
   label: string;
   instruction: string;
   model: string;
-  skills: string[];
-  tools: string[];
   problems: string[];
   status?: StepStatus;
   /** The Step differs from the other side of a Comparison. */
@@ -92,9 +62,6 @@ type StepNodeData = {
   questions: boolean;
   /** The Step is waiting for the Operator's answer to a question right now. */
   asking: boolean;
-  /** Only the title and the model are shown: the Skills and Tools bands are folded away. */
-  collapsed: boolean;
-  onToggleCollapsed: () => void;
 };
 
 const partIcon = (d: string) => (
@@ -110,38 +77,8 @@ const partIcon = (d: string) => (
     <path d={d} />
   </svg>
 );
-const BrainIcon = partIcon(
-  "M12 5a3 3 0 0 0-6 .5A3 3 0 0 0 4 11a3 3 0 0 0 2 5 3 3 0 0 0 6 1zm0 0a3 3 0 0 1 6 .5 3 3 0 0 1 2 5.5 3 3 0 0 1-2 5 3 3 0 0 1-6 1z",
-);
 const BodyIcon = partIcon("M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM5 21v-3a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v3");
-const ToolsIcon = partIcon("M14 7a4 4 0 0 0 5 5l-8 8-3-3 8-8a4 4 0 0 1-2-2zM14 7a4 4 0 0 1 5-4l-2 3 2 2 3-2");
-
-function Part({
-  label,
-  icon,
-  items,
-  children,
-}: {
-  label: string;
-  icon: ReactNode;
-  items: string[];
-  children?: ReactNode;
-}) {
-  return (
-    <div className="step-node-part" role="group" aria-label={label} title={label}>
-      {icon}
-      <ul>
-        {items.length === 0 && <li className="none">No {label.toLowerCase()}</li>}
-        {items.map((x) => (
-          <li key={x}>{x}</li>
-        ))}
-      </ul>
-      {children}
-    </div>
-  );
-}
-
-/** One half of the Skills band, shown only while a skill is dragged: dropping there declares the skill that way. */
+/** One half of a Step, shown only while a skill is dragged: dropping there declares the skill that way. */
 function SkillDropHalf({ kind }: { kind: SkillKind }) {
   const [over, setOver] = useState(false);
   return (
@@ -157,7 +94,7 @@ function SkillDropHalf({ kind }: { kind: SkillKind }) {
   );
 }
 
-/** A Step box: its name, then three bands for the brain (skills), the body (model) and the tools (MCP). */
+/** A Step box: its name and its model. What else it has is in its settings. */
 function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
   // A Step is a whole number of grid cells high, so Steps can be lined up on the grid: its height is its content's,
   // rounded up.
@@ -177,13 +114,13 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
     const observer = new ResizeObserver(fit);
     for (const child of el.children) observer.observe(child);
     return () => observer.disconnect();
-  }, [data.collapsed]);
+  }, []);
   return (
     <div
       ref={box}
       data-testid={`step-${data.label}`}
       title={data.instruction}
-      className={`step-node${data.problems.length ? " has-problems" : ""}${selected ? " selected" : ""}${data.status ? ` step-status-${data.status}` : ""}${data.collapsed ? " collapsed" : ""}${data.changed ? " step-changed" : ""}`}
+      className={`step-node${data.problems.length ? " has-problems" : ""}${selected ? " selected" : ""}${data.status ? ` step-status-${data.status}` : ""}${data.changed ? " step-changed" : ""}`}
     >
       <Handle type="target" position={Position.Left} aria-label="Input" />
       {(data.questions || data.asking) && (
@@ -226,31 +163,6 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
           )}{" "}
           {data.label}
         </strong>
-        <button
-          type="button"
-          className="step-collapse nodrag"
-          aria-expanded={!data.collapsed}
-          aria-label={`${data.collapsed ? "Show" : "Hide"} skills and tools of Step ${data.label}`}
-          title={data.collapsed ? "Show skills and tools" : "Hide skills and tools"}
-          onClick={(e) => {
-            e.stopPropagation();
-            data.onToggleCollapsed();
-          }}
-        >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            width="14"
-            height="14"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d={data.collapsed ? "M6 9l6 6 6-6" : "M6 15l6-6 6 6"} />
-          </svg>
-        </button>
         {data.status && (
           <div className={`step-node-status status-${data.status}`}>
             <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
@@ -264,16 +176,14 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
           </div>
         )}
       </div>
-      {!data.collapsed && (
-        <Part label="Skills" icon={BrainIcon} items={data.skills}>
-          <div className="skill-drop-zones" aria-hidden="true">
-            <SkillDropHalf kind="required" />
-            <SkillDropHalf kind="available" />
-          </div>
-        </Part>
-      )}
-      <Part label="Model" icon={BodyIcon} items={[data.model]} />
-      {!data.collapsed && <Part label="Tools" icon={ToolsIcon} items={data.tools} />}
+      <div className="step-node-model" role="group" aria-label="Model" title={data.model}>
+        {BodyIcon}
+        <span>{data.model}</span>
+      </div>
+      <div className="skill-drop-zones" aria-hidden="true">
+        <SkillDropHalf kind="required" />
+        <SkillDropHalf kind="available" />
+      </div>
       <Handle type="source" position={Position.Right} aria-label="Output" />
     </div>
   );
@@ -388,15 +298,6 @@ function RoutedEdge({ data, markerEnd, style, interactionWidth }: EdgeProps<Edge
 }
 const edgeTypes = { routed: RoutedEdge };
 
-/** Tool names as a Step box shows them: MCP tools, then the built-in ones. */
-export function toolLabels(s: Workflow["steps"][number]): string[] {
-  return [
-    ...s.mcpTools.map((t) => `${t.server}: ${t.tool}`),
-    ...(s.files ? [s.files.write ? "Files: read & write" : "Files: read"] : []),
-    ...(s.shell ? ["Shell"] : []),
-  ];
-}
-
 /** On a Transition out of a branching Step: the value that takes it, and the field it is a value of. */
 function routeLabel(wf: Workflow, t: Workflow["transitions"][number]): { text: string; field?: string } {
   const source = wf.steps.find((s) => s.id === t.from);
@@ -439,7 +340,6 @@ export function WorkflowCanvas(props: CanvasProps) {
   // sizes it measured are kept here and handed back, or the whole graph blinks while a Step is dragged.
   const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
   const positions = useMemo(() => stepPositions(workflow, sizes, readOnly), [readOnly, workflow, sizes]);
-  const [collapsed, setCollapsed] = useCollapsedSteps(workflow.name);
   const [flow, setFlow] = useState<ReactFlowInstance<Node<StepNodeData | BoundNodeData>> | null>(null);
   // A Workflow is often opened from a Dock band that is still sliding shut, so the canvas is still widening when the
   // graph is first fitted. It is fitted again as the width settles.
@@ -487,21 +387,12 @@ export function WorkflowCanvas(props: CanvasProps) {
       label: s.id,
       instruction: s.instruction,
       model: resolveModel(profiles, s.model)?.model ?? (typeof s.model === "string" ? s.model : ""),
-      skills: [...s.skills.required, ...s.skills.available.map((name) => `${name} (available)`)],
-      tools: toolLabels(s),
       problems: problems.filter((p) => p.step === s.id).map((p) => p.message),
       status: props.stepStatus?.[s.id],
       changed: props.changedSteps?.includes(s.id),
       waitingLabel: props.waitingLabel,
       questions: !!s.questions,
       asking: props.askingStep === s.id,
-      collapsed: collapsed.has(s.id),
-      onToggleCollapsed: () =>
-        setCollapsed((was) => {
-          const next = new Set(was);
-          if (!next.delete(s.id)) next.add(s.id);
-          return next;
-        }),
     },
   }));
   const nodes: Node<StepNodeData | BoundNodeData>[] = [...boundNodes, ...stepNodes];
@@ -708,39 +599,7 @@ export function WorkflowCanvas(props: CanvasProps) {
             );
           })}
         </ViewportPortal>
-        <Controls showInteractive={false}>
-          <ControlButton
-            onClick={() =>
-              setCollapsed(
-                collapsed.size < workflow.steps.length ? new Set(workflow.steps.map((s) => s.id)) : new Set(),
-              )
-            }
-            aria-label={
-              collapsed.size < workflow.steps.length
-                ? "Hide skills and tools of every Step"
-                : "Show skills and tools of every Step"
-            }
-            title={
-              collapsed.size < workflow.steps.length
-                ? "Hide skills and tools of every Step"
-                : "Show skills and tools of every Step"
-            }
-          >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              width="14"
-              height="14"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d={collapsed.size < workflow.steps.length ? "M4 8h16M4 16h16" : "M4 5h16M4 12h16M4 19h16"} />
-            </svg>
-          </ControlButton>
-        </Controls>
+        <Controls showInteractive={false} />
       </ReactFlow>
     </div>
   );

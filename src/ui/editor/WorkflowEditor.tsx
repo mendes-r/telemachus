@@ -5,8 +5,6 @@ import { Dock } from "../dock.js";
 import { GuidePanel } from "../guide/guide-panel.js";
 import type { useGuide } from "../guide/use-guide.js";
 import { InventoryScreen } from "../inventory.js";
-import { showInBenchmarkMode } from "../benchmark-view.js";
-import { MeasureSheet } from "../measure-sheet.js";
 import { WorkflowProblems } from "../workflow-problems.js";
 import { unsavedProfiles } from "../model-profile-options.js";
 import { openSettings } from "../settings/open-settings.js";
@@ -35,7 +33,6 @@ const icon = (d: string) => (
 );
 const SaveIcon = icon("M5 3h11l3 3v15H5zM8 3v6h7V3M8 21v-7h8v7");
 const DeleteIcon = icon("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13");
-const MeasureIcon = icon("M4 20h16M7 16v-5M12 16V6M17 16v-8");
 const DetailsIcon = (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
     <path d="M4 6h16M4 12h16M4 18h10" />
@@ -55,7 +52,6 @@ export function WorkflowEditor({
   /** The hash of the open Workflow's Setup as its files are now, once known. */
   setupHash?: string;
 }) {
-  const [measuring, setMeasuring] = useState(false);
   const { draft } = doc;
   const inventory = useInventory() ?? null;
   const skillDoc = useSkillDocument();
@@ -270,7 +266,6 @@ export function WorkflowEditor({
         )}
         <ActionBar label="Workflow actions" title={openName}>
           {draft && <ActionCircle label="Save" icon={SaveIcon} onClick={() => void doc.save()} />}
-          {draft && openId && <ActionCircle label="Measure" icon={MeasureIcon} onClick={() => setMeasuring(true)} />}
           {openId &&
             (confirmingDelete ? (
               <DeleteConfirm
@@ -304,18 +299,6 @@ export function WorkflowEditor({
           </Notice>
         )}
       </section>
-      {measuring && openId && (
-        <MeasureSheet
-          workflowId={openId}
-          dirty={doc.dirty}
-          onSave={doc.save}
-          onClose={() => setMeasuring(false)}
-          onStarted={(id) => {
-            setMeasuring(false);
-            showInBenchmarkMode({ kind: "run", id });
-          }}
-        />
-      )}
       <GuidePanel guide={guide} />
     </div>
   );

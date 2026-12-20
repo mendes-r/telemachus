@@ -303,25 +303,22 @@ code {
 .step-node .react-flow__handle {
   top: 19px;
 }
-.step-node-part {
+/* One line, cut short if it must be, so every Step is the same height. */
+.step-node-model {
   display: flex;
+  align-items: center;
   gap: 6px;
   padding: 6px 8px;
   min-height: 34px;
   border-top: 1px solid var(--line);
 }
-.step-node-part svg {
+.step-node-model svg {
   flex-shrink: 0;
 }
-.step-node-part ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.step-node-part .none {
-  color: var(--text-secondary);
+.step-node-model span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 /* Inventory: blocks to drag onto the canvas or a Step. */
 .inventory .block-group {
@@ -447,14 +444,12 @@ code {
   color: var(--text-secondary);
 }
 
-/* While a skill is dragged, a Step's Skills band splits into a Required half and an Available half. */
-.step-node-part {
-  position: relative;
-}
+/* While a skill is dragged, a Step splits into a Required half and an Available half. */
 .skill-drop-zones {
   display: none;
   position: absolute;
   inset: 0;
+  z-index: 2;
   grid-template-columns: 1fr 1fr;
 }
 :root[data-dragging="skill"] .skill-drop-zones {
@@ -2285,33 +2280,6 @@ button.primary:disabled:hover {
   margin: 0.5rem 0;
   padding-left: 1.25rem;
   overflow-wrap: anywhere;
-}
-
-/* The button that folds a Step's Skills and Tools bands away, leaving its title and model. */
-.step-collapse {
-  position: absolute;
-  top: 9px;
-  right: 6px;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-.step-collapse:hover,
-.step-collapse:focus-visible {
-  color: var(--text);
-  background: var(--border);
-}
-/* Folded, a Step is its title and one line for the model, so every folded Step is the same height. */
-.step-node.collapsed .step-node-part li {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .workflow-palette .start-from {
