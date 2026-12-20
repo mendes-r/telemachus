@@ -88,20 +88,95 @@ function DeleteMeasurement({
   );
 }
 
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** Delete all Measurements, which asks first with the counts. Unavailable while one measures. */
+function DeleteAll({
+  workflowName,
+  runs,
+  comparisons,
+  onDeleteAll,
+}: {
+  workflowName: string;
+  runs: readonly MeasurementRecord[];
+  /** The Comparisons that use any of them. */
+  comparisons: number;
+  onDeleteAll(): Promise<void>;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const measuring = runs.some((r) => r.status === "running");
+  if (!confirming)
+    return (
+      <p>
+        <button
+          type="button"
+          className="quiet-danger"
+          disabled={measuring}
+          title={measuring ? "Stop the Measurement that is measuring first" : undefined}
+          onClick={() => setConfirming(true)}
+        >
+          Delete all Measurements
+        </button>
+        {error && (
+          <span className="field-note" role="alert">
+            {error}
+          </span>
+        )}
+      </p>
+    );
+  return (
+    <p
+      role="group"
+      aria-label="Confirm delete all"
+      className="confirm-delete"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        setConfirming(false);
+      }}
+    >
+      <span>
+        Delete {plural(runs.length, "Measurement", "Measurements")} and{" "}
+        {plural(comparisons, "Comparison", "Comparisons")} of {workflowName}? Its Benchmark Cases are kept.
+      </span>
+      <button
+        type="button"
+        className="danger"
+        onClick={() =>
+          void onDeleteAll().catch((e) => {
+            setConfirming(false);
+            setError(failureOf(e).message);
+          })
+        }
+      >
+        Delete
+      </button>
+      <button type="button" autoFocus onClick={() => setConfirming(false)}>
+        Cancel
+      </button>
+    </p>
+  );
+}
+
 export function MeasurementsBand({
   runs,
   comparisons,
   workflowId,
+  workflowName,
   freshness,
   wide,
   onOpenRun,
   onOpenComparison,
   onCompare,
   onDelete,
+  onDeleteAll,
 }: {
   runs: readonly MeasurementRecord[];
   comparisons: readonly StoredComparison[];
   workflowId: string | null;
+  /** The open Workflow's name, for the confirmation. */
+  workflowName: string;
   /** Whether the Workflow has changed since it was last measured, in words. */
   freshness: { fresh: string; label: string };
   /** The band takes the full width: each Measurement with its figures. */
@@ -112,8 +187,11 @@ export function MeasurementsBand({
   onCompare(ids?: string[]): void;
   /** Deletes a finished Measurement, and the Comparisons that use it. */
   onDelete(id: string): Promise<void>;
+  /** Deletes every Measurement of the open Workflow, and the Comparisons that use them. */
+  onDeleteAll(): Promise<void>;
 }) {
   const { rows, others } = runTimeline(runs, comparisons, workflowId);
+  const ids = new Set(rows.map((r) => r.run.id));
   return (
     <section className="measurements" aria-label="Measurement history">
       {rows.length > 0 && freshness.label && (
@@ -197,6 +275,14 @@ export function MeasurementsBand({
             Compare…
           </button>
         </p>
+      )}
+      {rows.length > 0 && (
+        <DeleteAll
+          workflowName={workflowName}
+          runs={rows.map((r) => r.run)}
+          comparisons={comparisons.filter((c) => ids.has(c.baseline.id) || ids.has(c.candidate.id)).length}
+          onDeleteAll={() => onDeleteAll()}
+        />
       )}
     </section>
   );

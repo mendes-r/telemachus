@@ -459,6 +459,12 @@ export interface Engine {
    * Comparisons deleted. Throws EngineError if it is unknown, or still measuring.
    */
   deleteMeasurement(id: string): Promise<{ comparisons: string[] }>;
+  /**
+   * Deletes every Measurement of one Workflow and the Comparisons that use them, as `deleteMeasurement` does, with one
+   * commit on the Benchmarks branch. Refused, deleting nothing, while any is measuring (EngineError). Benchmark Cases
+   * and Calibration Labels stay. Returns the ids deleted.
+   */
+  deleteMeasurements(workflowId: string): Promise<{ measurements: string[]; comparisons: string[] }>;
   getMeasurement(id: string): Promise<MeasurementRecord | undefined>;
   /** What one side of a Measurement measured, as it was kept when it started; undefined when nothing was kept. */
   measurementSetup(id: string, side: Side): Promise<StoredSetup | undefined>;
@@ -1000,6 +1006,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     benchmarkComparison: (id) => measurements.benchmarkComparison(id),
     stopMeasurement: (id) => measurements.stop(id),
     deleteMeasurement: (id) => measurements.remove(id),
+    deleteMeasurements: (workflowId) => measurements.removeAll(workflowId),
     getMeasurement: (id) => measurements.get(id),
     measurementSetup: (id, side) => measurements.setup(id, side),
     listMeasurements: () => measurements.list(),

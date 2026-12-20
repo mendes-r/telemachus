@@ -11,6 +11,7 @@ import { setBenchmarkView, WORKFLOW } from "../../src/ui/benchmark-view.js";
 let runs: MeasurementRecord[] = [];
 let comparisons: StoredComparison[] = [];
 const removed: string[] = [];
+let removedAll = 0;
 vi.mock("../../src/ui/use-live-data.js", () => ({
   useMeasurements: () => runs,
   useWorkflows: () => [],
@@ -24,6 +25,12 @@ vi.mock("../../src/ui/api.js", () => ({
   api: {
     measurements: {
       comparisons: () => Promise.resolve(comparisons),
+      removeAll: () => {
+        removedAll += 1;
+        runs = [];
+        comparisons = [];
+        return Promise.resolve({ measurements: [], comparisons: [] });
+      },
       remove: (id: string) => {
         removed.push(id);
         runs = runs.filter((r) => r.id !== id);
@@ -87,6 +94,7 @@ const click = async (el: HTMLElement) => {
 
 beforeEach(() => {
   removed.length = 0;
+  removedAll = 0;
   setBenchmarkView(WORKFLOW);
   runs = [
     run("old", "2026-01-01T00:00:00Z", "finished", "aaa1111", 0.5),
@@ -147,5 +155,46 @@ describe("deleting a Measurement", () => {
     await click(button(host.querySelector('[role="group"]') as HTMLElement, "Delete"));
     expect([...host.querySelectorAll(".run-timeline strong")].map((s) => s.textContent)).toEqual(["at aaa1111"]);
     expect(pill()).toBe("50% mean grade");
+  });
+});
+
+describe("deleting all Measurements", () => {
+  const deleteAll = (host: HTMLElement) => button(host, "Delete all Measurements");
+
+  it("is unavailable while one is measuring", async () => {
+    const host = await show();
+    await click(button(host, "Measurements"));
+    expect((deleteAll(host) as HTMLButtonElement).disabled).toBe(true);
+    expect(deleteAll(host).title).toBe("Stop the Measurement that is measuring first");
+  });
+
+  it("asks with the counts, and keeps the Benchmark Cases", async () => {
+    runs = [
+      run("old", "2026-01-01T00:00:00Z", "finished", "aaa1111"),
+      run("mid", "2026-01-02T00:00:00Z", "finished", "bbb2222"),
+    ];
+    const host = await show();
+    await click(button(host, "Measurements"));
+    await click(deleteAll(host));
+    const confirm = host.querySelector('[role="group"][aria-label="Confirm delete all"]')!;
+    expect(confirm.textContent).toContain(
+      "Delete 2 Measurements and 1 Comparison of Answer? Its Benchmark Cases are kept.",
+    );
+    await click(button(confirm as HTMLElement, "Cancel"));
+    expect(removedAll).toBe(0);
+  });
+
+  it("shows the empty state afterwards", async () => {
+    runs = [
+      run("old", "2026-01-01T00:00:00Z", "finished", "aaa1111"),
+      run("mid", "2026-01-02T00:00:00Z", "finished", "bbb2222"),
+    ];
+    const host = await show();
+    await click(button(host, "Measurements"));
+    await click(deleteAll(host));
+    await click(button(host.querySelector('[role="group"]') as HTMLElement, "Delete"));
+    expect(removedAll).toBe(1);
+    expect(host.textContent).toContain("No Measurements of this Workflow yet.");
+    expect(host.querySelector(".run-timeline li")).toBeNull();
   });
 });

@@ -6,6 +6,7 @@ import {
   BENCHMARK,
   benchmarkWorkspace,
   git,
+  listOnBranch,
   readOnBranch,
   toolCall,
   WRITER,
@@ -379,4 +380,69 @@ it("keeps the Calibration Labels of a deleted Measurement's Trials", async () =>
 
   expect((await app.request(`/api/measurements/${id}`, { method: "DELETE" })).status).toBe(200);
   expect(await labels()).toMatchObject({ fails: 1, judges: [{ labels: 1 }] });
+});
+
+it("deletes all of one Workflow's Measurements and Comparisons in one commit, and keeps its Cases and Calibration Labels", async () => {
+  open = await benchmarkWorkspace();
+  const app = createApp(open.engine);
+  const measure = async () => {
+    const { id } = (await (await post(app, { workflowId: "writer", k: 1, concurrency: 1 })).json()) as { id: string };
+    await open!.engine.idle();
+    return id;
+  };
+  const [a, b, c] = [await measure(), await measure(), await measure()];
+  const compare = async (baseline: string, candidate: string) =>
+    (
+      (await (
+        await app.request("/api/benchmark-comparisons", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ baseline, candidate }),
+        })
+      ).json()) as { id: string }
+    ).id;
+  const [ab, bc] = [await compare(a, b), await compare(b, c)];
+  const before = git(open.ws.dir, "rev-list", "--count", "telemachus/benchmarks");
+  const cases = await listOnBranch(open.ws, "writer/cases");
+  const kept = (await listOnBranch(open.ws, "writer")).filter((f) => !/^writer\/(runs|comparisons)\//.test(f));
+
+  const res = await app.request("/api/measurements?workflow=writer", { method: "DELETE" });
+  expect(res.status).toBe(200);
+  const counts = (await res.json()) as { measurements: string[]; comparisons: string[] };
+  expect(counts.measurements.sort()).toEqual([a, b, c].sort());
+  expect(counts.comparisons.sort()).toEqual([ab, bc].sort());
+
+  expect(await (await app.request("/api/measurements")).json()).toEqual([]);
+  for (const id of [a, b, c]) expect(await readOnBranch(open.ws, `writer/runs/${id}.json`)).toBeUndefined();
+  for (const id of [ab, bc]) expect(await readOnBranch(open.ws, `writer/comparisons/${id}.json`)).toBeUndefined();
+  expect(Number(git(open.ws.dir, "rev-list", "--count", "telemachus/benchmarks"))).toBe(Number(before) + 1);
+  expect(await listOnBranch(open.ws, "writer/cases")).toEqual(cases);
+  expect(cases.length).toBeGreaterThan(0);
+  // Everything but summaries and Comparisons (the settings, the Cases, any Calibration Labels) is as it was.
+  expect(await listOnBranch(open.ws, "writer")).toEqual(kept);
+});
+
+it("deletes only the named Workflow's Measurements", async () => {
+  open = await benchmarkWorkspace();
+  const app = createApp(open.engine);
+  const { id } = (await (await post(app, { workflowId: "writer", k: 1, concurrency: 1 })).json()) as { id: string };
+  await open.engine.idle();
+  const res = await app.request("/api/measurements?workflow=other", { method: "DELETE" });
+  expect(await res.json()).toEqual({ measurements: [], comparisons: [] });
+  expect((await app.request(`/api/measurements/${id}`)).status).toBe(200);
+  expect((await app.request("/api/measurements", { method: "DELETE" })).status).toBe(400);
+});
+
+it("refuses to delete all Measurements while one of the Workflow's is measuring, deleting nothing", async () => {
+  open = await benchmarkWorkspace();
+  const app = createApp(open.engine);
+  const first = (await (await post(app, { workflowId: "writer", k: 1, concurrency: 1 })).json()) as { id: string };
+  await open.engine.idle();
+  const second = (await (await post(app, { workflowId: "writer", k: 1, concurrency: 1 })).json()) as { id: string };
+  const refused = await app.request("/api/measurements?workflow=writer", { method: "DELETE" });
+  expect(refused.status).toBe(409);
+  expect(await refused.json()).toMatchObject({ code: "measurement-not-finished" });
+  await open.engine.idle();
+  expect((await app.request(`/api/measurements/${first.id}`)).status).toBe(200);
+  expect((await app.request(`/api/measurements/${second.id}`)).status).toBe(200);
 });

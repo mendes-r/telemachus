@@ -327,6 +327,12 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
         request<Calibration>("POST", `/api/measurements/${enc(id)}/labels`, { case: caseId, side, number, label }),
       /** Deletes a finished Measurement, and the Comparisons that use it. */
       remove: (id: string) => request<{ comparisons: string[] }>("DELETE", `/api/measurements/${enc(id)}`),
+      /** Deletes every Measurement of a Workflow, and the Comparisons that use them. */
+      removeAll: (workflowId: string) =>
+        request<{ measurements: string[]; comparisons: string[] }>(
+          "DELETE",
+          `/api/measurements?workflow=${enc(workflowId)}`,
+        ),
       /** Measurement history, newest first. */
       list: () => request<MeasurementRecord[]>("GET", "/api/measurements"),
       /** Calls `listener` with the history whenever a Measurement changes. */

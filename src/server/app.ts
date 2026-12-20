@@ -443,6 +443,14 @@ export function createApp(engine: Engine): Hono {
     });
   });
   app.get("/api/measurements", async (c) => c.json((await engine.listMeasurements()).map(withoutJudgeShown)));
+  // Deletes every Measurement of the Workflow named by `?workflow=`, and the Comparisons that use them; the ids are answered.
+  app.delete("/api/measurements", (c) =>
+    guarded(c, async () => {
+      const workflow = c.req.query("workflow");
+      if (!workflow) return c.json({ error: "Name the Workflow to delete the Measurements of: `?workflow=`" }, 400);
+      return c.json(await engine.deleteMeasurements(workflow));
+    }),
+  );
   // One `benchmark-runs` event, carrying the whole history, per change of a Measurement. Registered before :id.
   app.get("/api/measurements/events", (c) =>
     sse(c, "measurements", (listener) => engine.onMeasurements((runs) => listener(runs.map(withoutJudgeShown)))),

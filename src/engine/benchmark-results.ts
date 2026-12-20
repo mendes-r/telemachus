@@ -276,13 +276,24 @@ export class BenchmarkResultStore {
    * the branch. Returns the ids of the Comparisons removed.
    */
   async removeResult(id: string, workflowId: string): Promise<string[]> {
-    const uses = (await this.comparisons()).filter((c) => c.baseline.id === id || c.candidate.id === id);
+    return this.removeResults([id], workflowId);
+  }
+
+  /** As `removeResult` for several Measurements of one Workflow, all in one commit. */
+  async removeResults(ids: readonly string[], workflowId: string): Promise<string[]> {
+    const gone = new Set(ids);
+    const uses = (await this.comparisons()).filter((c) => gone.has(c.baseline.id) || gone.has(c.candidate.id));
     const remove = uses
       .filter((c) => FOLDER_NAME.test(c.candidate.workflowId))
       .map((c) => `${benchmarkFolder(c.candidate.workflowId)}/comparisons/${c.id}.json`);
-    if (await this.result(id)) remove.push(`${benchmarkFolder(workflowId)}/runs/${id}.json`);
-    if (remove.length > 0)
-      await this.branch.write({ remove }, `Deleted Measurement ${id.slice(0, 8)} of ${workflowId}`);
+    for (const id of ids) if (await this.result(id)) remove.push(`${benchmarkFolder(workflowId)}/runs/${id}.json`);
+    if (remove.length > 0) {
+      const message =
+        ids.length === 1
+          ? `Deleted Measurement ${ids[0]!.slice(0, 8)} of ${workflowId}`
+          : `Deleted all ${ids.length} Measurements of ${workflowId}`;
+      await this.branch.write({ remove }, message);
+    }
     return uses.map((c) => c.id);
   }
 

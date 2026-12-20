@@ -196,6 +196,7 @@ export function BenchmarkMode({
         runs={runs}
         comparisons={comparisons}
         workflowId={openId}
+        workflowName={workflows.find((w) => w.id === openId)?.workflow?.name ?? openId ?? ""}
         freshness={freshness}
         wide={wide}
         onOpenRun={(id) => show({ kind: "run", id })}
@@ -204,6 +205,12 @@ export function BenchmarkMode({
         onDelete={async (id) => {
           await api.measurements.remove(id);
           setMade((was) => was.filter((c) => c.baseline.id !== id && c.candidate.id !== id));
+          benchmarksChanged();
+        }}
+        onDeleteAll={async () => {
+          if (!openId) return;
+          await api.measurements.removeAll(openId);
+          setMade([]);
           benchmarksChanged();
         }}
       />

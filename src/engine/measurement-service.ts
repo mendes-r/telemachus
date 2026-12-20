@@ -334,17 +334,44 @@ export class MeasurementService {
   async remove(id: string): Promise<{ comparisons: string[] }> {
     const record = await this.get(id);
     if (!record) throw new EngineError("unknown-measurement", `No Measurement "${id}"`);
-    if (this.live.has(id) || record.status === "running")
+    if (this.measuring(record))
       throw new EngineError("measurement-not-finished", `Measurement "${id}" is still measuring: stop it first`);
     const comparisons = await this.results.removeResult(id, record.measured.workflowId);
+    await this.forget(record);
+    await this.publish();
+    return { comparisons };
+  }
+
+  /**
+   * Deletes every Measurement of one Workflow, as `remove` does for one, with a single commit on the Benchmarks branch.
+   * Refused, deleting nothing, while any of them is measuring. Benchmark Cases and Calibration Labels stay.
+   */
+  async removeAll(workflowId: string): Promise<{ measurements: string[]; comparisons: string[] }> {
+    const records = (await this.list()).filter((r) => r.measured.workflowId === workflowId);
+    if (records.some((r) => this.measuring(r)))
+      throw new EngineError(
+        "measurement-not-finished",
+        `A Measurement of "${workflowId}" is still measuring: stop it first`,
+      );
+    const measurements = records.map((r) => r.id);
+    const comparisons = measurements.length > 0 ? await this.results.removeResults(measurements, workflowId) : [];
+    for (const record of records) await this.forget(record);
+    await this.publish();
+    return { measurements, comparisons };
+  }
+
+  private measuring(record: MeasurementRecord): boolean {
+    return this.live.has(record.id) || record.status === "running";
+  }
+
+  /** Removes a Measurement's local record and the Trial detail it kept. */
+  private async forget(record: MeasurementRecord): Promise<void> {
     for (const trial of record.trials) {
       const runs = [trial.runId, ...(trial.interrupted ?? []).map((i) => i.runId), trial.retried?.runId];
       for (const runId of runs) if (runId) await this.deps.runs.deleteTrial(runId).catch(() => {});
       if (trial.repository) await removeTrialRepository(this.deps.workspaceDir, trial.repository).catch(() => {});
     }
-    await this.store.delete(id);
-    await this.publish();
-    return { comparisons };
+    await this.store.delete(record.id);
   }
 
   private async drive(
