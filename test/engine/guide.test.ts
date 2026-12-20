@@ -40,12 +40,12 @@ const ask = (...texts: string[]): GuideQuestion => ({
 
 describe("the Guide on an API Provider", () => {
   it("answers a question from the know-how it ships with, offering the model no tools", async () => {
-    const model = new ScriptedChatModel([new AIMessage("Press Create in the Workflows band.")]);
+    const model = new ScriptedChatModel([new AIMessage("Press Create in the Workflow switcher.")]);
     await open({ chatModelFactory: () => model });
 
     const answer = await engine.askGuide(ask("How do I make a Workflow?"));
 
-    expect(answer).toEqual({ reply: "Press Create in the Workflows band." });
+    expect(answer).toEqual({ reply: "Press Create in the Workflow switcher." });
     expect(model.calls).toHaveLength(1);
     expect(model.calls[0].tools).toEqual([]);
     const [system, question] = model.calls[0].messages.map((m) => String(m.content));

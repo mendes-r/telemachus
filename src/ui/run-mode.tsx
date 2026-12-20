@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ActionBar, ActionCircle } from "./action-bar.js";
 import { Dock } from "./dock.js";
 import { WorkflowCanvas } from "./editor/canvas.js";
@@ -9,7 +9,6 @@ import { Notice } from "./notice.js";
 import { PerformanceScreen } from "./performance.js";
 import { ProblemsPopup } from "./problems-popup.js";
 import { RunView } from "./run-view.js";
-import { WorkflowsBand } from "./workflows-band.js";
 import type { PendingApproval, RunRecord, WorkflowEntry } from "../engine/index.js";
 import { isFinished } from "../engine/run-state.js";
 import type { Workflow } from "../engine/workflow-schema.js";
@@ -21,6 +20,7 @@ import { typedInputs } from "./run-inputs.js";
 import { when } from "./format.js";
 import { useFetched } from "./use-fetched.js";
 import { useLoadedRuns, useLoadedWorkflows } from "./use-live-data.js";
+import { onWorkflowChosen } from "./workflow-switcher.js";
 
 /**
  * The green triangle beside the Workflow's name. It starts the Run at once, or first asks, under the name, for the Run
@@ -265,12 +265,11 @@ const svgIcon = (path: string) => (
   </svg>
 );
 const StartIcon = svgIcon("M7 4l13 8-13 8z");
-const WorkflowsIcon = svgIcon("M3 4h7v6H3zM14 14h7v6h-7zM10 7h7v7");
 const DeleteIcon = svgIcon("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13");
 const RunsIcon = svgIcon("M4 6h16M4 12h16M4 18h16");
 const PerformanceIcon = svgIcon("M4 20V10M10 20V4M16 20v-8M22 20H2");
 
-type RunBand = "workflows" | "runs" | "performance";
+type RunBand = "runs" | "performance";
 
 /** Run mode: start Runs, follow them, and read Performance, in the same dock as Builder mode. */
 export function RunMode({
@@ -278,8 +277,6 @@ export function RunMode({
   openWorkflowId = null,
   openLayout,
   openRunId = null,
-  dirty = false,
-  onOpenWorkflow,
 }: {
   approvals: PendingApproval[];
   /** The Workflow open in Builder mode, already selected here. */
@@ -288,10 +285,6 @@ export function RunMode({
   openLayout?: Workflow["layout"];
   /** A Run to show at once, such as a Trial opened from Benchmark mode. */
   openRunId?: string | null;
-  /** The open Workflow has edits that are not saved. */
-  dirty?: boolean;
-  /** Opens a Workflow in every mode. */
-  onOpenWorkflow(id: string): void;
 }) {
   const loadedWorkflows = useLoadedWorkflows();
   const workflows = loadedWorkflows ?? [];
@@ -315,19 +308,8 @@ export function RunMode({
     (i) => i.rule === "unusable-model-profile" || i.rule === "unknown-model-profile",
   );
 
-  const workflowsPanel = (
-    <WorkflowsBand
-      workflows={workflows}
-      loaded={!!loadedWorkflows}
-      openId={selected}
-      dirty={dirty}
-      onOpen={(id) => {
-        onOpenWorkflow(id);
-        // Back to the Workflow itself, where its start button is.
-        setOpened(null);
-      }}
-    />
-  );
+  // A Workflow chosen in the switcher, the open one too: back to the Workflow itself, where its start button is.
+  useEffect(() => onWorkflowChosen(() => setOpened(null)), []);
 
   const waiting = (history ?? []).filter(isWaitingToBeFrozen);
   const runsPanel = (
@@ -378,7 +360,6 @@ export function RunMode({
     <div className="dock-layout">
       <Dock
         bands={[
-          { id: "workflows", label: "Workflows", icon: WorkflowsIcon, panel: workflowsPanel },
           {
             id: "runs",
             label: "Runs",

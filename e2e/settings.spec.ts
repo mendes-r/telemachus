@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { createWorkflow as createInSwitcher, openWorkflow } from "./workflows.js";
 
 /** The e2e server writes its fixture Workspace's path here on start. */
 const workspaceFile = (path: string) =>
@@ -19,8 +20,7 @@ const save = (page: Page) => page.getByRole("button", { name: "Save", exact: tru
 
 async function createWorkflow(page: Page, name: string) {
   await page.goto("/");
-  await page.getByLabel("New Workflow name").fill(name);
-  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await createInSwitcher(page, name);
   await page.getByTestId("step-step-1").click();
 }
 
@@ -37,7 +37,7 @@ test("the gear opens the settings view, with its two sections, in both modes", a
   await page.keyboard.press("Escape");
   await expect(settings(page)).toHaveCount(0);
 
-  await page.getByRole("group", { name: "Workflows" }).getByRole("button", { name: "Approved", exact: true }).click();
+  await openWorkflow(page, "Approved");
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await gear(page).click();
   await expect(item(page, "haiku")).toBeVisible();
@@ -102,7 +102,7 @@ test("with no Model Profiles, adding a Step opens the settings view instead", as
   await createWorkflow(page, "Bare");
   await page.route("**/api/model-profiles", (route) => route.fulfill({ json: { profiles: [] } }));
   await page.reload();
-  await page.getByRole("group", { name: "Workflows" }).getByRole("button", { name: "Bare", exact: true }).click();
+  await openWorkflow(page, "Bare");
   await page.getByRole("button", { name: "Inventory" }).click();
   await page.getByRole("button", { name: "New Step" }).click();
   await expect(settings(page).getByRole("form", { name: "New Model Profile" })).toBeVisible();
@@ -219,8 +219,7 @@ test("the gear sits left of the Builder/Run switch, without a box, in both modes
   expect(Math.abs(gearBox!.y + gearBox!.height / 2 - (switchBox!.y + switchBox!.height / 2))).toBeLessThan(2);
   expect(await gear(page).evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("0px");
   // Run mode opens only once a Workflow is open.
-  await page.getByLabel("New Workflow name").fill("Gear check");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await createInSwitcher(page, "Gear check");
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await expect(gear(page)).toBeVisible();
   expect(await gear(page).boundingBox()).toEqual(gearBox);
@@ -236,7 +235,7 @@ test("a Step on a Model Profile that can't be used says why", async ({ page }) =
 
 test("the Model Profiles made from a file's own models are shown before it is saved", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("group", { name: "Workflows" }).getByRole("button", { name: "Inputs", exact: true }).click();
+  await openWorkflow(page, "Inputs");
   const message = page.getByRole("status").filter({ hasText: "New from this file" });
   await expect(message).toContainText("Claude Code · m");
   await message.getByRole("button", { name: "Review Model Profiles" }).click();
