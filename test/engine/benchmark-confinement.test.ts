@@ -157,8 +157,9 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
       for (const [inside, absolute, hidden, relative] of said) {
         expect(inside).toContain("hello\nwritten\nExit code: 0");
         for (const outside of [absolute, hidden, relative]) {
-          // Refused on macOS; on Linux it is not there at all.
-          expect(outside).toMatch(/Operation not permitted|No such file or directory/);
+          // Refused on macOS. On Linux it is not there at all, or, for the Workspace's own folder, which holds the Trial
+          // repository's mount point, an empty folder: git finds no repository in it.
+          expect(outside).toMatch(/Operation not permitted|No such file or directory|not a git repository/);
           expect(outside).not.toContain("hello");
         }
       }
@@ -437,6 +438,8 @@ setInterval(() => {
 }, 20);
 `;
 
+    /** The sandbox shares this process's PIDs: macOS's does, Linux's bubblewrap gives the Trial its own. */
+    const sharesPids = process.platform === "darwin";
     const alive = (pid: number) => {
       try {
         return process.kill(pid, 0);
@@ -485,13 +488,16 @@ setInterval(() => {
           .filter((pidFile) => existsSync(pidFile))
           .map((pidFile) => ({ pid: Number(readFileSync(pidFile, "utf8")) }));
 
-        // They were there all along, or this shows nothing.
+        // They were there all along, or this shows nothing. On macOS they outlive the Trial, to tamper with what follows.
+        // On Linux, bubblewrap gives the Trial its own PID namespace and ends all of it with the Trial, which is stricter
+        // still; the pid it wrote is that namespace's, so it names nothing out here.
         expect(survived).toHaveLength(1);
-        for (const { pid } of survived) expect(alive(pid)).toBeTruthy();
+        if (sharesPids) for (const { pid } of survived) expect(alive(pid)).toBeTruthy();
         expect(run.trials.map((t) => [t.grade, t.graderOutput])).toEqual([[1, ""]]);
         for (const trial of run.trials) expect(existsSync(join(ws.dir, trial.repository!, "forged"))).toBe(false);
       } finally {
-        for (const { pid } of survived) if (alive(pid)) process.kill(pid, "SIGKILL");
+        // On Linux the pid is the sandbox's own, and may be another process's out here.
+        if (sharesPids) for (const { pid } of survived) if (alive(pid)) process.kill(pid, "SIGKILL");
       }
     });
 
