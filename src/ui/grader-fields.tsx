@@ -58,11 +58,11 @@ const GRADER_FIELDS: {
   judge: (value, onChange) => (
     <>
       <label>
-        Rubric
+        What a good result is
         <textarea value={value.rubric} onChange={(e) => onChange({ ...value, rubric: e.target.value })} />
         <small>
-          The judge sees what the Run changed and its final Output, never its transcript, and grades it against this.
-          The Benchmark's judges are named under Settings in Benchmark mode.
+          The judge grades against this. It sees what the Run changed and its final Output, never its transcript. The
+          Benchmark's judges are named under Settings in Benchmark mode.
         </small>
       </label>
       <label>

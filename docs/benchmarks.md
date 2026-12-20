@@ -52,7 +52,7 @@ grader:
 
 Give `equals` or `pattern`, one of the two. A choice, yes/no (`yes` or `no`) or number field matches by exact value, and a text field by exact value or by a JavaScript regular expression found anywhere in it (anchor it with `^` and `$` to match the whole text). A list can't be compared. A field the Output left out is a grade of 0.
 
-A third kind, the Judge Grader, has a model grade the result against your rubric, for work no script can check:
+A third kind, the Judge Grader, has a model grade the result against what you wrote a good result is (the `rubric` key), for work no script can check:
 
 ```yaml
 grader:
@@ -149,7 +149,7 @@ The grade follows the Run alone. The diff is taken with a git directory that Tel
 
 When a Trial succeeds, each judge is asked once about that Trial alone. It is never asked which of two Trials is better: a grade given alone is harder to sway with wordy or assertive text, and can be used again in a later comparison. It is shown:
 
-- the rubric;
+- what a good result is (the `rubric` key);
 - the Trial's diff, up to 60,000 characters;
 - the files it changed, as they ended up, up to 20,000 characters each and 60,000 together (a binary or very large file is named, not shown, and a symbolic link is shown as its target, never followed);
 - the Output of the Step the Trial ended on, up to 20,000 characters.
@@ -222,7 +222,7 @@ A report of a panel says _Judge Panel not yet fully calibrated (n labels, Îº = â
 
 **Getting the first labels.** A new judge has none, so tick **Only collect results to label** when you start (`collectLabels` in the engine). The Trials run and are judged however little the judge is calibrated, at the usual cost, and the Benchmark Run gives no verdict. Label its results, commit, and start again. Trials that give the same result count once, so 30 labels need 30 different results.
 
-**What a label measures.** The judge's grade is kept in the label when you write it. **A newly added judge, or one changed to another Provider or model, has graded none of the labels you already have, and starts at 0.** Telemachus does not ask it about old results. A panel counts only the labels all its members have graded, so adding one member puts the whole panel back at 0, and turning a single judge into a panel does too: collect results to label again. Labelling a result that a new run gave the new judge adds its grade to the label. A label written for a Trial on which a member could not be asked does not count for the panel. Removing a member keeps the labels. Changing a rubric does not drop the labels made under the old one: delete those files if they no longer say what you mean.
+**What a label measures.** The judge's grade is kept in the label when you write it. **A newly added judge, or one changed to another Provider or model, has graded none of the labels you already have, and starts at 0.** Telemachus does not ask it about old results. A panel counts only the labels all its members have graded, so adding one member puts the whole panel back at 0, and turning a single judge into a panel does too: collect results to label again. Labelling a result that a new run gave the new judge adds its grade to the label. A label written for a Trial on which a member could not be asked does not count for the panel. Removing a member keeps the labels. Changing what a good result is does not drop the labels made under the old one: delete those files if they no longer say what you mean.
 
 ## The verdict
 

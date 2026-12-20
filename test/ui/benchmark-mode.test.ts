@@ -97,6 +97,34 @@ describe("Benchmark mode", () => {
     expect(host.querySelector('tr[aria-label="Benchmark Case forty-two"]')).not.toBeNull();
   });
 
+  it("shows how each Case is graded in one line, in the list and the table", async () => {
+    cases = [
+      { ...kase("by-judge"), grader: { type: "judge", rubric: "It is complete.\nAnd short.", scale: "pass-fail" } },
+      kase("by-command"),
+      { ...kase("by-field"), grader: { type: "output-field", field: "verdict", equals: "ok" } },
+    ] as typeof cases;
+    const host = await show("answer");
+    await click(button(host, "Benchmark Cases"));
+    const line = (id: string, sel: string) =>
+      host.querySelector(`${sel}[aria-label="Benchmark Case ${id}"] .case-criteria`);
+    expect(line("by-judge", "li")?.textContent).toBe("It is complete.");
+    expect(line("by-judge", "li")?.getAttribute("title")).toBe("It is complete.");
+    expect(line("by-command", "li")?.textContent).toBe("true");
+    expect(line("by-field", "li")?.textContent).toBe("verdict");
+    await click(button(host, "Use the full width"));
+    expect(line("by-judge", "tr")?.textContent).toBe("It is complete.");
+    expect(line("by-command", "tr")?.textContent).toBe("true");
+    expect(line("by-field", "tr")?.textContent).toBe("verdict");
+  });
+
+  it("says in Settings where a Case's criteria live", async () => {
+    const host = await show("answer");
+    await click(button(host, "Settings"));
+    expect(host.textContent).toContain(
+      "Each Benchmark Case keeps its own criteria: open a Case to read or change them.",
+    );
+  });
+
   it("keeps the Benchmark's settings in a band of their own", async () => {
     const host = await show("answer");
     await click(button(host, "Settings"));

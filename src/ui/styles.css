@@ -2815,6 +2815,14 @@ button.quiet-danger {
 .case-table tr[aria-current="true"] {
   background: var(--surface);
 }
+.case-criteria {
+  display: block;
+  max-width: 28rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
 .case-state[data-ready="true"] {
   color: var(--status-succeeded);
 }
