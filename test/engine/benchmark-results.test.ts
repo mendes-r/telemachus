@@ -61,13 +61,13 @@ it("measures one Setup alone, with no commit, and keeps a small summary outside 
   });
   expect(await made.engine.benchmarkResults("writer")).toHaveLength(1);
   expect(await made.engine.benchmarkResults("other")).toEqual([]);
-  // The heavy detail is the Benchmark Run, kept locally, with one Trial per Case and number and no second side.
+  // The heavy detail is the Measurement, kept locally, with one Trial per Case and number and no second side.
   const record = await made.engine.getMeasurement(run.id);
   expect(record!.trials).toHaveLength(4);
   expect((await made.engine.measurementSetup(run.id, "setup"))?.hash).toBe(run.setup);
 });
 
-it("compares any two stored Benchmark Runs later, and keeps an earlier Comparison when one is made again", async () => {
+it("compares any two stored Measurements later, and keeps an earlier Comparison when one is made again", async () => {
   const made = await workspace({ cases: TWO });
   const first = await measure(made);
   made.ws.write({ [FILE]: `${WRITER}\n# edited\n` });
@@ -130,7 +130,7 @@ it("says can't tell, and why, when too few pairs remain", async () => {
   expect(stored.tooFewPairs).toBe(true);
 });
 
-it("refuses to compare Benchmark Runs of different Benchmarks, an unknown one, or one with itself", async () => {
+it("refuses to compare Measurements of different Benchmarks, an unknown one, or one with itself", async () => {
   const made = await workspace();
   const first = await measure(made);
 

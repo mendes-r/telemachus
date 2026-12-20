@@ -1,5 +1,5 @@
 /**
- * What refuses a Benchmark Run before anything is spent, besides the Grader check and the budget: a setting out of
+ * What refuses a Measurement before anything is spent, besides the Grader check and the budget: a setting out of
  * range, and a side that is not a Workflow or does not match the Benchmark. A side is measured as the working copy has
  * it, committed or not, or as a commit has it.
  */

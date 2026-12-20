@@ -1,5 +1,5 @@
 /**
- * The Benchmark Runs band: the open Workflow's Benchmark Runs, newest first, each joined to the one before it by the
+ * The Measurements band: the open Workflow's Measurements, newest first, each joined to the one before it by the
  * verdict of their Comparison, or by a way to make one. Below, the Workflow's other Comparisons.
  */
 import type { MeasurementRecord, StoredComparison } from "../engine/index.js";
@@ -32,16 +32,16 @@ export function MeasurementsBand({
   workflowId: string | null;
   /** Whether the Workflow has changed since it was last measured, in words. */
   freshness: { fresh: string; label: string };
-  /** The band takes the full width: each Benchmark Run with its figures. */
+  /** The band takes the full width: each Measurement with its figures. */
   wide: boolean;
   onOpenRun(id: string): void;
   onOpenComparison(id: string): void;
-  /** Opens the Compare sheet, with these Benchmark Runs preselected. */
+  /** Opens the Compare sheet, with these Measurements preselected. */
   onCompare(ids?: string[]): void;
 }) {
   const { rows, others } = runTimeline(runs, comparisons, workflowId);
   return (
-    <section className="measurements" aria-label="Benchmark Run history">
+    <section className="measurements" aria-label="Measurement history">
       {rows.length > 0 && freshness.label && (
         <p className="field-note">
           <span className="freshness" data-fresh={freshness.fresh}>
@@ -51,7 +51,7 @@ export function MeasurementsBand({
       )}
       {rows.length === 0 && (
         <p className="field-note" role="status">
-          No Benchmark Runs of this Workflow yet. Press Measure, beside the Workflow&apos;s name, to make one.
+          No Measurements of this Workflow yet. Press Measure, beside the Workflow&apos;s name, to make one.
         </p>
       )}
       <ol className="run-timeline">

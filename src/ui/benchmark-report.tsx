@@ -1,4 +1,4 @@
-/** One Benchmark Run: its verdict, how far it has got, and each Trial. */
+/** One Measurement: its verdict, how far it has got, and each Trial. */
 import { useState } from "react";
 import type { MeasurementRecord, Calibration, TrialRecord } from "../engine/index.js";
 import type { Verdicted } from "./benchmark-report-model.js";
@@ -250,7 +250,7 @@ function Splits({ run, calibration }: { run: MeasurementRecord; calibration?: Ca
   );
 }
 
-/** Ends a running Benchmark Run early. */
+/** Ends a running Measurement early. */
 function Stop({ run }: { run: MeasurementRecord }) {
   const [failure, setFailure] = useState<string | null>(null);
   if (run.status !== "running") return null;
@@ -284,7 +284,7 @@ function Attention({ run }: { run: MeasurementRecord }) {
 }
 
 /**
- * What to have in mind reading the verdict, except what `Attention` says already: folded away while the Benchmark Run
+ * What to have in mind reading the verdict, except what `Attention` says already: folded away while the Measurement
  * is going, since they are provisional.
  */
 function ValidityNotes({ run }: { run: MeasurementRecord }) {
@@ -316,16 +316,16 @@ export function BenchmarkReport({
 }: {
   run: MeasurementRecord;
   onOpenRun(id: string): void;
-  /** Compares it with the Benchmark Run of the same Workflow and Benchmark before it, when there is one. */
+  /** Compares it with the Measurement of the same Workflow and Benchmark before it, when there is one. */
   onCompare?(): void;
 }) {
-  // As the Benchmark's labels stand now, which may be further than the Benchmark Run had them.
+  // As the Benchmark's labels stand now, which may be further than the Measurement had them.
   const calibration = useFetched<Calibration | undefined>(run.judges ? run.benchmark : "", () =>
     run.judges ? api.benchmarks.calibration(run.benchmark) : Promise.resolve(undefined),
   );
   const finished = run.status === "finished";
   return (
-    <article className="benchmark-report" aria-label={`Benchmark Run of ${run.benchmark}`}>
+    <article className="benchmark-report" aria-label={`Measurement of ${run.benchmark}`}>
       <header>
         <h2>{run.benchmark}</h2>
         <p role="status" className="field-note">

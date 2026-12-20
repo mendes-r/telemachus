@@ -1,12 +1,12 @@
-/** What becomes of the Benchmark Runs of a Telemachus that stopped before they were over. */
+/** What becomes of the Measurements of a Telemachus that stopped before they were over. */
 import type { MeasurementStore } from "./measurement-store.js";
 import { drivenElsewhere } from "./runs.js";
 import { removeTrialRepository } from "./trial-repository.js";
 import { validityNotes } from "./validity-notes.js";
 
-const STOPPED = "Telemachus stopped while this Benchmark Run was going";
+const STOPPED = "Telemachus stopped while this Measurement was going";
 
-/** Fails every Benchmark Run left going by a Telemachus that has since stopped, and removes its Trial repositories. */
+/** Fails every Measurement left going by a Telemachus that has since stopped, and removes its Trial repositories. */
 export async function recoverMeasurements(workspaceDir: string, store: MeasurementStore): Promise<void> {
   for (const record of await store.list()) {
     if (record.status !== "running" || drivenElsewhere(record.pid)) continue;

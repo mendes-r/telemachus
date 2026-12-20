@@ -1,6 +1,6 @@
 /**
  * In Builder mode, how the open Workflow last measured up and whether it has changed since: a note beside its name that
- * opens that Benchmark Run's report in Benchmark mode.
+ * opens that Measurement's report in Benchmark mode.
  */
 import { freshnessOf, latestOf, meanGradeOf } from "../benchmark-overview-model.js";
 import { showInBenchmarkMode } from "../benchmark-view.js";

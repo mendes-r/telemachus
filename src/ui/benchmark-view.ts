@@ -1,6 +1,6 @@
 /**
  * What Benchmark mode shows: the open Workflow with its bands closed, a Benchmark's Cases (with one open in its panel),
- * a Benchmark Run's report or a Comparison's. Kept outside the mode, so that it survives switching modes and so that any mode can show something
+ * a Measurement's report or a Comparison's. Kept outside the mode, so that it survives switching modes and so that any mode can show something
  * there with `showInBenchmarkMode`: the app then switches to Benchmark mode.
  */
 import { useSyncExternalStore } from "react";

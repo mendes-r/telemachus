@@ -80,7 +80,7 @@ function asks(setup: Setup): boolean {
 }
 
 /**
- * What refuses a Benchmark Run for its Simulated Operator: a Step that may ask while the Benchmark names none, and one
+ * What refuses a Measurement for its Simulated Operator: a Step that may ask while the Benchmark names none, and one
  * that can't be asked here. Empty when no Step may ask.
  */
 export async function operatorProblems(

@@ -2487,7 +2487,7 @@ button.primary:disabled:hover {
   box-shadow: none;
   opacity: 0.4;
 }
-/* The Benchmark Runs band: each Benchmark Run, and the verdict between it and the one before. */
+/* The Measurements band: each Measurement, and the verdict between it and the one before. */
 .run-timeline {
   list-style: none;
   padding: 0;

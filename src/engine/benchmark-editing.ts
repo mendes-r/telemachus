@@ -36,9 +36,9 @@ export interface BenchmarkCaseDraft {
   referenceRun?: z.infer<typeof CaseSchema>["referenceRun"];
   /** Its hidden files, by path inside the Trial repository. */
   hidden: string[];
-  /** Why a Benchmark Run would refuse it. */
+  /** Why a Measurement would refuse it. */
   problems: string[];
-  /** Its start commit is not in this Workspace, so it is left out of a Benchmark Run until the commit is fetched. */
+  /** Its start commit is not in this Workspace, so it is left out of a Measurement until the commit is fetched. */
   unavailable?: boolean;
   /** Whether the Reference Run's last commit is kept on this machine; a teammate's is not. */
   referenceResult?: "here" | "not-on-this-machine";
@@ -236,7 +236,7 @@ export const draftOf = async (source: BenchmarkSource, workflowId: string, id: s
 };
 
 /**
- * Changes the criteria of a frozen Case, leaving the rest of its file as it is. Benchmark Runs made before are then
+ * Changes the criteria of a frozen Case, leaving the rest of its file as it is. Measurements made before are then
  * excluded from Comparisons on the Case, whose Grader hash has changed.
  */
 export async function setCaseCriteria(
@@ -266,7 +266,7 @@ export async function setCaseCriteria(
   return draftOf(source, workflowId, caseId);
 }
 
-/** Deletes a Benchmark with all its Cases, hidden files, Calibration Labels and Benchmark Run summaries. */
+/** Deletes a Benchmark with all its Cases, hidden files, Calibration Labels and Measurement summaries. */
 export async function deleteBenchmark(source: BenchmarkSource, workflowId: string): Promise<void> {
   const root = benchmarkFolder(workflowId);
   if ((await source.branch.files(`${root}/`)).length === 0)

@@ -24,7 +24,7 @@ async function start(made: Opened, workflowId = "writer") {
 /** The mismatches a refused start lists, having run nothing. */
 async function refused(made: Opened, workflowId?: string, code = "incompatible-measurement"): Promise<string[]> {
   const error = await start(made, workflowId).then(
-    () => expect.fail("the Benchmark Run started"),
+    () => expect.fail("the Measurement started"),
     (e: { code: string; message: string; problems: string[] }) => e,
   );
   expect(error.code).toBe(code);

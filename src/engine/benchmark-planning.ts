@@ -1,4 +1,4 @@
-/** Which Trials a Benchmark Run runs, and in what order. */
+/** Which Trials a Measurement runs, and in what order. */
 import type { TrialRecord } from "./measurement-record.js";
 import type { Benchmark } from "./benchmarks.js";
 

@@ -1,4 +1,4 @@
-/** The Compare sheet: two stored Benchmark Runs of one Benchmark, set side by side later. */
+/** The Compare sheet: two stored Measurements of one Benchmark, set side by side later. */
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { BenchmarkResult, GuardrailName, StoredComparison } from "../engine/index.js";
 import { api, errorMessage } from "./api.js";
@@ -14,7 +14,7 @@ const labelOf = (r: BenchmarkResult) =>
 export interface CompareSheetProps {
   /** The open Workflow, whose results are offered. */
   workflowId: string | null;
-  /** Benchmark Runs ticked in the Benchmark Runs band: with two, they are preselected. */
+  /** Measurements ticked in the Measurements band: with two, they are preselected. */
   preselected?: string[];
   /** A Comparison was made and kept. */
   onCompared(comparison: StoredComparison): void;
@@ -85,7 +85,7 @@ export function CompareSheet({ workflowId, preselected, onCompared, onClose }: C
       ref={sheet}
       className="measure-sheet compare-sheet"
       role="dialog"
-      aria-label="Compare Benchmark Runs"
+      aria-label="Compare Measurements"
       tabIndex={-1}
       onSubmit={compare}
     >
@@ -99,8 +99,8 @@ export function CompareSheet({ workflowId, preselected, onCompared, onClose }: C
       {results && !pairable && (
         <p className="field-note" role="status">
           {all.length === 0
-            ? `No finished Benchmark Run${others ? "" : " of this Workflow"} yet. Measure it, change it, and measure it again: then compare the two.`
-            : `Only one Benchmark Run of each Benchmark${others ? "" : " for this Workflow"} so far. Measure it again on the same Benchmark to compare the two.`}
+            ? `No finished Measurement${others ? "" : " of this Workflow"} yet. Measure it, change it, and measure it again: then compare the two.`
+            : `Only one Measurement of each Benchmark${others ? "" : " for this Workflow"} so far. Measure it again on the same Benchmark to compare the two.`}
         </p>
       )}
       {pairable && (
@@ -140,7 +140,7 @@ export function CompareSheet({ workflowId, preselected, onCompared, onClose }: C
           </label>
           {candidate && baselines.length === 0 && (
             <p className="field-note" role="status">
-              No other Benchmark Run of {candidate.benchmark} to compare it with. Only runs of the same Benchmark can be
+              No other Measurement of {candidate.benchmark} to compare it with. Only runs of the same Benchmark can be
               paired.
             </p>
           )}

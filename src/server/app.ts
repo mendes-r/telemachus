@@ -92,7 +92,7 @@ export type GuideLine =
   | { type: "failed"; status: number; code?: EngineErrorCode; error: string };
 
 /**
- * A Benchmark Run as it is sent: without what each Trial's judges were shown, which is large, sent again with every
+ * A Measurement as it is sent: without what each Trial's judges were shown, which is large, sent again with every
  * change, and asked for one Trial at a time when it is labelled.
  */
 const withoutJudgeShown = (run: MeasurementRecord): MeasurementRecord => ({
@@ -230,7 +230,7 @@ export function createApp(engine: Engine): Hono {
   app.get("/api/workflows/:id/versions", (c) =>
     guarded(c, async () => c.json(await engine.workflowVersions(c.req.param("id")))),
   );
-  // What a Benchmark Run started now would measure, to tell whether one already measured it.
+  // What a Measurement started now would measure, to tell whether one already measured it.
   app.get("/api/workflows/:id/setup", (c) =>
     guarded(c, async () => c.json(await engine.workflowSetup(c.req.param("id")))),
   );
@@ -380,7 +380,7 @@ export function createApp(engine: Engine): Hono {
     const settings = (await given(c)) as BenchmarkSettingsDoc;
     return guarded(c, async () => c.json(await engine.setBenchmarkSettings(c.req.param("id")!, settings)));
   });
-  // One Case followed across versions: its Reference Run beside every Benchmark Run's Trials on it.
+  // One Case followed across versions: its Reference Run beside every Measurement's Trials on it.
   app.get("/api/benchmarks/:id/cases/:case", (c) =>
     guarded(c, async () => c.json(await engine.benchmarkCase(c.req.param("id"), c.req.param("case")))),
   );
@@ -427,7 +427,7 @@ export function createApp(engine: Engine): Hono {
   app.post("/api/measurements", async (c) => {
     const body = await given(c);
     return guarded(c, async () => {
-      // A Benchmark Run measures one Setup: it compares nothing.
+      // A Measurement measures one Setup: it compares nothing.
       const run = await engine.measureBenchmark({
         workflowId: String(body.workflowId ?? ""),
         ...(typeof body.commit === "string" && body.commit ? { commit: body.commit } : {}),
@@ -442,15 +442,15 @@ export function createApp(engine: Engine): Hono {
     });
   });
   app.get("/api/measurements", async (c) => c.json((await engine.listMeasurements()).map(withoutJudgeShown)));
-  // One `benchmark-runs` event, carrying the whole history, per change of a Benchmark Run. Registered before :id.
+  // One `benchmark-runs` event, carrying the whole history, per change of a Measurement. Registered before :id.
   app.get("/api/measurements/events", (c) =>
     sse(c, "measurements", (listener) => engine.onMeasurements((runs) => listener(runs.map(withoutJudgeShown)))),
   );
   app.get("/api/measurements/:id", async (c) => {
     const run = await engine.getMeasurement(c.req.param("id"));
-    return run ? c.json(run) : c.json({ error: "No such Benchmark Run" }, 404);
+    return run ? c.json(run) : c.json({ error: "No such Measurement" }, 404);
   });
-  // What one side measured, as it was kept when the Benchmark Run started.
+  // What one side measured, as it was kept when the Measurement started.
   app.get("/api/measurements/:id/setup/:side", async (c) => {
     const side = c.req.param("side");
     const setup = isSide(side) && (await engine.measurementSetup(c.req.param("id"), side));
@@ -463,13 +463,13 @@ export function createApp(engine: Engine): Hono {
     const entry = stored ? storedWorkflow(stored) : undefined;
     return entry ? c.json(entry) : c.json({ error: "No Setup was kept for this side" }, 404);
   });
-  // The summaries of finished Benchmark Runs of one Setup, newest first; `?workflow=` limits them to one Workflow.
+  // The summaries of finished Measurements of one Setup, newest first; `?workflow=` limits them to one Workflow.
   app.get("/api/benchmark-results", async (c) => c.json(await engine.benchmarkResults(c.req.query("workflow"))));
   app.get("/api/benchmark-results/:id", async (c) => {
     const result = await engine.benchmarkResult(c.req.param("id"));
-    return result ? c.json(result) : c.json({ error: "No such stored Benchmark Run" }, 404);
+    return result ? c.json(result) : c.json({ error: "No such stored Measurement" }, 404);
   });
-  // A Comparison of two stored Benchmark Runs, made now with the Margin and Guardrails given, and kept.
+  // A Comparison of two stored Measurements, made now with the Margin and Guardrails given, and kept.
   app.post("/api/benchmark-comparisons", async (c) => {
     const body = await given(c);
     return guarded(c, async () =>

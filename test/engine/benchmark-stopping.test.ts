@@ -60,7 +60,7 @@ async function started(made: Opened, more: Partial<MeasureOneRequest> = {}) {
   });
 }
 
-/** Resolves with the first record of the Benchmark Run that `holds`. */
+/** Resolves with the first record of the Measurement that `holds`. */
 function until(made: Opened, holds: (run: MeasurementRecord) => boolean) {
   return new Promise<MeasurementRecord>((resolve) => {
     const stop = made.engine.onMeasurements(([run]) => {
@@ -72,7 +72,7 @@ function until(made: Opened, holds: (run: MeasurementRecord) => boolean) {
   });
 }
 
-it("pauses the whole Benchmark Run at a subscription limit and reruns the Trial at the reset time", async () => {
+it("pauses the whole Measurement at a subscription limit and reruns the Trial at the reset time", async () => {
   const made = await subscribed([
     {
       text: "half",
@@ -280,7 +280,7 @@ it("stops on request: the running Trial finishes, nothing more starts and the re
   await expect(made.engine.stopMeasurement("nope")).rejects.toMatchObject({ code: "unknown-measurement" });
 });
 
-it("stops a paused Benchmark Run at once", async () => {
+it("stops a paused Measurement at once", async () => {
   const made = await subscribed([{ limit: { reason: "Weekly limit reached" } }]);
   const { id, done } = await started(made);
   await until(made, (run) => !!run.pause);
@@ -295,7 +295,7 @@ it("stops a paused Benchmark Run at once", async () => {
   expect(made.clock.sleeping).toBe(0);
 });
 
-it("stops waiting when the engine closes, and fails the Benchmark Run when it is next opened", async () => {
+it("stops waiting when the engine closes, and fails the Measurement when it is next opened", async () => {
   const made = await subscribed([{ limit: { reason: "Weekly limit reached" } }]);
   const { id, done } = await started(made);
   await until(made, (run) => !!run.pause);

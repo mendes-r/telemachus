@@ -1,4 +1,4 @@
-/** A Benchmark Run as it is asked for and kept: the shapes every part of running one shares. */
+/** A Measurement as it is asked for and kept: the shapes every part of running one shares. */
 import type { CaseHashes } from "./benchmark-hashes.js";
 import type { Calibration } from "./calibration.js";
 import type { GraderCheck } from "./grader-check.js";
@@ -7,9 +7,9 @@ import type { Measurements } from "./measurements.js";
 import type { ResolvedModel } from "./model-profile.js";
 import type { Cost } from "./provider-catalog.js";
 
-/** Which Setup of a Benchmark Run a Trial ran: the one a Benchmark Run measures, alone. */
+/** Which Setup of a Measurement a Trial ran: the one a Measurement measures, alone. */
 export type Side = "setup";
-/** Every side a Benchmark Run or a check can name. */
+/** Every side a Measurement or a check can name. */
 export const ALL_SIDES: readonly Side[] = ["setup"];
 export const isSide = (name: string): name is Side => name === "setup";
 
@@ -20,11 +20,11 @@ export interface BenchmarkSide {
   commit?: string;
 }
 
-/** A side as a Benchmark Run kept it. */
+/** A side as a Measurement kept it. */
 export interface MeasuredSide extends BenchmarkSide {
   /** Its Workflow file, relative to the Workspace root, as the Setup had it. */
   workflowFile?: string;
-  /** The hash of its Setup. Absent in a Benchmark Run recorded before Setups. */
+  /** The hash of its Setup. Absent in a Measurement recorded before Setups. */
   setup?: string;
   /** Set when the Setup was read from this commit instead of the working copy; the Setup is kept as this id. */
   commit?: string;
@@ -37,19 +37,19 @@ export interface MeasuredSide extends BenchmarkSide {
 
 /** A Benchmark's Grader check, with how the sides asked about don't match it. */
 export interface BenchmarkCheck extends GraderCheck {
-  /** Why a Benchmark Run of these sides would be refused, one mismatch each; empty without sides. */
+  /** Why a Measurement of these sides would be refused, one mismatch each; empty without sides. */
   mismatches: string[];
-  /** The Cases a Benchmark Run of the side would leave out, because its Workflow can't be given their Run Inputs. */
+  /** The Cases a Measurement of the side would leave out, because its Workflow can't be given their Run Inputs. */
   excluded: { case: string; problems: string[] }[];
   /** What of each side's Setup is not committed, by side: such a side is measured as it is, and is a draft. */
   uncommitted: Partial<Record<Side, string[]>>;
-  /** Why Trials can't be confined on this machine: a Benchmark Run is refused unless it is run unconfined. */
+  /** Why Trials can't be confined on this machine: a Measurement is refused unless it is run unconfined. */
   unconfinable?: string;
   /** How far the judges can be trusted, by the Calibration Labels, when a Case has a Judge Grader. */
   calibration?: Calibration;
 }
 
-/** What measures one Setup: a Benchmark Run that compares nothing. A Comparison is made later, from two of them. */
+/** What measures one Setup: a Measurement that compares nothing. A Comparison is made later, from two of them. */
 export interface MeasureRequest {
   /** The Workflow, measured as the working copy has it, committed or not, or as `commit` has it. Its Benchmark is the one measured. */
   workflowId: string;
@@ -81,7 +81,7 @@ export type TrialErrorKind =
 
 /** What one judge said of one Trial. */
 export interface Judgement {
-  /** The judge, by the Model Profile as the Benchmark Run used it. */
+  /** The judge, by the Model Profile as the Measurement used it. */
   judge: ResolvedModel;
   /** From 0 to 1; absent when the judge could not be asked. */
   grade?: number;
@@ -98,7 +98,7 @@ export interface TrialRecord {
   /** Which of its side's K Trials on the Case it is, from 1. */
   number: number;
   /**
-   * `ungraded`: nothing could be said about it; `errorKind` and `error` say why. `not-run`: the Benchmark Run stopped
+   * `ungraded`: nothing could be said about it; `errorKind` and `error` say why. `not-run`: the Measurement stopped
    * before it was done.
    */
   status: "waiting" | "running" | "graded" | "ungraded" | "not-run";
@@ -134,7 +134,7 @@ export interface TrialRecord {
   repository?: string;
 }
 
-/** Which Trial of a Benchmark Run. */
+/** Which Trial of a Measurement. */
 export interface TrialKey {
   case: string;
   side: Side;
@@ -172,7 +172,7 @@ export interface MeasurementRecord {
   status: "running" | "finished" | "failed";
   /**
    * Set while a subscription limit holds every Trial back. `resetsAt` is the Provider's reset time, when it gives one;
-   * the Benchmark Run goes on at `resumesAt`.
+   * the Measurement goes on at `resumesAt`.
    */
   pause?: { reason: string; resetsAt?: string; resumesAt: string };
   /** In USD, as `MeasureRequest.budget`. */
@@ -201,5 +201,5 @@ export interface MeasurementHandle {
   done: Promise<MeasurementRecord>;
 }
 
-/** The Setup a Trial of a Benchmark Run ran. */
+/** The Setup a Trial of a Measurement ran. */
 export const sideOf = (record: MeasurementRecord, _side: Side): MeasuredSide => record.measured;

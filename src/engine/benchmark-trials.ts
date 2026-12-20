@@ -1,5 +1,5 @@
 /**
- * One Trial of a Benchmark Run: its Runs, each in a Trial repository of its own, and the grade of the one that counts.
+ * One Trial of a Measurement: its Runs, each in a Trial repository of its own, and the grade of the one that counts.
  */
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -28,7 +28,7 @@ import { askSimulatedOperator, briefOf } from "./simulated-operator.js";
 import type { WorkspaceGit } from "./workspace-git.js";
 import type { SubscriptionLimit } from "./host.js";
 
-/** What running a Trial needs of the Benchmark Run that runs it. */
+/** What running a Trial needs of the Measurement that runs it. */
 export interface TrialHost extends JudgingHost {
   /** The judges of the Benchmark's Judge Grader Cases. */
   judges: ResolvedModel[];
@@ -44,7 +44,7 @@ export interface TrialHost extends JudgingHost {
   timeLimitMinutes: number;
   /**
    * Confines a Trial to its Trial repository, at an absolute path, with the path it was moved from, if it was. Absent
-   * in an unconfined Benchmark Run.
+   * in an unconfined Measurement.
    */
   confine?(repository: string, alias?: string): Promise<Confinement>;
 }
@@ -68,7 +68,7 @@ export async function runTrial(
   setup: Setup,
 ): Promise<void> {
   const { record } = going;
-  /** Counts what has been spent, and stops the Benchmark Run once that is more than its budget. */
+  /** Counts what has been spent, and stops the Measurement once that is more than its budget. */
   const charge = () => {
     if (overBudget(record)) halt(going, "budget");
   };
@@ -115,7 +115,7 @@ export async function runTrial(
 }
 
 /**
- * Deletes the Run records of a graded Trial, and of the Runs that came before it: the Benchmark Run's summary keeps
+ * Deletes the Run records of a graded Trial, and of the Runs that came before it: the Measurement's summary keeps
  * what is worth keeping of them.
  */
 async function forget(host: TrialHost, trial: TrialRecord) {

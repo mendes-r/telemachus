@@ -16,8 +16,8 @@ const run = (id: string, workflowId: string, startedAt: string, version?: string
 const step = (id: string, instruction = "do it") => ({ id, instruction }) as Workflow["steps"][number];
 const wf = (...steps: Workflow["steps"]) => ({ name: "w", steps, transitions: [] }) as unknown as Workflow;
 
-describe("Benchmark Runs band", () => {
-  it("lists the open Workflow's Benchmark Runs newest first, tagging those that match no commit as drafts", () => {
+describe("Measurements band", () => {
+  it("lists the open Workflow's Measurements newest first, tagging those that match no commit as drafts", () => {
     const rows = runsOfWorkflow(
       [
         run("old", "a", "2026-01-01T00:00:00Z", "abc1234def"),
@@ -41,14 +41,14 @@ const comparison = (id: string, baseline: string, candidate: string, workflowId 
     candidate: { id: candidate, workflowId },
   }) as StoredComparison;
 
-describe("the Benchmark Runs band's timeline", () => {
+describe("the Measurements band's timeline", () => {
   const runs = [
     done(run("r3", "a", "2026-01-03T00:00:00Z", "ccc1234")),
     { ...run("r2", "a", "2026-01-02T00:00:00Z"), status: "failed" } as MeasurementRecord,
     done(run("r1", "a", "2026-01-01T00:00:00Z", "aaa1234")),
   ];
 
-  it("puts a Comparison of two neighbouring Benchmark Runs between them, and offers to compare the others", () => {
+  it("puts a Comparison of two neighbouring Measurements between them, and offers to compare the others", () => {
     const rows = runTimeline(runs, [comparison("c", "r1", "r3")], "a");
     expect(rows.rows.map((r) => [r.run.id, r.next?.comparison?.id, r.next?.comparable])).toEqual([
       ["r3", undefined, false],
@@ -70,7 +70,7 @@ describe("the Benchmark Runs band's timeline", () => {
     expect(rows.others).toEqual([]);
   });
 
-  it("names a Benchmark Run by the commit it measured, or as a draft", () => {
+  it("names a Measurement by the commit it measured, or as a draft", () => {
     expect(runLabel(runs[0]!)).toBe("at ccc1234");
     expect(runLabel(runs[1]!)).toBe("draft");
   });

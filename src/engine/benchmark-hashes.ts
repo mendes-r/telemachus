@@ -1,5 +1,5 @@
 /**
- * What a Benchmark Run keeps to tell, later, whether a Benchmark Case or its Grader is the one another Benchmark Run
+ * What a Measurement keeps to tell, later, whether a Benchmark Case or its Grader is the one another Measurement
  * measured: a hash of each.
  */
 import { createHash } from "node:crypto";

@@ -1,9 +1,9 @@
-/** What a Benchmark Run's grades say, once no more Trials are to run. */
+/** What a Measurement's grades say, once no more Trials are to run. */
 import type { MeasurementRecord } from "./measurement-record.js";
 import type { Benchmark } from "./benchmarks.js";
 
 /**
- * Gives the Benchmark Run its suspect Cases, from the grades it has. It compares nothing: a Comparison does, later,
+ * Gives the Measurement its suspect Cases, from the grades it has. It compares nothing: a Comparison does, later,
  * from the results it keeps.
  */
 export function conclude(record: MeasurementRecord, benchmark: Benchmark) {

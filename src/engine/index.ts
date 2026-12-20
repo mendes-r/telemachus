@@ -317,7 +317,7 @@ export interface Engine {
    */
   workflowVersions(workflowId: string): Promise<WorkflowVersion[]>;
   /**
-   * The hash of a Workflow's Setup as its files are now, saved or not committed: what a Benchmark Run started now would
+   * The hash of a Workflow's Setup as its files are now, saved or not committed: what a Measurement started now would
    * measure. Throws EngineError if there is no such Workflow.
    */
   workflowSetup(workflowId: string): Promise<{ hash: string }>;
@@ -378,7 +378,7 @@ export interface Engine {
   benchmarks(): Promise<BenchmarkSummary[]>;
   /**
    * Runs a Workflow's Benchmark's Grader check and, for the Setup given, the checks that it could be measured on it.
-   * It spends nothing. A Benchmark Run runs the same before it starts, its Graders confined the same way: where they
+   * It spends nothing. A Measurement runs the same before it starts, its Graders confined the same way: where they
    * can't be, no Grader command is run unless `unconfined`.
    */
   checkGraders(
@@ -387,13 +387,13 @@ export interface Engine {
     options?: { unconfined?: boolean },
   ): Promise<BenchmarkCheck>;
   /**
-   * A Workflow's Benchmark as the branch has it, each Benchmark Case with why a Benchmark Run would refuse it. It has
+   * A Workflow's Benchmark as the branch has it, each Benchmark Case with why a Measurement would refuse it. It has
    * no Cases and the default settings until something is written. Throws EngineError for a Workflow that is unknown.
    */
   benchmark(workflowId: string): Promise<BenchmarkDraft>;
   /**
-   * One Benchmark Case followed across versions: what its Reference Run did, beside every Benchmark Run's Trials on it,
-   * newest first, and the Benchmark Runs that left it out. Each says whether the Case has changed since, which a
+   * One Benchmark Case followed across versions: what its Reference Run did, beside every Measurement's Trials on it,
+   * newest first, and the Measurements that left it out. Each says whether the Case has changed since, which a
    * Comparison then leaves out. The Reference Run's numbers are a reference and never enter a Comparison. Throws
    * EngineError for a Case that is not there.
    */
@@ -405,18 +405,18 @@ export interface Engine {
   /** How far a Benchmark's judges can be trusted, by its Calibration Labels. */
   calibration(workflowId: string): Promise<Calibration>;
   /**
-   * Writes a Calibration Label for a Trial of a Benchmark Run into its Benchmark, with a copy of what its judges were
+   * Writes a Calibration Label for a Trial of a Measurement into its Benchmark, with a copy of what its judges were
    * shown, and returns the calibration as it then is. One commit on the branch.
    */
   labelTrial(runId: string, trial: TrialKey, label: LabelGrade): Promise<Calibration>;
   /**
-   * Changes the criteria of a frozen Benchmark Case and nothing else of it. Benchmark Runs made before are excluded from
+   * Changes the criteria of a frozen Benchmark Case and nothing else of it. Measurements made before are excluded from
    * Comparisons on it. One commit on the branch. Throws EngineError for criteria that are not a Grader.
    */
   setBenchmarkCaseCriteria(workflowId: string, caseId: string, grader: unknown): Promise<BenchmarkCaseDraft>;
   /**
-   * Deletes a Workflow's Benchmark with all its Benchmark Cases, Calibration Labels and Benchmark Run summaries. Throws
-   * EngineError if a Benchmark Run of it is still running.
+   * Deletes a Workflow's Benchmark with all its Benchmark Cases, Calibration Labels and Measurement summaries. Throws
+   * EngineError if a Measurement of it is still running.
    */
   deleteBenchmark(workflowId: string): Promise<void>;
   /** Deletes a Benchmark Case and its hidden files. */
@@ -424,20 +424,20 @@ export interface Engine {
   /** The newest commits of the Workspace, for picking the one a Setup is read from. */
   recentCommits(): Promise<Commit[]>;
   /**
-   * Starts a Benchmark Run of one Setup in the background: K Trials on every Benchmark Case, the Workflow as the working
+   * Starts a Measurement of one Setup in the background: K Trials on every Benchmark Case, the Workflow as the working
    * copy has it, committed or not. It compares nothing. When it finishes it keeps a summary on the
    * Benchmark's branch, for `compareMeasurements`. Throws EngineError for a Workflow with no Benchmark or an invalid
    * one, a Workflow that does not match the Benchmark, a budget that could not be enforced, or a Grader that fails the Grader check.
    */
   measureBenchmark(request: MeasureRequest): Promise<MeasurementHandle>;
-  /** The summaries of finished Benchmark Runs of one Setup, newest first: one Workflow's, or every Workflow's. */
+  /** The summaries of finished Measurements of one Setup, newest first: one Workflow's, or every Workflow's. */
   benchmarkResults(workflowId?: string): Promise<BenchmarkResult[]>;
   benchmarkResult(id: string): Promise<BenchmarkResult | undefined>;
   /**
-   * Sets two stored Benchmark Runs of the same Benchmark side by side, with the Margin (0.1 by default) and Guardrails
+   * Sets two stored Measurements of the same Benchmark side by side, with the Margin (0.1 by default) and Guardrails
    * given now, and keeps the Comparison. A Comparison made again keeps the earlier one. Pairs only Benchmark Cases and
    * Graders whose hashes match; the rest are `excluded`. Throws EngineError for an unknown result, a Benchmark that
-   * differs, the same Benchmark Run twice, or a value out of range.
+   * differs, the same Measurement twice, or a value out of range.
    */
   compareMeasurements(request: {
     baseline: string;
@@ -449,16 +449,16 @@ export interface Engine {
   benchmarkComparisons(): Promise<StoredComparison[]>;
   benchmarkComparison(id: string): Promise<StoredComparison | undefined>;
   /**
-   * Stops a Benchmark Run: no more Trials start, running ones finish, and the verdict covers the completed ones.
+   * Stops a Measurement: no more Trials start, running ones finish, and the verdict covers the completed ones.
    * Returns the record as it stands. Throws EngineError if it is not running here.
    */
   stopMeasurement(id: string): Promise<MeasurementRecord>;
   getMeasurement(id: string): Promise<MeasurementRecord | undefined>;
-  /** What one side of a Benchmark Run measured, as it was kept when it started; undefined when nothing was kept. */
+  /** What one side of a Measurement measured, as it was kept when it started; undefined when nothing was kept. */
   measurementSetup(id: string, side: Side): Promise<StoredSetup | undefined>;
-  /** Benchmark Run history, newest first. */
+  /** Measurement history, newest first. */
   listMeasurements(): Promise<MeasurementRecord[]>;
-  /** Calls `listener` with the history whenever a Benchmark Run changes. Returns an unsubscribe function. */
+  /** Calls `listener` with the history whenever a Measurement changes. Returns an unsubscribe function. */
   onMeasurements(listener: (runs: MeasurementRecord[]) => void): () => void;
   /** Replays a Run's events, then streams new ones. Returns an unsubscribe function. */
   subscribe(id: string, listener: (event: RunEvent) => void): Promise<() => void>;
@@ -483,11 +483,11 @@ export interface EngineOptions {
   tracerProvider?: TracerProvider;
   /** Locates a POSIX shell for shell-granting Steps. Defaults to /bin/sh, or Git Bash on Windows. */
   findShell?: () => string | undefined;
-  /** From 0 to 1, for the order of a Benchmark Run's Trials. Defaults to Math.random. */
+  /** From 0 to 1, for the order of a Measurement's Trials. Defaults to Math.random. */
   random?: () => number;
-  /** What a Benchmark Run waits by, at a subscription limit and for a Trial's time limit. Defaults to the real time. */
+  /** What a Measurement waits by, at a subscription limit and for a Trial's time limit. Defaults to the real time. */
   clock?: Clock;
-  /** What confines a Benchmark Run's Trials. Defaults to the operating system's sandbox. */
+  /** What confines a Measurement's Trials. Defaults to the operating system's sandbox. */
   sandbox?: Sandbox;
 }
 
@@ -778,7 +778,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     if (going)
       throw new EngineError(
         "benchmark-measuring",
-        `A Benchmark Run of "${id}" is still running: stop it before deleting the Benchmark.`,
+        `A Measurement of "${id}" is still running: stop it before deleting the Benchmark.`,
       );
     await deleteBenchmark(benchmarkSource, id);
   };
@@ -953,7 +953,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     performance: async () => aggregatePerformance(await runs.list(), { langfuseBaseUrl: env.LANGFUSE_BASE_URL }),
     cancelRun: (id) => runs.cancel(id),
     idle: async () => {
-      // A Benchmark Run starts Runs, so it ends first.
+      // A Measurement starts Runs, so it ends first.
       await measurements.idle();
       await runs.idle();
     },

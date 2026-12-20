@@ -87,7 +87,7 @@ describe("the Measure sheet", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("says what of the Setup is not committed, and that its Benchmark Run is a draft", async () => {
+  it("says what of the Setup is not committed, and that its Measurement is a draft", async () => {
     check.mockResolvedValue({
       cases: [],
       mismatches: [],

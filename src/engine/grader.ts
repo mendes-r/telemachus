@@ -41,7 +41,7 @@ export interface Graded {
   hidden: HiddenFile[];
   /** A POSIX shell. */
   shell: string;
-  /** Confines the Grader's commands to the Trial repository. Absent in an unconfined Benchmark Run. */
+  /** Confines the Grader's commands to the Trial repository. Absent in an unconfined Measurement. */
   confine?(directory: string): Promise<Confinement>;
   /** What happened in the Trial's Run, oldest first. */
   events: RunEvent[];

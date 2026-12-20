@@ -1,13 +1,13 @@
 /**
- * The validity notes of a Benchmark Run: what to have in mind when reading its verdict. The engine keeps them in the
- * record. Pure, so the UI uses it too, for a Benchmark Run still going.
+ * The validity notes of a Measurement: what to have in mind when reading its verdict. The engine keeps them in the
+ * record. Pure, so the UI uses it too, for a Measurement still going.
  */
 import type { MeasurementRecord } from "./measurement-record.js";
 import { calibrationNotes } from "./calibration.js";
 
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
-/** Why Trials were left out, once the Benchmark Run is over. */
+/** Why Trials were left out, once the Measurement is over. */
 function stoppedNote({ stopped, budget = 0, spentUsd = 0 }: MeasurementRecord): string[] {
   if (!stopped) return [];
   const why =
@@ -47,7 +47,7 @@ export function validityNotes(run: MeasurementRecord): string[] {
   const broken = trials.filter((t) => t.status === "ungraded" && t.errorKind === "infrastructure").length;
   const unjudged = trials.filter((t) => t.status === "ungraded" && t.errorKind === "judge").length;
   const unread = trials.filter((t) => t.status === "ungraded" && t.errorKind === "unreadable").length;
-  // A Benchmark Run that failed left Trials unfinished, not failed twice.
+  // A Measurement that failed left Trials unfinished, not failed twice.
   const twice = run.status !== "failed";
   return [
     ...(run.unconfined

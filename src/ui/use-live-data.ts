@@ -30,5 +30,5 @@ export const useLoadedRuns = () => useStore(live.runs);
 export const useApprovals = () => useStore(live.approvals) ?? NONE;
 /** Undefined until the first figures arrive. They are fetched again whenever a Run changes. */
 export const usePerformance = () => useStore(live.performance);
-/** Benchmark Run history, newest first, live. Empty until the first list arrives. */
+/** Measurement history, newest first, live. Empty until the first list arrives. */
 export const useMeasurements = () => useStore(live.measurements) ?? NONE;

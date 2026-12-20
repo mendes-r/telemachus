@@ -145,7 +145,7 @@ it("refuses a Benchmark that can't be read, and a side that is not a Workflow", 
   });
 });
 
-it("keeps the validity notes in the Benchmark Run record", async () => {
+it("keeps the validity notes in the Measurement record", async () => {
   const opened = await workspace();
 
   const { id } = await benchmarked(opened);
@@ -365,7 +365,7 @@ transitions:
   - { from: ask, to: write, guard: { type: operator-approval } }
 `;
 
-it("runs a Trial unattended: questions are answered by the Simulated Operator and Guards are approved by the Benchmark Run", async () => {
+it("runs a Trial unattended: questions are answered by the Simulated Operator and Guards are approved by the Measurement", async () => {
   let step = 0;
   const opened = await workspace({
     workflows: { guarded: GUARDED },
@@ -506,7 +506,7 @@ it("works when the Workspace is a folder of its repository", async () => {
   expect(existsSync(join(kept, "outside.txt"))).toBe(false);
 });
 
-it("fails a Benchmark Run that a stopped Telemachus left going, and removes its Trial repositories", async () => {
+it("fails a Measurement that a stopped Telemachus left going, and removes its Trial repositories", async () => {
   const opened = await workspace();
   const dir = join(opened.ws.dir, ".telemachus/measurements");
   const repository = join(opened.ws.dir, ".telemachus/worktrees/run-lost");
@@ -537,7 +537,7 @@ it("fails a Benchmark Run that a stopped Telemachus left going, and removes its 
   await reopened.close();
 });
 
-it("settles when the engine is closed in the middle of a Benchmark Run, and starts no more Trials", async () => {
+it("settles when the engine is closed in the middle of a Measurement, and starts no more Trials", async () => {
   const opened = await workspace();
   const side = await opened.side();
   const request = { setup: side, k: 2, concurrency: 1 };

@@ -26,7 +26,7 @@ const post = (app: ReturnType<typeof createApp>, body: unknown) =>
     body: JSON.stringify(body),
   });
 
-it("lists Benchmarks, starts a Benchmark Run, and reads it and the history back", async () => {
+it("lists Benchmarks, starts a Measurement, and reads it and the history back", async () => {
   open = await benchmarkWorkspace();
   const app = createApp(open.engine);
   expect(await (await app.request("/api/benchmarks")).json()).toEqual([{ id: "writer", cases: ["forty-two"] }]);
@@ -48,7 +48,7 @@ it("lists Benchmarks, starts a Benchmark Run, and reads it and the history back"
   expect((await app.request("/api/measurements/none")).status).toBe(404);
 });
 
-it("measures a Setup from a commit, and opens the Setup it kept from the Benchmark Run", async () => {
+it("measures a Setup from a commit, and opens the Setup it kept from the Measurement", async () => {
   open = await benchmarkWorkspace();
   const app = createApp(open.engine);
 
@@ -72,7 +72,7 @@ it("measures a Setup from a commit, and opens the Setup it kept from the Benchma
   expect(await check.json()).toMatchObject({ mismatches: [], excluded: [], uncommitted: {} });
 });
 
-it("answers a refused Benchmark Run with the reason, and a Workflow with no Benchmark with 404", async () => {
+it("answers a refused Measurement with the reason, and a Workflow with no Benchmark with 404", async () => {
   open = await benchmarkWorkspace({ workflows: { writer: WRITER, bare: WRITER } });
   const app = createApp(open.engine);
   await open.engine.deleteBenchmark("bare");
@@ -103,7 +103,7 @@ it("checks a Benchmark's Graders, and refuses settings out of range", async () =
   expect(await refused.json()).toMatchObject({ code: "invalid-measurement" });
 });
 
-it("passes a budget to the Benchmark Run, and stops one", async () => {
+it("passes a budget to the Measurement, and stops one", async () => {
   open = await benchmarkWorkspace();
   const app = createApp(open.engine);
   const stop = (id: string) => app.request(`/api/measurements/${id}/stop`, { method: "POST" });
@@ -149,7 +149,7 @@ it("names a Benchmark's judge, and answers one that is no Model Profile with the
   expect((await put("Grading")).status).toBe(400);
 });
 
-it("labels a Trial of a judged Benchmark Run, and keeps what judges were shown out of the history", async () => {
+it("labels a Trial of a judged Measurement, and keeps what judges were shown out of the history", async () => {
   const judge = new ScriptedChatModel([
     toolCall("extract", { reasoning: "Fine.", verdict: "pass" }),
     toolCall("extract", { reasoning: "Fine.", verdict: "pass" }),

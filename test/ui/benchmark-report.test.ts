@@ -40,7 +40,7 @@ const trial = (more: Partial<TrialRecord> = {}): TrialRecord => ({
   ...more,
 });
 
-/** A Benchmark Run, with the verdict of a Comparison, which the report of one is read from. */
+/** A Measurement, with the verdict of a Comparison, which the report of one is read from. */
 const run = (more: Partial<MeasurementRecord & Verdicted> = {}): MeasurementRecord & Verdicted => ({
   id: "r",
   benchmark: "writer",
@@ -152,7 +152,7 @@ describe("the headline", () => {
     expect([none.figures, none.notes]).toEqual([[], []]);
   });
 
-  it("is absent until the Benchmark Run has a comparison", () => {
+  it("is absent until the Measurement has a comparison", () => {
     expect(headlineOf(run({ status: "running" }))).toBeUndefined();
   });
 });
@@ -170,7 +170,7 @@ it("counts the Trials done, running and waiting", () => {
   expect(progressOf(run())).toBe("2 of 2 Trials done");
 });
 
-it("shows how far a Benchmark Run got in history, and no verdict, as it has none", () => {
+it("shows how far a Measurement got in history, and no verdict, as it has none", () => {
   expect(chipOf(run())).toEqual({ status: "finished", label: "Finished" });
   expect(chipOf(run({ status: "running" }))).toEqual({ status: "running", label: "Running" });
   expect(chipOf(run({ status: "failed" }))).toEqual({ status: "failed", label: "Failed" });
@@ -429,7 +429,7 @@ describe("the cost estimate before a start", () => {
   });
 });
 
-it("says that a Benchmark Run is paused, why, and when it goes on", () => {
+it("says that a Measurement is paused, why, and when it goes on", () => {
   const reason = "5-hour limit reached";
   const at = "2026-12-14T15:00:00.000Z";
   const paused = (resetsAt?: string) =>
@@ -445,7 +445,7 @@ it("says that a Benchmark Run is paused, why, and when it goes on", () => {
   expect(chipOf(paused())).toEqual({ status: "paused", label: "Paused" });
 });
 
-it("says why a Benchmark Run stopped early, first among the validity notes", () => {
+it("says why a Measurement stopped early, first among the validity notes", () => {
   const trials = [trial(), trial({ status: "not-run", grade: undefined })];
 
   expect(progressOf(run({ trials }))).toBe("1 of 2 Trials done · 1 not run");
@@ -458,7 +458,7 @@ it("says why a Benchmark Run stopped early, first among the validity notes", () 
   expect(chipOf(run({ status: "running", stopped: "operator" }))).toEqual({ status: "running", label: "Stopping" });
 });
 
-it("marks an unconfined Benchmark Run in history and in its validity notes", () => {
+it("marks an unconfined Measurement in history and in its validity notes", () => {
   const unconfined = run({ unconfined: true, comparison: comparison() });
 
   expect(chipOf(unconfined)).toEqual({ status: "finished", label: "Finished · unconfined" });
@@ -511,7 +511,7 @@ describe("calibration", () => {
 
   it("says how far each judge is to be trusted, and by what", () => {
     expect(calibrationLines(calibration(12, undefined, "refused"))).toEqual([
-      "Grading: 12 labels, κ = not measurable. A Benchmark Run needs 30 labels and κ 0.4.",
+      "Grading: 12 labels, κ = not measurable. A Measurement needs 30 labels and κ 0.4.",
     ]);
     expect(calibrationLines(calibration(34, 0.518, "partial"))).toEqual([
       "Grading: 34 labels, κ = 0.52. Not yet fully calibrated: that takes 100 labels and κ 0.6.",
@@ -525,7 +525,7 @@ describe("calibration", () => {
     );
   });
 
-  it("marks a Benchmark Run made to collect results to label, which has no verdict", () => {
+  it("marks a Measurement made to collect results to label, which has no verdict", () => {
     expect(chipOf(run({ collectingLabels: true }))).toEqual({ status: "finished", label: "To label" });
   });
 });

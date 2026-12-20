@@ -3,10 +3,10 @@ import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { MeasurementRecord } from "./measurement-record.js";
 
-/** Where the full record of each Benchmark Run is kept, on this machine only. */
+/** Where the full record of each Measurement is kept, on this machine only. */
 export const MEASUREMENTS_DIR = ".telemachus/measurements";
 
-/** Benchmark Run store: one JSON file per Benchmark Run, git-ignored by a `.gitignore` inside its folder. */
+/** Measurement store: one JSON file per Measurement, git-ignored by a `.gitignore` inside its folder. */
 export class MeasurementStore {
   private readonly dir: string;
   constructor(workspaceDir: string) {

@@ -62,7 +62,7 @@ export function sealedEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /**
- * How a process of a Trial or its Grader is launched: in its Trial Confinement, or, in an unconfined Benchmark Run, with
+ * How a process of a Trial or its Grader is launched: in its Trial Confinement, or, in an unconfined Measurement, with
  * the environment merely sealed off the Workspace.
  */
 export function trialLaunch(confinement: Confinement | undefined): Confinement["wrap"] {
@@ -84,7 +84,7 @@ export const carriedIntoTrials = ({ mode, path }: Pick<TreeFile, "mode" | "path"
 export interface TrialContent {
   /** The commit whose history it holds. */
   start: CaseStart;
-  /** The Setup laid over it, as it was when the Benchmark Run started. Absent in a repository made to check a Grader. */
+  /** The Setup laid over it, as it was when the Measurement started. Absent in a repository made to check a Grader. */
   overlay?: { files: readonly SetupFile[]; workflowFile: string };
 }
 

@@ -198,7 +198,7 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
         void (await request("DELETE", `/api/workflows/${enc(id)}${benchmark ? `?benchmark=${benchmark}` : ""}`)),
       /** The Workflow Versions of a Workflow, newest first. */
       versions: (id: string) => request<WorkflowVersion[]>("GET", `/api/workflows/${enc(id)}/versions`),
-      /** The hash of its Setup as its files are now: what a Benchmark Run started now would measure. */
+      /** The hash of its Setup as its files are now: what a Measurement started now would measure. */
       setup: (id: string) => request<{ hash: string }>("GET", `/api/workflows/${enc(id)}/setup`),
       /** The problems `draft` would have if it were saved as the Workflow `id`. Saves nothing. */
       validateDraft: (id: string, draft: Workflow) =>
@@ -286,10 +286,10 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
         request<BenchmarkDraft>("PUT", `/api/benchmarks/${enc(id)}/settings`, settings),
       /** How far its judges can be trusted, by its Calibration Labels. */
       calibration: (id: string) => request<Calibration>("GET", `/api/benchmarks/${enc(id)}/calibration`),
-      /** One Case followed across versions: its Reference Run, and every Benchmark Run's Trials on it. */
+      /** One Case followed across versions: its Reference Run, and every Measurement's Trials on it. */
       caseView: (id: string, caseId: string) =>
         request<BenchmarkCaseView>("GET", `/api/benchmarks/${enc(id)}/cases/${enc(caseId)}`),
-      /** Changes a Case's criteria. Benchmark Runs made before are left out of Comparisons on it. */
+      /** Changes a Case's criteria. Measurements made before are left out of Comparisons on it. */
       setCaseCriteria: (id: string, caseId: string, grader: Grader) =>
         request<BenchmarkCaseDraft>("PUT", `/api/benchmarks/${enc(id)}/cases/${enc(caseId)}`, { grader }),
       remove: async (id: string) => void (await request("DELETE", `/api/benchmarks/${enc(id)}`)),
@@ -299,18 +299,18 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       commits: () => request<Commit[]>("GET", "/api/commits"),
     },
     measurements: {
-      /** Starts a Benchmark Run of one Setup, which compares nothing. */
+      /** Starts a Measurement of one Setup, which compares nothing. */
       measure: (run: MeasureRequest) => request<{ id: string }>("POST", "/api/measurements", run),
-      /** The Workflow a Benchmark Run's stored Setup holds, to be drawn. */
+      /** The Workflow a Measurement's stored Setup holds, to be drawn. */
       setupWorkflow: (id: string, side: "setup" = "setup") =>
         request<WorkflowEntry>("GET", `/api/measurements/${enc(id)}/setup/${side}/workflow`),
-      /** The summaries of finished Benchmark Runs of one Setup, newest first; one Workflow's when it is given. */
+      /** The summaries of finished Measurements of one Setup, newest first; one Workflow's when it is given. */
       results: (workflowId?: string) =>
         request<BenchmarkResult[]>(
           "GET",
           `/api/benchmark-results${workflowId === undefined ? "" : `?workflow=${enc(workflowId)}`}`,
         ),
-      /** Sets two stored Benchmark Runs side by side, and keeps the Comparison. */
+      /** Sets two stored Measurements side by side, and keeps the Comparison. */
       compare: (comparison: { baseline: string; candidate: string; margin?: number; guardrails?: GuardrailLimits }) =>
         request<StoredComparison>("POST", "/api/benchmark-comparisons", comparison),
       comparisons: () => request<StoredComparison[]>("GET", "/api/benchmark-comparisons"),
@@ -325,9 +325,9 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Writes a Calibration Label into the Benchmark, for the Designer to commit. */
       label: (id: string, { case: caseId, side, number }: TrialKey, label: LabelGrade) =>
         request<Calibration>("POST", `/api/measurements/${enc(id)}/labels`, { case: caseId, side, number, label }),
-      /** Benchmark Run history, newest first. */
+      /** Measurement history, newest first. */
       list: () => request<MeasurementRecord[]>("GET", "/api/measurements"),
-      /** Calls `listener` with the history whenever a Benchmark Run changes. */
+      /** Calls `listener` with the history whenever a Measurement changes. */
       subscribe: (listener: (runs: MeasurementRecord[]) => void, onOpen?: () => void) =>
         stream("/api/measurements/events", "measurements", listener, { onOpen }),
     },

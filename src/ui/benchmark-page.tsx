@@ -223,7 +223,7 @@ export function BenchmarkCases({
       <p className="page-footer">
         <ConfirmDelete
           label="Delete Benchmark"
-          question={`Delete the Benchmark of ${name}, with its Benchmark Cases, Calibration Labels and Benchmark Run summaries?`}
+          question={`Delete the Benchmark of ${name}, with its Benchmark Cases, Calibration Labels and Measurement summaries?`}
           onDelete={async () => {
             await api.benchmarks.remove(benchmark.id);
             benchmarksChanged();
@@ -235,7 +235,7 @@ export function BenchmarkCases({
   );
 }
 
-/** What a Case's Reference Run left, to read beside the Benchmark Runs: never the baseline of a Comparison. */
+/** What a Case's Reference Run left, to read beside the Measurements: never the baseline of a Comparison. */
 function ReferenceResult({ found }: { found: BenchmarkCaseDraft }) {
   const reference = found.referenceRun;
   if (!reference) return null;
@@ -296,26 +296,26 @@ function ReferenceResult({ found }: { found: BenchmarkCaseDraft }) {
   );
 }
 
-/** Every Benchmark Run's Trials on the Case, beside the Reference Run's numbers: one task followed across versions. */
+/** Every Measurement's Trials on the Case, beside the Reference Run's numbers: one task followed across versions. */
 function CaseRuns({ benchmarkId, caseId }: { benchmarkId: string; caseId: string }) {
   const runs = useMeasurements();
-  // A Benchmark Run that starts, progresses or ends changes what is shown.
+  // A Measurement that starts, progresses or ends changes what is shown.
   const key = `${benchmarkId}/${caseId}:${runs.map((r) => `${r.id}${r.status}${r.trials.filter((t) => t.status === "graded").length}`).join()}`;
   const fetched = useFetched(key, () => api.benchmarks.caseView(benchmarkId, caseId));
   const rows = caseRunRows(fetched.value?.runs ?? []);
   return (
-    <section aria-label="Benchmark Runs on this Case">
-      <h3>Benchmark Runs</h3>
+    <section aria-label="Measurements on this Case">
+      <h3>Measurements</h3>
       {fetched.error && <Notice level="error">{fetched.error}</Notice>}
       {fetched.value && rows.length === 0 && (
         <p className="field-note" role="status">
-          No Benchmark Run has measured this Benchmark Case yet. Measure the Workflow, then come back to follow it
-          across versions.
+          No Measurement has measured this Benchmark Case yet. Measure the Workflow, then come back to follow it across
+          versions.
         </p>
       )}
       <ul>
         {rows.map((row) => (
-          <li key={row.id} aria-label={`Benchmark Run ${row.id.slice(0, 8)}`}>
+          <li key={row.id} aria-label={`Measurement ${row.id.slice(0, 8)}`}>
             <strong>{row.measured}</strong> <small>{when(row.startedAt)}</small>
             <div>{row.summary}</div>
             {row.trials.length > 0 && (
@@ -379,7 +379,7 @@ function CriteriaForm({
           </p>
         ))}
       <p className="field-note">
-        Changing the criteria leaves the Benchmark Runs made before out of Comparisons on this Benchmark Case.
+        Changing the criteria leaves the Measurements made before out of Comparisons on this Benchmark Case.
       </p>
       <button type="submit" disabled={saving}>
         Save criteria

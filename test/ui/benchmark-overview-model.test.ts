@@ -30,7 +30,7 @@ const run = (over: Partial<MeasurementRecord> & { id: string }): MeasurementReco
     ...over,
   }) as MeasurementRecord;
 
-describe("a Benchmark Run's summary", () => {
+describe("a Measurement's summary", () => {
   it("gives the mean grade of its graded Trials, what they cost and how long it took", () => {
     const measured = run({
       id: "r",
@@ -64,7 +64,7 @@ describe("what to read first in a report", () => {
   });
 });
 
-describe("the newest Benchmark Runs of a Workflow on a Benchmark", () => {
+describe("the newest Measurements of a Workflow on a Benchmark", () => {
   const runs = [
     run({ id: "old", startedAt: "2026-01-01T00:00:00Z" }),
     run({ id: "new", startedAt: "2026-01-03T00:00:00Z" }),

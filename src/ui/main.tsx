@@ -34,7 +34,7 @@ function App() {
   useEffect(() => {
     document.documentElement.dataset.mode = mode;
   }, [mode]);
-  // Builder and Run mode can show a Benchmark Run or a Benchmark Case there.
+  // Builder and Run mode can show a Measurement or a Benchmark Case there.
   useEffect(
     () =>
       onBenchmarkModeRequested(() => {

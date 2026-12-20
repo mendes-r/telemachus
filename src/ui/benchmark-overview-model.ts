@@ -1,6 +1,6 @@
 /**
- * What Benchmark mode's overview, a Benchmark Run's summary and Builder mode's measurement note say, worked out from
- * Benchmark Run records.
+ * What Benchmark mode's overview, a Measurement's summary and Builder mode's measurement note say, worked out from
+ * Measurement records.
  */
 import type { MeasurementRecord } from "../engine/index.js";
 import { COST_UNITS, type Measure } from "../engine/measurements.js";
@@ -44,7 +44,7 @@ export const meanGradeOf = (run: MeasurementRecord) => {
   return meanGrade === undefined ? "–" : percent(meanGrade);
 };
 
-/** What a Benchmark Run did besides its mean grade: "24 graded Trials of 25 · $1.20 · 14 min 3 s". */
+/** What a Measurement did besides its mean grade: "24 graded Trials of 25 · $1.20 · 14 min 3 s". */
 export function figuresLine(run: MeasurementRecord): string {
   const { graded, trials, cost: spent, durationMs } = summaryOf(run);
   if (graded === 0) return "No Trial graded yet";
@@ -85,7 +85,7 @@ export function attentionOf(run: MeasurementRecord): string[] {
 
 const newestFirst = (a: MeasurementRecord, b: MeasurementRecord) => b.startedAt.localeCompare(a.startedAt);
 
-/** The newest Benchmark Run of a Workflow, on one Benchmark or on any. */
+/** The newest Measurement of a Workflow, on one Benchmark or on any. */
 export function latestOf(
   runs: readonly MeasurementRecord[],
   workflowId: string,
@@ -96,7 +96,7 @@ export function latestOf(
     .sort(newestFirst)[0];
 }
 
-/** The finished Benchmark Run of the same Workflow and Benchmark before `run`, to compare it with. */
+/** The finished Measurement of the same Workflow and Benchmark before `run`, to compare it with. */
 export function previousOf(runs: readonly MeasurementRecord[], run: MeasurementRecord) {
   return runs
     .filter(
@@ -113,8 +113,8 @@ export function previousOf(runs: readonly MeasurementRecord[], run: MeasurementR
 export type Freshness = "unmeasured" | "measuring" | "unsaved" | "changed" | "current" | "unknown";
 
 /**
- * Whether the newest Benchmark Run measured the Workflow as it is now: its Setup against the working copy's, `hash`,
- * which is undefined until it is known. Unsaved edits come first: no Benchmark Run measures them.
+ * Whether the newest Measurement measured the Workflow as it is now: its Setup against the working copy's, `hash`,
+ * which is undefined until it is known. Unsaved edits come first: no Measurement measures them.
  */
 export function freshnessOf(
   latest: MeasurementRecord | undefined,

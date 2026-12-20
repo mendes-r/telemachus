@@ -98,7 +98,7 @@ async function inTrials(
     settings?: string;
     request?: Partial<MeasureOneRequest>;
     tool?: string;
-    /** Called with the Workspace before the Benchmark Run starts. */
+    /** Called with the Workspace before the Measurement starts. */
     onWorkspace?(made: Opened): void | Promise<void>;
   } = {},
 ) {
@@ -814,7 +814,7 @@ describe("Trial Confinement where there is no sandbox", () => {
     };
   };
 
-  it("refuses a Benchmark Run, naming what to install, and runs nothing", async () => {
+  it("refuses a Measurement, naming what to install, and runs nothing", async () => {
     const { starting, engine, models } = await start();
 
     await expect(starting).rejects.toMatchObject({
@@ -825,7 +825,7 @@ describe("Trial Confinement where there is no sandbox", () => {
     expect(models).toEqual([]);
   });
 
-  it("runs unconfined when asked to, and marks the Benchmark Run so", async () => {
+  it("runs unconfined when asked to, and marks the Measurement so", async () => {
     const { starting, engine } = await start({ unconfined: true });
 
     const run = await (await starting).done;

@@ -1,4 +1,4 @@
-/** What a Case's Benchmark Runs say, as the Case's panel shows it: one row each, in the order they are given. */
+/** What a Case's Measurements say, as the Case's panel shows it: one row each, in the order they are given. */
 import type { CaseRun } from "../engine/index.js";
 
 export interface CaseRunRow {
@@ -29,7 +29,7 @@ export function caseRunRows(runs: CaseRun[]): CaseRunRow[] {
             : "No Trial graded"
           : `${passed} of ${plural(graded.length, "graded Trial")} passed${ungraded > 0 ? `; ${ungraded} not graded` : ""}`;
     const note = excluded
-      ? `Excluded from this Benchmark Run: ${excluded.join("; ")}`
+      ? `Excluded from this Measurement: ${excluded.join("; ")}`
       : changed === "grader"
         ? "Left out of Comparisons on this Case: its criteria changed since"
         : changed === "case"

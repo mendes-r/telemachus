@@ -1,4 +1,4 @@
-/** What a Benchmark Run's report says, worked out from its record. */
+/** What a Measurement's report says, worked out from its record. */
 import type {
   Agreement,
   MeasurementRecord,
@@ -193,7 +193,7 @@ export function progressOf({ trials }: MeasurementRecord): string {
   ].join(" · ");
 }
 
-/** What holds a Benchmark Run back, and until when. */
+/** What holds a Measurement back, and until when. */
 export function pauseOf({ pause }: MeasurementRecord): string | undefined {
   if (!pause) return undefined;
   const { reason, resetsAt, resumesAt } = pause;
@@ -203,7 +203,7 @@ export function pauseOf({ pause }: MeasurementRecord): string | undefined {
   return `Paused at a subscription limit: ${reason.replace(/\.$/, "")}. ${next}`;
 }
 
-/** How a Benchmark Run is marked in history: by where it stands. */
+/** How a Measurement is marked in history: by where it stands. */
 export function chipOf(run: MeasurementRecord): { status: string; label: string } {
   const { status, label } = standingOf(run);
   return { status, label: run.unconfined ? `${label} · unconfined` : label };
@@ -220,7 +220,7 @@ function standingOf(run: MeasurementRecord): { status: string; label: string } {
 /** The record's validity notes; while it is still running, what they are so far. */
 export const notesOf = (run: MeasurementRecord): string[] => run.validityNotes ?? validityNotes(run);
 
-/** What a Benchmark Run of this many Benchmark Cases would run, and what it could show. */
+/** What a Measurement of this many Benchmark Cases would run, and what it could show. */
 export function setupOf(cases: number, k: number): string {
   const trials = `${count(cases * 2 * k, "Trial")}.`;
   if (cases < 2) return `${trials} One Benchmark Case can't give a verdict: add more.`;
@@ -311,7 +311,7 @@ export interface StripTrial {
 export interface Strip {
   case: string;
   suspect: boolean;
-  /** What a Benchmark Run came to on the Case. */
+  /** What a Measurement came to on the Case. */
   mean: string;
   sides: { name: string; trials: StripTrial[] }[];
 }
@@ -404,7 +404,7 @@ export function splitsOf({ judges, trials }: MeasurementRecord) {
   }));
 }
 
-/** Who judged a Benchmark Run, and what asking them cost; nothing without a Judge Grader. */
+/** Who judged a Measurement, and what asking them cost; nothing without a Judge Grader. */
 export function judgingOf({ judges, trials }: MeasurementRecord): string | undefined {
   if (!judges) return undefined;
   const named = judges.map((j) => `${j.profile} (${j.model} on ${j.provider})`).join(", ");
@@ -425,7 +425,7 @@ export function calibrationLines({ judges, panel, thresholds }: Calibration): st
   // The thresholds apply to the panel's grade, or to the one judge's.
   const trusted = (name: string, of: Agreement) => {
     const means = {
-      refused: `A Benchmark Run needs ${minLabels} labels and κ ${minKappa}.`,
+      refused: `A Measurement needs ${minLabels} labels and κ ${minKappa}.`,
       partial: `Not yet fully calibrated: that takes ${trustedLabels} labels and κ ${trustedKappa}.`,
       full: "Fully calibrated.",
     }[of.trust];

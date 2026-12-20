@@ -1,5 +1,5 @@
 /**
- * Judging one Trial of a Benchmark Run: each judge of its Benchmark is asked, once more after a failure, and again after
+ * Judging one Trial of a Measurement: each judge of its Benchmark is asked, once more after a failure, and again after
  * each subscription limit, and what it said and spent is kept with the Trial. The Trial is never run again for it. A
  * Judge Panel grades only when every member did: a grade from the rest would be another panel's.
  */

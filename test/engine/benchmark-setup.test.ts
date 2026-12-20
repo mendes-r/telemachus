@@ -33,7 +33,7 @@ const files = {
   ".telemachus/model-profiles.yaml": profiles(),
 };
 
-/** Measures the working copy, and returns the finished Benchmark Run. */
+/** Measures the working copy, and returns the finished Measurement. */
 async function measure(opened: Awaited<ReturnType<typeof benchmarkWorkspace>>) {
   const side = { workflowId: "writer" };
   return (
@@ -112,7 +112,7 @@ it("keeps edits made while it runs from its Trials, which see the Setup as it wa
     script: () => [
       (messages: BaseMessage[]) => {
         seen.push(messages.map((m) => String(m.content)).join("\n"));
-        // Edited while the Benchmark Run is running.
+        // Edited while the Measurement is running.
         writeFileSync(join(opened.ws.dir, WORKFLOW_FILE), STYLED.replace("Write the file.", "EDITED-INSTRUCTION"));
         writeFileSync(join(opened.ws.dir, ".claude/skills/style/SKILL.md"), skill("EDITED-SKILL"));
         return toolCall("write_file", { path: "answer.txt", content: "42" });

@@ -17,7 +17,7 @@ export interface CalibrationLabel {
 }
 
 export interface CalibrationThresholds {
-  /** A Benchmark Run is refused below this many labels, or this κ. */
+  /** A Measurement is refused below this many labels, or this κ. */
   minLabels: number;
   minKappa: number;
   /** The judge is fully trusted from this many labels with this κ. */
@@ -39,7 +39,7 @@ export interface Agreement {
   labels: number;
   /** Absent when chance alone would make the two agree on everything, or with no label. */
   kappa?: number;
-  /** `refused`: no Benchmark Run is started on it. `partial`: its verdicts are read with caution. */
+  /** `refused`: no Measurement is started on it. `partial`: its verdicts are read with caution. */
   trust: "refused" | "partial" | "full";
 }
 
@@ -85,7 +85,7 @@ function agreement(
   });
   const kappa = kappaOf(pairs);
   const enough = (count: number, least: number) => pairs.length >= count && reaches(kappa, least);
-  // Full trust asks for no less than a Benchmark Run does, whichever of the two a Benchmark raised.
+  // Full trust asks for no less than a Measurement does, whichever of the two a Benchmark raised.
   const trust = enough(
     Math.max(thresholds.trustedLabels, thresholds.minLabels),
     Math.max(thresholds.trustedKappa, thresholds.minKappa),
@@ -129,7 +129,7 @@ function gated({ judges, panel }: Calibration): (Agreement & { name: string })[]
   return judges.map((j) => ({ name: `judge "${j.judge.profile}"`, ...j }));
 }
 
-/** Why no Benchmark Run is started on these judges; empty when one is. */
+/** Why no Measurement is started on these judges; empty when one is. */
 export function calibrationProblems(calibration: Calibration): string[] {
   const { minLabels, minKappa } = calibration.thresholds;
   return gated(calibration).flatMap(({ name, labels, kappa, trust }) => {

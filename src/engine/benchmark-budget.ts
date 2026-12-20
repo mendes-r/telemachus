@@ -1,4 +1,4 @@
-/** A Benchmark Run's budget: whether it can be enforced at all, and what has been spent against it. */
+/** A Measurement's budget: whether it can be enforced at all, and what has been spent against it. */
 import type { MeasurementRecord, Side, TrialRecord } from "./measurement-record.js";
 import { resolveModel, type ResolvedModel } from "./model-profile.js";
 import { stepsOf } from "./model-profiles-file.js";

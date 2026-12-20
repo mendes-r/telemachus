@@ -1,4 +1,4 @@
-/** Calibration Labels in a Benchmark Run's report: how far its judges are to be trusted, and labelling a result. */
+/** Calibration Labels in a Measurement's report: how far its judges are to be trusted, and labelling a result. */
 import { useState, type FormEvent } from "react";
 import type { Calibration, LabelGrade, TrialRecord } from "../engine/index.js";
 import { api, errorMessage } from "./api.js";

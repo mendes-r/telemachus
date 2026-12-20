@@ -94,7 +94,7 @@ export function replacedProfiles(
   });
 }
 
-/** A Model Profile's Provider and model, as a Run or Benchmark Run records them. */
+/** A Model Profile's Provider and model, as a Run or Measurement records them. */
 export const resolvedProfile = ({ name, provider, model }: ModelProfile): ResolvedModel => ({
   profile: name,
   provider,

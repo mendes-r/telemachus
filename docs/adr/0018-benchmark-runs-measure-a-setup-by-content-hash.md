@@ -1,6 +1,8 @@
-# Benchmark Runs measure a Setup by content hash and are kept outside the Workflow file
+# Measurements measure a Setup by content hash and are kept outside the Workflow file
 
-A **Benchmark Run** used to compare two committed **Workflow Versions** and refused any uncommitted file, which a **Designer** who keeps tweaking a **Workflow** can hardly meet. It now measures one **Setup**: the Workflow file, declared skills and named **Model Profiles** as the working copy has them when it starts (or as a chosen commit has them), identified by a hash of their content. One from a commit is kept as that commit's id, one from the working copy as a git tree ([ADR 0019](0019-benchmark-cases-are-frozen-reference-runs.md)). A **Comparison** of two stored **Benchmark Runs** is made later, with its own **Margin** and **Guardrails**. The result is a small summary kept on the `telemachus/benchmarks` branch, with the heavy **Trial** detail kept local, not in the Workflow file.
+_Formerly called a Benchmark Run; renamed Measurement. The file name keeps the old wording so links stay valid._
+
+A **Measurement** used to compare two committed **Workflow Versions** and refused any uncommitted file, which a **Designer** who keeps tweaking a **Workflow** can hardly meet. It now measures one **Setup**: the Workflow file, declared skills and named **Model Profiles** as the working copy has them when it starts (or as a chosen commit has them), identified by a hash of their content. One from a commit is kept as that commit's id, one from the working copy as a git tree ([ADR 0019](0019-benchmark-cases-are-frozen-reference-runs.md)). A **Comparison** of two stored **Measurements** is made later, with its own **Margin** and **Guardrails**. The result is a small summary kept on the `telemachus/benchmarks` branch, with the heavy **Trial** detail kept local, not in the Workflow file.
 
 ## Considered Options
 
@@ -12,4 +14,4 @@ A **Benchmark Run** used to compare two committed **Workflow Versions** and refu
 - **Margin** can no longer be fixed before the **Trials** run. A **Comparison** is stored with the values it used, and one made again with other values leaves the earlier **Verdict** in view.
 - A **Comparison** pairs only **Benchmark Cases** and **Graders** whose hashes match on both sides, and excludes the rest.
 - A **Workflow Version** is a **Setup** that was committed. ADR 0016 still decides what a **Setup** contains.
-- A **Benchmark Run** has one side. Records of the earlier two-sided kind are dropped, not read.
+- A **Measurement** has one side. Records of the earlier two-sided kind are dropped, not read.

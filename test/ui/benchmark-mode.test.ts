@@ -80,7 +80,7 @@ describe("Benchmark mode", () => {
     const host = await show("answer");
     expect(drawn).toContain("Answer read-only");
     const bands = [...host.querySelectorAll(".dock-band-label")].map((b) => b.textContent);
-    expect(bands).toEqual(["Benchmark Runs", "Benchmark Cases", "Settings"]);
+    expect(bands).toEqual(["Measurements", "Benchmark Cases", "Settings"]);
     expect(button(host, "Measure").disabled).toBe(true);
     expect(host.textContent).toContain("Answer has no Benchmark Cases yet, so it can't be measured.");
   });
