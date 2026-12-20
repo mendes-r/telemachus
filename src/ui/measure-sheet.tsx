@@ -183,7 +183,10 @@ export function MeasureSheet({
       </header>
       {benchmarks.error && <Notice level="error">{benchmarks.error}</Notice>}
       {benchmarks.value && !benchmark ? (
-        <p role="status">This Workflow has no Benchmark Case yet. Add some under Benchmarks.</p>
+        <p role="status">
+          This Workflow has no Benchmark Case yet. To make one, start a Run in Run mode as a Reference Run, and freeze
+          it when it ends.
+        </p>
       ) : (
         <form
           className="measure-columns"

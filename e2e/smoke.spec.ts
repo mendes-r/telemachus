@@ -59,37 +59,34 @@ test("the app starts with a blank canvas that offers to open or create a Workflo
   await expect(run).toBeEnabled();
 });
 
-test("a skill dropped on a Step's Available half is declared Available, shown in Details and removed there", async ({
+test("a skill dropped on a Step's Available half is declared Available, shown in the Outline and removed there", async ({
   page,
 }) => {
   await page.goto("/");
   await createWorkflow(page, "Skilled");
   await page.getByRole("button", { name: "Inventory" }).click();
-  const skills = page.getByTestId("step-step-1").getByRole("group", { name: "Skills" });
-  const box = (await skills.boundingBox())!;
+  const step = page.getByTestId("step-step-1");
+  const box = (await step.boundingBox())!;
   await page
     .getByRole("region", { name: "Inventory panel" })
     .getByText("house-style", { exact: true })
-    .dragTo(skills, { targetPosition: { x: box.width - 20, y: box.height / 2 } });
-  await expect(skills).toContainText("house-style (available)");
+    .dragTo(step, { targetPosition: { x: box.width - 20, y: box.height / 2 } });
+  await page.getByRole("region", { name: "Inventory panel" }).getByText("Shell", { exact: true }).dragTo(step);
 
-  await page
-    .getByRole("region", { name: "Inventory panel" })
-    .getByText("Shell", { exact: true })
-    .dragTo(page.getByTestId("step-step-1"));
-  await expect(page.getByTestId("step-step-1").getByRole("group", { name: "Tools" })).toContainText("Shell");
-
-  // Selecting the Step opens Details and collapses the Inventory.
-  await page.getByTestId("step-step-1").click();
-  await expect(page.getByRole("region", { name: "Details panel" })).toBeVisible();
+  // Selecting the Step opens the Outline and collapses the Inventory.
+  await step.click();
+  const details = page.getByRole("region", { name: "Outline panel" });
+  await expect(details).toBeVisible();
   await expect(page.getByRole("region", { name: "Inventory panel" })).toHaveCount(0);
-  const details = page.getByRole("region", { name: "Details panel" });
   await expect(details.getByRole("checkbox")).toHaveCount(0);
-  await expect(details.getByRole("region", { name: "Skills" })).toContainText(/house-style\s*Available/);
+  const skills = details.getByRole("region", { name: "Skills" });
+  const tools = details.getByRole("region", { name: "Tools" });
+  await expect(skills).toContainText(/house-style\s*Available/);
+  await expect(tools).toContainText("Shell");
   await details.getByRole("button", { name: "Remove skill house-style" }).click();
   await expect(skills).not.toContainText("house-style");
   await details.getByRole("button", { name: "Remove tool Shell" }).click();
-  await expect(page.getByTestId("step-step-1").getByRole("group", { name: "Tools" })).not.toContainText("Shell");
+  await expect(tools).not.toContainText("Shell");
 });
 
 test("a skill can be created and edited from the Inventory, uncommitted", async ({ page }) => {
@@ -101,7 +98,7 @@ test("a skill can be created and edited from the Inventory, uncommitted", async 
   await panel.getByLabel("Description", { exact: true }).fill("A new skill");
   await panel.getByRole("button", { name: "Create", exact: true }).click();
 
-  const details = page.getByRole("region", { name: "Details panel" });
+  const details = page.getByRole("region", { name: "Outline panel" });
   await expect(details).toBeVisible();
   await details.getByLabel("Body").fill("Do the new thing.\n");
   await details.getByRole("button", { name: "Save", exact: true }).click();
@@ -179,7 +176,7 @@ test("a Workflow saved with an empty instruction stays open, says why it can't r
   await expect(saved).toContainText("Saved.");
   await expect(page.getByTestId("step-step-1")).toBeVisible();
   await expect(page.getByLabel("Instruction")).toHaveValue("");
-  // The problems are in the messages sign, not inside Details.
+  // The problems are in the messages sign, not inside the Outline.
   const list = await messages(page);
   await expect(list.getByRole("list", { name: "Validation problems" })).toContainText("has no instruction");
 
@@ -224,7 +221,7 @@ test("a Step name can be cleared and retyped, and a taken name says why it isn't
 test("a Workflow's Turn limit and attempts can be cleared, retyped and saved to the file", async ({ page }) => {
   await page.goto("/");
   await createWorkflow(page, "Limits");
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await page.getByRole("button", { name: "Outline", exact: true }).click();
 
   const turns = page.getByLabel("Maximum Turns");
   await expect(turns).toHaveValue("25");
@@ -263,7 +260,7 @@ test("a Workflow's Turn limit and attempts can be cleared, retyped and saved to 
   await expect(turns).toHaveValue("25");
 });
 
-test("Output fields are built in Details, and one of them decides the next Step", async ({ page }) => {
+test("Output fields are built in the Outline, and one of them decides the next Step", async ({ page }) => {
   await page.goto("/");
   await createWorkflow(page, "Fields");
   await page.getByRole("button", { name: "Inventory" }).click();
@@ -391,9 +388,16 @@ test("a Context Bound is drawn as a named outline that hugs its Steps and follow
   await expect(bound).toBeVisible();
   await expect(bound).toContainText("Shared plan");
   await expect(page.getByTestId("context-bound-hull-shared")).toBeVisible();
-  const before = (await bound.boundingBox())!;
   const step = page.getByTestId("step-build");
-  const at = (await step.boundingBox())!;
+  // The graph is fitted again for a moment after it opens: grab the Step once it has stopped moving.
+  let at = (await step.boundingBox())!;
+  await expect(async () => {
+    const was = at;
+    await page.waitForTimeout(200);
+    at = (await step.boundingBox())!;
+    expect(at).toEqual(was);
+  }).toPass();
+  const before = (await bound.boundingBox())!;
   await page.mouse.move(at.x + 40, at.y + 10);
   await page.mouse.down();
   await page.mouse.move(at.x + 40, at.y + 210, { steps: 10 });
@@ -405,7 +409,7 @@ test("a Context Bound is drawn as a named outline that hugs its Steps and follow
 test("Steps are selected together and share a context in an outline that follows them", async ({ page }) => {
   await page.goto("/");
   await openWorkflow(page, "Sharing");
-  const details = page.getByRole("region", { name: "Details panel" });
+  const details = page.getByRole("region", { name: "Outline panel" });
   const share = details.getByRole("button", { name: "Share context" });
 
   await page.getByTestId("step-one").click();
@@ -856,28 +860,65 @@ test("Steps are whole grid cells high and snap to the grid when moved", async ({
   expect(moved.f % 20).toBe(0);
 });
 
-test("Steps fold to their title and model, all the same height, and stay folded", async ({ page }) => {
+test("Steps start folded to their title and model, all the same height, and stay unfolded once opened", async ({
+  page,
+}) => {
   await page.goto("/");
   await openWorkflow(page, "Sharing");
   const one = page.getByTestId("step-one");
-  await expect(one.getByRole("group", { name: "Skills" })).toBeVisible();
-  await one.getByRole("button", { name: "Hide skills and tools of Step one" }).click();
-  await expect(one.getByRole("group", { name: "Skills" })).toHaveCount(0);
-  await expect(one.getByRole("group", { name: "Tools" })).toHaveCount(0);
   await expect(one.getByRole("group", { name: "Model" })).toBeVisible();
-
-  await page.getByRole("button", { name: "Hide skills and tools of every Step" }).click();
+  await expect(page.locator(".step-node").getByRole("group", { name: "Skills" })).toHaveCount(0);
   const heights = await page
     .locator(".step-node")
     .evaluateAll((els) => els.map((e) => (e as HTMLElement).offsetHeight));
   expect(new Set(heights)).toEqual(new Set([80]));
 
-  // Folded Steps stay folded when the page is opened again.
+  await one.getByRole("button", { name: "Show skills and tools of Step one" }).click();
+  await expect(one.getByRole("group", { name: "Skills" })).toBeVisible();
+  await expect(one.getByRole("group", { name: "Tools" })).toBeVisible();
+  await expect(page.locator(".step-node").getByRole("group", { name: "Skills" })).toHaveCount(1);
+
+  // An unfolded Step stays so when the page is opened again.
   await page.reload();
   await openWorkflow(page, "Sharing");
-  await expect(page.getByTestId("step-one").getByRole("group", { name: "Skills" })).toHaveCount(0);
+  await expect(one.getByRole("group", { name: "Skills" })).toBeVisible();
   await page.getByRole("button", { name: "Show skills and tools of every Step" }).click();
-  await expect(page.getByTestId("step-one").getByRole("group", { name: "Skills" })).toBeVisible();
+  await expect(page.locator(".step-node").getByRole("group", { name: "Skills" })).toHaveCount(heights.length);
+  await page.getByRole("button", { name: "Hide skills and tools of every Step" }).click();
+  await expect(page.locator(".step-node").getByRole("group", { name: "Skills" })).toHaveCount(0);
+});
+
+test("the Outline lists the Workflow, and opens what is selected there or on the canvas in its place", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Bounded");
+  await page.getByRole("button", { name: "Outline", exact: true }).click();
+  const outline = page.getByRole("region", { name: "Outline panel" });
+  const open = outline.locator("button[aria-expanded=true]");
+  await expect(open).toHaveText(/Bounded\s*Workflow/);
+  await open.click();
+  await expect(outline.getByRole("textbox")).toHaveCount(0);
+
+  await outline.getByRole("button", { name: "plan Step" }).click();
+  await expect(page.locator(".step-node.selected")).toHaveAttribute("data-testid", "step-plan");
+  await expect(open).toHaveText(/plan\s*Step/);
+
+  // Renamed, it keeps its place and the field being typed in.
+  const name = outline.getByLabel("Step name");
+  await name.focus();
+  await page.keyboard.press("End");
+  await page.keyboard.type("ning");
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue("planning");
+  await expect(open).toHaveText(/planning\s*Step/);
+
+  await page.getByTestId("step-build").click();
+  await expect(open).toHaveText(/build\s*Step/);
+  await outline.getByRole("button", { name: "to build Transition" }).click();
+  await expect(outline.getByRole("group", { name: "Transition settings" })).toBeVisible();
+  await outline.getByRole("button", { name: "Shared plan Context Bound" }).click();
+  await expect(outline.getByLabel("Bound name")).toHaveValue("Shared plan");
 });
 
 test("a Run refused for an unusable Model Profile lists each one and links to the settings", async ({ page }) => {
@@ -943,7 +984,16 @@ test("Benchmark mode opens with no Workflow, and a Workflow opened in any mode i
 /** Opens the Measure sheet in Benchmark mode, with Trials per Benchmark Case set. */
 async function openMeasure(page: Page, trials: string) {
   await page.getByRole("button", { name: "Benchmark", exact: true }).click();
-  await page.getByRole("toolbar", { name: "Benchmark actions" }).getByRole("button", { name: "Measure" }).click();
+  // Measure is on the overview's card, the only place it is.
+  const overview = page.getByRole("button", { name: "Overview", exact: false });
+  if (await overview.isVisible()) await overview.click();
+  await page
+    .getByRole("region", { name: "Overview" })
+    .getByRole("button", { name: /^Measure( again)?$/ })
+    .click();
+  await expect(
+    page.getByRole("toolbar", { name: "Benchmark actions" }).getByRole("button", { name: /Measure/ }),
+  ).toHaveCount(0);
   const sheet = page.getByRole("dialog", { name: "Measure" });
   await sheet.getByRole("spinbutton", { name: "Trials per Benchmark Case" }).fill(trials);
   return sheet;
@@ -1028,32 +1078,31 @@ test("a Benchmark Case is followed across Benchmark Runs, beside what its Refere
   await expect(runs.getByRole("listitem").first()).toContainText("Trial 1: 100%");
 });
 
-test("Builder mode measures the open Workflow, saving its edits first, and says when it changed since", async ({
+test("Measure saves the edits made in Builder mode first, and Builder mode says when it changed since", async ({
   page,
 }) => {
   await page.goto("/");
   await openWorkflow(page, "Answer");
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await page.getByRole("button", { name: "Outline", exact: true }).click();
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("Answer, measured");
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await page.getByRole("button", { name: "Outline", exact: true }).click();
 
-  await page
-    .getByRole("toolbar", { name: "Workflow actions" })
-    .getByRole("button", { name: "Measure", exact: true })
-    .click();
-  const sheet = page.getByRole("dialog", { name: "Measure" });
+  // Measuring is done in Benchmark mode only.
+  await expect(
+    page.getByRole("toolbar", { name: "Workflow actions" }).getByRole("button", { name: "Measure", exact: true }),
+  ).toHaveCount(0);
+  const sheet = await openMeasure(page, "1");
   await expect(sheet).toContainText("unsaved edits");
-  await sheet.getByRole("spinbutton", { name: "Trials per Benchmark Case" }).fill("1");
   await sheet.getByRole("button", { name: "Save and start" }).click();
 
-  // Started, Benchmark mode opens on its report.
+  // Started, its report opens.
   const run = page.getByRole("article", { name: "Benchmark Run of answer" });
   await expect(reportStatus(run)).toContainText("finished", { timeout: 15_000 });
   await page.getByRole("button", { name: "Builder", exact: true }).click();
   const note = page.getByRole("button", { name: /^Last measured/ });
   await expect(note).toContainText("Measured as it is now");
 
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await page.getByRole("button", { name: "Outline", exact: true }).click();
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("Answer, changed");
   await expect(note).toContainText("Unsaved edits are not measured");
   await page.keyboard.press("ControlOrMeta+s");
@@ -1063,7 +1112,7 @@ test("Builder mode measures the open Workflow, saving its edits first, and says 
 
   // The Workspace is shared with the tests after this one.
   await page.getByRole("button", { name: "Builder", exact: true }).click();
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await page.getByRole("button", { name: "Outline", exact: true }).click();
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("Answer");
   await page.keyboard.press("ControlOrMeta+s");
   await expect(page.getByText("Saved", { exact: false }).first()).toBeVisible();

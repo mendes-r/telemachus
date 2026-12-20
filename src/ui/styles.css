@@ -447,7 +447,8 @@ code {
   color: var(--text-secondary);
 }
 
-/* While a skill is dragged, a Step's Skills band splits into a Required half and an Available half. */
+/* While a skill is dragged, a Step's Skills band splits into a Required half and an Available half; a folded Step, which
+   has none, splits whole. */
 .step-node-part {
   position: relative;
 }
@@ -455,6 +456,7 @@ code {
   display: none;
   position: absolute;
   inset: 0;
+  z-index: 2;
   grid-template-columns: 1fr 1fr;
 }
 :root[data-dragging="skill"] .skill-drop-zones {
@@ -3164,4 +3166,89 @@ button.workflow-switcher[aria-expanded="true"] {
   background: var(--status-failed);
   border-color: var(--status-failed);
   color: var(--work-area);
+}
+
+/* The Outline band: everything in the Workflow, with what is selected open in its place. */
+@media (prefers-reduced-motion: no-preference) {
+  .dock-panel:has(> .outline) {
+    scroll-behavior: smooth;
+  }
+}
+.outline h4 {
+  margin: 14px 0 4px;
+  font-size: var(--text-small);
+  color: var(--text-secondary);
+}
+.outline-row > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--on-frame);
+  text-align: left;
+}
+.outline-row > button:hover {
+  background: var(--frame-muted);
+}
+.outline-row > button svg {
+  flex-shrink: 0;
+}
+.outline-row > button span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.outline-row > button small {
+  color: var(--text-secondary);
+  font-size: var(--text-meta);
+}
+.outline-row.nested > button {
+  padding: 4px 8px 4px 26px;
+  font-size: var(--text-small);
+}
+/* The heading above says what these are; an open one still says it itself. */
+.outline-row.nested:not(.open) > button small {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.outline-row.open {
+  margin: 4px 0;
+  border: 2px solid var(--accent);
+}
+/* The name stays in view while its settings are scrolled. */
+.outline-row.open > button {
+  position: sticky;
+  top: -0.5rem;
+  z-index: 2;
+  background: var(--accent);
+  color: var(--on-primary);
+  font-weight: 700;
+}
+.outline-row.open > button small {
+  color: inherit;
+}
+.dock .outline-row.open > button:focus-visible {
+  outline-color: var(--on-primary);
+  outline-offset: -4px;
+}
+.outline-settings {
+  padding: 10px;
+}
+.outline-settings fieldset.panel-subject {
+  padding: 0;
+  border: 0;
+}
+/* The row above has the name already; it is still read out with the form. */
+.outline-settings .panel-subject > legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }

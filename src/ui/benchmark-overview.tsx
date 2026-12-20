@@ -84,7 +84,7 @@ function BenchmarkCard({
           type="button"
           className="primary"
           disabled={empty}
-          title={empty ? "Add a Benchmark Case first." : undefined}
+          title={empty ? "Freeze a Reference Run first: it becomes the first Benchmark Case." : undefined}
           onClick={() => actions.onMeasure(benchmark.id)}
         >
           {latest ? "Measure again" : "Measure"}

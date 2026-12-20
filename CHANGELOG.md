@@ -13,7 +13,8 @@ First release.
 - Connections: per-machine, non-secret Provider values (such as `GH_HOST`) in `~/.telemachus/settings.json`. Every Provider reads the shell, then Connections, then the Workspace `.env`.
 - Context Bounds, so connected Steps can share one model context. A bound is drawn as one rounded outline around its Steps, and Steps outside it are kept out of it.
 - Transitions are drawn as smooth curves, in rounded bends when a Step is in the way; they keep to their own lanes and hop where they cross.
-- A Step can be folded to its title and model, one by one or all at once; folded Steps are all the same height.
+- A Step starts folded to its title and model, and can be unfolded to show its skills and tools, one by one or all at once; folded Steps are all the same height.
+- The Outline, in Builder mode, lists everything in the Workflow; what you select opens in its place in the list, with its settings under its name.
 - Steps never overlap, snap to the canvas grid, and are a whole number of grid cells high, so they can be lined up.
 - Benchmark mode, early: run two Workflow Versions K times each on every Benchmark Case of a committed Benchmark, each Trial in a repository with no history, grade it with a command or a check on an Output field, and get a verdict from how often the candidate beats the baseline on the same Case, with a 95% interval, a Margin fixed in advance and a permutation test beside it. Graders are checked before anything is spent.
 - A Benchmark Run's report gives pass^k and pass@k, cost, Turns, duration and Visits with optional guardrail limits, a strip of every Trial per Benchmark Case, and, before the start, a cost estimate from past Runs.

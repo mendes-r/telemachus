@@ -36,9 +36,12 @@ import { BOUND_PAD, GRID, fitHeight, hullPath, settle, snap } from "./layout.js"
 import { autoLayout, boundGeometries, edgeId, stepPositions, transitionRoutes, withLayout } from "./geometry.js";
 import { blendRoutes, isRouteJump, labelPoint, routePath, type Point } from "./route.js";
 
-/** The Steps of a Workflow folded to their title and model. Kept on this machine, not in the Workflow file. */
-function useCollapsedSteps(workflow: string) {
-  const key = `telemachus.collapsed-steps.${workflow}`;
+/**
+ * The Steps of a Workflow that were unfolded to show their skills and tools; every other Step is folded to its title and
+ * model. Kept on this machine, not in the Workflow file.
+ */
+function useUnfoldedSteps(workflow: string) {
+  const key = `telemachus.unfolded-steps.${workflow}`;
   const read = (): Set<string> => {
     try {
       const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
@@ -57,7 +60,7 @@ function useCollapsedSteps(workflow: string) {
     try {
       localStorage.setItem(key, JSON.stringify([...value]));
     } catch {
-      // Without storage, the Steps are folded for as long as the page is open.
+      // Without storage, the Steps stay unfolded for as long as the page is open.
     }
   };
   return [steps, set] as const;
@@ -156,6 +159,13 @@ function SkillDropHalf({ kind }: { kind: SkillKind }) {
     </div>
   );
 }
+
+const SkillDropZones = () => (
+  <div className="skill-drop-zones" aria-hidden="true">
+    <SkillDropHalf kind="required" />
+    <SkillDropHalf kind="available" />
+  </div>
+);
 
 /** A Step box: its name, then three bands for the brain (skills), the body (model) and the tools (MCP). */
 function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
@@ -266,14 +276,13 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
       </div>
       {!data.collapsed && (
         <Part label="Skills" icon={BrainIcon} items={data.skills}>
-          <div className="skill-drop-zones" aria-hidden="true">
-            <SkillDropHalf kind="required" />
-            <SkillDropHalf kind="available" />
-          </div>
+          <SkillDropZones />
         </Part>
       )}
       <Part label="Model" icon={BodyIcon} items={[data.model]} />
       {!data.collapsed && <Part label="Tools" icon={ToolsIcon} items={data.tools} />}
+      {/* Folded, there is no Skills band to drop on, so the whole Step takes its place. */}
+      {data.collapsed && <SkillDropZones />}
       <Handle type="source" position={Position.Right} aria-label="Output" />
     </div>
   );
@@ -439,7 +448,8 @@ export function WorkflowCanvas(props: CanvasProps) {
   // sizes it measured are kept here and handed back, or the whole graph blinks while a Step is dragged.
   const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
   const positions = useMemo(() => stepPositions(workflow, sizes, readOnly), [readOnly, workflow, sizes]);
-  const [collapsed, setCollapsed] = useCollapsedSteps(workflow.name);
+  const [unfolded, setUnfolded] = useUnfoldedSteps(workflow.name);
+  const anyFolded = workflow.steps.some((s) => !unfolded.has(s.id));
   const [flow, setFlow] = useState<ReactFlowInstance<Node<StepNodeData | BoundNodeData>> | null>(null);
   // A Workflow is often opened from a Dock band that is still sliding shut, so the canvas is still widening when the
   // graph is first fitted. It is fitted again as the width settles.
@@ -495,9 +505,9 @@ export function WorkflowCanvas(props: CanvasProps) {
       waitingLabel: props.waitingLabel,
       questions: !!s.questions,
       asking: props.askingStep === s.id,
-      collapsed: collapsed.has(s.id),
+      collapsed: !unfolded.has(s.id),
       onToggleCollapsed: () =>
-        setCollapsed((was) => {
+        setUnfolded((was) => {
           const next = new Set(was);
           if (!next.delete(s.id)) next.add(s.id);
           return next;
@@ -710,21 +720,9 @@ export function WorkflowCanvas(props: CanvasProps) {
         </ViewportPortal>
         <Controls showInteractive={false}>
           <ControlButton
-            onClick={() =>
-              setCollapsed(
-                collapsed.size < workflow.steps.length ? new Set(workflow.steps.map((s) => s.id)) : new Set(),
-              )
-            }
-            aria-label={
-              collapsed.size < workflow.steps.length
-                ? "Hide skills and tools of every Step"
-                : "Show skills and tools of every Step"
-            }
-            title={
-              collapsed.size < workflow.steps.length
-                ? "Hide skills and tools of every Step"
-                : "Show skills and tools of every Step"
-            }
+            onClick={() => setUnfolded(anyFolded ? new Set(workflow.steps.map((s) => s.id)) : new Set())}
+            aria-label={anyFolded ? "Show skills and tools of every Step" : "Hide skills and tools of every Step"}
+            title={anyFolded ? "Show skills and tools of every Step" : "Hide skills and tools of every Step"}
           >
             <svg
               aria-hidden="true"
@@ -737,7 +735,7 @@ export function WorkflowCanvas(props: CanvasProps) {
               strokeLinecap="round"
               strokeLinejoin="round"
             >
-              <path d={collapsed.size < workflow.steps.length ? "M4 8h16M4 16h16" : "M4 5h16M4 12h16M4 19h16"} />
+              <path d={anyFolded ? "M4 5h16M4 12h16M4 19h16" : "M4 8h16M4 16h16"} />
             </svg>
           </ControlButton>
         </Controls>
