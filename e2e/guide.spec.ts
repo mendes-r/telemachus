@@ -64,7 +64,7 @@ test("a conversation works with no Workflow open and lasts until a different Wor
   await page.getByRole("button", { name: "Builder" }).click();
   await expect(conversation(page)).toContainText("Guide answer after 2 questions.");
   // Talking to the Guide changed nothing in the draft.
-  await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+  await expect(sign(page)).not.toContainText("Unsaved changes");
 
   await openWorkflow(page, "Approved");
   await expect(conversation(page)).not.toContainText("How do I make a Workflow?");
@@ -80,7 +80,7 @@ test("the next question is about the draft as it is on screen, saved or not", as
   await openWorkflow(page, "Approved");
   await page.getByRole("button", { name: "Details", exact: true }).click();
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("Renamed but not saved");
-  await expect(page.getByText("Unsaved changes")).toBeVisible();
+  await expect(sign(page)).toContainText("Unsaved changes");
   await tab(page).click();
   await pickHaiku(page);
   await ask(page, "What is it called?");

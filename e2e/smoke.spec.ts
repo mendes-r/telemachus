@@ -162,13 +162,13 @@ test("a Workflow saved with an empty instruction stays open, says why it can't r
   await page.getByLabel("Instruction").fill("");
   await page.getByRole("button", { name: "Save", exact: true }).click();
 
-  // The save is confirmed, and the messages sign turns red for what is wrong, without opening.
+  // The save is confirmed: the new message opens the messages sign, which is red for what is wrong.
   const saved = sign(page).getByRole("status");
   await expect(saved).toContainText("Saved.");
   await expect(sign(page)).toHaveAttribute("data-worst", "problems");
   await expect(sign(page).getByRole("button", { name: "Messages", exact: true })).toHaveAttribute(
     "aria-expanded",
-    "false",
+    "true",
   );
 
   // The file watcher then reports the file the editor just wrote. It has landed once the switcher marks the Workflow
@@ -204,15 +204,15 @@ test("a Step name can be cleared and retyped, and a taken name says why it isn't
 
   const id = page.getByLabel("Step name");
   await id.fill("");
-  await expect(page.getByText("A Step needs a name.")).toBeVisible();
+  await expect(sign(page).getByRole("alert")).toContainText("A Step needs a name.");
   await expect(page.getByTestId("step-step-1")).toBeVisible();
 
   await id.fill("draft");
   await expect(page.getByTestId("step-draft")).toBeVisible();
-  await expect(page.getByText("A Step needs a name.")).toHaveCount(0);
+  await expect(sign(page).getByRole("alert")).not.toContainText("A Step needs a name.");
 
   await id.fill("step-2");
-  await expect(page.getByText('Another Step is already called "step-2".')).toBeVisible();
+  await expect(sign(page).getByRole("alert")).toContainText('Another Step is already called "step-2".');
   await expect(page.getByTestId("step-draft")).toBeVisible();
 
   // Leaving the field puts back the Step's real id.
@@ -229,11 +229,11 @@ test("a Workflow's Turn limit and attempts can be cleared, retyped and saved to 
   const turns = page.getByLabel("Maximum Turns");
   await expect(turns).toHaveValue("25");
   await turns.fill("");
-  await expect(page.getByText("Enter a whole number, 1 or more.")).toBeVisible();
+  await expect(sign(page).getByRole("alert")).toContainText("Enter a whole number, 1 or more.");
   await turns.fill("0");
-  await expect(page.getByText("Enter a whole number, 1 or more.")).toBeVisible();
+  await expect(sign(page).getByRole("alert")).toContainText("Enter a whole number, 1 or more.");
   await turns.fill("40");
-  await expect(page.getByText("Enter a whole number, 1 or more.")).toHaveCount(0);
+  await expect(sign(page).getByRole("alert")).not.toContainText("Enter a whole number, 1 or more.");
 
   const attempts = page.getByLabel("Maximum attempts");
   await attempts.fill("");

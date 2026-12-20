@@ -187,6 +187,8 @@ async function screen(element: ReactElement, visit: (page: Page) => Promise<void
         (b) => (b.getAttribute("aria-label") ?? visibleText(b)) === name || visibleText(b) === name,
       );
       if (!button) throw new Error(`Builder mode has no "${name}" control to get to this part of the screen`);
+      // The messages sign may have opened by itself already; clicking it then would close it.
+      if (name === PROBLEMS && button.getAttribute("aria-expanded") === "true") return;
       await act(async () => (button as HTMLElement).click());
     },
     read(selector) {

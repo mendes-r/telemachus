@@ -1,8 +1,9 @@
 /**
  * The one place every mode shows its messages: a sign at the top right of the window that holds every Notice and the
- * open Workflow's problems. It takes no room until there is something to say, never covers a control, and opens only
- * when asked to; something new makes it pulse. Errors and warnings are announced at once, infos politely, whether it
- * is open or not.
+ * open Workflow's problems. It takes no room until there is something to say. A new message opens its list and makes
+ * it pulse, so it is not missed; a click elsewhere or Esc closes it again, so it never stays over a control. The
+ * Workflow's problems, checked again after each edit, open it only when asked to. Errors and warnings are announced at
+ * once, infos politely, whether it is open or not.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -95,7 +96,7 @@ export function NoticeSign() {
   const shown = shownNotices(all, putAway);
   const fresh = shown.filter((n) => isFresh(n, now));
 
-  // Arrivals: a pulse, and the list opens if one asks for it.
+  // Arrivals: a pulse, and the list opens for a new message, or for problems that ask for it. Focus stays put.
   const arrivals = shown.map(keyOf).join("|");
   useEffect(() => {
     const t = Date.now();
@@ -104,7 +105,7 @@ export function NoticeSign() {
     arrived.forEach((n) => seen.current.add(keyOf(n)));
     if (arrived.length === 0) return;
     setPulsing(true);
-    if (arrived.some((n) => n.open)) setOpen(true);
+    if (arrived.some((n) => n.level !== "problems" || n.open)) setOpen(true);
     // `arrivals` stands for `shown`, which is new on every render.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [arrivals]);

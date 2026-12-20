@@ -31,7 +31,11 @@ const render = (...children: ReactElement[]) =>
 
 const sign = () => document.querySelector<HTMLElement>(".notice-sign")!;
 const toggle = () => sign().querySelector<HTMLButtonElement>(".notice-sign-toggle");
-const open = () => act(() => toggle()!.click());
+const expanded = () => toggle()!.getAttribute("aria-expanded") === "true";
+/** Opens the list, if a message has not opened it already. */
+const open = () => {
+  if (!expanded()) act(() => toggle()!.click());
+};
 const rows = () => [...sign().querySelectorAll<HTMLElement>(".notice-sign-list > .notice")];
 const region = (role: string) => sign().querySelector<HTMLElement>(`[role="${role}"]`)!;
 
@@ -76,9 +80,36 @@ describe("Notice", () => {
     expect(rows()).toHaveLength(1);
   });
 
-  it("does not open by itself", () => {
+  it.each<NoticeLevel>(["error", "warning", "info"])(
+    "opens by itself when a new %s arrives, leaving focus be",
+    (level) => {
+      const field = document.body.appendChild(document.createElement("input"));
+      field.focus();
+      render(note({ level }));
+      expect(expanded()).toBe(true);
+      expect(document.activeElement).toBe(field);
+      field.remove();
+    },
+  );
+
+  it("once closed, stays closed until something new arrives", () => {
+    render(note({ level: "error" }, "Once"));
+    act(() => toggle()!.click());
+    render(note({ level: "error" }, "Once"));
+    expect(expanded()).toBe(false);
+    render(note({ level: "error" }, "Twice"));
+    expect(expanded()).toBe(true);
+  });
+
+  it("closes on a click anywhere else", () => {
     render(note({ level: "error" }));
-    expect(toggle()!.getAttribute("aria-expanded")).toBe("false");
+    act(() => document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+    expect(expanded()).toBe(false);
+  });
+
+  it("does not open for the Workflow's problems, which change as the Designer edits", () => {
+    render(createElement(WorkflowProblems, { problems: [{ message: "has no instruction" }], heading: "can't run" }));
+    expect(expanded()).toBe(false);
   });
 
   it("shows the same message from two owners once", () => {
