@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createWorkflow as createInSwitcher, openWorkflow } from "./workflows.js";
+import { message, said } from "./messages.js";
 
 /** The e2e server writes its fixture Workspace's path here on start. */
 const workspaceFile = (path: string) =>
@@ -61,7 +62,7 @@ test("a Model Profile is made from a Step, picked there, renamed everywhere, and
 
   await stepProfile(page).selectOption({ label: "team — Claude Code · fake-opus" });
   await save(page);
-  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  await expect(said(page)).toContainText("Saved.");
   const workflow = () => workspaceFile(".telemachus/workflows/profiled.yaml");
   expect(workflow()).toContain("model: team");
 
@@ -75,7 +76,7 @@ test("a Model Profile is made from a Step, picked there, renamed everywhere, and
   await expect.poll(workflow).toContain("model: crew");
 
   await item(page, "crew").getByRole("button", { name: "Delete crew" }).click();
-  await expect(item(page, "crew").getByRole("alert")).toContainText('Workflow "Profiled", Step "step-1"');
+  await expect(await message(page, "crew")).toContainText('Workflow "Profiled", Step "step-1"');
   await close(page);
   await expect(stepProfile(page)).toHaveValue("crew");
   await expect(page.getByLabel("Instruction")).toHaveValue("Not saved yet.");
@@ -158,7 +159,7 @@ test("a Provider's models are picked from its list or typed, and a signed-out on
   // A taken name is refused, and the form stays to be corrected.
   await form.getByLabel("Model Profile name").fill("Haiku");
   await form.getByRole("button", { name: "Add Model Profile" }).click();
-  await expect(form.getByRole("alert")).toContainText('There is already a Model Profile named "haiku"');
+  await expect(await message(page, 'There is already a Model Profile named "haiku"')).toBeVisible();
 });
 
 test("Connections are saved on this machine, say where a value was found, and refuse a key", async ({ page }) => {
@@ -236,8 +237,8 @@ test("a Step on a Model Profile that can't be used says why", async ({ page }) =
 test("the Model Profiles made from a file's own models are shown before it is saved", async ({ page }) => {
   await page.goto("/");
   await openWorkflow(page, "Inputs");
-  const message = page.getByRole("status").filter({ hasText: "New from this file" });
-  await expect(message).toContainText("Claude Code · m");
-  await message.getByRole("button", { name: "Review Model Profiles" }).click();
+  const fromFile = await message(page, "New from this file");
+  await expect(fromFile).toContainText("Claude Code · m");
+  await fromFile.getByRole("button", { name: "Review Model Profiles" }).click();
   await expect(item(page, "Claude Code · m")).toContainText("Not saved yet");
 });

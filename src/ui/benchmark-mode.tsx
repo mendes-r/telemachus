@@ -12,7 +12,7 @@ import { BenchmarkHistory } from "./benchmark-history.js";
 import { BenchmarkOverview } from "./benchmark-overview.js";
 import { previousOf } from "./benchmark-overview-model.js";
 import { BenchmarkPage, CasePanel } from "./benchmark-page.js";
-import { SharingLine } from "./benchmark-sharing.js";
+import { SharingNotice } from "./benchmark-sharing.js";
 import { BenchmarkReport } from "./benchmark-report.js";
 import { setBenchmarkView, OVERVIEW, useBenchmarkView, type BenchmarkView } from "./benchmark-view.js";
 import { Benchmarks } from "./benchmarks.js";
@@ -227,7 +227,7 @@ export function BenchmarkMode({
             </button>
           )}
         </ActionBar>
-        <SharingLine />
+        <SharingNotice />
         <div className="benchmark-main">{main}</div>
       </section>
       {draft.value && editing !== undefined && (

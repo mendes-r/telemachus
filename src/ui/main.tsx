@@ -9,6 +9,7 @@ import { WorkflowEditor } from "./editor/WorkflowEditor.js";
 import { runBlocker } from "./editor/workflow-document.js";
 import { useGuide } from "./guide/use-guide.js";
 import { ModeToggle, type Mode } from "./mode-toggle.js";
+import { NoticeSign } from "./notice-sign.js";
 import { RunMode } from "./run-mode.js";
 import { SettingsButton } from "./settings/settings-button.js";
 import { SettingsView } from "./settings/settings-view.js";
@@ -93,6 +94,8 @@ function App() {
           })}
         />
       </div>
+      {/* Every mode's messages, in one place. */}
+      <NoticeSign />
       <SettingsView
         onRename={(from, to) => {
           doc.renameModelProfile(from, to);
