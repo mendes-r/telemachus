@@ -1,7 +1,7 @@
 /**
- * A Workflow's Benchmark page in Benchmark mode: its Benchmark Cases at a glance, its settings, and one Case open in a
- * panel beside it. A Case is made by freezing a Reference Run in Run mode. Every change is one commit on the branch
- * `telemachus/benchmarks`.
+ * A Workflow's Benchmark Cases in Benchmark mode's Benchmark Cases band: a list when the band is narrow, a table when it
+ * takes the full width, and one Case open in a panel beside it. A Case is made by freezing a Reference Run in Run mode.
+ * Every change is one commit on the branch `telemachus/benchmarks`.
  */
 import { useState, type FormEvent } from "react";
 import type { BenchmarkCaseDraft, BenchmarkDraft } from "../engine/index.js";
@@ -10,7 +10,6 @@ import { api } from "./api.js";
 import { GraderFieldset } from "./grader-fields.js";
 import { graderForm, graderOf, GRADER_KINDS } from "./grader-form.js";
 import { gradeText } from "./reference-run.js";
-import { BenchmarkSettingsForm, JudgesForm, SimulatedOperatorForm } from "./benchmark-settings.js";
 import { failureOf, type Failure } from "./model-profile-refusal.js";
 import { SidePanel } from "./side-panel.js";
 import { caseRunRows } from "./benchmark-case-model.js";
@@ -118,10 +117,21 @@ function CaseRow({ found, open, onEdit }: { found: BenchmarkCaseDraft; open: boo
   );
 }
 
-export function BenchmarkPage({
+/** Whether a Case can be measured, or what it still needs, in a few words. */
+const stateText = (found: BenchmarkCaseDraft) =>
+  found.problems.length === 0 && !found.unavailable
+    ? "Ready"
+    : found.unavailable
+      ? "Unavailable"
+      : found.unreadable
+        ? "Can't be read"
+        : "Needs work";
+
+export function BenchmarkCases({
   benchmark,
   name,
   inputs,
+  wide,
   editing,
   onEdit,
   onDeleted,
@@ -131,64 +141,73 @@ export function BenchmarkPage({
   name: string;
   /** Its Workflow's Run Inputs, which are the Benchmark's. */
   inputs: RunInputDecl[];
+  /** The band takes the full width: a table, with every column. */
+  wide: boolean;
   /** The Case open in its panel. */
   editing?: string;
   /** Opens a Case in its panel. */
   onEdit(caseId: string): void;
-  /** The Benchmark was deleted: leave its page. */
+  /** The Benchmark was deleted. */
   onDeleted(): void;
 }) {
   const { cases } = benchmark;
   const needWork = cases.filter((c) => c.problems.length > 0).length;
   return (
-    <article className="benchmark-page" aria-label={`Benchmark of ${name}`}>
-      <header>
-        <h2>Benchmark of {name}</h2>
-        <p className="field-note">
-          {casesText(cases.length)}
-          {needWork > 0 && ` · ${needWork} ${needWork === 1 ? "needs" : "need"} work`} · Run Inputs, the
-          Workflow&apos;s: {inputs.length === 0 ? "none" : inputs.map((i) => `${i.name} (${i.type})`).join(", ")}
-        </p>
-        <p className="field-note">
-          Kept on the branch <code>telemachus/benchmarks</code>: saving a change here makes one commit there, and your
-          working copy is not touched.
-        </p>
-      </header>
-      <section aria-label="Benchmark Cases">
-        <h3>Benchmark Cases</h3>
-        {cases.length === 0 ? (
-          <p className="field-note" role="status">
-            No Benchmark Cases yet. A Benchmark Case is a Reference Run kept: in Run mode, switch on{" "}
-            <em>Reference Run</em> when you start a Run, write what a good result is, and freeze the Run when it ends.
-          </p>
-        ) : (
-          <table className="case-table">
-            <thead>
-              <tr>
-                <th scope="col">Benchmark Case</th>
-                <th scope="col">Starts from</th>
-                <th scope="col">Grader</th>
-                <th scope="col">Reference Run</th>
-                <th scope="col">State</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cases.map((found) => (
-                <CaseRow key={found.id} found={found} open={editing === found.id} onEdit={() => onEdit(found.id)} />
-              ))}
-            </tbody>
-          </table>
+    <article className="benchmark-cases" aria-label={`Benchmark of ${name}`}>
+      <p className="field-note">
+        {casesText(cases.length)}
+        {needWork > 0 && ` · ${needWork} ${needWork === 1 ? "needs" : "need"} work`}
+        {wide && (
+          <>
+            {" "}
+            · Run Inputs, the Workflow&apos;s:{" "}
+            {inputs.length === 0 ? "none" : inputs.map((i) => `${i.name} (${i.type})`).join(", ")}
+          </>
         )}
-      </section>
-      <details className="benchmark-settings">
-        <summary>
-          <h3>Settings</h3>
-          <small>Judges, Simulated Operator and Trial Confinement</small>
-        </summary>
-        <JudgesForm key={JSON.stringify(benchmark.judges)} benchmark={benchmark} />
-        <SimulatedOperatorForm key={benchmark.simulatedOperator ?? ""} benchmark={benchmark} />
-        <BenchmarkSettingsForm benchmark={benchmark} />
-      </details>
+      </p>
+      {cases.length === 0 ? (
+        <p className="field-note" role="status">
+          No Benchmark Cases yet. A Benchmark Case is a Reference Run kept: in Run mode, switch on{" "}
+          <em>Reference Run</em> when you start a Run, write what a good result is, and freeze the Run when it ends.
+        </p>
+      ) : wide ? (
+        <table className="case-table">
+          <thead>
+            <tr>
+              <th scope="col">Benchmark Case</th>
+              <th scope="col">Starts from</th>
+              <th scope="col">Grader</th>
+              <th scope="col">Reference Run</th>
+              <th scope="col">State</th>
+            </tr>
+          </thead>
+          <tbody>
+            {cases.map((found) => (
+              <CaseRow key={found.id} found={found} open={editing === found.id} onEdit={() => onEdit(found.id)} />
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <ul className="band-list">
+          {cases.map((found) => (
+            <li key={found.id} aria-label={`Benchmark Case ${found.id}`}>
+              <button type="button" aria-current={editing === found.id} onClick={() => onEdit(found.id)}>
+                <strong>{found.id}</strong>
+                <small>
+                  {found.grader ? GRADER_KINDS[found.grader.type].label : "No Grader"} ·{" "}
+                  <span className="case-state" data-ready={found.problems.length === 0 && !found.unavailable}>
+                    {stateText(found)}
+                  </span>
+                </small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="field-note">
+        Kept on the branch <code>telemachus/benchmarks</code>: saving a change here makes one commit there, and your
+        working copy is not touched.
+      </p>
       <p className="page-footer">
         <ConfirmDelete
           label="Delete Benchmark"
@@ -338,8 +357,8 @@ function CriteriaForm({
       {form.kind === "judge" &&
         (benchmark.judges.length === 0 ? (
           <Notice level="warning">
-            This Benchmark has no judge yet, so a judge Grader can't grade this Benchmark Case. Name one under Settings
-            on the Benchmark's page.
+            This Benchmark has no judge yet, so a judge Grader can't grade this Benchmark Case. Name one in the Settings
+            band.
           </Notice>
         ) : (
           <p className="field-note">

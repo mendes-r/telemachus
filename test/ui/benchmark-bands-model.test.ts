@@ -5,7 +5,9 @@ import {
   changedSteps,
   comparisonHighlights,
   comparisonTitle,
+  runLabel,
   runsOfWorkflow,
+  runTimeline,
 } from "../../src/ui/benchmark-bands-model.js";
 
 const run = (id: string, workflowId: string, startedAt: string, version?: string) =>
@@ -28,6 +30,49 @@ describe("Benchmark Runs band", () => {
       ["new", true],
       ["old", false],
     ]);
+  });
+});
+
+const done = (r: BenchmarkRunRecord) => ({ ...r, status: "finished" }) as BenchmarkRunRecord;
+const comparison = (id: string, baseline: string, candidate: string, workflowId = "a") =>
+  ({
+    id,
+    baseline: { id: baseline, workflowId },
+    candidate: { id: candidate, workflowId },
+  }) as StoredComparison;
+
+describe("the Benchmark Runs band's timeline", () => {
+  const runs = [
+    done(run("r3", "a", "2026-01-03T00:00:00Z", "ccc1234")),
+    { ...run("r2", "a", "2026-01-02T00:00:00Z"), status: "failed" } as BenchmarkRunRecord,
+    done(run("r1", "a", "2026-01-01T00:00:00Z", "aaa1234")),
+  ];
+
+  it("puts a Comparison of two neighbouring Benchmark Runs between them, and offers to compare the others", () => {
+    const rows = runTimeline(runs, [comparison("c", "r1", "r3")], "a");
+    expect(rows.rows.map((r) => [r.run.id, r.next?.comparison?.id, r.next?.comparable])).toEqual([
+      ["r3", undefined, false],
+      ["r2", undefined, false],
+      ["r1", undefined, undefined],
+    ]);
+    expect(rows.others.map((c) => c.id)).toEqual(["c"]);
+  });
+
+  it("shows a Comparison between the two it compared when they are next to each other", () => {
+    const finished = [runs[0]!, runs[2]!];
+    const rows = runTimeline(finished, [comparison("c", "r1", "r3"), comparison("x", "z1", "z2", "b")], "a");
+    expect(rows.rows[0]!.next).toEqual({
+      older: finished[1],
+      comparison: expect.objectContaining({ id: "c" }),
+      comparable: true,
+    });
+    // Another Workflow's Comparison is not this Workflow's history.
+    expect(rows.others).toEqual([]);
+  });
+
+  it("names a Benchmark Run by the commit it measured, or as a draft", () => {
+    expect(runLabel(runs[0]!)).toBe("at ccc1234");
+    expect(runLabel(runs[1]!)).toBe("draft");
   });
 });
 
