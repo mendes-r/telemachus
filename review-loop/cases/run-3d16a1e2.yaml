@@ -1,0 +1,26 @@
+commit: f653b74d60015543f1574364b329f054c9f0ffa9
+inputs:
+  brief: Resignation Leter
+grader:
+  type: judge
+  rubric: "A polity text but direct to the main objective: tell to the boss how
+    bad it was to work with him"
+  scale: score
+referenceRun:
+  grade: 0.02
+  reasoning: The rubric asks for a polite but direct text that tells the boss how
+    bad it was to work with him. The result gives no such text. No files were
+    changed. The final output says the draft wasn't passed to this step. It only
+    summarises a review of a letter it never saw and asks for the draft to be
+    supplied. The reason it gives may be honest, but the deliverable the rubric
+    asks for is missing. That means it can't be judged on politeness, on
+    directness, or on whether it tells the boss how bad working with him was. It
+    fails the rubric.
+  measurements:
+    costUsd: 0
+    estimatedCostUsd: 0.21606810000000004
+    credits: 0
+    turns: 9
+    latencyMs: 74681
+    visits: 7
+  questions: []
