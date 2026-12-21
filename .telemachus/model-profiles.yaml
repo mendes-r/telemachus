@@ -6,3 +6,6 @@ profiles:
   - name: 😀 Haiku
     provider: claude-code
     model: haiku
+  - name: Sage
+    provider: claude-code
+    model: opus
