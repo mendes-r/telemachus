@@ -1,6 +1,6 @@
-/** One Benchmark Run: its verdict, how far it has got, and each Trial. */
+/** One Measurement: its verdict, how far it has got, and each Trial. */
 import { useState } from "react";
-import type { BenchmarkRunRecord, Calibration, TrialRecord } from "../engine/index.js";
+import type { MeasurementRecord, Calibration, TrialRecord } from "../engine/index.js";
 import type { Verdicted } from "./benchmark-report-model.js";
 import { api, errorMessage } from "./api.js";
 import {
@@ -137,7 +137,7 @@ function Guardrails({ run }: { run: Verdicted }) {
 }
 
 /** Each Benchmark Case's Trials, side under side, each opening in the Run view. */
-function Strips({ run, onOpenRun }: { run: BenchmarkRunRecord; onOpenRun(id: string): void }) {
+function Strips({ run, onOpenRun }: { run: MeasurementRecord; onOpenRun(id: string): void }) {
   return (
     <section aria-label="Benchmark Cases">
       {stripsOf(run).map((strip) => (
@@ -225,7 +225,7 @@ function TrialRow({
 }
 
 /** The Trials a Judge Panel split on, ready to label: its members' reasoning is under Every Trial. */
-function Splits({ run, calibration }: { run: BenchmarkRunRecord; calibration?: Calibration }) {
+function Splits({ run, calibration }: { run: MeasurementRecord; calibration?: Calibration }) {
   const splits = splitsOf(run);
   if (!splits) return null;
   return (
@@ -250,8 +250,8 @@ function Splits({ run, calibration }: { run: BenchmarkRunRecord; calibration?: C
   );
 }
 
-/** Ends a running Benchmark Run early. */
-function Stop({ run }: { run: BenchmarkRunRecord }) {
+/** Ends a running Measurement early. */
+function Stop({ run }: { run: MeasurementRecord }) {
   const [failure, setFailure] = useState<string | null>(null);
   if (run.status !== "running") return null;
   if (run.stopped) return <p>Stopping: the running Trials will finish first.</p>;
@@ -260,7 +260,7 @@ function Stop({ run }: { run: BenchmarkRunRecord }) {
       <p>
         <button
           type="button"
-          onClick={() => void api.benchmarkRuns.stop(run.id).catch((e) => setFailure(errorMessage(e)))}
+          onClick={() => void api.measurements.stop(run.id).catch((e) => setFailure(errorMessage(e)))}
         >
           Stop
         </button>
@@ -271,7 +271,7 @@ function Stop({ run }: { run: BenchmarkRunRecord }) {
 }
 
 /** What to read before the figures, said in the report's own words above them. */
-function Attention({ run }: { run: BenchmarkRunRecord }) {
+function Attention({ run }: { run: MeasurementRecord }) {
   const lines = attentionOf(run);
   if (lines.length === 0 || run.status === "running") return null;
   return (
@@ -284,10 +284,10 @@ function Attention({ run }: { run: BenchmarkRunRecord }) {
 }
 
 /**
- * What to have in mind reading the verdict, except what `Attention` says already: folded away while the Benchmark Run
+ * What to have in mind reading the verdict, except what `Attention` says already: folded away while the Measurement
  * is going, since they are provisional.
  */
-function ValidityNotes({ run }: { run: BenchmarkRunRecord }) {
+function ValidityNotes({ run }: { run: MeasurementRecord }) {
   const shown = run.status === "running" ? [] : [...suspectNote(run), ...saturatedNote(run)];
   const notes = notesOf(run).filter((note) => !shown.includes(note));
   if (notes.length === 0) return null;
@@ -304,7 +304,7 @@ function ValidityNotes({ run }: { run: BenchmarkRunRecord }) {
 }
 
 /** What was measured, in words: the Workflow, as committed or with changes that were not. */
-function measuredText(run: BenchmarkRunRecord): string {
+function measuredText(run: MeasurementRecord): string {
   const side = run.measured;
   return `Measured ${side.workflowId} ${measuredAs(side)}. ${trialsPerCase(run)}, ${run.concurrency} at a time.`;
 }
@@ -314,18 +314,18 @@ export function BenchmarkReport({
   onOpenRun,
   onCompare,
 }: {
-  run: BenchmarkRunRecord;
+  run: MeasurementRecord;
   onOpenRun(id: string): void;
-  /** Compares it with the Benchmark Run of the same Workflow and Benchmark before it, when there is one. */
+  /** Compares it with the Measurement of the same Workflow and Benchmark before it, when there is one. */
   onCompare?(): void;
 }) {
-  // As the Benchmark's labels stand now, which may be further than the Benchmark Run had them.
+  // As the Benchmark's labels stand now, which may be further than the Measurement had them.
   const calibration = useFetched<Calibration | undefined>(run.judges ? run.benchmark : "", () =>
     run.judges ? api.benchmarks.calibration(run.benchmark) : Promise.resolve(undefined),
   );
   const finished = run.status === "finished";
   return (
-    <article className="benchmark-report" aria-label={`Benchmark Run of ${run.benchmark}`}>
+    <article className="benchmark-report" aria-label={`Measurement of ${run.benchmark}`}>
       <header>
         <h2>{run.benchmark}</h2>
         <p role="status" className="field-note">

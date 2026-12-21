@@ -1,10 +1,10 @@
 /**
- * What refuses a Benchmark Run before anything is spent, besides the Grader check and the budget: a setting out of
+ * What refuses a Measurement before anything is spent, besides the Grader check and the budget: a setting out of
  * range, and a side that is not a Workflow or does not match the Benchmark. A side is measured as the working copy has
  * it, committed or not, or as a commit has it.
  */
 import { incompatibilities } from "./benchmark-compatibility.js";
-import { ALL_SIDES, type BenchmarkSide, type MeasureRequest, type Side } from "./benchmark-run-record.js";
+import { ALL_SIDES, type BenchmarkSide, type MeasureRequest, type Side } from "./measurement-record.js";
 import type { Benchmark } from "./benchmarks.js";
 import { EngineError } from "./runs.js";
 import { readSetup, setupAt, type Setup } from "./setup.js";
@@ -26,7 +26,7 @@ export function settingsOf(request: Pick<MeasureRequest, "k" | "concurrency" | "
       ? []
       : [`Trials at once must be a whole number from 1 to ${MAX_CONCURRENCY}`]),
   ];
-  if (problems.length > 0) throw new EngineError("invalid-benchmark-run", problems.join("; "), problems);
+  if (problems.length > 0) throw new EngineError("invalid-measurement", problems.join("; "), problems);
   return { k, concurrency, ...(budget === undefined ? {} : { budget }) };
 }
 
@@ -70,7 +70,7 @@ export function checkSides(
   );
   if (mismatched.length > 0)
     throw new EngineError(
-      "incompatible-benchmark-run",
+      "incompatible-measurement",
       `Nothing was run. The Workflows and the Benchmark don't match: ${mismatched.join("; ")}`,
       mismatched,
     );

@@ -1,12 +1,12 @@
 /**
- * Calibration Labels on the Benchmark's branch: writing one for a Trial of a Benchmark Run, and how far they let the
+ * Calibration Labels on the Benchmark's branch: writing one for a Trial of a Measurement, and how far they let the
  * Benchmark's judges be trusted.
  */
 import { createHash } from "node:crypto";
 import { stringify } from "yaml";
 import { benchmarkFolder } from "./benchmark-branch.js";
 import { readBenchmarkDraft } from "./benchmark-editing.js";
-import { findTrial, type BenchmarkRunRecord, type TrialKey } from "./benchmark-run-record.js";
+import { findTrial, type MeasurementRecord, type TrialKey } from "./measurement-record.js";
 import {
   LABEL_FILE,
   LabelSchema,
@@ -67,12 +67,12 @@ export function labelFile(
  */
 export async function labelTrial(
   source: BenchmarkSource,
-  run: BenchmarkRunRecord | undefined,
+  run: MeasurementRecord | undefined,
   runId: string,
   at: TrialKey,
   label: LabelGrade,
 ): Promise<Calibration> {
-  if (!run) throw new EngineError("unknown-benchmark-run", `No Benchmark Run "${runId}"`);
+  if (!run) throw new EngineError("unknown-measurement", `No Measurement "${runId}"`);
   const invalid = (why: string) => new EngineError("invalid-calibration-label", why);
   const trial = findTrial(run, at);
   if (!trial?.judgements || trial.judgeShown === undefined)

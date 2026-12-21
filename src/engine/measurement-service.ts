@@ -1,5 +1,5 @@
 /**
- * Benchmark Runs: starting one once nothing refuses it, running its Trials under the concurrency limit, stopping it and
+ * Measurements: starting one once nothing refuses it, running its Trials under the concurrency limit, stopping it and
  * keeping its record. What refuses one, its order, its budget, its pauses and its Trials are each a module of their own.
  */
 import { randomUUID } from "node:crypto";
@@ -9,17 +9,17 @@ import { checkJudges, judgeMismatches } from "./benchmark-judge-rules.js";
 import type { BenchmarkBranch } from "./benchmark-branch.js";
 import { halt, resumed, type Clock, type Going } from "./benchmark-pauses.js";
 import { planTrials } from "./benchmark-planning.js";
-import { recoverBenchmarkRuns } from "./benchmark-recovery.js";
+import { recoverMeasurements } from "./benchmark-recovery.js";
 import {
   type BenchmarkCheck,
-  type BenchmarkRunHandle,
-  type BenchmarkRunRecord,
+  type MeasurementHandle,
+  type MeasurementRecord,
   type BenchmarkSide,
   type MeasureRequest,
   type MeasuredSide,
   type Side,
   ALL_SIDES,
-} from "./benchmark-run-record.js";
+} from "./measurement-record.js";
 import {
   BenchmarkResultStore,
   compareResults,
@@ -29,8 +29,9 @@ import {
   type StoredComparison,
 } from "./benchmark-results.js";
 import type { GuardrailLimits } from "./verdict.js";
-import { BenchmarkRunStore } from "./benchmark-run-store.js";
+import { MeasurementStore } from "./measurement-store.js";
 import { caseHashes } from "./benchmark-hashes.js";
+import { removeTrialRepository } from "./trial-repository.js";
 import { messageOf, runTrial, type TrialHost } from "./benchmark-trials.js";
 import { checkSides, settingsOf, sideMismatches, sideSetup, type SideEvidence } from "./benchmark-validation.js";
 import { fitting, type ExcludedCase } from "./benchmark-compatibility.js";
@@ -50,10 +51,10 @@ const calibrationFor = ({ judges, labels, thresholds }: Benchmark): Calibration 
   judges.length ? calibrationOf(labels, judges, thresholds) : undefined;
 
 export { systemClock, type Clock } from "./benchmark-pauses.js";
-export type * from "./benchmark-run-record.js";
+export type * from "./measurement-record.js";
 
-export class BenchmarkRuns {
-  private readonly store: BenchmarkRunStore;
+export class MeasurementService {
+  private readonly store: MeasurementStore;
   private readonly results: BenchmarkResultStore;
   private live = new Map<string, Going>();
   private closed = false;
@@ -75,11 +76,11 @@ export class BenchmarkRuns {
       clock: Clock;
       /** From 0 to 1, for the order of the Trials. */
       random(): number;
-      /** Called with the history whenever a Benchmark Run changes. */
-      changed(list: BenchmarkRunRecord[]): void;
+      /** Called with the history whenever a Measurement changes. */
+      changed(list: MeasurementRecord[]): void;
     },
   ) {
-    this.store = new BenchmarkRunStore(deps.workspaceDir);
+    this.store = new MeasurementStore(deps.workspaceDir);
     this.results = new BenchmarkResultStore(deps.branch);
   }
 
@@ -146,8 +147,8 @@ export class BenchmarkRuns {
     };
   }
 
-  /** Starts a Benchmark Run of one Setup: it compares nothing, and keeps a summary to be compared with later. */
-  measure(request: MeasureRequest): Promise<BenchmarkRunHandle> {
+  /** Starts a Measurement of one Setup: it compares nothing, and keeps a summary to be compared with later. */
+  measure(request: MeasureRequest): Promise<MeasurementHandle> {
     const { workflowId, commit } = request;
     return this.begin(
       request,
@@ -160,7 +161,7 @@ export class BenchmarkRuns {
     request: Pick<MeasureRequest, "workflowId" | "keepTrialRepositories" | "unconfined" | "collectLabels">,
     sides: Partial<Record<Side, BenchmarkSide>>,
     settings: ReturnType<typeof settingsOf>,
-  ): Promise<BenchmarkRunHandle> {
+  ): Promise<MeasurementHandle> {
     const shell = this.shell();
     const unconfined = request.unconfined === true;
     const unconfinable = unconfined ? undefined : await this.deps.sandbox.unavailable();
@@ -216,7 +217,7 @@ export class BenchmarkRuns {
         ...(version ? { version } : {}),
       };
     };
-    const record: BenchmarkRunRecord = {
+    const record: MeasurementRecord = {
       id,
       benchmark: benchmark.id,
       benchmarkCommit: benchmark.commit,
@@ -245,7 +246,7 @@ export class BenchmarkRuns {
     return { id: record.id, done };
   }
 
-  /** The summaries of Benchmark Runs of one Setup, newest first: one Workflow's, or every Workflow's. */
+  /** The summaries of Measurements of one Setup, newest first: one Workflow's, or every Workflow's. */
   benchmarkResults(workflowId?: string): Promise<BenchmarkResult[]> {
     return this.results.results(workflowId);
   }
@@ -255,7 +256,7 @@ export class BenchmarkRuns {
   }
 
   /**
-   * Sets two stored Benchmark Runs of the same Benchmark side by side, with the Margin and Guardrails given now, and
+   * Sets two stored Measurements of the same Benchmark side by side, with the Margin and Guardrails given now, and
    * keeps the Comparison. One made again leaves the earlier ones as they are.
    */
   async compare(request: {
@@ -273,10 +274,10 @@ export class BenchmarkRuns {
       [request.baseline, baseline],
       [request.candidate, candidate],
     ] as const)
-      if (!found) throw new EngineError("unknown-benchmark-result", `No stored Benchmark Run "${id}"`);
+      if (!found) throw new EngineError("unknown-benchmark-result", `No stored Measurement "${id}"`);
     if (!baseline || !candidate) throw new Error("unreachable");
     const problems = [
-      ...(baseline.id === candidate.id ? ["A Benchmark Run can't be compared with itself"] : []),
+      ...(baseline.id === candidate.id ? ["A Measurement can't be compared with itself"] : []),
       ...(baseline.benchmark === candidate.benchmark
         ? []
         : [`They measured different Benchmarks: "${baseline.benchmark}" and "${candidate.benchmark}"`]),
@@ -296,7 +297,7 @@ export class BenchmarkRuns {
     return this.results.comparison(id);
   }
 
-  /** What one side of a Benchmark Run measured, as it was kept when it started; undefined when nothing was kept. */
+  /** What one side of a Measurement measured, as it was kept when it started; undefined when nothing was kept. */
   async setup(id: string, side: Side): Promise<StoredSetup | undefined> {
     const record = await this.get(id);
     const measured = side === "setup" ? record?.measured : undefined;
@@ -313,17 +314,64 @@ export class BenchmarkRuns {
     };
   }
 
-  /** Ends a Benchmark Run early: running Trials finish, and the verdict covers the completed ones. */
-  async stop(id: string): Promise<BenchmarkRunRecord> {
+  /** Ends a Measurement early: running Trials finish, and the verdict covers the completed ones. */
+  async stop(id: string): Promise<MeasurementRecord> {
     const going = this.live.get(id);
     if (!going || going.record.status !== "running") {
-      if (!going && !(await this.store.get(id)))
-        throw new EngineError("unknown-benchmark-run", `No Benchmark Run "${id}"`);
-      throw new EngineError("benchmark-run-not-active", `Benchmark Run "${id}" is not running`);
+      if (!going && !(await this.store.get(id))) throw new EngineError("unknown-measurement", `No Measurement "${id}"`);
+      throw new EngineError("measurement-not-active", `Measurement "${id}" is not running`);
     }
     halt(going, "operator");
     await this.save(going.record);
     return structuredClone(going.record);
+  }
+
+  /**
+   * Deletes a finished Measurement: the Comparisons that use it and its summary on the Benchmarks branch (one local
+   * commit, never pushed), then its local record and the Trial detail it kept. Calibration Labels are the Benchmark's
+   * own and stay. Returns the ids of the Comparisons deleted.
+   */
+  async remove(id: string): Promise<{ comparisons: string[] }> {
+    const record = await this.get(id);
+    if (!record) throw new EngineError("unknown-measurement", `No Measurement "${id}"`);
+    if (this.measuring(record))
+      throw new EngineError("measurement-not-finished", `Measurement "${id}" is still measuring: stop it first`);
+    const comparisons = await this.results.removeResult(id, record.measured.workflowId);
+    await this.forget(record);
+    await this.publish();
+    return { comparisons };
+  }
+
+  /**
+   * Deletes every Measurement of one Workflow, as `remove` does for one, with a single commit on the Benchmarks branch.
+   * Refused, deleting nothing, while any of them is measuring. Benchmark Cases and Calibration Labels stay.
+   */
+  async removeAll(workflowId: string): Promise<{ measurements: string[]; comparisons: string[] }> {
+    const records = (await this.list()).filter((r) => r.measured.workflowId === workflowId);
+    if (records.some((r) => this.measuring(r)))
+      throw new EngineError(
+        "measurement-not-finished",
+        `A Measurement of "${workflowId}" is still measuring: stop it first`,
+      );
+    const measurements = records.map((r) => r.id);
+    const comparisons = measurements.length > 0 ? await this.results.removeResults(measurements, workflowId) : [];
+    for (const record of records) await this.forget(record);
+    await this.publish();
+    return { measurements, comparisons };
+  }
+
+  private measuring(record: MeasurementRecord): boolean {
+    return this.live.has(record.id) || record.status === "running";
+  }
+
+  /** Removes a Measurement's local record and the Trial detail it kept. */
+  private async forget(record: MeasurementRecord): Promise<void> {
+    for (const trial of record.trials) {
+      const runs = [trial.runId, ...(trial.interrupted ?? []).map((i) => i.runId), trial.retried?.runId];
+      for (const runId of runs) if (runId) await this.deps.runs.deleteTrial(runId).catch(() => {});
+      if (trial.repository) await removeTrialRepository(this.deps.workspaceDir, trial.repository).catch(() => {});
+    }
+    await this.store.delete(record.id);
   }
 
   private async drive(
@@ -331,7 +379,7 @@ export class BenchmarkRuns {
     benchmark: Benchmark,
     setups: Partial<Record<Side, Setup>>,
     shell: string,
-  ): Promise<BenchmarkRunRecord> {
+  ): Promise<MeasurementRecord> {
     const { record } = going;
     const host: TrialHost = {
       catalog: this.deps.catalog,
@@ -380,14 +428,14 @@ export class BenchmarkRuns {
       record.validityNotes = validityNotes(record);
     }
     await this.save(record);
-    // What a Comparison needs of a finished Benchmark Run, kept where it may be committed.
+    // What a Comparison needs of a finished Measurement, kept where it may be committed.
     if (record.status === "finished" && !record.collectingLabels) await this.results.saveResult(summarize(record));
     this.live.delete(record.id);
     await this.publish();
     return record;
   }
 
-  private save(record: BenchmarkRunRecord): Promise<void> {
+  private save(record: MeasurementRecord): Promise<void> {
     const saved = this.saving.then(async () => {
       await this.store.save(record);
       await this.publish();
@@ -400,12 +448,12 @@ export class BenchmarkRuns {
     if (!this.closed) this.deps.changed(await this.list());
   }
 
-  async get(id: string): Promise<BenchmarkRunRecord | undefined> {
+  async get(id: string): Promise<MeasurementRecord | undefined> {
     const live = this.live.get(id);
     return live ? structuredClone(live.record) : this.store.get(id);
   }
 
-  async list(): Promise<BenchmarkRunRecord[]> {
+  async list(): Promise<MeasurementRecord[]> {
     const stored = await this.store.list();
     return stored.map((r) => {
       const live = this.live.get(r.id);
@@ -413,7 +461,7 @@ export class BenchmarkRuns {
     });
   }
 
-  /** Resolves once no Benchmark Run is going and every record is saved. */
+  /** Resolves once no Measurement is going and every record is saved. */
   async idle(): Promise<void> {
     while (this.live.size > 0) await Promise.allSettled([...this.live.values()].map((l) => l.done));
   }
@@ -424,8 +472,8 @@ export class BenchmarkRuns {
     for (const { halt } of this.live.values()) halt.abort();
   }
 
-  /** Fails every Benchmark Run left going by a Telemachus that has since stopped. */
+  /** Fails every Measurement left going by a Telemachus that has since stopped. */
   recover(): Promise<void> {
-    return recoverBenchmarkRuns(this.deps.workspaceDir, this.store);
+    return recoverMeasurements(this.deps.workspaceDir, this.store);
   }
 }

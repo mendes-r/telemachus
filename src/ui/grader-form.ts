@@ -88,3 +88,15 @@ export function graderForm(grader?: Grader): GraderForm {
 export function graderOf({ kind, graders }: GraderForm): Grader | undefined {
   return GRADER_KINDS[kind].grader(graders[kind] as never);
 }
+
+/** How a Grader grades, in one line: the first line of what a good result is, the command, or the Output Field. */
+export function criteriaSummary(grader: Grader): string {
+  switch (grader.type) {
+    case "judge":
+      return grader.rubric.trim().split("\n")[0] ?? "";
+    case "command":
+      return grader.run;
+    case "output-field":
+      return grader.field;
+  }
+}

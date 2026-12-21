@@ -76,7 +76,7 @@ function ConflictSheet({
   );
 }
 
-export function SharingLine() {
+export function SharingNotice() {
   const [status, setStatus] = useState<SharingStatus>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -114,44 +114,39 @@ export function SharingLine() {
     }
   }
 
-  if (!status)
-    return error ? (
-      <Notice level="error">{error}</Notice>
-    ) : (
-      <p className="field-note sharing-line" role="status">
-        Looking for what the team has shared…
-      </p>
-    );
+  if (!status) return error ? <Notice level="error">{error}</Notice> : null;
+  // What is shared is a message like any other, in the Notice sign: a warning while there is a side to pick.
+  const conflicted = status.conflicts.length > 0;
   return (
     <>
-      <div className="sharing-line" role="status" aria-label="Shared Benchmarks">
-        <span>{sharingLines(status).join(" · ")}</span>
-        {status.conflicts.length > 0 ? (
-          <button type="button" className="action-pill" onClick={() => setPicking(true)}>
-            Pick a side
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="action-pill"
-            disabled={busy || !canShare(status)}
-            onClick={() => act(api.benchmarkBranch.share)}
-          >
-            Share
-          </button>
-        )}{" "}
+      <Notice
+        id="benchmark-sharing"
+        level={conflicted ? "warning" : "info"}
+        action={
+          conflicted ? (
+            <button type="button" onClick={() => setPicking(true)}>
+              Pick a side
+            </button>
+          ) : (
+            <button type="button" disabled={busy || !canShare(status)} onClick={() => act(api.benchmarkBranch.share)}>
+              Share
+            </button>
+          )
+        }
+      >
+        {sharingLines(status).join(" · ")}{" "}
         <a href={SHARING_DOCS} target="_blank" rel="noreferrer">
           How sharing works
         </a>
-        {picking && (
-          <ConflictSheet
-            conflicts={status.conflicts}
-            busy={busy}
-            onClose={() => setPicking(false)}
-            onResolve={(picks) => act(() => api.benchmarkBranch.resolve(picks))}
-          />
-        )}
-      </div>
+      </Notice>
+      {picking && (
+        <ConflictSheet
+          conflicts={status.conflicts}
+          busy={busy}
+          onClose={() => setPicking(false)}
+          onResolve={(picks) => act(() => api.benchmarkBranch.resolve(picks))}
+        />
+      )}
       {status.problem && (
         <Notice level="error">
           Could not reach {status.remote}: {status.problem}

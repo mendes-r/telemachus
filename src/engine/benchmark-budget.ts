@@ -1,5 +1,5 @@
-/** A Benchmark Run's budget: whether it can be enforced at all, and what has been spent against it. */
-import type { BenchmarkRunRecord, Side, TrialRecord } from "./benchmark-run-record.js";
+/** A Measurement's budget: whether it can be enforced at all, and what has been spent against it. */
+import type { MeasurementRecord, Side, TrialRecord } from "./measurement-record.js";
 import { resolveModel, type ResolvedModel } from "./model-profile.js";
 import { stepsOf } from "./model-profiles-file.js";
 import type { ModelSpec } from "./providers.js";
@@ -45,7 +45,7 @@ const spentUsd = ({ measurements, retried, interrupted = [], judgements = [], op
   ].reduce((sum, cost) => sum + (cost ? cost.costUsd + cost.estimatedCostUsd : 0), 0);
 
 /** Counts what has been spent into the record. True once that is more than its budget. */
-export function overBudget(record: BenchmarkRunRecord): boolean {
+export function overBudget(record: MeasurementRecord): boolean {
   if (record.budget === undefined) return false;
   // Rounded, so that an amount exactly at the budget is not taken to be over it.
   record.spentUsd = Math.round(record.trials.reduce((sum, t) => sum + spentUsd(t), 0) * 1e8) / 1e8;

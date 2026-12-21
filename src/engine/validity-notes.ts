@@ -1,14 +1,14 @@
 /**
- * The validity notes of a Benchmark Run: what to have in mind when reading its verdict. The engine keeps them in the
- * record. Pure, so the UI uses it too, for a Benchmark Run still going.
+ * The validity notes of a Measurement: what to have in mind when reading its verdict. The engine keeps them in the
+ * record. Pure, so the UI uses it too, for a Measurement still going.
  */
-import type { BenchmarkRunRecord } from "./benchmark-run-record.js";
+import type { MeasurementRecord } from "./measurement-record.js";
 import { calibrationNotes } from "./calibration.js";
 
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
-/** Why Trials were left out, once the Benchmark Run is over. */
-function stoppedNote({ stopped, budget = 0, spentUsd = 0 }: BenchmarkRunRecord): string[] {
+/** Why Trials were left out, once the Measurement is over. */
+function stoppedNote({ stopped, budget = 0, spentUsd = 0 }: MeasurementRecord): string[] {
   if (!stopped) return [];
   const why =
     stopped === "operator"
@@ -18,7 +18,7 @@ function stoppedNote({ stopped, budget = 0, spentUsd = 0 }: BenchmarkRunRecord):
 }
 
 /** The Benchmark Cases every graded Trial passed: they can show no difference between Workflows. */
-export function saturatedCases({ trials }: BenchmarkRunRecord): string[] {
+export function saturatedCases({ trials }: MeasurementRecord): string[] {
   return [...new Set(trials.map((t) => t.case))].sort().filter((id) => {
     const graded = trials.filter((t) => t.case === id && t.grade !== undefined);
     return graded.length > 0 && graded.every((t) => t.grade === 1);
@@ -26,7 +26,7 @@ export function saturatedCases({ trials }: BenchmarkRunRecord): string[] {
 }
 
 /** The note on Cases every Trial failed, if there are any. The report shows it before the others. */
-export function suspectNote({ suspect = [] }: BenchmarkRunRecord): string[] {
+export function suspectNote({ suspect = [] }: MeasurementRecord): string[] {
   if (!suspect.length) return [];
   return [
     `Suspect Benchmark Cases, failed by every Trial: ${suspect.join(", ")}. Check them before blaming a Workflow.`,
@@ -34,20 +34,20 @@ export function suspectNote({ suspect = [] }: BenchmarkRunRecord): string[] {
 }
 
 /** The note on Cases every Trial passed, if there are any. The report shows it before the others. */
-export function saturatedNote(run: BenchmarkRunRecord): string[] {
+export function saturatedNote(run: MeasurementRecord): string[] {
   const saturated = saturatedCases(run);
   if (!saturated.length) return [];
   return [`Passed by every Trial, so they can show no difference: ${saturated.join(", ")}.`];
 }
 
 /** What to have in mind when reading the verdict: what weakens it first, then how every Trial differs from a Run. */
-export function validityNotes(run: BenchmarkRunRecord): string[] {
+export function validityNotes(run: MeasurementRecord): string[] {
   const { unreferenced = [], trials } = run;
   const retried = trials.filter((t) => t.retried).length;
   const broken = trials.filter((t) => t.status === "ungraded" && t.errorKind === "infrastructure").length;
   const unjudged = trials.filter((t) => t.status === "ungraded" && t.errorKind === "judge").length;
   const unread = trials.filter((t) => t.status === "ungraded" && t.errorKind === "unreadable").length;
-  // A Benchmark Run that failed left Trials unfinished, not failed twice.
+  // A Measurement that failed left Trials unfinished, not failed twice.
   const twice = run.status !== "failed";
   return [
     ...(run.unconfined

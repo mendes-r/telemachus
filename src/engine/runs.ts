@@ -26,7 +26,7 @@ import type { Confinement } from "./confinement.js";
 import { trialLaunch } from "./trial-repository.js";
 import { versionOf } from "./draft-detection.js";
 import { unusableProfileText } from "./validation.js";
-import type { Judgement } from "./benchmark-run-record.js";
+import type { Judgement } from "./measurement-record.js";
 import type { Grader } from "./benchmarks.js";
 import type { JudgeScale } from "./judge-panel.js";
 
@@ -83,7 +83,8 @@ export type RunEvent =
       decision: "approved" | "rejected";
       comment?: string;
       at?: string;
-      /** Set when a Benchmark Run approved a Trial's Guard: no Operator decided it. */
+      /** Set when a Measurement approved a Trial's Guard: no Operator decided it. */
+      /** Stored in Run logs; the name predates the rename of "Benchmark Run" to Measurement. */
       by?: "benchmark-run";
     }
   /** The Operator switched answering on or off, or started the Run with it off. */
@@ -240,13 +241,14 @@ export interface RunRecord {
   /** True once the Operator discarded the Run's branch and worktree. */
   discarded?: boolean;
   /**
-   * Set for a Trial, which has no branch or worktree of the Workspace: its Benchmark Run, and its Trial repository,
+   * Set for a Trial, which has no branch or worktree of the Workspace: its Measurement, and its Trial repository,
    * relative to the Workspace root.
    */
   trial?: {
+    /** Stored in Run records written before the rename of "Benchmark Run" to Measurement: the key keeps its name. */
     benchmarkRunId: string;
     repository: string;
-    /** Set when the Trial's Run failed through no doing of its Workflow: its Benchmark Run retries it. */
+    /** Set when the Trial's Run failed through no doing of its Workflow: its Measurement retries it. */
     infrastructureFailure?: true;
   };
 }
@@ -264,7 +266,7 @@ export interface RunSource {
   mcp: { dir: string; cwd?: string };
 }
 
-/** What a Benchmark Run gives to start a Trial. */
+/** What a Measurement gives to start a Trial. */
 export interface TrialStart {
   /** The Run's id, which names its Trial repository too. */
   id: string;
@@ -272,10 +274,10 @@ export interface TrialStart {
   /** The Workflow Version the Trial repository holds; absent when it holds a draft Setup. */
   version?: string;
   inputs: Record<string, unknown>;
-  benchmarkRunId: string;
+  measurementId: string;
   /** The Trial repository, relative to the Workspace root. */
   repository: string;
-  /** What its processes are launched through. Absent in an unconfined Benchmark Run. */
+  /** What its processes are launched through. Absent in an unconfined Measurement. */
   confinement?: Confinement;
   /**
    * Answers its Operator Questions in place of a person. Absent when nothing in the Trial may ask: then nobody answers.
@@ -290,7 +292,7 @@ export interface RunHandle {
 }
 
 export type EngineErrorCode =
-  | "benchmark-running"
+  | "benchmark-measuring"
   | "workflow-has-benchmark"
   | "invalid-connection"
   | "unknown-workflow"
@@ -317,11 +319,12 @@ export type EngineErrorCode =
   | "invalid-reference-run"
   | "not-a-reference-run"
   | "unknown-workflow-version"
-  | "unknown-benchmark-run"
-  | "invalid-benchmark-run"
-  | "incompatible-benchmark-run"
+  | "unknown-measurement"
+  | "invalid-measurement"
+  | "incompatible-measurement"
   | "unenforceable-budget"
-  | "benchmark-run-not-active"
+  | "measurement-not-active"
+  | "measurement-not-finished"
   | "unknown-benchmark-result"
   | "invalid-comparison"
   | "grader-check-failed"
@@ -553,7 +556,7 @@ export class Runs {
 
   /**
    * Starts a Trial: a Run that reads everything from a Trial repository and works in it, with answering off and its
-   * Guards approved by the Benchmark Run. It is a Run in every other respect.
+   * Guards approved by the Measurement. It is a Run in every other respect.
    */
   async startTrial(trial: TrialStart): Promise<RunHandle> {
     const source = this.deps.source(trial.repository);
@@ -570,7 +573,7 @@ export class Runs {
           ? { workflowVersion: trial.version }
           : { draft: true as const, draftWorkflow: workflow, draftReason: "workflow" as const }),
         ...(trial.operator ? {} : { answering: false }),
-        trial: { benchmarkRunId: trial.benchmarkRunId, repository: trial.repository },
+        trial: { benchmarkRunId: trial.measurementId, repository: trial.repository },
       },
       workflow,
       host,
@@ -1012,7 +1015,7 @@ export class Runs {
     this.deps.changed?.();
   }
 
-  /** Forgets a finished Trial's Run record: its Benchmark Run's summary keeps what was worth keeping of it. */
+  /** Forgets a finished Trial's Run record: its Measurement's summary keeps what was worth keeping of it. */
   async deleteTrial(id: string): Promise<void> {
     const record = await this.get(id);
     if (!record?.trial || this.live.has(id) || !isFinished(record.status)) return;
@@ -1020,7 +1023,7 @@ export class Runs {
     await this.deps.store.delete(id);
   }
 
-  /** Run history, newest first. Trials are not part of it: a Benchmark Run keeps them. */
+  /** Run history, newest first. Trials are not part of it: a Measurement keeps them. */
   async list(): Promise<RunRecord[]> {
     // A Run live when reading starts may pause or end, and leave the live Runs, before its saved record is read:
     // its live record, the newest, wins, whether it was live before reading the store or only after.

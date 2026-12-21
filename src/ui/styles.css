@@ -447,7 +447,8 @@ code {
   color: var(--text-secondary);
 }
 
-/* While a skill is dragged, a Step's Skills band splits into a Required half and an Available half. */
+/* While a skill is dragged, a Step's Skills band splits into a Required half and an Available half; a folded Step, which
+   has none, splits whole. */
 .step-node-part {
   position: relative;
 }
@@ -455,6 +456,7 @@ code {
   display: none;
   position: absolute;
   inset: 0;
+  z-index: 2;
   grid-template-columns: 1fr 1fr;
 }
 :root[data-dragging="skill"] .skill-drop-zones {
@@ -922,7 +924,7 @@ button.remove:focus-visible {
 }
 
 /* One flat colour on the frame: dock, action bar and its popup share the frame fill, with light-on-dark tokens. */
-/* Inside the frame, fields share the frame fill so the bars stay one flat colour. */
+/* Inside the frame, fields share the frame fill so the bands stay one flat colour. */
 .dock,
 .action-bar {
   --work-area: var(--frame);
@@ -950,7 +952,7 @@ button.remove:focus-visible {
   margin: 0;
 }
 /* :where() keeps the popup's exclusion from raising the specificity, so later rules (Run view) still win. */
-.dock-content > :not(.canvas):not(.action-bar-anchor):not(h2):not(:where(.problems-popup, .run-with-panel)) {
+.dock-content > :not(.canvas):not(.action-bar-anchor):not(h2):not(:where(.run-with-panel)) {
   margin-left: 1.5rem;
   margin-right: 1.5rem;
 }
@@ -1569,14 +1571,28 @@ button.icon-only.settings-gear:hover {
 .perf-log details > details {
   margin-left: 0.75rem;
 }
-.perf-problem {
-  margin-bottom: 0.75rem;
-  padding-left: 0.5rem;
-  border-left: 2px solid var(--status-failed);
-  overflow-wrap: anywhere;
+/* Problems: an error log that folds, one line for each, opened to read why and what to fix. */
+.perf-errors > details > summary {
+  font-weight: 600;
+  margin-bottom: 0.25rem;
 }
-.perf-problem p {
+.perf-errors li {
+  border-left: 2px solid var(--status-failed);
+  padding-left: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+.perf-errors li summary {
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+}
+.perf-errors .log-level {
+  color: var(--status-failed);
+  font-weight: 700;
+}
+.perf-errors li p {
   margin: 0.25rem 0;
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
 }
 
 /* The Guide's panel: its model above the conversation. Replies are plain text, shown as written. */
@@ -1593,9 +1609,6 @@ button.icon-only.settings-gear:hover {
   overflow-y: auto;
   padding: 0.5rem;
   border-bottom: 1px solid var(--frame-muted);
-}
-.guide-error {
-  color: var(--status-failed);
 }
 .visually-hidden {
   position: absolute;
@@ -1724,22 +1737,6 @@ button.icon-only.settings-gear:hover {
   z-index: 2000;
   padding: 8px 8px 0;
 }
-.problems-popup {
-  --sign-line: #ff1744;
-  --sign-text: #d5002f;
-  top: 8px;
-  right: 15px;
-  z-index: 6;
-}
-:root[data-mode="run"] .problems-popup,
-:root[data-mode="benchmark"] .problems-popup {
-  --sign-text: #ff4d6d;
-}
-.problems-popup .warning-sign-body {
-  width: min(360px, 60vw);
-  max-height: 45vh;
-  overflow: auto;
-}
 
 /* States every field and button has. */
 ::selection {
@@ -1843,9 +1840,6 @@ button.primary:disabled:hover {
 }
 .details-form .one-line {
   field-sizing: content;
-}
-.details-form .step-warning {
-  color: var(--status-waiting);
 }
 .details-form .step-resources {
   margin: 1.25rem 0 0;
@@ -2187,10 +2181,6 @@ button.primary:disabled:hover {
   flex-wrap: wrap;
   gap: 4px;
 }
-.details-form .field-problem {
-  margin: 0 0 4px 18px;
-  font-size: var(--text-small);
-}
 .details-form label.field-required {
   display: flex;
   align-items: center;
@@ -2383,43 +2373,197 @@ button.primary:disabled:hover {
   max-width: 60rem;
 }
 
-/* Benchmark mode: each view in one column under the title bar, clear of the mode switch at the foot of the window. */
-.benchmark-main {
-  margin-top: var(--dock-head);
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
+/*
+ * Benchmark mode: the open Workflow, read-only and faded, behind three bands. A band opens narrow beside it and can take
+ * the whole width, still letting the Workflow show through; the action bar then floats at the top right.
+ */
+.benchmark-layout {
+  position: relative;
 }
-.benchmark-main > :is(.benchmark-report, .benchmark-overview, .benchmark-page) {
-  max-width: 56rem;
-  padding: 0.5rem 0 6rem;
+.benchmark-backdrop {
+  position: absolute;
+  inset: 0 0 0 calc(3 * 36px);
+  opacity: 0.22;
+  filter: grayscale(0.4);
+  pointer-events: none;
 }
-/* Show Workflows: the two stored Setups side by side, filling the window under the verdict. */
-.benchmark-main > .benchmark-report.splitting {
-  max-width: none;
+.benchmark-backdrop .canvas {
   height: 100%;
-  display: flex;
-  flex-direction: column;
-  padding-bottom: 4rem;
+  background: transparent;
 }
-.comparison-split {
+.benchmark-layout .dock {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+}
+.benchmark-layout .dock-band {
+  background: var(--frame);
+}
+.benchmark-layout .dock-band.open {
+  background: color-mix(in srgb, var(--frame) 82%, transparent);
+  backdrop-filter: blur(3px);
+}
+.benchmark-layout .dock-band.open .dock-band-button {
+  background: transparent;
+}
+.benchmark-layout .dock-content {
+  z-index: 1;
+  background: transparent;
+}
+.benchmark-empty {
+  margin: calc(var(--dock-head) + 0.5rem) 1.5rem 0;
+  max-width: 40rem;
+}
+/* Wide: the bands stay together on the left, and the open one is the sheet to their right. */
+.benchmark-layout.wide .dock {
   flex: 1;
-  min-height: 20rem;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+}
+.benchmark-layout.wide .dock-band.open {
+  order: 1;
+  flex: 1;
+  width: auto;
+}
+.benchmark-layout.wide .dock-band.open .dock-panel {
+  width: auto;
+  padding: 0.5rem 2rem 6rem;
+}
+.benchmark-layout.wide .dock-content {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 3;
+  flex: none;
+  padding: 0;
+}
+/* Clear of the messages sign, fixed at the top right of the window. */
+.benchmark-layout.wide .dock-content .action-bar-anchor.titled {
+  left: auto;
+  right: 96px;
+}
+.benchmark-layout.wide .dock-content .benchmark-empty {
+  display: none;
+}
+.benchmark-layout .action-bar .action-pill {
+  white-space: nowrap;
+}
+.band-head {
+  position: sticky;
+  top: -0.5rem;
+  z-index: 2;
+  display: flex;
+  align-items: center;
   gap: 0.5rem;
+  margin: -0.5rem 0 0.5rem;
+  padding: 0.5rem 0;
 }
-.comparison-split > figure {
-  margin: 0;
-  min-width: 0;
+.band-widen {
+  margin-left: auto;
+}
+.benchmark-layout .dock-panel :is(.benchmark-report, .benchmark-cases, .measurements) {
+  max-width: 64rem;
+}
+/* Show Workflows: the two stored Setups side by side, filling the sheet under the verdict. */
+.benchmark-layout .dock-panel > .benchmark-report.splitting {
+  max-width: none;
+  min-height: calc(100vh - 8rem);
   display: flex;
   flex-direction: column;
 }
-.comparison-split .canvas {
-  flex: 1;
-  height: auto;
-  border: 1px solid var(--border);
+/* Measure: fluorescent green, as Start is in Run mode. */
+:root[data-mode="benchmark"] {
+  --neon: #39ff14;
+}
+:root[data-mode="benchmark"] .action-bar .action-circle.measure {
+  background: var(--neon);
+  border-color: var(--neon);
+  color: #04200a;
+  box-shadow: 0 0 10px var(--neon);
+}
+:root[data-mode="benchmark"] .action-bar .action-circle.measure:hover:not(:disabled) {
+  background: var(--frame-muted);
+  color: var(--neon);
+}
+:root[data-mode="benchmark"] .action-bar .action-circle.measure:disabled {
+  box-shadow: none;
+  opacity: 0.4;
+}
+/* The Measurements band: each Measurement, and the verdict between it and the one before. */
+.run-timeline {
+  list-style: none;
+  padding: 0;
+  margin: 0.25rem 0 1rem;
+}
+.timeline-run {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  width: 100%;
+  text-align: left;
+  padding: 0.5rem;
+  background: transparent;
+  border: 1px solid var(--frame-muted);
+  color: inherit;
+}
+.timeline-run:hover {
+  background: var(--frame-muted);
+}
+.timeline-run small {
+  display: block;
+  color: var(--text-secondary);
+}
+.timeline-delete,
+.timeline-confirm {
+  margin: 0.25rem 0 0 0.5rem;
+}
+.timeline-grade {
+  min-width: 3rem;
+  font-size: var(--text-title);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.benchmark-layout.wide .timeline-run {
+  padding: 0.75rem;
+}
+.benchmark-layout.wide .timeline-grade {
+  font-size: var(--text-figure);
+}
+.timeline-between {
+  margin: 0 0 0 1.5rem;
+  padding: 0.125rem 0 0.125rem 0.75rem;
+  border-left: 2px solid var(--frame-muted);
+  font-size: var(--text-small);
+}
+.link.quiet {
+  color: var(--text-secondary);
+}
+/* A band's narrow list: Benchmark Cases, or the other Comparisons. */
+.band-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 1rem;
+}
+.band-list button {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  text-align: left;
+  padding: 0.375rem 0.5rem;
+  background: transparent;
+  border: 0;
+  color: inherit;
+}
+.band-list button:hover,
+.band-list button[aria-current="true"] {
+  background: var(--frame-muted);
+}
+.band-list small {
+  color: var(--text-secondary);
+}
+.benchmark-layout.wide .benchmark-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: 1rem;
+  align-items: start;
 }
 .draft-tag {
   font-weight: 400;
@@ -2603,7 +2747,6 @@ button.quiet-danger {
   border-color: var(--border);
 }
 .page-actions,
-.card-actions,
 .form-buttons {
   display: flex;
   flex-wrap: wrap;
@@ -2629,12 +2772,10 @@ button.quiet-danger {
 .callout p {
   margin: 0.25rem 0;
 }
-.benchmark-report > header,
-.benchmark-page > header {
+.benchmark-report > header {
   margin-bottom: 1rem;
 }
-.benchmark-report > header h2,
-.benchmark-page > header h2 {
+.benchmark-report > header h2 {
   margin-bottom: 0.25rem;
 }
 .report-summary {
@@ -2644,63 +2785,6 @@ button.quiet-danger {
   font-variant-numeric: tabular-nums;
 }
 
-/* The overview: one card for each Benchmark. */
-.benchmark-cards {
-  list-style: none;
-  margin: 1rem 0 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
-  gap: 1rem;
-}
-.benchmark-card {
-  display: flex;
-  flex-direction: column;
-  padding: 1rem;
-  border: 1px solid var(--line);
-  background: var(--frame);
-}
-.benchmark-card header {
-  display: flex;
-  flex-direction: column;
-  gap: 0.125rem;
-}
-.benchmark-card h3 {
-  margin: 0;
-  font-size: var(--text-title);
-}
-.benchmark-card header small,
-.benchmark-card .field-note {
-  color: var(--text-secondary);
-}
-.card-figure {
-  margin: 0.75rem 0 0;
-  font-size: calc(var(--text-figure) * 1.6);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.1;
-}
-.card-figure small {
-  font-size: var(--text-small);
-  font-weight: 400;
-  color: var(--text-secondary);
-}
-.benchmark-card .field-note {
-  margin: 0.25rem 0 0;
-}
-.card-empty {
-  margin-top: 0.75rem !important;
-}
-.benchmark-card .card-actions {
-  margin: auto 0 0;
-  padding-top: 1rem;
-}
-.card-empty-state {
-  margin-top: 1rem;
-  padding: 1.25rem;
-  border: 1px dashed var(--line);
-  max-width: 36rem;
-}
 .freshness[data-fresh="changed"],
 .freshness[data-fresh="unsaved"] {
   color: var(--status-waiting);
@@ -2709,7 +2793,7 @@ button.quiet-danger {
   color: var(--status-succeeded);
 }
 
-/* A Benchmark's page: its Benchmark Cases as a table. */
+/* The Benchmark Cases band, wide: its Benchmark Cases as a table. */
 .case-table {
   width: 100%;
   border-collapse: collapse;
@@ -2735,6 +2819,14 @@ button.quiet-danger {
 .case-table tr[aria-current="true"] {
   background: var(--surface);
 }
+.case-criteria {
+  display: block;
+  max-width: 28rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
 .case-state[data-ready="true"] {
   color: var(--status-succeeded);
 }
@@ -2742,33 +2834,8 @@ button.quiet-danger {
   color: var(--status-waiting);
   font-weight: 600;
 }
-.benchmark-settings {
-  margin-top: 1.5rem;
-  border-top: 1px solid var(--frame-muted);
-  padding-top: 0.75rem;
-}
-.benchmark-settings > summary {
-  cursor: pointer;
-  display: flex;
-  align-items: baseline;
-  gap: 0.75rem;
-}
-.benchmark-settings > summary::before {
-  content: "▸";
-}
-.benchmark-settings[open] > summary::before {
-  content: "▾";
-}
-.benchmark-settings > summary h3 {
-  display: inline;
-  margin: 0;
-}
-.benchmark-settings > summary small {
-  color: var(--text-secondary);
-}
 .benchmark-settings form {
-  max-width: 32rem;
-  margin-top: 1rem;
+  margin-bottom: 1rem;
 }
 .benchmark-settings small,
 .case-panel small {
@@ -2868,17 +2935,6 @@ button.measurement-note[data-fresh="unsaved"] span {
   font-weight: 600;
 }
 
-/* The Benchmarks branch's status line */
-.sharing-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.5rem;
-  margin: 0;
-  padding: 0.4rem 1rem;
-  border-bottom: 1px solid var(--line);
-  font-size: 0.85rem;
-}
 .sharing-conflict pre {
   max-height: 10rem;
   overflow: auto;
@@ -2886,19 +2942,137 @@ button.measurement-note[data-fresh="unsaved"] span {
   white-space: pre-wrap;
 }
 
-/* A Notice: one look for every message. It sits in the page's flow, so it never covers a control. */
+/* The Notice sign: every message, top right of the window, over nothing but the canvas's empty corner. It takes the
+   look of the warning signs on the canvas, and its colour from the most serious message that is new. */
+.notice-sign {
+  --sign-line: var(--line);
+  --sign-text: var(--text-secondary);
+  position: fixed;
+  top: 9px;
+  right: 44px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  max-width: min(460px, calc(100vw - 120px));
+  font-size: var(--text-small);
+}
+.notice-sign[data-worst="error"],
+.notice-sign[data-worst="problems"] {
+  --sign-line: #ff1744;
+  --sign-text: #d5002f;
+}
+:root[data-mode="run"] .notice-sign:is([data-worst="error"], [data-worst="problems"]),
+:root[data-mode="benchmark"] .notice-sign:is([data-worst="error"], [data-worst="problems"]) {
+  --sign-text: #ff4d6d;
+}
+.notice-sign[data-worst="warning"] {
+  --sign-line: var(--status-waiting);
+  --sign-text: var(--status-waiting);
+}
+.notice-sign[data-worst="info"] {
+  --sign-line: var(--status-running);
+  --sign-text: var(--status-running);
+}
+.notice-sign-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 26px;
+  min-height: 26px;
+  height: 26px;
+  padding: 0 4px;
+  background: var(--work-area);
+  border: 1px solid var(--sign-line);
+  border-radius: 0;
+  color: var(--sign-text);
+  font-weight: 700;
+}
+.notice-sign-toggle:hover,
+.notice-sign-toggle[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--sign-line) 18%, var(--work-area));
+}
+.notice-sign-toggle.pulse {
+  animation: notice-pulse 0.9s ease-out 2;
+}
+@keyframes notice-pulse {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--sign-line) 70%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notice-sign-toggle.pulse {
+    animation: none;
+  }
+}
+.notice-sign-list {
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 60vh;
+  overflow: auto;
+  margin: 0;
+  padding: 6px 10px;
+  list-style: none;
+  background: var(--work-area);
+  border: 1px solid var(--sign-line);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+/* In a dialog's header, between its title and its close button: the list drops below the header. */
+.notice-slot {
+  margin: 0 0.75rem 0 auto;
+}
+.notice-slot .notice-sign {
+  position: relative;
+  top: auto;
+  right: auto;
+  max-width: none;
+}
+.notice-slot .notice-sign-list {
+  position: absolute;
+  top: 32px;
+  right: 0;
+  width: min(460px, calc(100vw - 4rem));
+}
+/* One message in the sign's list. */
 .notice {
   display: flex;
   align-items: flex-start;
   gap: 0.5rem;
-  margin: 0.5rem 0;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--line);
-  border-left: 4px solid var(--notice-color, var(--text-secondary));
-  background: var(--surface);
-  color: var(--text);
-  font-size: var(--text-small);
+  padding: 0.35rem 0 0.35rem 0.6rem;
+  border-left: 3px solid var(--notice-color, var(--text-secondary));
   line-height: 1.4;
+}
+.notice + .notice {
+  margin-top: 6px;
+}
+.notice-problems {
+  --notice-color: var(--status-failed);
+}
+.notice-problems ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.notice-problems li + li {
+  margin-top: 4px;
+}
+.notice .problem-step {
+  min-height: 0;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
 }
 .notice .notice-body {
   flex: 1;
@@ -3083,4 +3257,89 @@ button.workflow-switcher[aria-expanded="true"] {
   background: var(--status-failed);
   border-color: var(--status-failed);
   color: var(--work-area);
+}
+
+/* The Outline band: everything in the Workflow, with what is selected open in its place. */
+@media (prefers-reduced-motion: no-preference) {
+  .dock-panel:has(> .outline) {
+    scroll-behavior: smooth;
+  }
+}
+.outline h4 {
+  margin: 14px 0 4px;
+  font-size: var(--text-small);
+  color: var(--text-secondary);
+}
+.outline-row > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--on-frame);
+  text-align: left;
+}
+.outline-row > button:hover {
+  background: var(--frame-muted);
+}
+.outline-row > button svg {
+  flex-shrink: 0;
+}
+.outline-row > button span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.outline-row > button small {
+  color: var(--text-secondary);
+  font-size: var(--text-meta);
+}
+.outline-row.nested > button {
+  padding: 4px 8px 4px 26px;
+  font-size: var(--text-small);
+}
+/* The heading above says what these are; an open one still says it itself. */
+.outline-row.nested:not(.open) > button small {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.outline-row.open {
+  margin: 4px 0;
+  border: 2px solid var(--accent);
+}
+/* The name stays in view while its settings are scrolled. */
+.outline-row.open > button {
+  position: sticky;
+  top: -0.5rem;
+  z-index: 2;
+  background: var(--accent);
+  color: var(--on-primary);
+  font-weight: 700;
+}
+.outline-row.open > button small {
+  color: inherit;
+}
+.dock .outline-row.open > button:focus-visible {
+  outline-color: var(--on-primary);
+  outline-offset: -4px;
+}
+.outline-settings {
+  padding: 10px;
+}
+.outline-settings fieldset.panel-subject {
+  padding: 0;
+  border: 0;
+}
+/* The row above has the name already; it is still read out with the form. */
+.outline-settings .panel-subject > legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }

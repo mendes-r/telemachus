@@ -5,15 +5,14 @@ import { Dock } from "../dock.js";
 import { GuidePanel } from "../guide/guide-panel.js";
 import type { useGuide } from "../guide/use-guide.js";
 import { InventoryScreen } from "../inventory.js";
-import { showInBenchmarkMode } from "../benchmark-view.js";
-import { MeasureSheet } from "../measure-sheet.js";
-import { ProblemsPopup } from "../problems-popup.js";
+import { WorkflowProblems } from "../workflow-problems.js";
 import { unsavedProfiles } from "../model-profile-options.js";
 import { openSettings } from "../settings/open-settings.js";
 import { useInventory, useModelProfiles } from "../use-live-data.js";
 import { openWorkflowSwitcher } from "../workflow-switcher.js";
 import { WorkflowCanvas } from "./canvas.js";
 import { edgeId } from "./geometry.js";
+import { Outline, type OutlineSubject } from "./outline.js";
 import { MeasurementNote } from "./measurement-note.js";
 import { BoundPanel, StepsPanel } from "./bound-panels.js";
 import { StepPanel, TransitionPanel, WorkflowPanel } from "./panels.js";
@@ -35,14 +34,21 @@ const icon = (d: string) => (
 );
 const SaveIcon = icon("M5 3h11l3 3v15H5zM8 3v6h7V3M8 21v-7h8v7");
 const DeleteIcon = icon("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13");
-const MeasureIcon = icon("M4 20h16M7 16v-5M12 16V6M17 16v-8");
-const DetailsIcon = (
+const OutlineIcon = (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
     <path d="M4 6h16M4 12h16M4 18h10" />
   </svg>
 );
 
-type Selection = { step?: string; steps?: string[]; bound?: string; transition?: string; skill?: string };
+type Selection = {
+  step?: string;
+  steps?: string[];
+  bound?: string;
+  transition?: string;
+  skill?: string;
+  /** Everything in the Outline is closed. With no selection at all, the Workflow's own settings are open. */
+  closed?: boolean;
+};
 
 /** Builder mode: create, open, edit, save and delete Workflows on a canvas. */
 export function WorkflowEditor({
@@ -55,7 +61,6 @@ export function WorkflowEditor({
   /** The hash of the open Workflow's Setup as its files are now, once known. */
   setupHash?: string;
 }) {
-  const [measuring, setMeasuring] = useState(false);
   const { draft } = doc;
   const inventory = useInventory() ?? null;
   const skillDoc = useSkillDocument();
@@ -95,16 +100,16 @@ export function WorkflowEditor({
     guarded(() => {
       if (skillDoc.path) skillDoc.close();
       setSelection(next);
-      // Selecting a Step or Transition always opens Details, whichever band was open. Clicking empty canvas leaves
+      // Selecting a Step or Transition always opens the Outline, whichever band was open. Clicking empty canvas leaves
       // the dock as it is.
-      if (next) setBand("details");
+      if (next) setBand("outline");
     });
   };
   const selectSkill = (skill: SkillResource) => {
     guarded(() => {
       setSelection({ skill: skill.path });
       void skillDoc.openSkill(skill);
-      setBand("details");
+      setBand("outline");
     });
   };
 
@@ -135,7 +140,20 @@ export function WorkflowEditor({
   const openName = draft?.name ?? doc.entry?.workflow?.name ?? openId ?? "";
   const fileProblems = doc.entry?.problems ?? [];
 
-  const details = selection?.skill ? (
+  const subject: OutlineSubject | null = selection?.skill
+    ? { kind: "skill", name: skillDoc.draft?.name ?? "Skill" }
+    : step
+      ? { kind: "step", id: step.id }
+      : steps.length > 1
+        ? { kind: "steps", count: steps.length }
+        : boundId
+          ? { kind: "bound", id: boundId }
+          : transition
+            ? { kind: "transition", id: edgeId(transition.from, transition.to) }
+            : selection?.closed
+              ? null
+              : { kind: "workflow" };
+  const settings = selection?.skill ? (
     <SkillPanel doc={skillDoc} />
   ) : !draft ? (
     openId ? (
@@ -164,7 +182,7 @@ export function WorkflowEditor({
       {steps.length > 1 && <StepsPanel workflow={draft} steps={steps} onChange={doc.edit} />}
       {boundId && <BoundPanel workflow={draft} boundId={boundId} onChange={doc.edit} />}
       {transition && <TransitionPanel workflow={draft} from={transition.from} to={transition.to} onChange={doc.edit} />}
-      {!step && !transition && steps.length < 2 && !boundId && (
+      {subject?.kind === "workflow" && (
         <>
           <p>
             <label>
@@ -214,10 +232,22 @@ export function WorkflowEditor({
             ),
           },
           {
-            id: "details",
-            label: "Details",
-            icon: DetailsIcon,
-            panel: <div className="details-form">{details}</div>,
+            id: "outline",
+            label: "Outline",
+            icon: OutlineIcon,
+            panel:
+              draft || subject?.kind === "skill" ? (
+                <Outline
+                  workflow={draft}
+                  subject={subject}
+                  onSelect={(to) => select(to.kind === "workflow" ? null : { [to.kind]: to.id })}
+                  onClose={() => select({ closed: true })}
+                >
+                  {settings}
+                </Outline>
+              ) : (
+                <div className="details-form">{settings}</div>
+              ),
           },
         ]}
         openId={band}
@@ -234,7 +264,7 @@ export function WorkflowEditor({
           </Notice>
         )}
         {openId && (
-          <ProblemsPopup
+          <WorkflowProblems
             // Its own for each Workflow, so one opened for one is not open for the next.
             key={`${openId}:${!!draft}`}
             defaultOpen={!draft}
@@ -270,7 +300,6 @@ export function WorkflowEditor({
         )}
         <ActionBar label="Workflow actions" title={openName}>
           {draft && <ActionCircle label="Save" icon={SaveIcon} onClick={() => void doc.save()} />}
-          {draft && openId && <ActionCircle label="Measure" icon={MeasureIcon} onClick={() => setMeasuring(true)} />}
           {openId &&
             (confirmingDelete ? (
               <DeleteConfirm
@@ -304,18 +333,6 @@ export function WorkflowEditor({
           </Notice>
         )}
       </section>
-      {measuring && openId && (
-        <MeasureSheet
-          workflowId={openId}
-          dirty={doc.dirty}
-          onSave={doc.save}
-          onClose={() => setMeasuring(false)}
-          onStarted={(id) => {
-            setMeasuring(false);
-            showInBenchmarkMode({ kind: "run", id });
-          }}
-        />
-      )}
       <GuidePanel guide={guide} />
     </div>
   );

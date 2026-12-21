@@ -61,20 +61,20 @@ it("measures one Setup alone, with no commit, and keeps a small summary outside 
   });
   expect(await made.engine.benchmarkResults("writer")).toHaveLength(1);
   expect(await made.engine.benchmarkResults("other")).toEqual([]);
-  // The heavy detail is the Benchmark Run, kept locally, with one Trial per Case and number and no second side.
-  const record = await made.engine.getBenchmarkRun(run.id);
+  // The heavy detail is the Measurement, kept locally, with one Trial per Case and number and no second side.
+  const record = await made.engine.getMeasurement(run.id);
   expect(record!.trials).toHaveLength(4);
-  expect((await made.engine.benchmarkRunSetup(run.id, "setup"))?.hash).toBe(run.setup);
+  expect((await made.engine.measurementSetup(run.id, "setup"))?.hash).toBe(run.setup);
 });
 
-it("compares any two stored Benchmark Runs later, and keeps an earlier Comparison when one is made again", async () => {
+it("compares any two stored Measurements later, and keeps an earlier Comparison when one is made again", async () => {
   const made = await workspace({ cases: TWO });
   const first = await measure(made);
   made.ws.write({ [FILE]: `${WRITER}\n# edited\n` });
   const second = await measure(made);
 
-  const one = await made.engine.compareBenchmarkRuns({ baseline: first.id, candidate: second.id });
-  const again = await made.engine.compareBenchmarkRuns({
+  const one = await made.engine.compareMeasurements({ baseline: first.id, candidate: second.id });
+  const again = await made.engine.compareMeasurements({
     baseline: first.id,
     candidate: second.id,
     margin: 0.3,
@@ -106,7 +106,7 @@ it("pairs only Cases and Graders unchanged since both were measured, and lists t
   );
   const second = await measure(made);
 
-  const { excluded, comparison } = await made.engine.compareBenchmarkRuns({
+  const { excluded, comparison } = await made.engine.compareMeasurements({
     baseline: first.id,
     candidate: second.id,
   });
@@ -124,24 +124,24 @@ it("says can't tell, and why, when too few pairs remain", async () => {
   const first = await measure(made);
   const second = await measure(made);
 
-  const stored = await made.engine.compareBenchmarkRuns({ baseline: first.id, candidate: second.id });
+  const stored = await made.engine.compareMeasurements({ baseline: first.id, candidate: second.id });
 
   expect(stored.comparison.verdict).toBe("cant-tell");
   expect(stored.tooFewPairs).toBe(true);
 });
 
-it("refuses to compare Benchmark Runs of different Benchmarks, an unknown one, or one with itself", async () => {
+it("refuses to compare Measurements of different Benchmarks, an unknown one, or one with itself", async () => {
   const made = await workspace();
   const first = await measure(made);
 
-  await expect(made.engine.compareBenchmarkRuns({ baseline: first.id, candidate: first.id })).rejects.toMatchObject({
+  await expect(made.engine.compareMeasurements({ baseline: first.id, candidate: first.id })).rejects.toMatchObject({
     code: "invalid-comparison",
   });
-  await expect(made.engine.compareBenchmarkRuns({ baseline: first.id, candidate: "nope" })).rejects.toMatchObject({
+  await expect(made.engine.compareMeasurements({ baseline: first.id, candidate: "nope" })).rejects.toMatchObject({
     code: "unknown-benchmark-result",
   });
   await expect(
-    made.engine.compareBenchmarkRuns({ baseline: first.id, candidate: first.id, margin: 5 }),
+    made.engine.compareMeasurements({ baseline: first.id, candidate: first.id, margin: 5 }),
   ).rejects.toMatchObject({ code: "invalid-comparison" });
 });
 
@@ -150,7 +150,7 @@ it("never lays results into a Trial repository, even when the Case's commit hold
     files: { ".telemachus/benchmark-results/writer/old.json": "{}", "keep.txt": "x\n" },
   });
   const run = await measure(made, { keepTrialRepositories: true });
-  const record = await made.engine.getBenchmarkRun(run.id);
+  const record = await made.engine.getMeasurement(run.id);
   const repository = join(made.ws.dir, record!.trials[0]!.repository!);
 
   expect(existsSync(join(repository, "keep.txt"))).toBe(true);
@@ -163,7 +163,7 @@ it("refuses a guardrail limit below 0 or of no known measurement when comparing"
 
   for (const guardrails of [{ cost: -0.1 }, { turns: Number.NaN }, { tokens: 1 } as object])
     await expect(
-      made.engine.compareBenchmarkRuns({ baseline: first.id, candidate: second.id, guardrails }),
+      made.engine.compareMeasurements({ baseline: first.id, candidate: second.id, guardrails }),
     ).rejects.toMatchObject({ code: "invalid-comparison" });
   expect(await made.engine.benchmarkComparisons()).toEqual([]);
 });
@@ -173,7 +173,7 @@ it("keeps a graded Trial as its summary alone: measurements, grade, output and a
 
   const result = await measure(made);
 
-  const record = (await made.engine.getBenchmarkRun(result.id))!;
+  const record = (await made.engine.getMeasurement(result.id))!;
   for (const trial of record.trials) {
     // Neither its Run record nor its Trial repository remains, and nothing points at them.
     expect(trial.runId).toBeUndefined();
@@ -198,7 +198,7 @@ it("keeps each graded Trial's Run record and repository when asked to keep Trial
 
   const result = await measure(made, { keepTrialRepositories: true });
 
-  const record = (await made.engine.getBenchmarkRun(result.id))!;
+  const record = (await made.engine.getMeasurement(result.id))!;
   for (const trial of record.trials) {
     expect(await made.engine.getRun(trial.runId!)).toBeDefined();
     expect(existsSync(join(made.ws.dir, trial.repository!))).toBe(true);

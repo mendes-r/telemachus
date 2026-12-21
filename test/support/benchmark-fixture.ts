@@ -165,18 +165,18 @@ export async function benchmarkWorkspace({
     sandbox: UNCONFINING,
     ...options,
   });
-  /** A Workflow, as the Setup of a Benchmark Run: it is measured as its files are now. */
+  /** A Workflow, as the Setup of a Measurement: it is measured as its files are now. */
   const side = async (workflowId = "writer") => ({ workflowId });
   return { ws, engine, base, side, models };
 }
 
-/** What `measureOne` takes: a Benchmark Run's settings, and the Workflow by `workflowId` or as a `setup`. */
+/** What `measureOne` takes: a Measurement's settings, and the Workflow by `workflowId` or as a `setup`. */
 export type MeasureOneRequest = Omit<MeasureRequest, "workflowId"> & {
   workflowId?: string;
   setup?: { workflowId: string };
 };
 
-/** Starts a Benchmark Run of one Setup: the Workflow `setup` or `workflowId` names, or "writer". */
+/** Starts a Measurement of one Setup: the Workflow `setup` or `workflowId` names, or "writer". */
 export function measureOne(
   engine: Pick<Awaited<ReturnType<typeof openEngine>>, "measureBenchmark">,
   { setup, workflowId, ...rest }: MeasureOneRequest,

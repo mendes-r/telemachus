@@ -52,8 +52,8 @@ it("runs one Trial on a Case in a repository of its own, grades each and keeps i
     // Its Run record is deleted with its repository: the summary keeps what is worth keeping.
     expect(trial.runId).toBeUndefined();
   }
-  expect(await engine.getBenchmarkRun(run.id)).toEqual(run);
-  expect((await engine.listBenchmarkRuns()).map((r) => r.id)).toEqual([run.id]);
+  expect(await engine.getMeasurement(run.id)).toEqual(run);
+  expect((await engine.listMeasurements()).map((r) => r.id)).toEqual([run.id]);
   // Trial repositories are deleted, no branch but the Benchmarks one is made, and the Workspace's working copy is untouched.
   expect(readdirSync(join(ws.dir, ".telemachus/trials")).filter((n) => n !== ".gitignore")).toEqual([]);
   expect(git(ws.dir, "branch", "--format=%(refname:short)")).toBe("main\ntelemachus/benchmarks");
@@ -135,7 +135,7 @@ it("refuses a Benchmark that can't be read, and a side that is not a Workflow", 
   });
   await expect(benchmarked(opened)).rejects.toMatchObject({
     // No Case fits the Workflow's Run Inputs, so nothing could be measured.
-    code: "incompatible-benchmark-run",
+    code: "incompatible-measurement",
     message: expect.stringContaining('Input "other" is not declared'),
   });
 
@@ -145,12 +145,12 @@ it("refuses a Benchmark that can't be read, and a side that is not a Workflow", 
   });
 });
 
-it("keeps the validity notes in the Benchmark Run record", async () => {
+it("keeps the validity notes in the Measurement record", async () => {
   const opened = await workspace();
 
   const { id } = await benchmarked(opened);
 
-  expect((await opened.engine.getBenchmarkRun(id))!.validityNotes).toEqual([
+  expect((await opened.engine.getMeasurement(id))!.validityNotes).toEqual([
     "Passed by every Trial, so they can show no difference: forty-two.",
     "Without a reference, so nothing shows they can be solved: forty-two.",
     "Operator Questions in Trials were answered by the Simulated Operator, not a person.",
@@ -365,7 +365,7 @@ transitions:
   - { from: ask, to: write, guard: { type: operator-approval } }
 `;
 
-it("runs a Trial unattended: questions are answered by the Simulated Operator and Guards are approved by the Benchmark Run", async () => {
+it("runs a Trial unattended: questions are answered by the Simulated Operator and Guards are approved by the Measurement", async () => {
   let step = 0;
   const opened = await workspace({
     workflows: { guarded: GUARDED },
@@ -506,7 +506,7 @@ it("works when the Workspace is a folder of its repository", async () => {
   expect(existsSync(join(kept, "outside.txt"))).toBe(false);
 });
 
-it("fails a Benchmark Run that a stopped Telemachus left going, and removes its Trial repositories", async () => {
+it("fails a Measurement that a stopped Telemachus left going, and removes its Trial repositories", async () => {
   const opened = await workspace();
   const dir = join(opened.ws.dir, ".telemachus/measurements");
   const repository = join(opened.ws.dir, ".telemachus/worktrees/run-lost");
@@ -528,7 +528,7 @@ it("fails a Benchmark Run that a stopped Telemachus left going, and removes its 
 
   const reopened = await openEngine({ workspaceDir: opened.ws.dir, chatModelFactory: () => new ScriptedChatModel([]) });
 
-  expect(await reopened.getBenchmarkRun("stale")).toMatchObject({
+  expect(await reopened.getMeasurement("stale")).toMatchObject({
     status: "failed",
     trials: [{ status: "ungraded", error: expect.stringContaining("stopped") }],
   });
@@ -537,7 +537,7 @@ it("fails a Benchmark Run that a stopped Telemachus left going, and removes its 
   await reopened.close();
 });
 
-it("settles when the engine is closed in the middle of a Benchmark Run, and starts no more Trials", async () => {
+it("settles when the engine is closed in the middle of a Measurement, and starts no more Trials", async () => {
   const opened = await workspace();
   const side = await opened.side();
   const request = { setup: side, k: 2, concurrency: 1 };

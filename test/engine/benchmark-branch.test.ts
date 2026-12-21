@@ -63,7 +63,7 @@ it("has no Benchmark for a Workflow that has none, and refuses one that does not
   });
 });
 
-it("makes one commit on the branch for each setting, case and Benchmark Run summary, touching nothing else", async () => {
+it("makes one commit on the branch for each setting, case and Measurement summary, touching nothing else", async () => {
   opened = await benchmarkWorkspace();
   const commits = () => branchLog(opened!).length;
   const start = commits();
@@ -89,7 +89,7 @@ it("makes one commit on the branch for each setting, case and Benchmark Run summ
   expect(commits()).toBe(start + 3);
   const run = await (await measureOne(opened.engine, { k: 1, concurrency: 1 })).done;
   expect(run.status).toBe("finished");
-  // The summary of the Benchmark Run, and nothing but it, was written then.
+  // The summary of the Measurement, and nothing but it, was written then.
   expect(commits()).toBe(start + 4);
   expect(await readOnBranch(opened.ws, `writer/runs/${run.id}.json`)).toContain(run.id);
 
@@ -120,7 +120,7 @@ it("measures and compares on cases stored on the branch, without a commit of the
   const first = await (await measureOne(opened.engine, { k: 1, concurrency: 1 })).done;
   opened.ws.write({ ".telemachus/workflows/writer.yaml": `${WRITER}\n# edited\n` });
   const second = await (await measureOne(opened.engine, { k: 1, concurrency: 1 })).done;
-  const compared = await opened.engine.compareBenchmarkRuns({ baseline: first.id, candidate: second.id });
+  const compared = await opened.engine.compareMeasurements({ baseline: first.id, candidate: second.id });
 
   expect(first.benchmark).toBe("writer");
   expect(first.benchmarkCommit).toMatch(/^[0-9a-f]{40}$/);

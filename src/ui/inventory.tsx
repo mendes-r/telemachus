@@ -9,7 +9,7 @@ import { Notice } from "./notice.js";
 
 /**
  * One thing to drag onto a Step: its name, with what it is in the tooltip. A skill is also clickable, to edit it
- * in Details; it is not a nested `<button>`, so dragging it still starts from this element, not from inside it.
+ * in the Outline; it is not a nested `<button>`, so dragging it still starts from this element, not from inside it.
  */
 function Block({
   dropped,
@@ -132,7 +132,7 @@ export function InventoryScreen({
   onSkillCreated,
 }: {
   onAddStep?: () => void;
-  /** Opens a skill in Details for editing. Absent means skills can only be dragged, not clicked open. */
+  /** Opens a skill in the Outline for editing. Absent means skills can only be dragged, not clicked open. */
   onSkillClick?: (skill: SkillResource) => void;
   onSkillCreated?: (skill: SkillResource) => void;
 }) {

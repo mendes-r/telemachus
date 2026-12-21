@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { openEngine, type BenchmarkRunRecord } from "../../src/engine/index.js";
+import { openEngine, type MeasurementRecord } from "../../src/engine/index.js";
 import {
   ANSWER_CASE,
   benchmarkWorkspace,
@@ -60,10 +60,10 @@ async function started(made: Opened, more: Partial<MeasureOneRequest> = {}) {
   });
 }
 
-/** Resolves with the first record of the Benchmark Run that `holds`. */
-function until(made: Opened, holds: (run: BenchmarkRunRecord) => boolean) {
-  return new Promise<BenchmarkRunRecord>((resolve) => {
-    const stop = made.engine.onBenchmarkRunsChange(([run]) => {
+/** Resolves with the first record of the Measurement that `holds`. */
+function until(made: Opened, holds: (run: MeasurementRecord) => boolean) {
+  return new Promise<MeasurementRecord>((resolve) => {
+    const stop = made.engine.onMeasurements(([run]) => {
       if (run && holds(run)) {
         stop();
         resolve(structuredClone(run));
@@ -72,7 +72,7 @@ function until(made: Opened, holds: (run: BenchmarkRunRecord) => boolean) {
   });
 }
 
-it("pauses the whole Benchmark Run at a subscription limit and reruns the Trial at the reset time", async () => {
+it("pauses the whole Measurement at a subscription limit and reruns the Trial at the reset time", async () => {
   const made = await subscribed([
     {
       text: "half",
@@ -111,7 +111,7 @@ it("waits at a later limit when the first reset time had passed before anything 
   const limit = (resetsAt: string) => ({ limit: { reason: "5-hour limit reached", resetsAt } });
   const made = await subscribed([limit(RESETS), limit(later), ...trialTurns()]);
   // The reset time passes while the pause is being saved.
-  const stop = made.engine.onBenchmarkRunsChange(([run]) => {
+  const stop = made.engine.onMeasurements(([run]) => {
     if (!run?.pause) return;
     stop();
     made.clock.advance(6 * HOUR);
@@ -134,7 +134,7 @@ it("tries again after 15 minutes, then twice as long, up to an hour, when no res
   const waits: number[] = [];
   let last = "";
   let paused = false;
-  made.engine.onBenchmarkRunsChange(([run]) => {
+  made.engine.onMeasurements(([run]) => {
     paused = !!run?.pause;
     if (!run?.pause || run.pause.resumesAt === last) return;
     last = run.pause.resumesAt;
@@ -222,7 +222,7 @@ it("refuses a budget it could not enforce, naming the Steps, and runs nothing", 
     code: "unenforceable-budget",
     message: expect.stringContaining("copilot"),
   });
-  expect(await made.engine.listBenchmarkRuns()).toEqual([]);
+  expect(await made.engine.listMeasurements()).toEqual([]);
 });
 
 it("enforces a budget on an API Provider whose model has a price", async () => {
@@ -241,7 +241,7 @@ it("refuses a budget that is not above 0", async () => {
   const made = await subscribed([]);
 
   for (const budget of [0, -1, Number.NaN])
-    await expect(started(made, { budget })).rejects.toMatchObject({ code: "invalid-benchmark-run" });
+    await expect(started(made, { budget })).rejects.toMatchObject({ code: "invalid-measurement" });
 });
 
 /** A host whose first Turn waits until the test lets it through. */
@@ -266,7 +266,7 @@ it("stops on request: the running Trial finishes, nothing more starts and the re
   const { id, done } = await started(made);
   await until(made, (run) => !!run.trials[0]!.runId);
 
-  const stopping = await made.engine.stopBenchmarkRun(id);
+  const stopping = await made.engine.stopMeasurement(id);
   expect(stopping).toMatchObject({ status: "running", stopped: "operator" });
   release();
   const run = await done;
@@ -276,16 +276,16 @@ it("stops on request: the running Trial finishes, nothing more starts and the re
     ["graded", 1],
     ["not-run", undefined],
   ]);
-  await expect(made.engine.stopBenchmarkRun(id)).rejects.toMatchObject({ code: "benchmark-run-not-active" });
-  await expect(made.engine.stopBenchmarkRun("nope")).rejects.toMatchObject({ code: "unknown-benchmark-run" });
+  await expect(made.engine.stopMeasurement(id)).rejects.toMatchObject({ code: "measurement-not-active" });
+  await expect(made.engine.stopMeasurement("nope")).rejects.toMatchObject({ code: "unknown-measurement" });
 });
 
-it("stops a paused Benchmark Run at once", async () => {
+it("stops a paused Measurement at once", async () => {
   const made = await subscribed([{ limit: { reason: "Weekly limit reached" } }]);
   const { id, done } = await started(made);
   await until(made, (run) => !!run.pause);
 
-  await made.engine.stopBenchmarkRun(id);
+  await made.engine.stopMeasurement(id);
   const run = await done;
 
   expect(run).toMatchObject({ status: "finished", stopped: "operator" });
@@ -295,7 +295,7 @@ it("stops a paused Benchmark Run at once", async () => {
   expect(made.clock.sleeping).toBe(0);
 });
 
-it("stops waiting when the engine closes, and fails the Benchmark Run when it is next opened", async () => {
+it("stops waiting when the engine closes, and fails the Measurement when it is next opened", async () => {
   const made = await subscribed([{ limit: { reason: "Weekly limit reached" } }]);
   const { id, done } = await started(made);
   await until(made, (run) => !!run.pause);
@@ -304,14 +304,14 @@ it("stops waiting when the engine closes, and fails the Benchmark Run when it is
   await done;
 
   expect(made.clock.sleeping).toBe(0);
-  expect((await made.engine.getBenchmarkRun(id))!.status).toBe("running");
+  expect((await made.engine.getMeasurement(id))!.status).toBe("running");
 
   const reopened = await openEngine({
     workspaceDir: made.ws.dir,
     env: {},
     chatModelFactory: () => new ScriptedChatModel([]),
   });
-  const failed = (await reopened.getBenchmarkRun(id))!;
+  const failed = (await reopened.getMeasurement(id))!;
   await reopened.close();
 
   expect(failed.status).toBe("failed");

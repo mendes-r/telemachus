@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { message } from "./messages.js";
 
 /** The e2e server's bare remote, which already holds a teammate's copy of the Benchmarks branch. */
 const remote = () => readFileSync(join(tmpdir(), "telemachus-e2e-remote.txt"), "utf8");
@@ -11,7 +12,8 @@ const inRemote = (...args: string[]) => execFileSync("git", args, { cwd: remote(
 test("Benchmark mode fetches the teammates' Cases and Share pushes the branch and nothing else", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Benchmark", exact: true }).click();
-  const line = page.getByRole("status", { name: "Shared Benchmarks" });
+  // Where the Benchmarks are kept is a message in the messages sign.
+  const line = await message(page, "Kept on the branch telemachus/benchmarks");
 
   await expect(line).toContainText("Kept on the branch telemachus/benchmarks, shared with origin");
   await expect(line).toContainText("3 Benchmark Cases not shared");

@@ -132,7 +132,7 @@ it("refuses to label what no judge was shown", async () => {
   const run = await benchmarked(made, { collectLabels: true });
 
   await expect(made.engine.labelTrial("none", firstTrial, "pass")).rejects.toMatchObject({
-    code: "unknown-benchmark-run",
+    code: "unknown-measurement",
   });
   await expect(made.engine.labelTrial(run.id, { ...firstTrial, number: 9 }, "pass")).rejects.toMatchObject({
     code: "invalid-calibration-label",
@@ -149,7 +149,7 @@ it("is refused with fewer than 30 labels, before anything is spent", async () =>
     code: "uncalibrated-judge",
     problems: ['judge "Grading" rests on 29 Calibration Labels, and needs at least 30'],
   });
-  expect(await made.engine.listBenchmarkRuns()).toEqual([]);
+  expect(await made.engine.listMeasurements()).toEqual([]);
   expect(made.judge.calls).toEqual([]);
   const check = await made.engine.checkGraders("writer");
   expect(check.calibration).toMatchObject({ judges: [{ labels: 29, trust: "refused" }] });

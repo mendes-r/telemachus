@@ -1,5 +1,5 @@
 /**
- * The statistics of a Benchmark Run: what its grades say about the candidate against the baseline. Pure, so the UI uses
+ * The statistics of a Measurement: what its grades say about the candidate against the baseline. Pure, so the UI uses
  * it too. The formulas are in docs/research/workflow-benchmarking.md §2 and docs/research/llm-judge-panels.md §4.
  *
  * The verdict rests on the win score: from -1 to 1, the share of pairs of Trials the candidate won less the share it
@@ -64,7 +64,7 @@ export interface Comparison {
   /** The Cases with a graded pair of Trials: only they are compared. */
   cases: number;
   /**
-   * What the verdict rests on. Absent when there is no pair, and in a Benchmark Run recorded before the win score,
+   * What the verdict rests on. Absent when there is no pair, and in a Measurement recorded before the win score,
    * whose verdict rests on `difference`.
    */
   wins?: Wins;

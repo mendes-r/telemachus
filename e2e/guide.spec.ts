@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createWorkflow, openWorkflow } from "./workflows.js";
+import { message, sign } from "./messages.js";
 
 const tab = (page: Page) => page.getByRole("button", { name: "Show Guide panel" });
 const panel = (page: Page) => page.getByRole("complementary", { name: "Guide panel" });
@@ -63,7 +64,7 @@ test("a conversation works with no Workflow open and lasts until a different Wor
   await page.getByRole("button", { name: "Builder" }).click();
   await expect(conversation(page)).toContainText("Guide answer after 2 questions.");
   // Talking to the Guide changed nothing in the draft.
-  await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+  await expect(sign(page)).not.toContainText("Unsaved changes");
 
   await openWorkflow(page, "Approved");
   await expect(conversation(page)).not.toContainText("How do I make a Workflow?");
@@ -77,9 +78,9 @@ test("a conversation works with no Workflow open and lasts until a different Wor
 test("the next question is about the draft as it is on screen, saved or not", async ({ page }) => {
   await page.goto("/");
   await openWorkflow(page, "Approved");
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await page.getByRole("button", { name: "Outline", exact: true }).click();
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("Renamed but not saved");
-  await expect(page.getByText("Unsaved changes")).toBeVisible();
+  await expect(sign(page)).toContainText("Unsaved changes");
   await tab(page).click();
   await pickHaiku(page);
   await ask(page, "What is it called?");
@@ -91,10 +92,10 @@ test("a failed question says why in the panel and can be tried again", async ({ 
   await tab(page).click();
   await model(page).selectOption("sonnet");
   await ask(page, "Where are Guards set?");
-  await expect(panel(page).getByRole("alert")).toContainText("Weekly limit reached");
-  await panel(page).getByRole("button", { name: "Try again" }).click();
-  await expect(conversation(page)).toContainText("Open the Details band.");
-  await expect(panel(page).getByRole("alert")).toHaveCount(0);
+  const failed = await message(page, "Weekly limit reached");
+  await failed.getByRole("button", { name: "Try again" }).click();
+  await expect(conversation(page)).toContainText("Open the Outline band.");
+  await expect(sign(page).getByRole("alert")).toBeEmpty();
   await expect(conversation(page).getByText("Where are Guards set?")).toHaveCount(1);
 });
 
@@ -118,12 +119,12 @@ test("an answer appears as it is written and Stop ends it, keeping what had arri
   await expect(stop).toHaveCount(0);
 
   await ask(page, "Explain it slowly");
-  await expect(conversation(page)).toContainText("First, open Details.");
+  await expect(conversation(page)).toContainText("First, open the Outline.");
   await stop.click();
   await expect(stop).toHaveCount(0);
   await expect(panel(page).getByRole("status")).toHaveCount(0);
   await expect(panel(page).getByRole("alert")).toHaveCount(0);
-  await expect(conversation(page)).toContainText("First, open Details.");
+  await expect(conversation(page)).toContainText("First, open the Outline.");
 
   expect(await cutOffSoFar(page)).toBe(before + 1);
 });
@@ -136,14 +137,14 @@ test("switching Workflow or reloading during an answer ends the model call", asy
   const before = await cutOffSoFar(page);
 
   await ask(page, "Explain it slowly");
-  await expect(conversation(page)).toContainText("First, open Details.");
+  await expect(conversation(page)).toContainText("First, open the Outline.");
   await openWorkflow(page, "Stuck");
-  await expect(conversation(page)).not.toContainText("First, open Details.");
+  await expect(conversation(page)).not.toContainText("First, open the Outline.");
   await expect(panel(page).getByRole("button", { name: "Stop" })).toHaveCount(0);
   expect(await cutOffSoFar(page)).toBe(before + 1);
 
   await ask(page, "Once more, slowly");
-  await expect(conversation(page)).toContainText("First, open Details.");
+  await expect(conversation(page)).toContainText("First, open the Outline.");
   await page.reload();
   expect(await cutOffSoFar(page)).toBe(before + 2);
 });

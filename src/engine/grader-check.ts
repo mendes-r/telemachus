@@ -45,7 +45,7 @@ export async function checkGraders(
   benchmark: Benchmark,
   /**
    * Whether Grader commands are run at all, and what confines them, as a Trial's Grader is confined; nothing confines
-   * them in an unconfined Benchmark Run.
+   * them in an unconfined Measurement.
    */
   { run: runCommands, confine }: { run: boolean; confine?: Graded["confine"] },
 ): Promise<GraderCheck> {

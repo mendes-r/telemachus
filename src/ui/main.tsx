@@ -2,13 +2,14 @@ import "./styles.css";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BenchmarkMode } from "./benchmark-mode.js";
-import { onBenchmarkModeRequested } from "./benchmark-view.js";
+import { onBenchmarkModeRequested, setBenchmarkView, WORKFLOW } from "./benchmark-view.js";
 import { ProvidersProvider } from "./editor/providers.js";
 import { useWorkflowDocument } from "./editor/use-workflow-document.js";
 import { WorkflowEditor } from "./editor/WorkflowEditor.js";
 import { runBlocker } from "./editor/workflow-document.js";
 import { useGuide } from "./guide/use-guide.js";
 import { ModeToggle, type Mode } from "./mode-toggle.js";
+import { NoticeSign } from "./notice-sign.js";
 import { RunMode } from "./run-mode.js";
 import { SettingsButton } from "./settings/settings-button.js";
 import { SettingsView } from "./settings/settings-view.js";
@@ -33,7 +34,7 @@ function App() {
   useEffect(() => {
     document.documentElement.dataset.mode = mode;
   }, [mode]);
-  // Builder and Run mode can show a Benchmark Run or a Benchmark Case there.
+  // Builder and Run mode can show a Measurement or a Benchmark Case there.
   useEffect(
     () =>
       onBenchmarkModeRequested(() => {
@@ -42,6 +43,8 @@ function App() {
       }),
     [],
   );
+  // Benchmark mode's bands are the open Workflow's: another one opened, in any mode, closes them.
+  useEffect(() => setBenchmarkView(WORKFLOW), [doc.id]);
   // Read here, so that every mode tells alike whether the open Workflow is measured as it is.
   const setupHash = useSetupHash(doc.id, doc.entry);
   return (
@@ -93,6 +96,8 @@ function App() {
           })}
         />
       </div>
+      {/* Every mode's messages, in one place. */}
+      <NoticeSign />
       <SettingsView
         onRename={(from, to) => {
           doc.renameModelProfile(from, to);

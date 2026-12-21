@@ -1,4 +1,4 @@
-/** Which stored Benchmark Runs a Comparison may pair: only those of the same Benchmark. */
+/** Which stored Measurements a Comparison may pair: only those of the same Benchmark. */
 import type { BenchmarkResult } from "../engine/index.js";
 
 export interface Pair {

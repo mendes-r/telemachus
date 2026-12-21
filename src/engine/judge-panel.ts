@@ -2,7 +2,7 @@
  * A Judge Panel: how many judges one has, what their grades of one result come to, and whether they split on it. Pure,
  * so the UI uses it too.
  */
-import type { TrialRecord } from "./benchmark-run-record.js";
+import type { TrialRecord } from "./measurement-record.js";
 import type { JudgeGrader } from "./benchmarks.js";
 
 export type JudgeScale = JudgeGrader["scale"];

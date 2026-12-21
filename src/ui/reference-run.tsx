@@ -3,11 +3,11 @@
  * discard it. Whatever the Run's model sees is the same as for any Run: this is only what the Designer sees.
  */
 import { useState, type FormEvent } from "react";
-import type { LabelGrade, RunRecord } from "../engine/index.js";
+import type { Grader, LabelGrade, RunRecord } from "../engine/index.js";
 import { api } from "./api.js";
 import { showInBenchmarkMode } from "./benchmark-view.js";
 import { GraderFieldset } from "./grader-fields.js";
-import { graderForm, graderOf } from "./grader-form.js";
+import { GRADER_KINDS, graderForm, graderOf } from "./grader-form.js";
 import { failureOf, type Failure } from "./model-profile-refusal.js";
 import { useRuns } from "./use-live-data.js";
 import { Notice } from "./notice.js";
@@ -110,6 +110,14 @@ function FreezeDialog({ run, onClose }: { run: RunRecord; onClose(): void }) {
   );
 }
 
+/** The criteria a Reference Run was frozen with, whole. */
+const criteriaText = (grader: Grader) =>
+  grader.type === "judge"
+    ? grader.rubric
+    : grader.type === "command"
+      ? grader.run
+      : `${grader.field} ${grader.pattern === undefined ? "equals" : "matches"} ${grader.pattern ?? grader.equals}`;
+
 /** What a Reference Run says of itself in its Run view; nothing for any other Run. */
 export function ReferenceRunNote({ run: seen }: { run: RunRecord }) {
   // The list is live: it carries the grade, which comes after the Run has ended.
@@ -123,6 +131,15 @@ export function ReferenceRunNote({ run: seen }: { run: RunRecord }) {
         <p role="status">
           Frozen as Benchmark Case <code>{reference.caseId}</code> of {run.workflowName}.
         </p>
+        <p className="field-note">
+          It was frozen with these criteria. The Benchmark Case's current criteria are changed in Benchmark mode.
+        </p>
+        <dl>
+          <dt>{GRADER_KINDS[reference.grader.type].label}</dt>
+          <dd>
+            <pre>{criteriaText(reference.grader)}</pre>
+          </dd>
+        </dl>
         <button
           type="button"
           onClick={() =>

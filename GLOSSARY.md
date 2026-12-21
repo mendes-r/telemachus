@@ -130,8 +130,8 @@ What turns one finished **Trial** into a pass, a fail or a score, from what the 
 _Avoid_: Eval, judge (for graders in general), check, scorer
 
 **Judge Grader**:
-A **Grader** that has a model, through a **Model Profile** named in its **Benchmark**, grade what one **Trial** left behind against the **Designer**'s rubric, on its own and never beside another **Trial**. Its reasoning is kept with the grade.
-_Avoid_: LLM-as-a-judge, evaluator, critic
+A **Grader** that has a model, through a **Model Profile** named in its **Benchmark**, grade what one **Trial** left behind against what the **Designer** wrote a good result is, on its own and never beside another **Trial**. Its reasoning is kept with the grade.
+_Avoid_: LLM-as-a-judge, evaluator, critic; rubric and judge instruction (for what a good result is)
 
 **Judge Panel**:
 Three to five judges, each a **Model Profile**, from at least three different **Providers**, that a **Judge Grader** asks instead of one: their grades are combined by vote into one grade for a **Trial**.
@@ -141,12 +141,12 @@ _Avoid_: Jury, ensemble, committee
 The **Designer**'s own grade of one **Trial**'s result, kept in the **Benchmark** with a copy of that result, against which a **Judge Grader**'s or **Judge Panel**'s grades are measured.
 _Avoid_: Ground truth, gold label, annotation
 
-**Benchmark Run**:
-One measurement of one **Setup** over every **Benchmark Case** of a **Benchmark**, several times each, kept with its **Setup**, its **Trials** and their grades. It compares nothing: a **Comparison** does, whenever the **Designer** chooses, so a **Setup** is measured once and set against any other later.
-_Avoid_: Eval run, experiment, test run
+**Measurement**:
+One **Setup** measured over every **Benchmark Case** of a **Benchmark**, several times each, kept with its **Setup**, its **Trials** and their grades. It compares nothing: a **Comparison** does, whenever the **Designer** chooses, so a **Setup** is measured once and set against any other later.
+_Avoid_: Benchmark Run, eval run, experiment, test run (it is not a **Run**: its **Trials** are)
 
 **Trial**:
-One **Run** of one **Setup** on one **Benchmark Case**, started by a **Benchmark Run**: a **Simulated Operator** answers its **Operator Questions** and its **Guards** are approved automatically. Seen from inside a **Step**, nothing tells it apart from an ordinary **Run**. It is a **Run** in every other respect.
+One **Run** of one **Setup** on one **Benchmark Case**, started by a **Measurement**: a **Simulated Operator** answers its **Operator Questions** and its **Guards** are approved automatically. Seen from inside a **Step**, nothing tells it apart from an ordinary **Run**. It is a **Run** in every other respect.
 _Avoid_: Sample, attempt, epoch, iteration
 
 **Simulated Operator**:
@@ -154,11 +154,11 @@ A **Model Profile**, named in a **Benchmark**, that answers a **Trial**'s **Oper
 _Avoid_: User simulator, fake operator, stand-in operator
 
 **Setup**:
-The Workflow file, the skills its **Steps** declare and the **Model Profiles** they name, as the working copy had them when a **Benchmark Run** started, committed or not, or as a chosen commit holds them, and identified by a hash of their content. Two **Benchmark Runs** of the same hash measured the same thing. It is kept whole with the **Benchmark Run**, so what was measured can be opened later.
+The Workflow file, the skills its **Steps** declare and the **Model Profiles** they name, as the working copy had them when a **Measurement** started, committed or not, or as a chosen commit holds them, and identified by a hash of their content. Two **Measurements** of the same hash measured the same thing. It is kept whole with the **Measurement**, so what was measured can be opened later.
 _Avoid_: Snapshot, configuration, build
 
 **Comparison**:
-Two **Benchmark Runs** of the same **Benchmark** set side by side, the baseline and the candidate, ending in a **Verdict**. Only **Benchmark Cases** and **Graders** unchanged since both were measured are paired; the others are listed as excluded. It is kept with the **Margin** and **Guardrails** it used, and one made again with other values leaves the earlier one in view.
+Two **Measurements** of the same **Benchmark** set side by side, the baseline and the candidate, ending in a **Verdict**. Only **Benchmark Cases** and **Graders** unchanged since both were measured are paired; the others are listed as excluded. It is kept with the **Margin** and **Guardrails** it used, and one made again with other values leaves the earlier one in view.
 _Avoid_: Diff, A/B test
 
 **Verdict**:
@@ -178,13 +178,13 @@ The repository made for one **Trial**: the history of the **Workspace** up to th
 _Avoid_: Sandbox, clone
 
 **Trial Confinement**:
-What the operating system holds a **Trial**'s tools and its **Grader** to: only its own **Trial repository** and hidden files, only the network hosts and environment its **Benchmark** names, and a time limit. A **Benchmark Run** without it is marked unconfined.
+What the operating system holds a **Trial**'s tools and its **Grader** to: only its own **Trial repository** and hidden files, only the network hosts and environment its **Benchmark** names, and a time limit. A **Measurement** without it is marked unconfined.
 _Avoid_: Sandbox, container, jail
 
 ### Messages
 
 **Notice**:
-A message to the **Designer** or **Operator** about an error, a warning or something worth knowing. It has one level: info, warning or error. Every mode shows it the same way, in the page's layout, where it can't cover a control.
+A message to the **Designer** or **Operator** about an error, a warning or something worth knowing. It has one level: info, warning or error. Every mode puts it in the same place, the messages sign at the top right of the window, with the open **Workflow**'s problems, so it never covers a control.
 _Avoid_: Alert, toast, banner, flash, message box
 
 ### People
@@ -203,6 +203,10 @@ _Avoid_: User, runner
 The view for designing **Workflows**. It is a view, not a role: switching modes never changes what anyone may do.
 _Avoid_: Editor mode, design mode
 
+**Outline**:
+The band of **Builder mode** that lists everything in the open **Workflow** and opens what is selected in its place in the list, with its settings under its name.
+_Avoid_: Details, inspector, properties
+
 **Guide**:
 The help in **Builder mode** that a **Designer** converses with to find their way around the editor and to design a **Workflow**. It only gives instructions for the **Designer** to carry out: it never changes a **Workflow** and has no tools. It answers through a **Model Profile** each **Designer** picks for themselves. It is not a **Step**, and a conversation with it is not a **Run**.
 _Avoid_: Bot, assistant, agent, copilot
@@ -212,7 +216,7 @@ The view for starting, watching and reviewing **Runs**. A **Designer** may use i
 _Avoid_: Runner, runner mode, operator mode
 
 **Benchmark mode**:
-The view for keeping **Benchmarks**, measuring the open **Workflow** with **Benchmark Runs** and reading **Comparisons** of them. Like the other modes it is a view, not a role.
+The view for keeping **Benchmarks**, measuring the open **Workflow** with **Measurements** and reading **Comparisons** of them. Like the other modes it is a view, not a role.
 _Avoid_: Eval mode, test mode, lab
 
 **Run panel**:

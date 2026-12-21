@@ -203,7 +203,7 @@ const panelled = new FakeHost(
 );
 const inputs = new FakeHost([{ text: "Released." }]);
 // The Guide on claude-code: its first question hits the limit, and the next try is answered.
-const guideOnClaude = new FakeHost([{ limit: { reason: "Weekly limit reached" } }, { text: "Open the Details band." }]);
+const guideOnClaude = new FakeHost([{ limit: { reason: "Weekly limit reached" } }, { text: "Open the Outline band." }]);
 // The Guide on an API Provider says how many questions it was shown, so a follow-up can be seen to carry the earlier.
 // Asked what the open Workflow is called, it says the name of the draft it was given.
 const guideModel = new ScriptedChatModel(
@@ -222,7 +222,7 @@ let cutOff = 0;
 const slowGuide = new StreamingChatModel(async function* (messages, signal) {
   const asked = String(messages.at(-1)!.content);
   if (!/slowly[^\n]*(\n\nAnswer my last message\.)?$/.test(asked)) return yield `Calls cut off: ${cutOff}.`;
-  yield "First, open Details.";
+  yield "First, open the Outline.";
   await untilAborted(signal);
   cutOff++;
 });

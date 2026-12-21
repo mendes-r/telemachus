@@ -105,7 +105,7 @@ it("saves a Benchmark's Trial Confinement settings, and answers a refusal with w
   expect(await refused.json()).toMatchObject({ error: expect.stringContaining("allowedHosts") });
 });
 
-it("follows one Case across Benchmark Runs", async () => {
+it("follows one Case across Measurements", async () => {
   open = await benchmarkWorkspace();
   const app = createApp(open.engine);
   const run = await (await open.engine.measureBenchmark({ workflowId: "writer", k: 1 })).done;

@@ -1,22 +1,21 @@
 /**
- * A Workflow's Benchmark page in Benchmark mode: its Benchmark Cases at a glance, its settings, and one Case open in a
- * panel beside it. A Case is made by freezing a Reference Run in Run mode. Every change is one commit on the branch
- * `telemachus/benchmarks`.
+ * A Workflow's Benchmark Cases in Benchmark mode's Benchmark Cases band: a list when the band is narrow, a table when it
+ * takes the full width, and one Case open in a panel beside it. A Case is made by freezing a Reference Run in Run mode.
+ * Every change is one commit on the branch `telemachus/benchmarks`.
  */
 import { useState, type FormEvent } from "react";
-import type { BenchmarkCaseDraft, BenchmarkDraft } from "../engine/index.js";
+import type { BenchmarkCaseDraft, BenchmarkDraft, Grader } from "../engine/index.js";
 import type { RunInputDecl } from "../engine/workflow-schema.js";
 import { api } from "./api.js";
 import { GraderFieldset } from "./grader-fields.js";
-import { graderForm, graderOf, GRADER_KINDS } from "./grader-form.js";
+import { criteriaSummary, graderForm, graderOf, GRADER_KINDS } from "./grader-form.js";
 import { gradeText } from "./reference-run.js";
-import { BenchmarkSettingsForm, JudgesForm, SimulatedOperatorForm } from "./benchmark-settings.js";
 import { failureOf, type Failure } from "./model-profile-refusal.js";
 import { SidePanel } from "./side-panel.js";
 import { caseRunRows } from "./benchmark-case-model.js";
 import { when } from "./format.js";
 import { benchmarksChanged, useFetched } from "./use-fetched.js";
-import { useBenchmarkRuns } from "./use-live-data.js";
+import { useMeasurements } from "./use-live-data.js";
 import { Notice } from "./notice.js";
 
 const casesText = (n: number) => `${n} ${n === 1 ? "Benchmark Case" : "Benchmark Cases"}`;
@@ -78,6 +77,16 @@ function ConfirmDelete({
 /** What a Case starts from, in a few words. */
 const startOf = (found: BenchmarkCaseDraft) => (found.commit ? <code>{found.commit.slice(0, 7)}</code> : "–");
 
+/** One line of how a Case is graded, cut short by the layout, whole as a tooltip. */
+function Criteria({ grader }: { grader: Grader }) {
+  const text = criteriaSummary(grader);
+  return (
+    <small className="case-criteria" title={text}>
+      {text}
+    </small>
+  );
+}
+
 function CaseRow({ found, open, onEdit }: { found: BenchmarkCaseDraft; open: boolean; onEdit(): void }) {
   const ready = found.problems.length === 0 && !found.unavailable;
   const reference = found.referenceRun;
@@ -91,6 +100,7 @@ function CaseRow({ found, open, onEdit }: { found: BenchmarkCaseDraft; open: boo
       <td>{startOf(found)}</td>
       <td>
         {found.grader ? GRADER_KINDS[found.grader.type].label : "–"}
+        {found.grader && <Criteria grader={found.grader} />}
         {found.hidden.length > 0 && <small>{filesText(found.hidden.length, "hidden file")}</small>}
         {found.reference && <small>with a reference</small>}
       </td>
@@ -118,10 +128,21 @@ function CaseRow({ found, open, onEdit }: { found: BenchmarkCaseDraft; open: boo
   );
 }
 
-export function BenchmarkPage({
+/** Whether a Case can be measured, or what it still needs, in a few words. */
+const stateText = (found: BenchmarkCaseDraft) =>
+  found.problems.length === 0 && !found.unavailable
+    ? "Ready"
+    : found.unavailable
+      ? "Unavailable"
+      : found.unreadable
+        ? "Can't be read"
+        : "Needs work";
+
+export function BenchmarkCases({
   benchmark,
   name,
   inputs,
+  wide,
   editing,
   onEdit,
   onDeleted,
@@ -131,68 +152,78 @@ export function BenchmarkPage({
   name: string;
   /** Its Workflow's Run Inputs, which are the Benchmark's. */
   inputs: RunInputDecl[];
+  /** The band takes the full width: a table, with every column. */
+  wide: boolean;
   /** The Case open in its panel. */
   editing?: string;
   /** Opens a Case in its panel. */
   onEdit(caseId: string): void;
-  /** The Benchmark was deleted: leave its page. */
+  /** The Benchmark was deleted. */
   onDeleted(): void;
 }) {
   const { cases } = benchmark;
   const needWork = cases.filter((c) => c.problems.length > 0).length;
   return (
-    <article className="benchmark-page" aria-label={`Benchmark of ${name}`}>
-      <header>
-        <h2>Benchmark of {name}</h2>
-        <p className="field-note">
-          {casesText(cases.length)}
-          {needWork > 0 && ` · ${needWork} ${needWork === 1 ? "needs" : "need"} work`} · Run Inputs, the
-          Workflow&apos;s: {inputs.length === 0 ? "none" : inputs.map((i) => `${i.name} (${i.type})`).join(", ")}
-        </p>
-        <p className="field-note">
-          Kept on the branch <code>telemachus/benchmarks</code>: saving a change here makes one commit there, and your
-          working copy is not touched.
-        </p>
-      </header>
-      <section aria-label="Benchmark Cases">
-        <h3>Benchmark Cases</h3>
-        {cases.length === 0 ? (
-          <p className="field-note" role="status">
-            No Benchmark Cases yet. A Benchmark Case is a Reference Run kept: in Run mode, switch on{" "}
-            <em>Reference Run</em> when you start a Run, write what a good result is, and freeze the Run when it ends.
-          </p>
-        ) : (
-          <table className="case-table">
-            <thead>
-              <tr>
-                <th scope="col">Benchmark Case</th>
-                <th scope="col">Starts from</th>
-                <th scope="col">Grader</th>
-                <th scope="col">Reference Run</th>
-                <th scope="col">State</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cases.map((found) => (
-                <CaseRow key={found.id} found={found} open={editing === found.id} onEdit={() => onEdit(found.id)} />
-              ))}
-            </tbody>
-          </table>
+    <article className="benchmark-cases" aria-label={`Benchmark of ${name}`}>
+      <p className="field-note">
+        {casesText(cases.length)}
+        {needWork > 0 && ` · ${needWork} ${needWork === 1 ? "needs" : "need"} work`}
+        {wide && (
+          <>
+            {" "}
+            · Run Inputs, the Workflow&apos;s:{" "}
+            {inputs.length === 0 ? "none" : inputs.map((i) => `${i.name} (${i.type})`).join(", ")}
+          </>
         )}
-      </section>
-      <details className="benchmark-settings">
-        <summary>
-          <h3>Settings</h3>
-          <small>Judges, Simulated Operator and Trial Confinement</small>
-        </summary>
-        <JudgesForm key={JSON.stringify(benchmark.judges)} benchmark={benchmark} />
-        <SimulatedOperatorForm key={benchmark.simulatedOperator ?? ""} benchmark={benchmark} />
-        <BenchmarkSettingsForm benchmark={benchmark} />
-      </details>
+      </p>
+      {cases.length === 0 ? (
+        <p className="field-note" role="status">
+          No Benchmark Cases yet. A Benchmark Case is a Reference Run kept: in Run mode, switch on{" "}
+          <em>Reference Run</em> when you start a Run, write what a good result is, and freeze the Run when it ends.
+        </p>
+      ) : wide ? (
+        <table className="case-table">
+          <thead>
+            <tr>
+              <th scope="col">Benchmark Case</th>
+              <th scope="col">Starts from</th>
+              <th scope="col">Grader</th>
+              <th scope="col">Reference Run</th>
+              <th scope="col">State</th>
+            </tr>
+          </thead>
+          <tbody>
+            {cases.map((found) => (
+              <CaseRow key={found.id} found={found} open={editing === found.id} onEdit={() => onEdit(found.id)} />
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <ul className="band-list">
+          {cases.map((found) => (
+            <li key={found.id} aria-label={`Benchmark Case ${found.id}`}>
+              <button type="button" aria-current={editing === found.id} onClick={() => onEdit(found.id)}>
+                <strong>{found.id}</strong>
+                <small>
+                  {found.grader ? GRADER_KINDS[found.grader.type].label : "No Grader"} ·{" "}
+                  <span className="case-state" data-ready={found.problems.length === 0 && !found.unavailable}>
+                    {stateText(found)}
+                  </span>
+                </small>
+                {found.grader && <Criteria grader={found.grader} />}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="field-note">
+        Kept on the branch <code>telemachus/benchmarks</code>: saving a change here makes one commit there, and your
+        working copy is not touched.
+      </p>
       <p className="page-footer">
         <ConfirmDelete
           label="Delete Benchmark"
-          question={`Delete the Benchmark of ${name}, with its Benchmark Cases, Calibration Labels and Benchmark Run summaries?`}
+          question={`Delete the Benchmark of ${name}, with its Benchmark Cases, Calibration Labels and Measurement summaries?`}
           onDelete={async () => {
             await api.benchmarks.remove(benchmark.id);
             benchmarksChanged();
@@ -204,7 +235,7 @@ export function BenchmarkPage({
   );
 }
 
-/** What a Case's Reference Run left, to read beside the Benchmark Runs: never the baseline of a Comparison. */
+/** What a Case's Reference Run left, to read beside the Measurements: never the baseline of a Comparison. */
 function ReferenceResult({ found }: { found: BenchmarkCaseDraft }) {
   const reference = found.referenceRun;
   if (!reference) return null;
@@ -265,26 +296,26 @@ function ReferenceResult({ found }: { found: BenchmarkCaseDraft }) {
   );
 }
 
-/** Every Benchmark Run's Trials on the Case, beside the Reference Run's numbers: one task followed across versions. */
+/** Every Measurement's Trials on the Case, beside the Reference Run's numbers: one task followed across versions. */
 function CaseRuns({ benchmarkId, caseId }: { benchmarkId: string; caseId: string }) {
-  const runs = useBenchmarkRuns();
-  // A Benchmark Run that starts, progresses or ends changes what is shown.
+  const runs = useMeasurements();
+  // A Measurement that starts, progresses or ends changes what is shown.
   const key = `${benchmarkId}/${caseId}:${runs.map((r) => `${r.id}${r.status}${r.trials.filter((t) => t.status === "graded").length}`).join()}`;
   const fetched = useFetched(key, () => api.benchmarks.caseView(benchmarkId, caseId));
   const rows = caseRunRows(fetched.value?.runs ?? []);
   return (
-    <section aria-label="Benchmark Runs on this Case">
-      <h3>Benchmark Runs</h3>
+    <section aria-label="Measurements on this Case">
+      <h3>Measurements</h3>
       {fetched.error && <Notice level="error">{fetched.error}</Notice>}
       {fetched.value && rows.length === 0 && (
         <p className="field-note" role="status">
-          No Benchmark Run has measured this Benchmark Case yet. Measure the Workflow, then come back to follow it
-          across versions.
+          No Measurement has measured this Benchmark Case yet. Measure the Workflow, then come back to follow it across
+          versions.
         </p>
       )}
       <ul>
         {rows.map((row) => (
-          <li key={row.id} aria-label={`Benchmark Run ${row.id.slice(0, 8)}`}>
+          <li key={row.id} aria-label={`Measurement ${row.id.slice(0, 8)}`}>
             <strong>{row.measured}</strong> <small>{when(row.startedAt)}</small>
             <div>{row.summary}</div>
             {row.trials.length > 0 && (
@@ -335,15 +366,20 @@ function CriteriaForm({
   return (
     <form aria-label={`Criteria of Benchmark Case ${found.id}`} onSubmit={save}>
       <GraderFieldset form={form} onChange={setForm} />
-      {form.kind === "judge" && (
-        <p className="field-note" role="status">
-          {benchmark.judges.length === 0
-            ? "This Benchmark has no judge yet. Name one under Settings on the Benchmark's page."
-            : `Graded by this Benchmark's ${benchmark.judges.length === 1 ? "judge" : "Judge Panel"}: ${benchmark.judges.join(", ")}.`}
-        </p>
-      )}
+      {form.kind === "judge" &&
+        (benchmark.judges.length === 0 ? (
+          <Notice level="warning">
+            This Benchmark has no judge yet, so a judge Grader can't grade this Benchmark Case. Name one in the Settings
+            band.
+          </Notice>
+        ) : (
+          <p className="field-note">
+            Graded by this Benchmark's {benchmark.judges.length === 1 ? "judge" : "Judge Panel"}:{" "}
+            {benchmark.judges.join(", ")}.
+          </p>
+        ))}
       <p className="field-note">
-        Changing the criteria leaves the Benchmark Runs made before out of Comparisons on this Benchmark Case.
+        Changing the criteria leaves the Measurements made before out of Comparisons on this Benchmark Case.
       </p>
       <button type="submit" disabled={saving}>
         Save criteria

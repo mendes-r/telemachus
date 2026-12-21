@@ -1,5 +1,5 @@
 /**
- * The hash of the open Workflow's Setup as its files are now, to tell whether a Benchmark Run measured it as it is. Read
+ * The hash of the open Workflow's Setup as its files are now, to tell whether a Measurement measured it as it is. Read
  * again when its file changes, when a Benchmark is written and when the window is focused (a skill edited elsewhere
  * changes it too).
  */

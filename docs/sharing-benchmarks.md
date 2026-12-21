@@ -13,7 +13,7 @@ Benchmarks live on the branch `telemachus/benchmarks` of the Workspace's reposit
 
 A Case is a commit and the Run Inputs it was given, so measuring it needs the commit.
 
-- **Start commit not on this machine:** the Case is listed as Unavailable and a Benchmark Run leaves it out. Fetch your own branches (`git fetch`) and it is measured.
+- **Start commit not on this machine:** the Case is listed as Unavailable and a Measurement leaves it out. Fetch your own branches (`git fetch`) and it is measured.
 - **Reference result not on this machine:** the Reference Run's last commit is kept only where the Case was frozen. The Case says "reference result not on this machine" and is measured all the same; the Reference Run's numbers are only a reference and are never part of a Verdict.
 
 ## Not done

@@ -22,15 +22,15 @@ async function start(made: Opened, workflowId = "writer") {
 }
 
 /** The mismatches a refused start lists, having run nothing. */
-async function refused(made: Opened, workflowId?: string, code = "incompatible-benchmark-run"): Promise<string[]> {
+async function refused(made: Opened, workflowId?: string, code = "incompatible-measurement"): Promise<string[]> {
   const error = await start(made, workflowId).then(
-    () => expect.fail("the Benchmark Run started"),
+    () => expect.fail("the Measurement started"),
     (e: { code: string; message: string; problems: string[] }) => e,
   );
   expect(error.code).toBe(code);
   for (const problem of error.problems) expect(error.message).toContain(problem);
   expect(made.models).toEqual([]);
-  expect(await made.engine.listBenchmarkRuns()).toEqual([]);
+  expect(await made.engine.listMeasurements()).toEqual([]);
   return error.problems;
 }
 
@@ -87,7 +87,7 @@ it("checks each Workflow as its working copy has it now, committed or not", asyn
 
   const refusal = start(made, "writer");
 
-  await expect(refusal).rejects.toMatchObject({ code: "incompatible-benchmark-run" });
+  await expect(refusal).rejects.toMatchObject({ code: "incompatible-measurement" });
 });
 
 it("refuses a Workflow Version that can't be run, before anything is spent", async () => {
@@ -112,7 +112,7 @@ it("shows the mismatches in the check before a start, with the Grader check, run
   expect(never.mismatches).toEqual(['Workflow "nothing": No Workflow "nothing" in this Workspace']);
   expect((await made.engine.checkGraders("writer")).mismatches).toEqual([]);
   expect(made.models).toEqual([]);
-  expect(await made.engine.listBenchmarkRuns()).toEqual([]);
+  expect(await made.engine.listMeasurements()).toEqual([]);
 });
 
 const PARTS = `
