@@ -2,9 +2,9 @@
  * The Measurements band: the open Workflow's Measurements, newest first, each joined to the one before it by the
  * verdict of their Comparison, or by a way to make one. Below, the Workflow's other Comparisons.
  */
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 import type { MeasurementRecord, StoredComparison } from "../engine/index.js";
-import { comparisonTitle, runLabel, runTimeline } from "./benchmark-bands-model.js";
+import { comparisonTitle, measurementLabel, measurementTimeline } from "./benchmark-bands-model.js";
 import { figuresLine, meanGradeOf } from "./benchmark-overview-model.js";
 import { chipOf, VERDICT_LABELS } from "./benchmark-report-model.js";
 import { when } from "./format.js";
@@ -19,35 +19,64 @@ function Verdict({ comparison }: { comparison: StoredComparison }) {
   );
 }
 
+/** The Comparisons that have any of these Measurements as baseline or candidate. */
+const comparisonsUsing = (comparisons: readonly StoredComparison[], ids: ReadonlySet<string>) =>
+  comparisons.filter((c) => ids.has(c.baseline.id) || ids.has(c.candidate.id));
+
+/**
+ * What both deletions share: asking first, Escape and Cancel to back out, and the reason shown when the server
+ * refuses. `perform` is the deletion itself.
+ */
+function useConfirmedDelete(perform: () => Promise<void>) {
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return {
+    confirming,
+    error,
+    ask: () => setConfirming(true),
+    cancel: () => setConfirming(false),
+    /** For the confirmation's `onKeyDown`. */
+    onKeyDown(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setConfirming(false);
+    },
+    confirm: () =>
+      void perform().catch((e) => {
+        setConfirming(false);
+        setError(failureOf(e).message);
+      }),
+  };
+}
+
 /** Delete, which asks first, naming the Comparisons that go with the Measurement. Unavailable while it measures. */
 function DeleteMeasurement({
-  run,
+  measurement,
   using,
   onDelete,
 }: {
-  run: MeasurementRecord;
+  measurement: MeasurementRecord;
   /** The Comparisons that have it as baseline or candidate. */
   using: readonly StoredComparison[];
   onDelete(id: string): Promise<void>;
 }) {
-  const [confirming, setConfirming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  if (!confirming)
+  const del = useConfirmedDelete(() => onDelete(measurement.id));
+  if (!del.confirming)
     return (
       <>
         <button
           type="button"
           className="quiet-danger timeline-delete"
-          aria-label={`Delete Measurement ${runLabel(run)}`}
-          disabled={run.status === "running"}
-          title={run.status === "running" ? "Stop it before deleting it" : undefined}
-          onClick={() => setConfirming(true)}
+          aria-label={`Delete Measurement ${measurementLabel(measurement)}`}
+          disabled={measurement.status === "running"}
+          title={measurement.status === "running" ? "Stop it before deleting it" : undefined}
+          onClick={del.ask}
         >
           Delete
         </button>
-        {error && (
+        {del.error && (
           <span className="field-note" role="alert">
-            {error}
+            {del.error}
           </span>
         )}
       </>
@@ -57,31 +86,18 @@ function DeleteMeasurement({
       role="group"
       aria-label="Confirm delete"
       className="confirm-delete timeline-confirm"
-      onKeyDown={(e) => {
-        if (e.key !== "Escape") return;
-        e.preventDefault();
-        setConfirming(false);
-      }}
+      onKeyDown={del.onKeyDown}
     >
       <span>
-        Delete the Measurement {runLabel(run)}?{" "}
+        Delete the Measurement {measurementLabel(measurement)}?{" "}
         {using.length === 0
           ? "No Comparison uses it."
           : `${using.length === 1 ? "A Comparison uses it" : `${using.length} Comparisons use it`}, as baseline or candidate, and ${using.length === 1 ? "is" : "are"} deleted with it: ${using.map(comparisonTitle).join("; ")}.`}
       </span>
-      <button
-        type="button"
-        className="danger"
-        onClick={() =>
-          void onDelete(run.id).catch((e) => {
-            setConfirming(false);
-            setError(failureOf(e).message);
-          })
-        }
-      >
+      <button type="button" className="danger" onClick={del.confirm}>
         Delete
       </button>
-      <button type="button" autoFocus onClick={() => setConfirming(false)}>
+      <button type="button" autoFocus onClick={del.cancel}>
         Cancel
       </button>
     </span>
@@ -93,20 +109,19 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 /** Delete all Measurements, which asks first with the counts. Unavailable while one measures. */
 function DeleteAll({
   workflowName,
-  runs,
+  measurements,
   comparisons,
   onDeleteAll,
 }: {
   workflowName: string;
-  runs: readonly MeasurementRecord[];
+  measurements: readonly MeasurementRecord[];
   /** The Comparisons that use any of them. */
   comparisons: number;
   onDeleteAll(): Promise<void>;
 }) {
-  const [confirming, setConfirming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const measuring = runs.some((r) => r.status === "running");
-  if (!confirming)
+  const del = useConfirmedDelete(onDeleteAll);
+  const measuring = measurements.some((m) => m.status === "running");
+  if (!del.confirming)
     return (
       <p>
         <button
@@ -114,45 +129,27 @@ function DeleteAll({
           className="quiet-danger"
           disabled={measuring}
           title={measuring ? "Stop the Measurement that is measuring first" : undefined}
-          onClick={() => setConfirming(true)}
+          onClick={del.ask}
         >
           Delete all Measurements
         </button>
-        {error && (
+        {del.error && (
           <span className="field-note" role="alert">
-            {error}
+            {del.error}
           </span>
         )}
       </p>
     );
   return (
-    <p
-      role="group"
-      aria-label="Confirm delete all"
-      className="confirm-delete"
-      onKeyDown={(e) => {
-        if (e.key !== "Escape") return;
-        e.preventDefault();
-        setConfirming(false);
-      }}
-    >
+    <p role="group" aria-label="Confirm delete all" className="confirm-delete" onKeyDown={del.onKeyDown}>
       <span>
-        Delete {plural(runs.length, "Measurement", "Measurements")} and{" "}
+        Delete {plural(measurements.length, "Measurement", "Measurements")} and{" "}
         {plural(comparisons, "Comparison", "Comparisons")} of {workflowName}? Its Benchmark Cases are kept.
       </span>
-      <button
-        type="button"
-        className="danger"
-        onClick={() =>
-          void onDeleteAll().catch((e) => {
-            setConfirming(false);
-            setError(failureOf(e).message);
-          })
-        }
-      >
+      <button type="button" className="danger" onClick={del.confirm}>
         Delete
       </button>
-      <button type="button" autoFocus onClick={() => setConfirming(false)}>
+      <button type="button" autoFocus onClick={del.cancel}>
         Cancel
       </button>
     </p>
@@ -160,19 +157,19 @@ function DeleteAll({
 }
 
 export function MeasurementsBand({
-  runs,
+  measurements,
   comparisons,
   workflowId,
   workflowName,
   freshness,
   wide,
-  onOpenRun,
+  onOpenMeasurement,
   onOpenComparison,
   onCompare,
   onDelete,
   onDeleteAll,
 }: {
-  runs: readonly MeasurementRecord[];
+  measurements: readonly MeasurementRecord[];
   comparisons: readonly StoredComparison[];
   workflowId: string | null;
   /** The open Workflow's name, for the confirmation. */
@@ -181,7 +178,7 @@ export function MeasurementsBand({
   freshness: { fresh: string; label: string };
   /** The band takes the full width: each Measurement with its figures. */
   wide: boolean;
-  onOpenRun(id: string): void;
+  onOpenMeasurement(id: string): void;
   onOpenComparison(id: string): void;
   /** Opens the Compare sheet, with these Measurements preselected. */
   onCompare(ids?: string[]): void;
@@ -190,8 +187,8 @@ export function MeasurementsBand({
   /** Deletes every Measurement of the open Workflow, and the Comparisons that use them. */
   onDeleteAll(): Promise<void>;
 }) {
-  const { rows, others } = runTimeline(runs, comparisons, workflowId);
-  const ids = new Set(rows.map((r) => r.run.id));
+  const { rows, others } = measurementTimeline(measurements, comparisons, workflowId);
+  const ids = new Set(rows.map((r) => r.measurement.id));
   return (
     <section className="measurements" aria-label="Measurement history">
       {rows.length > 0 && freshness.label && (
@@ -207,18 +204,18 @@ export function MeasurementsBand({
         </p>
       )}
       <ol className="run-timeline">
-        {rows.map(({ run, next }) => {
-          const chip = chipOf(run);
-          const label = runLabel(run);
+        {rows.map(({ measurement, next }) => {
+          const chip = chipOf(measurement);
+          const label = measurementLabel(measurement);
           return (
-            <li key={run.id}>
-              <button type="button" className="timeline-run" onClick={() => onOpenRun(run.id)}>
-                <span className="timeline-grade">{meanGradeOf(run)}</span>
+            <li key={measurement.id}>
+              <button type="button" className="timeline-run" onClick={() => onOpenMeasurement(measurement.id)}>
+                <span className="timeline-grade">{meanGradeOf(measurement)}</span>
                 <span>
                   <strong>{label}</strong>
                   <small>
-                    {when(run.startedAt)}
-                    {(run.status !== "finished" || run.unconfined) && (
+                    {when(measurement.startedAt)}
+                    {(measurement.status !== "finished" || measurement.unconfined) && (
                       <>
                         {" · "}
                         <span className="run-status" data-status={chip.status}>
@@ -226,24 +223,28 @@ export function MeasurementsBand({
                         </span>
                       </>
                     )}
-                    {wide && ` · ${figuresLine(run)}`}
+                    {wide && ` · ${figuresLine(measurement)}`}
                   </small>
                 </span>
               </button>
               <DeleteMeasurement
-                run={run}
-                using={comparisons.filter((c) => c.baseline.id === run.id || c.candidate.id === run.id)}
+                measurement={measurement}
+                using={comparisonsUsing(comparisons, new Set([measurement.id]))}
                 onDelete={onDelete}
               />
               {next && (next.comparison || next.comparable) && (
                 <p className="timeline-between">
                   {next.comparison ? (
                     <button type="button" className="link" onClick={() => onOpenComparison(next.comparison!.id)}>
-                      <Verdict comparison={next.comparison} /> than {runLabel(next.older)}
+                      <Verdict comparison={next.comparison} /> than {measurementLabel(next.older)}
                     </button>
                   ) : (
-                    <button type="button" className="link quiet" onClick={() => onCompare([next.older.id, run.id])}>
-                      Compare with {runLabel(next.older)}
+                    <button
+                      type="button"
+                      className="link quiet"
+                      onClick={() => onCompare([next.older.id, measurement.id])}
+                    >
+                      Compare with {measurementLabel(next.older)}
                     </button>
                   )}
                 </p>
@@ -279,8 +280,8 @@ export function MeasurementsBand({
       {rows.length > 0 && (
         <DeleteAll
           workflowName={workflowName}
-          runs={rows.map((r) => r.run)}
-          comparisons={comparisons.filter((c) => ids.has(c.baseline.id) || ids.has(c.candidate.id)).length}
+          measurements={rows.map((r) => r.measurement)}
+          comparisons={comparisonsUsing(comparisons, ids).length}
           onDeleteAll={() => onDeleteAll()}
         />
       )}

@@ -7,6 +7,7 @@ import {
   benchmarkWorkspace,
   git,
   listOnBranch,
+  onBranch,
   readOnBranch,
   toolCall,
   WRITER,
@@ -240,6 +241,33 @@ it("measures one Setup, lists its stored result, and compares two stored results
     body: JSON.stringify({ baseline: first, candidate: "none" }),
   });
   expect(refused.status).toBe(404);
+});
+
+it("still lists and compares a summary stored in the format written before the Measurement rename", async () => {
+  open = await benchmarkWorkspace();
+  const app = createApp(open.engine);
+  const res = await post(app, { workflowId: "writer", k: 1, concurrency: 1 });
+  const { id } = (await res.json()) as { id: string };
+  await open.engine.idle();
+
+  // A copy made by an older Telemachus: the same keys, under `<workflow>/runs/<id>.json` on the Benchmarks branch.
+  const stored = JSON.parse((await readOnBranch(open.ws, `writer/runs/${id}.json`))!) as Record<string, unknown>;
+  const older = "00000000-0000-4000-8000-000000000000";
+  await onBranch(
+    open.ws,
+    { [`writer/runs/${older}.json`]: JSON.stringify({ ...stored, id: older, startedAt: "2020-01-01T00:00:00.000Z" }) },
+    "an older copy",
+  );
+
+  const listed = (await (await app.request("/api/benchmark-results?workflow=writer")).json()) as { id: string }[];
+  expect(listed.map((r) => r.id).sort()).toEqual([id, older].sort());
+  const made = await app.request("/api/benchmark-comparisons", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ baseline: older, candidate: id }),
+  });
+  expect(made.status).toBe(201);
+  expect(await made.json()).toMatchObject({ baseline: { id: older }, candidate: { id }, excluded: [] });
 });
 
 it("gives a Workflow's Setup hash", async () => {

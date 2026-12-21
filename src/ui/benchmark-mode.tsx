@@ -193,13 +193,13 @@ export function BenchmarkMode({
   else
     runsBody = (
       <MeasurementsBand
-        runs={runs}
+        measurements={runs}
         comparisons={comparisons}
         workflowId={openId}
         workflowName={workflows.find((w) => w.id === openId)?.workflow?.name ?? openId ?? ""}
         freshness={freshness}
         wide={wide}
-        onOpenRun={(id) => show({ kind: "run", id })}
+        onOpenMeasurement={(id) => show({ kind: "run", id })}
         onOpenComparison={(id) => show({ kind: "comparison", id })}
         onCompare={(ids) => setComparing(ids ? { ids } : {})}
         onDelete={async (id) => {

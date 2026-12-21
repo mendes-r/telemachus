@@ -283,6 +283,7 @@ export class BenchmarkResultStore {
   async removeResults(ids: readonly string[], workflowId: string): Promise<string[]> {
     const gone = new Set(ids);
     const uses = (await this.comparisons()).filter((c) => gone.has(c.baseline.id) || gone.has(c.candidate.id));
+    // A Comparison is kept in its candidate's Workflow folder (`saveComparison`), which may not be `workflowId`'s.
     const remove = uses
       .filter((c) => FOLDER_NAME.test(c.candidate.workflowId))
       .map((c) => `${benchmarkFolder(c.candidate.workflowId)}/comparisons/${c.id}.json`);

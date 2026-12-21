@@ -451,7 +451,7 @@ export function createApp(engine: Engine): Hono {
       return c.json(await engine.deleteMeasurements(workflow));
     }),
   );
-  // One `benchmark-runs` event, carrying the whole history, per change of a Measurement. Registered before :id.
+  // One `measurements` event, carrying the whole history, per change of a Measurement. Registered before :id.
   app.get("/api/measurements/events", (c) =>
     sse(c, "measurements", (listener) => engine.onMeasurements((runs) => listener(runs.map(withoutJudgeShown)))),
   );

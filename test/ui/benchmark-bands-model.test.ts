@@ -5,9 +5,9 @@ import {
   changedSteps,
   comparisonHighlights,
   comparisonTitle,
-  runLabel,
-  runsOfWorkflow,
-  runTimeline,
+  measurementLabel,
+  measurementsOfWorkflow,
+  measurementTimeline,
 } from "../../src/ui/benchmark-bands-model.js";
 
 const run = (id: string, workflowId: string, startedAt: string, version?: string) =>
@@ -18,7 +18,7 @@ const wf = (...steps: Workflow["steps"]) => ({ name: "w", steps, transitions: []
 
 describe("Measurements band", () => {
   it("lists the open Workflow's Measurements newest first, tagging those that match no commit as drafts", () => {
-    const rows = runsOfWorkflow(
+    const rows = measurementsOfWorkflow(
       [
         run("old", "a", "2026-01-01T00:00:00Z", "abc1234def"),
         run("other", "b", "2026-01-03T00:00:00Z"),
@@ -26,7 +26,7 @@ describe("Measurements band", () => {
       ],
       "a",
     );
-    expect(rows.map((r) => [r.run.id, r.draft])).toEqual([
+    expect(rows.map((r) => [r.measurement.id, r.draft])).toEqual([
       ["new", true],
       ["old", false],
     ]);
@@ -49,8 +49,8 @@ describe("the Measurements band's timeline", () => {
   ];
 
   it("puts a Comparison of two neighbouring Measurements between them, and offers to compare the others", () => {
-    const rows = runTimeline(runs, [comparison("c", "r1", "r3")], "a");
-    expect(rows.rows.map((r) => [r.run.id, r.next?.comparison?.id, r.next?.comparable])).toEqual([
+    const rows = measurementTimeline(runs, [comparison("c", "r1", "r3")], "a");
+    expect(rows.rows.map((r) => [r.measurement.id, r.next?.comparison?.id, r.next?.comparable])).toEqual([
       ["r3", undefined, false],
       ["r2", undefined, false],
       ["r1", undefined, undefined],
@@ -60,7 +60,7 @@ describe("the Measurements band's timeline", () => {
 
   it("shows a Comparison between the two it compared when they are next to each other", () => {
     const finished = [runs[0]!, runs[2]!];
-    const rows = runTimeline(finished, [comparison("c", "r1", "r3"), comparison("x", "z1", "z2", "b")], "a");
+    const rows = measurementTimeline(finished, [comparison("c", "r1", "r3"), comparison("x", "z1", "z2", "b")], "a");
     expect(rows.rows[0]!.next).toEqual({
       older: finished[1],
       comparison: expect.objectContaining({ id: "c" }),
@@ -71,8 +71,8 @@ describe("the Measurements band's timeline", () => {
   });
 
   it("names a Measurement by the commit it measured, or as a draft", () => {
-    expect(runLabel(runs[0]!)).toBe("at ccc1234");
-    expect(runLabel(runs[1]!)).toBe("draft");
+    expect(measurementLabel(runs[0]!)).toBe("at ccc1234");
+    expect(measurementLabel(runs[1]!)).toBe("draft");
   });
 });
 

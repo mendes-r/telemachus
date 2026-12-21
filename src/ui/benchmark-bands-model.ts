@@ -2,8 +2,8 @@
 import type { MeasurementRecord, StoredComparison } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 
-export interface RunRow {
-  run: MeasurementRecord;
+export interface MeasurementRow {
+  measurement: MeasurementRecord;
   /** Its Setup matches no commit. */
   draft: boolean;
 }
@@ -11,21 +11,24 @@ export interface RunRow {
 const short = (commit: string | undefined) => (commit ? commit.slice(0, 7) : "draft");
 
 /** The Measurements of one Workflow's Setups, newest first. */
-export function runsOfWorkflow(runs: readonly MeasurementRecord[], workflowId: string | null): RunRow[] {
-  return runs
-    .filter((run) => workflowId !== null && run.measured?.workflowId === workflowId)
+export function measurementsOfWorkflow(
+  measurements: readonly MeasurementRecord[],
+  workflowId: string | null,
+): MeasurementRow[] {
+  return measurements
+    .filter((m) => workflowId !== null && m.measured?.workflowId === workflowId)
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
-    .map((run) => ({ run, draft: !run.measured?.version }));
+    .map((measurement) => ({ measurement, draft: !measurement.measured?.version }));
 }
 
 /** How a Measurement is named in the Measurements band: by the commit it measured, or as a draft. */
-export const runLabel = ({ measured }: MeasurementRecord) => {
+export const measurementLabel = ({ measured }: MeasurementRecord) => {
   const commit = measured?.commit ?? measured?.version;
   return commit ? `at ${short(commit)}` : "draft";
 };
 
 export interface TimelineRow {
-  run: MeasurementRecord;
+  measurement: MeasurementRecord;
   /** What joins it to the Measurement before it, when there is one. */
   next?: {
     older: MeasurementRecord;
@@ -40,24 +43,24 @@ export interface TimelineRow {
  * The open Workflow's Measurements, newest first, each joined to the one before it by their Comparison when one was
  * made; and the Workflow's other Comparisons, of two that are not next to each other or of another Workflow's.
  */
-export function runTimeline(
-  runs: readonly MeasurementRecord[],
+export function measurementTimeline(
+  measurements: readonly MeasurementRecord[],
   comparisons: readonly StoredComparison[],
   workflowId: string | null,
 ): { rows: TimelineRow[]; others: StoredComparison[] } {
-  const mine = runsOfWorkflow(runs, workflowId).map((r) => r.run);
+  const mine = measurementsOfWorkflow(measurements, workflowId).map((r) => r.measurement);
   const shown = new Set<string>();
-  const rows = mine.map((run, i): TimelineRow => {
+  const rows = mine.map((measurement, i): TimelineRow => {
     const older = mine[i + 1];
-    if (!older) return { run };
-    const comparison = comparisons.find((c) => c.candidate.id === run.id && c.baseline.id === older.id);
+    if (!older) return { measurement };
+    const comparison = comparisons.find((c) => c.candidate.id === measurement.id && c.baseline.id === older.id);
     if (comparison) shown.add(comparison.id);
     return {
-      run,
+      measurement,
       next: {
         older,
         ...(comparison ? { comparison } : {}),
-        comparable: run.status === "finished" && older.status === "finished",
+        comparable: measurement.status === "finished" && older.status === "finished",
       },
     };
   });
