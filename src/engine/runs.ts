@@ -262,8 +262,8 @@ export interface RunSource {
   modelProfiles(): Promise<WorkspaceProfiles>;
   workspaceContext(): Promise<{ path: string; content: string }[]>;
   skills(): Promise<SkillDef[]>;
-  /** Where the MCP configuration is read, and where stdio servers start; Telemachus's own directory without `cwd`. */
-  mcp: { dir: string; cwd?: string };
+  /** The Workspace or the Trial's repository itself, where the MCP configuration is read. */
+  dir: string;
 }
 
 /** What a Measurement gives to start a Trial. */
@@ -540,18 +540,16 @@ export class Runs {
     inputs: Record<string, unknown>,
     options: { answering?: boolean; reference?: ReferenceState } = {},
   ): Promise<RunHandle> {
-    const { entry, workflow, shellPath, profiles, host } = await this.prepare(this.deps.source(), workflowId, inputs);
-    return this.drive(
-      {
-        ...this.newRecord(randomUUID(), workflowId, workflow, profiles, entry.file, inputs),
-        ...(await versionOf(this.deps, { file: entry.file, workflow, profiles })),
-        ...(options.answering === false ? { answering: false } : {}),
-        ...(options.reference ? { reference: options.reference } : {}),
-      },
-      workflow,
-      host,
-      shellPath,
-    );
+    const source = this.deps.source();
+    const { entry, workflow, shellPath, profiles } = await this.prepare(source, workflowId, inputs);
+    const record: RunRecord = {
+      ...this.newRecord(randomUUID(), workflowId, workflow, profiles, entry.file, inputs),
+      ...(await versionOf(this.deps, { file: entry.file, workflow, profiles })),
+      ...(options.answering === false ? { answering: false } : {}),
+      ...(options.reference ? { reference: options.reference } : {}),
+    };
+    const host = await this.startHost(record, workflow, source);
+    return this.drive(record, workflow, host, shellPath);
   }
 
   /**
@@ -560,38 +558,21 @@ export class Runs {
    */
   async startTrial(trial: TrialStart): Promise<RunHandle> {
     const source = this.deps.source(trial.repository);
-    const { entry, workflow, shellPath, profiles, host } = await this.prepare(
-      source,
-      trial.workflowId,
-      trial.inputs,
-      trial.confinement,
-    );
-    return this.drive(
-      {
-        ...this.newRecord(trial.id, trial.workflowId, workflow, profiles, entry.file, trial.inputs),
-        ...(trial.version
-          ? { workflowVersion: trial.version }
-          : { draft: true as const, draftWorkflow: workflow, draftReason: "workflow" as const }),
-        ...(trial.operator ? {} : { answering: false }),
-        trial: { benchmarkRunId: trial.measurementId, repository: trial.repository },
-      },
-      workflow,
-      host,
-      shellPath,
-      undefined,
-      trial.confinement,
-      trial.operator,
-    );
+    const { entry, workflow, shellPath, profiles } = await this.prepare(source, trial.workflowId, trial.inputs);
+    const record: RunRecord = {
+      ...this.newRecord(trial.id, trial.workflowId, workflow, profiles, entry.file, trial.inputs),
+      ...(trial.version
+        ? { workflowVersion: trial.version }
+        : { draft: true as const, draftWorkflow: workflow, draftReason: "workflow" as const }),
+      ...(trial.operator ? {} : { answering: false }),
+      trial: { benchmarkRunId: trial.measurementId, repository: trial.repository },
+    };
+    const host = await this.startHost(record, workflow, source, trial.confinement);
+    return this.drive(record, workflow, host, shellPath, undefined, trial.confinement, trial.operator);
   }
 
-  /** Checks a Workflow and its Run Inputs against where the Run reads from, and starts its MCP servers. */
-  private async prepare(
-    source: RunSource,
-    workflowId: string,
-    inputs: Record<string, unknown>,
-    /** A confined Trial's: its MCP servers start in it. */
-    confinement?: Confinement,
-  ) {
+  /** Checks a Workflow and its Run Inputs against where the Run reads from. */
+  private async prepare(source: RunSource, workflowId: string, inputs: Record<string, unknown>) {
     const entry = await source.workflow(workflowId);
     if (!entry) throw new EngineError("unknown-workflow", `No Workflow "${workflowId}" in this Workspace`);
     if (!entry.valid || !entry.workflow) throw notRunnable(workflowId, entry);
@@ -602,8 +583,7 @@ export class Runs {
 
     const shellPath = this.preflight(workflow);
     const profiles = await source.modelProfiles();
-    const host = await this.startHost(workflow, source, confinement);
-    return { entry, workflow, shellPath, profiles, host };
+    return { entry, workflow, shellPath, profiles };
   }
 
   private newRecord(
@@ -639,10 +619,30 @@ export class Runs {
     return shellPath;
   }
 
-  private async startHost(workflow: Workflow, { mcp }: RunSource, confinement?: Confinement): Promise<McpHost> {
+  /**
+   * Starts the MCP servers of the Run's Steps where the Run works, so that their relative paths are the Run's own. A new
+   * Run gets its worktree here if it uses any; it is discarded again when they don't start, as there is then no Run.
+   */
+  private async startHost(
+    record: RunRecord,
+    workflow: Workflow,
+    { dir }: RunSource,
+    /** A confined Trial's: its MCP servers start in it. */
+    confinement?: Confinement,
+  ): Promise<McpHost> {
+    let created: RunWorktree | undefined;
+    const workDir = async () => {
+      if (record.trial) return dir;
+      if (!record.worktree) {
+        created = await this.deps.git.createWorktree(record.id);
+        Object.assign(record, created);
+      }
+      return this.deps.git.absolute(record.worktree!);
+    };
     try {
-      return await startMcpHost(mcp.dir, this.deps.env, workflow.steps, mcp.cwd, confinement);
+      return await startMcpHost(dir, this.deps.env, workflow.steps, workDir, confinement);
     } catch (e) {
+      if (created) await this.deps.git.discard(created).catch(() => {});
       if (e instanceof McpUsageError) throw new EngineError(e.code, e.message, e.problems);
       throw e;
     }
@@ -907,7 +907,7 @@ export class Runs {
       if (!entry?.valid || !entry.workflow) throw notRunnable(record.workflowId, entry);
       const shellPath = this.preflight(entry.workflow);
       record.models = resolveModels(entry.workflow, (await source.modelProfiles()).profiles, record.models);
-      const host = await this.startHost(entry.workflow, source);
+      const host = await this.startHost(record, entry.workflow, source);
       // The event announcing what the Operator did sets the Run going again in its record.
       return this.drive(record, entry.workflow, host, shellPath, resume);
     } finally {

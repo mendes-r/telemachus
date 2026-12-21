@@ -50,7 +50,8 @@ export async function startMcpHost(
   root: string,
   env: Env,
   steps: Step[],
-  cwd?: string,
+  /** Where stdio servers start. Asked for only once the configuration is found good, just before the first starts. */
+  cwd: () => Promise<string>,
   /** A confined Trial's: its servers run in its sandbox, and get no secret it doesn't allow. */
   confinement?: Confinement,
 ): Promise<McpHost> {
@@ -93,6 +94,7 @@ export async function startMcpHost(
   }
   if (firstCode) throw new McpUsageError(firstCode, problems.join("; "), problems);
 
+  const startIn = await cwd();
   const clients = new Map<string, Client>();
   const stop = async () => {
     const all = [...clients.values()];
@@ -106,7 +108,7 @@ export async function startMcpHost(
       const client = new Client({ name: "telemachus", version: "0.0.0" });
       clients.set(name, client);
       try {
-        await client.connect(createTransport(definition, cwd, confinement), { timeout: START_TIMEOUT_MS });
+        await client.connect(createTransport(definition, startIn, confinement), { timeout: START_TIMEOUT_MS });
         const names = new Set<string>();
         let cursor: string | undefined;
         do {

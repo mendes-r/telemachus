@@ -777,8 +777,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
         workspaceContext: () => readAgentsMd(dir),
         // A Trial can point a skill file anywhere: one that leads out of its Trial repository is not its skill.
         skills: async () => (repository === undefined ? readSkills() : skillsWithin(dir, await readSkills(dir))),
-        // In a Trial, a server's relative paths are the Trial repository's, not the Workspace's.
-        mcp: { dir, ...(repository === undefined ? {} : { cwd: dir }) },
+        dir,
       };
     },
     skillResources: () => readSkills(),
