@@ -1,8 +1,8 @@
 /**
- * What Benchmark mode's overview, a Benchmark Run's summary and Builder mode's measurement note say, worked out from
- * Benchmark Run records.
+ * What Benchmark mode's overview, a Measurement's summary and Builder mode's measurement note say, worked out from
+ * Measurement records.
  */
-import type { BenchmarkRunRecord } from "../engine/index.js";
+import type { MeasurementRecord } from "../engine/index.js";
 import { COST_UNITS, type Measure } from "../engine/measurements.js";
 import { saturatedCases } from "../engine/validity-notes.js";
 import { cost, duration } from "./format.js";
@@ -24,7 +24,7 @@ export interface RunSummary {
   durationMs?: number;
 }
 
-export function summaryOf(run: BenchmarkRunRecord): RunSummary {
+export function summaryOf(run: MeasurementRecord): RunSummary {
   const grades = run.trials.flatMap((t) => (t.grade === undefined ? [] : [t.grade]));
   const spent: Partial<Measure> = {};
   for (const unit of COST_UNITS)
@@ -39,13 +39,13 @@ export function summaryOf(run: BenchmarkRunRecord): RunSummary {
 }
 
 /** The mean grade as a percentage, or a dash while nothing is graded. */
-export const meanGradeOf = (run: BenchmarkRunRecord) => {
+export const meanGradeOf = (run: MeasurementRecord) => {
   const { meanGrade } = summaryOf(run);
   return meanGrade === undefined ? "–" : percent(meanGrade);
 };
 
-/** What a Benchmark Run did besides its mean grade: "24 graded Trials of 25 · $1.20 · 14 min 3 s". */
-export function figuresLine(run: BenchmarkRunRecord): string {
+/** What a Measurement did besides its mean grade: "24 graded Trials of 25 · $1.20 · 14 min 3 s". */
+export function figuresLine(run: MeasurementRecord): string {
   const { graded, trials, cost: spent, durationMs } = summaryOf(run);
   if (graded === 0) return "No Trial graded yet";
   const spentText = cost(spent);
@@ -57,13 +57,13 @@ export function figuresLine(run: BenchmarkRunRecord): string {
 }
 
 /** One line: "Mean grade 96% over 24 graded Trials of 25 · $1.20 · 14 min 3 s". */
-export function summaryLine(run: BenchmarkRunRecord): string {
+export function summaryLine(run: MeasurementRecord): string {
   const { meanGrade } = summaryOf(run);
   return meanGrade === undefined ? "No Trial graded yet" : `Mean grade ${percent(meanGrade)} over ${figuresLine(run)}`;
 }
 
 /** What to read before the figures: Benchmark Cases that can't tell Workflows apart, or that nothing can solve. */
-export function attentionOf(run: BenchmarkRunRecord): string[] {
+export function attentionOf(run: MeasurementRecord): string[] {
   const { suspect = [] } = run;
   const saturated = saturatedCases(run);
   const cases = new Set(run.trials.map((t) => t.case)).size;
@@ -83,21 +83,21 @@ export function attentionOf(run: BenchmarkRunRecord): string[] {
   ];
 }
 
-const newestFirst = (a: BenchmarkRunRecord, b: BenchmarkRunRecord) => b.startedAt.localeCompare(a.startedAt);
+const newestFirst = (a: MeasurementRecord, b: MeasurementRecord) => b.startedAt.localeCompare(a.startedAt);
 
-/** The newest Benchmark Run of a Workflow, on one Benchmark or on any. */
+/** The newest Measurement of a Workflow, on one Benchmark or on any. */
 export function latestOf(
-  runs: readonly BenchmarkRunRecord[],
+  runs: readonly MeasurementRecord[],
   workflowId: string,
   benchmark?: string,
-): BenchmarkRunRecord | undefined {
+): MeasurementRecord | undefined {
   return runs
     .filter((r) => r.measured?.workflowId === workflowId && (benchmark === undefined || r.benchmark === benchmark))
     .sort(newestFirst)[0];
 }
 
-/** The finished Benchmark Run of the same Workflow and Benchmark before `run`, to compare it with. */
-export function previousOf(runs: readonly BenchmarkRunRecord[], run: BenchmarkRunRecord) {
+/** The finished Measurement of the same Workflow and Benchmark before `run`, to compare it with. */
+export function previousOf(runs: readonly MeasurementRecord[], run: MeasurementRecord) {
   return runs
     .filter(
       (r) =>
@@ -113,11 +113,11 @@ export function previousOf(runs: readonly BenchmarkRunRecord[], run: BenchmarkRu
 export type Freshness = "unmeasured" | "measuring" | "unsaved" | "changed" | "current" | "unknown";
 
 /**
- * Whether the newest Benchmark Run measured the Workflow as it is now: its Setup against the working copy's, `hash`,
- * which is undefined until it is known. Unsaved edits come first: no Benchmark Run measures them.
+ * Whether the newest Measurement measured the Workflow as it is now: its Setup against the working copy's, `hash`,
+ * which is undefined until it is known. Unsaved edits come first: no Measurement measures them.
  */
 export function freshnessOf(
-  latest: BenchmarkRunRecord | undefined,
+  latest: MeasurementRecord | undefined,
   hash: string | undefined,
   dirty: boolean,
 ): { fresh: Freshness; label: string } {

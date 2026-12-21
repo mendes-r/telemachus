@@ -144,7 +144,7 @@ export const CaseSchema = z.strictObject({
     .regex(/^[0-9a-f]{7,64}$/i, "must be a commit id")
     .optional(),
   inputs: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}),
-  /** A Case made from a Run has none until the Designer writes it: a Benchmark Run is refused until then. */
+  /** A Case made from a Run has none until the Designer writes it: a Measurement is refused until then. */
   grader: GraderSchema.optional(),
   /** A known solution of the Case: a commit, or a patch against what the Case starts from. */
   reference: z.union([z.strictObject({ commit: z.string() }), z.strictObject({ patch: z.string() })]).optional(),
@@ -352,7 +352,7 @@ async function readSimulatedOperator(
   return resolvedProfile(profile);
 }
 
-/** Why a Benchmark Run would refuse a Case, given the commit its `commit` resolves to. */
+/** Why a Measurement would refuse a Case, given the commit its `commit` resolves to. */
 export function caseProblems(
   declared: RunInputDecl[] | undefined,
   parsed: z.infer<typeof CaseSchema>,

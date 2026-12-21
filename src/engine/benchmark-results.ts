@@ -1,13 +1,13 @@
 /**
- * What a Benchmark Run keeps beyond its local record (ADR 0018), and what a Comparison of two of them keeps: small
- * files in the Workflow's folder on the Benchmarks branch (ADR 0019). The Trials stay in the Benchmark Run's own
+ * What a Measurement keeps beyond its local record (ADR 0018), and what a Comparison of two of them keeps: small
+ * files in the Workflow's folder on the Benchmarks branch (ADR 0019). The Trials stay in the Measurement's own
  * record, and nothing here is ever laid into a Trial repository.
  */
 import { randomUUID } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { benchmarkFolder, FOLDER_NAME, type BenchmarkBranch } from "./benchmark-branch.js";
 import type { CaseHashes } from "./benchmark-hashes.js";
-import type { BenchmarkRunRecord, Judgement, TrialErrorKind, TrialRecord } from "./benchmark-run-record.js";
+import type { MeasurementRecord, Judgement, TrialErrorKind, TrialRecord } from "./measurement-record.js";
 import type { Measure, Measurements } from "./measurements.js";
 import { EngineError } from "./runs.js";
 import { compare, type Comparison, type GuardrailLimits, type GuardrailName } from "./verdict.js";
@@ -44,7 +44,7 @@ const resultTrial = (t: TrialRecord): ResultTrial => ({
   ...(t.diffError ? { diffError: t.diffError } : {}),
 });
 
-/** What one Benchmark Case came to in a Benchmark Run. */
+/** What one Benchmark Case came to in a Measurement. */
 export interface ResultCase {
   case: string;
   /** The mean grade of the Trials that have one, from 0 to 1: the share of passes for a Grader that passes or fails. */
@@ -57,9 +57,9 @@ export interface ResultCase {
   trials: ResultTrial[];
 }
 
-/** A Benchmark Run of one Setup, as it is kept to be compared later. */
+/** A Measurement of one Setup, as it is kept to be compared later. */
 export interface BenchmarkResult {
-  /** The id of the Benchmark Run it summarizes, whose record holds the Trials. */
+  /** The id of the Measurement it summarizes, whose record holds the Trials. */
   id: string;
   benchmark: string;
   benchmarkCommit: string;
@@ -82,7 +82,7 @@ export interface BenchmarkResult {
   validityNotes: string[];
 }
 
-/** Which Benchmark Run a Comparison set side by side, as it was when they were compared. */
+/** Which Measurement a Comparison set side by side, as it was when they were compared. */
 export interface ResultRef {
   id: string;
   workflowId: string;
@@ -93,7 +93,7 @@ export interface ResultRef {
 
 export type ExclusionReason = "case-changed" | "grader-changed" | "only-baseline" | "only-candidate";
 
-/** A Comparison of two Benchmark Runs, kept with the Margin and Guardrails it used. */
+/** A Comparison of two Measurements, kept with the Margin and Guardrails it used. */
 export interface StoredComparison {
   id: string;
   benchmark: string;
@@ -111,10 +111,10 @@ export interface StoredComparison {
 
 const GUARDRAIL_NAMES: readonly GuardrailName[] = ["cost", "turns", "duration", "visits"];
 
-/** The summary of a finished Benchmark Run of one Setup. */
-export function summarize(run: BenchmarkRunRecord): BenchmarkResult {
+/** The summary of a finished Measurement of one Setup. */
+export function summarize(run: MeasurementRecord): BenchmarkResult {
   const { measured } = run;
-  if (!measured?.setup || !measured.workflowFile) throw new Error(`Benchmark Run ${run.id} measured no Setup`);
+  if (!measured?.setup || !measured.workflowFile) throw new Error(`Measurement ${run.id} measured no Setup`);
   const cases = [...new Set(run.trials.map((t) => t.case))].map((id): ResultCase => {
     const trials = run.trials.filter((t) => t.case === id).sort((a, b) => a.number - b.number);
     const graded = trials.flatMap((t) => (t.grade === undefined ? [] : [t.grade]));
@@ -238,7 +238,7 @@ export class BenchmarkResultStore {
     if (!FOLDER_NAME.test(result.workflowId)) return;
     await this.branch.write(
       { put: { [`${benchmarkFolder(result.workflowId)}/runs/${result.id}.json`]: JSON.stringify(result, null, 2) } },
-      `Measured ${result.workflowId} (Benchmark Run ${result.id.slice(0, 8)})`,
+      `Measured ${result.workflowId} (Measurement ${result.id.slice(0, 8)})`,
     );
   }
 
@@ -267,8 +267,35 @@ export class BenchmarkResultStore {
           ),
         },
       },
-      `Compared two Benchmark Runs of ${comparison.candidate.workflowId}`,
+      `Compared two Measurements of ${comparison.candidate.workflowId}`,
     );
+  }
+
+  /**
+   * Removes the summary of a Measurement and every Comparison that has it as baseline or candidate, as one commit of
+   * the branch. Returns the ids of the Comparisons removed.
+   */
+  async removeResult(id: string, workflowId: string): Promise<string[]> {
+    return this.removeResults([id], workflowId);
+  }
+
+  /** As `removeResult` for several Measurements of one Workflow, all in one commit. */
+  async removeResults(ids: readonly string[], workflowId: string): Promise<string[]> {
+    const gone = new Set(ids);
+    const uses = (await this.comparisons()).filter((c) => gone.has(c.baseline.id) || gone.has(c.candidate.id));
+    // A Comparison is kept in its candidate's Workflow folder (`saveComparison`), which may not be `workflowId`'s.
+    const remove = uses
+      .filter((c) => FOLDER_NAME.test(c.candidate.workflowId))
+      .map((c) => `${benchmarkFolder(c.candidate.workflowId)}/comparisons/${c.id}.json`);
+    for (const id of ids) if (await this.result(id)) remove.push(`${benchmarkFolder(workflowId)}/runs/${id}.json`);
+    if (remove.length > 0) {
+      const message =
+        ids.length === 1
+          ? `Deleted Measurement ${ids[0]!.slice(0, 8)} of ${workflowId}`
+          : `Deleted all ${ids.length} Measurements of ${workflowId}`;
+      await this.branch.write({ remove }, message);
+    }
+    return uses.map((c) => c.id);
   }
 
   /** Newest first. */

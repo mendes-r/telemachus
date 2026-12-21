@@ -4,12 +4,12 @@
  */
 import { caseHashes } from "./benchmark-hashes.js";
 import { draftOf, type BenchmarkCaseDraft } from "./benchmark-editing.js";
-import type { BenchmarkRunRecord, MeasuredSide, TrialRecord } from "./benchmark-run-record.js";
+import type { MeasurementRecord, MeasuredSide, TrialRecord } from "./measurement-record.js";
 import { readBenchmark, type BenchmarkSource } from "./benchmarks.js";
 import type { Measurements } from "./measurements.js";
 import { EngineError } from "./runs.js";
 
-/** What one Trial of a Benchmark Run did on the Case. */
+/** What one Trial of a Measurement did on the Case. */
 export interface CaseTrial {
   number: number;
   status: TrialRecord["status"];
@@ -18,19 +18,19 @@ export interface CaseTrial {
   measurements?: Measurements;
 }
 
-/** One Benchmark Run's part in a Case's history. */
+/** One Measurement's part in a Case's history. */
 export interface CaseRun {
-  /** The Benchmark Run's id. */
+  /** The Measurement's id. */
   id: string;
   startedAt: string;
-  status: BenchmarkRunRecord["status"];
+  status: MeasurementRecord["status"];
   /** The Setup it measured: its Workflow Version, when it matches one, and its commit, when it was read from one. */
   measured: Pick<MeasuredSide, "setup" | "version" | "commit">;
   trials: CaseTrial[];
-  /** Why the Case was left out of this Benchmark Run: its Run Inputs did not fit the Setup. */
+  /** Why the Case was left out of this Measurement: its Run Inputs did not fit the Setup. */
   excluded?: string[];
   /**
-   * The Case has changed since this Benchmark Run measured it, so a Comparison leaves it out of this Case:
+   * The Case has changed since this Measurement measured it, so a Comparison leaves it out of this Case:
    * `case` (its start or Run Inputs) or `grader` (its criteria).
    */
   changed?: "case" | "grader";
@@ -38,16 +38,16 @@ export interface CaseRun {
 
 export interface BenchmarkCaseView {
   case: BenchmarkCaseDraft;
-  /** Newest first: the Benchmark Runs that measured the Case or left it out. */
+  /** Newest first: the Measurements that measured the Case or left it out. */
   runs: CaseRun[];
 }
 
-/** A Case with every Benchmark Run's Trials on it, by the Benchmark Runs given, which are all of this Workspace's. */
+/** A Case with every Measurement's Trials on it, by the Measurements given, which are all of this Workspace's. */
 export async function readCaseView(
   source: BenchmarkSource,
   workflowId: string,
   caseId: string,
-  records: BenchmarkRunRecord[],
+  records: MeasurementRecord[],
 ): Promise<BenchmarkCaseView> {
   const draft = await readCase(source, workflowId, caseId);
   // What the Case is now; when the Benchmark can't be read whole, nothing is said to have changed.

@@ -98,7 +98,7 @@ async function inTrials(
     settings?: string;
     request?: Partial<MeasureOneRequest>;
     tool?: string;
-    /** Called with the Workspace before the Benchmark Run starts. */
+    /** Called with the Workspace before the Measurement starts. */
     onWorkspace?(made: Opened): void | Promise<void>;
   } = {},
 ) {
@@ -814,18 +814,18 @@ describe("Trial Confinement where there is no sandbox", () => {
     };
   };
 
-  it("refuses a Benchmark Run, naming what to install, and runs nothing", async () => {
+  it("refuses a Measurement, naming what to install, and runs nothing", async () => {
     const { starting, engine, models } = await start();
 
     await expect(starting).rejects.toMatchObject({
       code: "confinement-unavailable",
       message: expect.stringContaining("bubblewrap"),
     });
-    expect(await engine.listBenchmarkRuns()).toEqual([]);
+    expect(await engine.listMeasurements()).toEqual([]);
     expect(models).toEqual([]);
   });
 
-  it("runs unconfined when asked to, and marks the Benchmark Run so", async () => {
+  it("runs unconfined when asked to, and marks the Measurement so", async () => {
     const { starting, engine } = await start({ unconfined: true });
 
     const run = await (await starting).done;
@@ -833,7 +833,7 @@ describe("Trial Confinement where there is no sandbox", () => {
     expect(run.status).toBe("finished");
     expect(run.trials.map((t) => t.grade)).toEqual([1]);
     expect(run.unconfined).toBe(true);
-    expect((await engine.getBenchmarkRun(run.id))!.unconfined).toBe(true);
+    expect((await engine.getMeasurement(run.id))!.unconfined).toBe(true);
     expect(run.validityNotes).toContainEqual(expect.stringContaining("without Trial Confinement"));
   });
 

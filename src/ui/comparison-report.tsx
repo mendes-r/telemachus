@@ -29,8 +29,8 @@ const sideName = (ref: ResultRef) => `${ref.workflowId} at ${ref.version ? ref.v
 
 function Split({ comparison }: { comparison: StoredComparison }) {
   const [view, setView] = useState<Viewport>();
-  // A Comparison pairs two Benchmark Runs of one Setup each.
-  const of = (side: "baseline" | "candidate") => api.benchmarkRuns.setupWorkflow(comparison[side].id);
+  // A Comparison pairs two Measurements of one Setup each.
+  const of = (side: "baseline" | "candidate") => api.measurements.setupWorkflow(comparison[side].id);
   const left = useFetched(`${comparison.id} baseline`, () => of("baseline"));
   const right = useFetched(`${comparison.id} candidate`, () => of("candidate"));
   const [a, b] = [left.value?.workflow, right.value?.workflow];

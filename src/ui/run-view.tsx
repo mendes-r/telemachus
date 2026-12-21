@@ -94,7 +94,7 @@ export function RunView({
     </>
   );
   const changes = finished && run?.trial && (
-    <p>This Run is a Trial of a Benchmark Run. Its changes are kept with the Benchmark Run.</p>
+    <p>This Run is a Trial of a Measurement. Its changes are kept with the Measurement.</p>
   );
   const branchChanges = finished && !run?.trial && (
     <section aria-label="Run changes">

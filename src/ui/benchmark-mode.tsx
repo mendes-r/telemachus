@@ -1,5 +1,5 @@
 /**
- * Benchmark mode: the open Workflow, drawn read-only and faded, with three bands over it. Benchmark Runs lists how it was
+ * Benchmark mode: the open Workflow, drawn read-only and faded, with three bands over it. Measurements lists how it was
  * measured and the verdicts between them, and opens their reports; Benchmark Cases keeps its Benchmark's Cases;
  * Settings holds the Benchmark's judges, Simulated Operator and Trial Confinement. A band opens narrow and can take the
  * whole width; a report always does. Measure, beside the Workflow's name, is the one way to measure it.
@@ -11,7 +11,7 @@ import { api } from "./api.js";
 import { freshnessOf, latestOf, meanGradeOf, previousOf } from "./benchmark-overview-model.js";
 import { BenchmarkCases, CasePanel } from "./benchmark-page.js";
 import { BenchmarkReport } from "./benchmark-report.js";
-import { BenchmarkRunsBand } from "./benchmark-runs-band.js";
+import { MeasurementsBand } from "./measurements-band.js";
 import { BenchmarkSettings } from "./benchmark-settings.js";
 import { SharingNotice } from "./benchmark-sharing.js";
 import { setBenchmarkView, useBenchmarkView, WORKFLOW, type BenchmarkView } from "./benchmark-view.js";
@@ -23,7 +23,7 @@ import { withLayout } from "./editor/geometry.js";
 import { MeasureSheet } from "./measure-sheet.js";
 import { Notice } from "./notice.js";
 import { benchmarksChanged, useFetched } from "./use-fetched.js";
-import { useBenchmarkRuns } from "./use-live-data.js";
+import { useMeasurements } from "./use-live-data.js";
 import { onWorkflowChosen, openWorkflowSwitcher } from "./workflow-switcher.js";
 
 const svgIcon = (path: string) => (
@@ -78,18 +78,18 @@ export function BenchmarkMode({
   /** Saves the open Workflow, resolving to why it was refused, if it was. */
   onSave?(): Promise<string | undefined>;
 }) {
-  const runs = useBenchmarkRuns();
+  const runs = useMeasurements();
   const view = useBenchmarkView();
-  /** The band open while the view is the Workflow itself: Benchmark Runs' list, or Settings. */
+  /** The band open while the view is the Workflow itself: Measurements' list, or Settings. */
   const [listBand, setListBand] = useState<Band | null>(null);
   /** The bands widened by hand. */
   const [widened, setWidened] = useState<ReadonlySet<Band>>(new Set());
   /** The Measure sheet is open. */
   const [measuring, setMeasuring] = useState(false);
-  /** The Compare sheet is open, with these Benchmark Runs preselected. */
+  /** The Compare sheet is open, with these Measurements preselected. */
   const [comparing, setComparing] = useState<{ ids?: string[] } | null>(null);
   // Read again when a Comparison is made (`benchmarksChanged`) and when the window is focused.
-  const fetched = useFetched("comparisons", api.benchmarkRuns.comparisons).value ?? [];
+  const fetched = useFetched("comparisons", api.measurements.comparisons).value ?? [];
   // Those made here show at once, before the list is read again.
   const [made, setMade] = useState<StoredComparison[]>([]);
   const comparisons = [...made.filter((m) => !fetched.some((c) => c.id === m.id)), ...fetched];
@@ -120,7 +120,7 @@ export function BenchmarkMode({
   }, [gone]);
 
   const reading = view.kind === "run" || view.kind === "comparison";
-  // A report opens in the Benchmark Runs band, from here or from another mode: back from it, the band's list stays open.
+  // A report opens in the Measurements band, from here or from another mode: back from it, the band's list stays open.
   useEffect(() => {
     if (reading) setListBand("runs");
   }, [reading]);
@@ -179,7 +179,7 @@ export function BenchmarkMode({
       />
     ) : (
       <p className="field-note" role="status">
-        Loading the Benchmark Run…
+        Loading the Measurement…
       </p>
     );
   else if (view.kind === "comparison")
@@ -192,15 +192,27 @@ export function BenchmarkMode({
     );
   else
     runsBody = (
-      <BenchmarkRunsBand
-        runs={runs}
+      <MeasurementsBand
+        measurements={runs}
         comparisons={comparisons}
         workflowId={openId}
+        workflowName={workflows.find((w) => w.id === openId)?.workflow?.name ?? openId ?? ""}
         freshness={freshness}
         wide={wide}
-        onOpenRun={(id) => show({ kind: "run", id })}
+        onOpenMeasurement={(id) => show({ kind: "run", id })}
         onOpenComparison={(id) => show({ kind: "comparison", id })}
         onCompare={(ids) => setComparing(ids ? { ids } : {})}
+        onDelete={async (id) => {
+          await api.measurements.remove(id);
+          setMade((was) => was.filter((c) => c.baseline.id !== id && c.candidate.id !== id));
+          benchmarksChanged();
+        }}
+        onDeleteAll={async () => {
+          if (!openId) return;
+          await api.measurements.removeAll(openId);
+          setMade([]);
+          benchmarksChanged();
+        }}
       />
     );
 
@@ -218,7 +230,7 @@ export function BenchmarkMode({
         bands={[
           {
             id: "runs",
-            label: "Benchmark Runs",
+            label: "Measurements",
             icon: RunsIcon,
             panel: (
               <>
@@ -231,7 +243,7 @@ export function BenchmarkMode({
                 >
                   {reading && (
                     <button type="button" className="link" onClick={() => show(WORKFLOW)}>
-                      <span aria-hidden="true">‹ </span>All Benchmark Runs
+                      <span aria-hidden="true">‹ </span>All Measurements
                     </button>
                   )}
                 </BandHead>

@@ -9,7 +9,7 @@ import { setBenchmarkView, WORKFLOW } from "../../src/ui/benchmark-view.js";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock("../../src/ui/use-live-data.js", () => ({
-  useBenchmarkRuns: () => [],
+  useMeasurements: () => [],
   useWorkflows: () => [],
   useLoadedWorkflows: () => [],
   useModelProfiles: () => [],
@@ -28,7 +28,7 @@ const kase = (id: string) => ({ id, inputs: {}, hidden: [], problems: [], grader
 let cases: ReturnType<typeof kase>[] = [];
 vi.mock("../../src/ui/api.js", () => ({
   api: {
-    benchmarkRuns: { comparisons: () => Promise.resolve([]) },
+    measurements: { comparisons: () => Promise.resolve([]) },
     benchmarks: {
       list: () => Promise.resolve([{ id: "answer", cases: cases.map((c) => c.id) }]),
       get: (id: string) =>
@@ -80,7 +80,7 @@ describe("Benchmark mode", () => {
     const host = await show("answer");
     expect(drawn).toContain("Answer read-only");
     const bands = [...host.querySelectorAll(".dock-band-label")].map((b) => b.textContent);
-    expect(bands).toEqual(["Benchmark Runs", "Benchmark Cases", "Settings"]);
+    expect(bands).toEqual(["Measurements", "Benchmark Cases", "Settings"]);
     expect(button(host, "Measure").disabled).toBe(true);
     expect(host.textContent).toContain("Answer has no Benchmark Cases yet, so it can't be measured.");
   });
@@ -95,6 +95,34 @@ describe("Benchmark mode", () => {
     await click(button(host, "Use the full width"));
     expect(host.querySelector(".benchmark-layout.wide")).not.toBeNull();
     expect(host.querySelector('tr[aria-label="Benchmark Case forty-two"]')).not.toBeNull();
+  });
+
+  it("shows how each Case is graded in one line, in the list and the table", async () => {
+    cases = [
+      { ...kase("by-judge"), grader: { type: "judge", rubric: "It is complete.\nAnd short.", scale: "pass-fail" } },
+      kase("by-command"),
+      { ...kase("by-field"), grader: { type: "output-field", field: "verdict", equals: "ok" } },
+    ] as typeof cases;
+    const host = await show("answer");
+    await click(button(host, "Benchmark Cases"));
+    const line = (id: string, sel: string) =>
+      host.querySelector(`${sel}[aria-label="Benchmark Case ${id}"] .case-criteria`);
+    expect(line("by-judge", "li")?.textContent).toBe("It is complete.");
+    expect(line("by-judge", "li")?.getAttribute("title")).toBe("It is complete.");
+    expect(line("by-command", "li")?.textContent).toBe("true");
+    expect(line("by-field", "li")?.textContent).toBe("verdict");
+    await click(button(host, "Use the full width"));
+    expect(line("by-judge", "tr")?.textContent).toBe("It is complete.");
+    expect(line("by-command", "tr")?.textContent).toBe("true");
+    expect(line("by-field", "tr")?.textContent).toBe("verdict");
+  });
+
+  it("says in Settings where a Case's criteria live", async () => {
+    const host = await show("answer");
+    await click(button(host, "Settings"));
+    expect(host.textContent).toContain(
+      "Each Benchmark Case keeps its own criteria: open a Case to read or change them.",
+    );
   });
 
   it("keeps the Benchmark's settings in a band of their own", async () => {

@@ -2459,7 +2459,7 @@ button.primary:disabled:hover {
 .band-widen {
   margin-left: auto;
 }
-.benchmark-layout .dock-panel :is(.benchmark-report, .benchmark-cases, .benchmark-runs) {
+.benchmark-layout .dock-panel :is(.benchmark-report, .benchmark-cases, .measurements) {
   max-width: 64rem;
 }
 /* Show Workflows: the two stored Setups side by side, filling the sheet under the verdict. */
@@ -2487,7 +2487,7 @@ button.primary:disabled:hover {
   box-shadow: none;
   opacity: 0.4;
 }
-/* The Benchmark Runs band: each Benchmark Run, and the verdict between it and the one before. */
+/* The Measurements band: each Measurement, and the verdict between it and the one before. */
 .run-timeline {
   list-style: none;
   padding: 0;
@@ -2510,6 +2510,10 @@ button.primary:disabled:hover {
 .timeline-run small {
   display: block;
   color: var(--text-secondary);
+}
+.timeline-delete,
+.timeline-confirm {
+  margin: 0.25rem 0 0 0.5rem;
 }
 .timeline-grade {
   min-width: 3rem;
@@ -2814,6 +2818,14 @@ button.quiet-danger {
 }
 .case-table tr[aria-current="true"] {
   background: var(--surface);
+}
+.case-criteria {
+  display: block;
+  max-width: 28rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
 }
 .case-state[data-ready="true"] {
   color: var(--status-succeeded);

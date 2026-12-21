@@ -17,7 +17,7 @@ import {
 } from "./benchmarks.js";
 import { labelFile } from "./calibration-labels.js";
 import type { LabelGrade } from "./calibration.js";
-import type { Judgement } from "./benchmark-run-record.js";
+import type { Judgement } from "./measurement-record.js";
 import { grade } from "./grader.js";
 import { withoutDefaults } from "./grader-kinds.js";
 import { askJudge, judgeShown } from "./judge-grader.js";

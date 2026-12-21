@@ -1,24 +1,24 @@
 import { describe, expect, it } from "vitest";
-import type { BenchmarkRunRecord, StoredComparison } from "../../src/engine/index.js";
+import type { MeasurementRecord, StoredComparison } from "../../src/engine/index.js";
 import type { Workflow } from "../../src/engine/workflow-schema.js";
 import {
   changedSteps,
   comparisonHighlights,
   comparisonTitle,
-  runLabel,
-  runsOfWorkflow,
-  runTimeline,
+  measurementLabel,
+  measurementsOfWorkflow,
+  measurementTimeline,
 } from "../../src/ui/benchmark-bands-model.js";
 
 const run = (id: string, workflowId: string, startedAt: string, version?: string) =>
-  ({ id, benchmark: "b", startedAt, measured: { workflowId, ...(version ? { version } : {}) } }) as BenchmarkRunRecord;
+  ({ id, benchmark: "b", startedAt, measured: { workflowId, ...(version ? { version } : {}) } }) as MeasurementRecord;
 
 const step = (id: string, instruction = "do it") => ({ id, instruction }) as Workflow["steps"][number];
 const wf = (...steps: Workflow["steps"]) => ({ name: "w", steps, transitions: [] }) as unknown as Workflow;
 
-describe("Benchmark Runs band", () => {
-  it("lists the open Workflow's Benchmark Runs newest first, tagging those that match no commit as drafts", () => {
-    const rows = runsOfWorkflow(
+describe("Measurements band", () => {
+  it("lists the open Workflow's Measurements newest first, tagging those that match no commit as drafts", () => {
+    const rows = measurementsOfWorkflow(
       [
         run("old", "a", "2026-01-01T00:00:00Z", "abc1234def"),
         run("other", "b", "2026-01-03T00:00:00Z"),
@@ -26,14 +26,14 @@ describe("Benchmark Runs band", () => {
       ],
       "a",
     );
-    expect(rows.map((r) => [r.run.id, r.draft])).toEqual([
+    expect(rows.map((r) => [r.measurement.id, r.draft])).toEqual([
       ["new", true],
       ["old", false],
     ]);
   });
 });
 
-const done = (r: BenchmarkRunRecord) => ({ ...r, status: "finished" }) as BenchmarkRunRecord;
+const done = (r: MeasurementRecord) => ({ ...r, status: "finished" }) as MeasurementRecord;
 const comparison = (id: string, baseline: string, candidate: string, workflowId = "a") =>
   ({
     id,
@@ -41,16 +41,16 @@ const comparison = (id: string, baseline: string, candidate: string, workflowId 
     candidate: { id: candidate, workflowId },
   }) as StoredComparison;
 
-describe("the Benchmark Runs band's timeline", () => {
+describe("the Measurements band's timeline", () => {
   const runs = [
     done(run("r3", "a", "2026-01-03T00:00:00Z", "ccc1234")),
-    { ...run("r2", "a", "2026-01-02T00:00:00Z"), status: "failed" } as BenchmarkRunRecord,
+    { ...run("r2", "a", "2026-01-02T00:00:00Z"), status: "failed" } as MeasurementRecord,
     done(run("r1", "a", "2026-01-01T00:00:00Z", "aaa1234")),
   ];
 
-  it("puts a Comparison of two neighbouring Benchmark Runs between them, and offers to compare the others", () => {
-    const rows = runTimeline(runs, [comparison("c", "r1", "r3")], "a");
-    expect(rows.rows.map((r) => [r.run.id, r.next?.comparison?.id, r.next?.comparable])).toEqual([
+  it("puts a Comparison of two neighbouring Measurements between them, and offers to compare the others", () => {
+    const rows = measurementTimeline(runs, [comparison("c", "r1", "r3")], "a");
+    expect(rows.rows.map((r) => [r.measurement.id, r.next?.comparison?.id, r.next?.comparable])).toEqual([
       ["r3", undefined, false],
       ["r2", undefined, false],
       ["r1", undefined, undefined],
@@ -60,7 +60,7 @@ describe("the Benchmark Runs band's timeline", () => {
 
   it("shows a Comparison between the two it compared when they are next to each other", () => {
     const finished = [runs[0]!, runs[2]!];
-    const rows = runTimeline(finished, [comparison("c", "r1", "r3"), comparison("x", "z1", "z2", "b")], "a");
+    const rows = measurementTimeline(finished, [comparison("c", "r1", "r3"), comparison("x", "z1", "z2", "b")], "a");
     expect(rows.rows[0]!.next).toEqual({
       older: finished[1],
       comparison: expect.objectContaining({ id: "c" }),
@@ -70,9 +70,9 @@ describe("the Benchmark Runs band's timeline", () => {
     expect(rows.others).toEqual([]);
   });
 
-  it("names a Benchmark Run by the commit it measured, or as a draft", () => {
-    expect(runLabel(runs[0]!)).toBe("at ccc1234");
-    expect(runLabel(runs[1]!)).toBe("draft");
+  it("names a Measurement by the commit it measured, or as a draft", () => {
+    expect(measurementLabel(runs[0]!)).toBe("at ccc1234");
+    expect(measurementLabel(runs[1]!)).toBe("draft");
   });
 });
 

@@ -1,6 +1,6 @@
 /**
  * A Setup (ADR 0018): the Workflow file, the whole folder of each skill its Steps declare and the Model Profiles they
- * name, as the working copy has them, identified by a hash of their content. A Benchmark Run keeps it, so
+ * name, as the working copy has them, identified by a hash of their content. A Measurement keeps it, so
  * what was measured can be opened later and no edit made while it runs reaches its Trials. One read from a commit is
  * kept as that commit's id; one read from the working copy is kept in git as a tree under `refs/telemachus/setups`.
  */
@@ -56,7 +56,7 @@ export function storedWorkflow(stored: StoredSetup): WorkflowEntry | undefined {
 
 const SYMLINK = "120000";
 
-/** Where a Setup's files can be had from: the working copy, a commit or the tree a Benchmark Run kept. */
+/** Where a Setup's files can be had from: the working copy, a commit or the tree a Measurement kept. */
 type Source = Map<string, { mode: string; read(): Promise<Buffer> }>;
 
 /** The text of a file of a Setup, or undefined if it has none such. */

@@ -19,7 +19,8 @@ export interface ApprovalRecord {
   decision: "approved" | "rejected";
   comment?: string;
   at: string;
-  /** Set when a Benchmark Run approved a Trial's Guard: no Operator decided it. */
+  /** Set when a Measurement approved a Trial's Guard: no Operator decided it. */
+  /** Stored in Run logs; the name predates the rename of "Benchmark Run" to Measurement. */
   by?: "benchmark-run";
 }
 
@@ -44,7 +45,7 @@ export interface RunState {
   status: RunStatus;
   /** Why the Run failed, or why it is paused at a limit or out of attempts. */
   error?: string;
-  /** Set when a Trial's Run failed through no doing of its Workflow: its Benchmark Run retries it. */
+  /** Set when a Trial's Run failed through no doing of its Workflow: its Measurement retries it. */
   infrastructureFailure?: true;
   /** The pause the Run waits in. Never set unless `status` is "paused". */
   pause?: RunPause;

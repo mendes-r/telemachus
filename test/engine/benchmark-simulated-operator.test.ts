@@ -110,12 +110,12 @@ it("fails the Trial as an infrastructure failure when the Simulated Operator fai
   expect((await made.engine.getRun(trial.runId!))!.trial).toMatchObject({ infrastructureFailure: true });
 });
 
-it("refuses a Benchmark Run without a Simulated Operator when a Step may ask, before spending anything", async () => {
+it("refuses a Measurement without a Simulated Operator when a Step may ask, before spending anything", async () => {
   const made = await asking(() => [new AIMessage("42")], { benchmark: BENCHMARK });
 
   await expect(measure(made)).rejects.toMatchObject({ code: "simulated-operator-required" });
 
-  expect(await made.engine.listBenchmarkRuns()).toEqual([]);
+  expect(await made.engine.listMeasurements()).toEqual([]);
   expect(made.seen.steps).toEqual([]);
 });
 

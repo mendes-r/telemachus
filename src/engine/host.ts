@@ -175,7 +175,7 @@ export const BEGIN_MESSAGE = "Begin.";
 
 /**
  * A Run that fails by the Workflow's own doing, such as a Step that used all its Turns. Any other failure is the
- * Provider's or the machine's, which a Benchmark Run does not hold against the Workflow.
+ * Provider's or the machine's, which a Measurement does not hold against the Workflow.
  */
 export class WorkflowFailure extends Error {}
 

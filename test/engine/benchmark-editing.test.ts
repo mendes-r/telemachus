@@ -41,7 +41,7 @@ it("changes the criteria of a frozen Case and nothing else of its file", async (
     ...before,
     grader: { type: "command", run: "test -f answer.txt" },
   });
-  // The Benchmark Run still takes it.
+  // The Measurement still takes it.
   expect(before.commit).toBe(base);
   await engine.deleteBenchmarkCase("writer", id);
   expect(await listOnBranch(ws, "writer/cases")).toEqual([
@@ -122,7 +122,7 @@ it("refuses Trial Confinement settings that can't be, naming each, and writes no
   expect(git(ws.dir, "rev-parse", "telemachus/benchmarks")).toBe(before);
 });
 
-it("gives the hash of a Workflow's Setup as the working copy has it, the one a Benchmark Run of it measures", async () => {
+it("gives the hash of a Workflow's Setup as the working copy has it, the one a Measurement of it measures", async () => {
   const { ws, engine } = await workspace();
   const { hash } = await engine.workflowSetup("writer");
 

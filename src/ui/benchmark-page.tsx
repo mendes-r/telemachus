@@ -4,18 +4,18 @@
  * Every change is one commit on the branch `telemachus/benchmarks`.
  */
 import { useState, type FormEvent } from "react";
-import type { BenchmarkCaseDraft, BenchmarkDraft } from "../engine/index.js";
+import type { BenchmarkCaseDraft, BenchmarkDraft, Grader } from "../engine/index.js";
 import type { RunInputDecl } from "../engine/workflow-schema.js";
 import { api } from "./api.js";
 import { GraderFieldset } from "./grader-fields.js";
-import { graderForm, graderOf, GRADER_KINDS } from "./grader-form.js";
+import { criteriaSummary, graderForm, graderOf, GRADER_KINDS } from "./grader-form.js";
 import { gradeText } from "./reference-run.js";
 import { failureOf, type Failure } from "./model-profile-refusal.js";
 import { SidePanel } from "./side-panel.js";
 import { caseRunRows } from "./benchmark-case-model.js";
 import { when } from "./format.js";
 import { benchmarksChanged, useFetched } from "./use-fetched.js";
-import { useBenchmarkRuns } from "./use-live-data.js";
+import { useMeasurements } from "./use-live-data.js";
 import { Notice } from "./notice.js";
 
 const casesText = (n: number) => `${n} ${n === 1 ? "Benchmark Case" : "Benchmark Cases"}`;
@@ -77,6 +77,16 @@ function ConfirmDelete({
 /** What a Case starts from, in a few words. */
 const startOf = (found: BenchmarkCaseDraft) => (found.commit ? <code>{found.commit.slice(0, 7)}</code> : "–");
 
+/** One line of how a Case is graded, cut short by the layout, whole as a tooltip. */
+function Criteria({ grader }: { grader: Grader }) {
+  const text = criteriaSummary(grader);
+  return (
+    <small className="case-criteria" title={text}>
+      {text}
+    </small>
+  );
+}
+
 function CaseRow({ found, open, onEdit }: { found: BenchmarkCaseDraft; open: boolean; onEdit(): void }) {
   const ready = found.problems.length === 0 && !found.unavailable;
   const reference = found.referenceRun;
@@ -90,6 +100,7 @@ function CaseRow({ found, open, onEdit }: { found: BenchmarkCaseDraft; open: boo
       <td>{startOf(found)}</td>
       <td>
         {found.grader ? GRADER_KINDS[found.grader.type].label : "–"}
+        {found.grader && <Criteria grader={found.grader} />}
         {found.hidden.length > 0 && <small>{filesText(found.hidden.length, "hidden file")}</small>}
         {found.reference && <small>with a reference</small>}
       </td>
@@ -199,6 +210,7 @@ export function BenchmarkCases({
                     {stateText(found)}
                   </span>
                 </small>
+                {found.grader && <Criteria grader={found.grader} />}
               </button>
             </li>
           ))}
@@ -211,7 +223,7 @@ export function BenchmarkCases({
       <p className="page-footer">
         <ConfirmDelete
           label="Delete Benchmark"
-          question={`Delete the Benchmark of ${name}, with its Benchmark Cases, Calibration Labels and Benchmark Run summaries?`}
+          question={`Delete the Benchmark of ${name}, with its Benchmark Cases, Calibration Labels and Measurement summaries?`}
           onDelete={async () => {
             await api.benchmarks.remove(benchmark.id);
             benchmarksChanged();
@@ -223,7 +235,7 @@ export function BenchmarkCases({
   );
 }
 
-/** What a Case's Reference Run left, to read beside the Benchmark Runs: never the baseline of a Comparison. */
+/** What a Case's Reference Run left, to read beside the Measurements: never the baseline of a Comparison. */
 function ReferenceResult({ found }: { found: BenchmarkCaseDraft }) {
   const reference = found.referenceRun;
   if (!reference) return null;
@@ -284,26 +296,26 @@ function ReferenceResult({ found }: { found: BenchmarkCaseDraft }) {
   );
 }
 
-/** Every Benchmark Run's Trials on the Case, beside the Reference Run's numbers: one task followed across versions. */
+/** Every Measurement's Trials on the Case, beside the Reference Run's numbers: one task followed across versions. */
 function CaseRuns({ benchmarkId, caseId }: { benchmarkId: string; caseId: string }) {
-  const runs = useBenchmarkRuns();
-  // A Benchmark Run that starts, progresses or ends changes what is shown.
+  const runs = useMeasurements();
+  // A Measurement that starts, progresses or ends changes what is shown.
   const key = `${benchmarkId}/${caseId}:${runs.map((r) => `${r.id}${r.status}${r.trials.filter((t) => t.status === "graded").length}`).join()}`;
   const fetched = useFetched(key, () => api.benchmarks.caseView(benchmarkId, caseId));
   const rows = caseRunRows(fetched.value?.runs ?? []);
   return (
-    <section aria-label="Benchmark Runs on this Case">
-      <h3>Benchmark Runs</h3>
+    <section aria-label="Measurements on this Case">
+      <h3>Measurements</h3>
       {fetched.error && <Notice level="error">{fetched.error}</Notice>}
       {fetched.value && rows.length === 0 && (
         <p className="field-note" role="status">
-          No Benchmark Run has measured this Benchmark Case yet. Measure the Workflow, then come back to follow it
-          across versions.
+          No Measurement has measured this Benchmark Case yet. Measure the Workflow, then come back to follow it across
+          versions.
         </p>
       )}
       <ul>
         {rows.map((row) => (
-          <li key={row.id} aria-label={`Benchmark Run ${row.id.slice(0, 8)}`}>
+          <li key={row.id} aria-label={`Measurement ${row.id.slice(0, 8)}`}>
             <strong>{row.measured}</strong> <small>{when(row.startedAt)}</small>
             <div>{row.summary}</div>
             {row.trials.length > 0 && (
@@ -367,7 +379,7 @@ function CriteriaForm({
           </p>
         ))}
       <p className="field-note">
-        Changing the criteria leaves the Benchmark Runs made before out of Comparisons on this Benchmark Case.
+        Changing the criteria leaves the Measurements made before out of Comparisons on this Benchmark Case.
       </p>
       <button type="submit" disabled={saving}>
         Save criteria

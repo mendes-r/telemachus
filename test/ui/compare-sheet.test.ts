@@ -23,7 +23,7 @@ const api = vi.hoisted(() => ({
   compare: vi.fn(),
 }));
 vi.mock("../../src/ui/api.js", () => ({
-  api: { benchmarkRuns: api },
+  api: { measurements: api },
   errorMessage: (e: unknown) => String(e),
 }));
 

@@ -1,4 +1,4 @@
-/** What refuses a Benchmark Run because of its judges, before anything is spent: a judge that can't be asked here. */
+/** What refuses a Measurement because of its judges, before anything is spent: a judge that can't be asked here. */
 import type { ResolvedModel } from "./model-profile.js";
 import { usabilityText, type ProviderCatalog } from "./provider-catalog.js";
 import { EngineError } from "./runs.js";
@@ -16,7 +16,7 @@ async function unusable({ catalog }: Evidence, judges: ResolvedModel[]): Promise
   return problems;
 }
 
-/** Every way in which the judges rule out a Benchmark Run. */
+/** Every way in which the judges rule out a Measurement. */
 export const judgeMismatches = unusable;
 
 export async function checkJudges(evidence: Evidence, judges: ResolvedModel[]): Promise<void> {

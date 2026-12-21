@@ -1,5 +1,5 @@
-/** Which Trials a Benchmark Run runs, and in what order. */
-import type { TrialRecord } from "./benchmark-run-record.js";
+/** Which Trials a Measurement runs, and in what order. */
+import type { TrialRecord } from "./measurement-record.js";
 import type { Benchmark } from "./benchmarks.js";
 
 /** `list` in an order drawn from the random source. */

@@ -1,5 +1,5 @@
 /**
- * The Measure sheet: one screen to start a Benchmark Run of the open Workflow's Setup. The choices are on the left; on
+ * The Measure sheet: one screen to start a Measurement of the open Workflow's Setup. The choices are on the left; on
  * the right, what would be run and anything that stops it, checked as the choices change.
  */
 import { useEffect, useRef, useState } from "react";
@@ -34,7 +34,7 @@ function CheckResults({ check }: { check: BenchmarkCheck }) {
         <Notice level="info">
           <p>
             {check.excluded.length === 1 ? "1 Benchmark Case is" : `${check.excluded.length} Benchmark Cases are`} left
-            out of this Benchmark Run: this Workflow can&apos;t be given {check.excluded.length === 1 ? "its" : "their"}{" "}
+            out of this Measurement: this Workflow can&apos;t be given {check.excluded.length === 1 ? "its" : "their"}{" "}
             Run Inputs.
           </p>
           <ul aria-label="Excluded Benchmark Cases">
@@ -82,7 +82,7 @@ export function MeasureSheet({
   onClose,
 }: {
   workflowId: string;
-  /** The open Workflow has edits that are not saved: a Benchmark Run measures only what is on disk. */
+  /** The open Workflow has edits that are not saved: a Measurement measures only what is on disk. */
   dirty?: boolean;
   /** Saves the open Workflow, resolving to why it was refused, if it was. */
   onSave?(): Promise<string | undefined>;
@@ -156,7 +156,7 @@ export function MeasureSheet({
     try {
       const refused = dirty && !commit && onSave ? await onSave() : undefined;
       if (refused) throw new Error(`The Workflow can't be saved, so it can't be measured: ${refused}`);
-      const { id } = await api.benchmarkRuns.measure({
+      const { id } = await api.measurements.measure({
         workflowId,
         ...(commit ? { commit } : {}),
         k: Number(k),
@@ -267,7 +267,7 @@ export function MeasureSheet({
               <p className="field-note">
                 Trial Confinement holds Trials and their Graders to their Trial repository and to the hosts and
                 environment variables the Benchmark lists. Unconfined, they can read this machine, use the network and
-                see Telemachus&apos;s environment, and the Benchmark Run is marked so.
+                see Telemachus&apos;s environment, and the Measurement is marked so.
               </p>
             </details>
           </div>
@@ -294,7 +294,7 @@ export function MeasureSheet({
             )}
             {!commit && uncommitted.length > 0 && (
               <p role="status">
-                Not committed, so the Benchmark Run is marked draft, measured as the files are now:{" "}
+                Not committed, so the Measurement is marked draft, measured as the files are now:{" "}
                 {uncommitted.map((file, i) => (
                   <span key={file}>
                     {i > 0 && ", "}

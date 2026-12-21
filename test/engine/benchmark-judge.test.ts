@@ -227,7 +227,7 @@ it("waits out a judge's subscription limit and asks the judge again, without run
   });
   await vi.waitFor(
     async () =>
-      expect((await made.engine.getBenchmarkRun(handle.id))!.pause).toMatchObject({ reason: "Five-hour limit" }),
+      expect((await made.engine.getMeasurement(handle.id))!.pause).toMatchObject({ reason: "Five-hour limit" }),
     { timeout: 15_000 },
   );
   clock.advance(3_600_000);
@@ -253,10 +253,10 @@ it("keeps what a Trial did when stopped while its judge waits for a limit, witho
     k: 2,
     concurrency: 1,
   });
-  await vi.waitFor(async () => expect((await made.engine.getBenchmarkRun(handle.id))!.pause).toBeDefined(), {
+  await vi.waitFor(async () => expect((await made.engine.getMeasurement(handle.id))!.pause).toBeDefined(), {
     timeout: 15_000,
   });
-  await made.engine.stopBenchmarkRun(handle.id);
+  await made.engine.stopMeasurement(handle.id);
   const run = await handle.done;
 
   expect(run.trials.map((t) => [t.status, t.errorKind])).toEqual([

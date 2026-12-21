@@ -33,7 +33,7 @@ const files = {
   ".telemachus/model-profiles.yaml": profiles(),
 };
 
-/** Measures the working copy, and returns the finished Benchmark Run. */
+/** Measures the working copy, and returns the finished Measurement. */
 async function measure(opened: Awaited<ReturnType<typeof benchmarkWorkspace>>) {
   const side = { workflowId: "writer" };
   return (
@@ -112,7 +112,7 @@ it("keeps edits made while it runs from its Trials, which see the Setup as it wa
     script: () => [
       (messages: BaseMessage[]) => {
         seen.push(messages.map((m) => String(m.content)).join("\n"));
-        // Edited while the Benchmark Run is running.
+        // Edited while the Measurement is running.
         writeFileSync(join(opened.ws.dir, WORKFLOW_FILE), STYLED.replace("Write the file.", "EDITED-INSTRUCTION"));
         writeFileSync(join(opened.ws.dir, ".claude/skills/style/SKILL.md"), skill("EDITED-SKILL"));
         return toolCall("write_file", { path: "answer.txt", content: "42" });
@@ -139,7 +139,7 @@ it("keeps the Setup it measured, to be opened later", async () => {
   const run = await measure(opened);
   ws.write({ ".claude/skills/style/SKILL.md": skill("CHANGED-AFTER") });
 
-  const kept = (await engine.benchmarkRunSetup(run.id, "setup"))!;
+  const kept = (await engine.measurementSetup(run.id, "setup"))!;
 
   expect(kept.hash).toBe(run.measured!.setup);
   expect(kept.workflowFile).toBe(WORKFLOW_FILE);
@@ -149,7 +149,7 @@ it("keeps the Setup it measured, to be opened later", async () => {
     WORKFLOW_FILE,
   ]);
   expect(kept.files.find((f) => f.path.endsWith("SKILL.md"))!.content).toContain("MEASURED");
-  expect(await engine.benchmarkRunSetup("missing", "setup")).toBeUndefined();
+  expect(await engine.measurementSetup("missing", "setup")).toBeUndefined();
 });
 
 it("hashes each Benchmark Case and its Grader, so a changed one can be told", async () => {

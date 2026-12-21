@@ -16,7 +16,7 @@ const trial = (number: number, grade?: number) => ({
   ...(grade === undefined ? {} : { grade }),
 });
 
-it("names the version each Benchmark Run measured, and what its Trials did on the Case", () => {
+it("names the version each Measurement measured, and what its Trials did on the Case", () => {
   const rows = caseRunRows([
     run({ id: "a", measured: { version: "abcdef1234" }, trials: [trial(1, 1), trial(2, 0), trial(3)] }),
     run({ id: "b", trials: [trial(1, 1)] }),
@@ -31,7 +31,7 @@ it("names the version each Benchmark Run measured, and what its Trials did on th
   expect(rows[1]).toMatchObject({ measured: "Working copy, not committed", summary: "1 of 1 graded Trial passed" });
 });
 
-it("says why a Benchmark Run's Trials are left out of Comparisons on the Case, or why it has none", () => {
+it("says why a Measurement's Trials are left out of Comparisons on the Case, or why it has none", () => {
   const rows = caseRunRows([
     run({ id: "a", trials: [trial(1, 1)], changed: "grader" }),
     run({ id: "b", trials: [trial(1, 1)], changed: "case" }),
@@ -46,7 +46,7 @@ it("says why a Benchmark Run's Trials are left out of Comparisons on the Case, o
       "Left out of Comparisons on this Case: what it starts from or is given changed since",
       "1 of 1 graded Trial passed",
     ],
-    ["c", 'Excluded from this Benchmark Run: Input "x" is not declared by the Workflow', "No Trials"],
+    ["c", 'Excluded from this Measurement: Input "x" is not declared by the Workflow', "No Trials"],
     ["d", undefined, "No Trial graded yet"],
   ]);
 });

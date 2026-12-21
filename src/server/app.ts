@@ -3,7 +3,7 @@ import { stream, streamSSE } from "hono/streaming";
 import {
   EngineError,
   BenchmarkSettingsDoc,
-  type BenchmarkRunRecord,
+  type MeasurementRecord,
   type Engine,
   type EngineErrorCode,
   type LabelGrade,
@@ -13,13 +13,13 @@ import {
   type RunEvent,
 } from "../engine/index.js";
 import { streamIsOver } from "../engine/run-state.js";
-import { isSide } from "../engine/benchmark-run-record.js";
+import { isSide } from "../engine/measurement-record.js";
 import { storedWorkflow } from "../engine/setup.js";
 
 /** HTTP status of every typed engine error. Adding an error code without a status is a compile error. */
 const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "invalid-connection": 400,
-  "benchmark-running": 409,
+  "benchmark-measuring": 409,
   "workflow-has-benchmark": 409,
   "invalid-question": 400,
   "provider-unusable": 400,
@@ -60,11 +60,12 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "invalid-reference-run": 400,
   "not-a-reference-run": 409,
   "unknown-workflow-version": 400,
-  "unknown-benchmark-run": 404,
-  "invalid-benchmark-run": 400,
-  "incompatible-benchmark-run": 409,
+  "unknown-measurement": 404,
+  "invalid-measurement": 400,
+  "incompatible-measurement": 409,
   "unenforceable-budget": 400,
-  "benchmark-run-not-active": 409,
+  "measurement-not-active": 409,
+  "measurement-not-finished": 409,
   "unknown-benchmark-result": 404,
   "invalid-comparison": 400,
   "uncalibrated-judge": 409,
@@ -92,10 +93,10 @@ export type GuideLine =
   | { type: "failed"; status: number; code?: EngineErrorCode; error: string };
 
 /**
- * A Benchmark Run as it is sent: without what each Trial's judges were shown, which is large, sent again with every
+ * A Measurement as it is sent: without what each Trial's judges were shown, which is large, sent again with every
  * change, and asked for one Trial at a time when it is labelled.
  */
-const withoutJudgeShown = (run: BenchmarkRunRecord): BenchmarkRunRecord => ({
+const withoutJudgeShown = (run: MeasurementRecord): MeasurementRecord => ({
   ...run,
   // Left out of the JSON for being undefined.
   trials: run.trials.map((trial) => ({ ...trial, judgeShown: undefined })),
@@ -230,7 +231,7 @@ export function createApp(engine: Engine): Hono {
   app.get("/api/workflows/:id/versions", (c) =>
     guarded(c, async () => c.json(await engine.workflowVersions(c.req.param("id")))),
   );
-  // What a Benchmark Run started now would measure, to tell whether one already measured it.
+  // What a Measurement started now would measure, to tell whether one already measured it.
   app.get("/api/workflows/:id/setup", (c) =>
     guarded(c, async () => c.json(await engine.workflowSetup(c.req.param("id")))),
   );
@@ -380,7 +381,7 @@ export function createApp(engine: Engine): Hono {
     const settings = (await given(c)) as BenchmarkSettingsDoc;
     return guarded(c, async () => c.json(await engine.setBenchmarkSettings(c.req.param("id")!, settings)));
   });
-  // One Case followed across versions: its Reference Run beside every Benchmark Run's Trials on it.
+  // One Case followed across versions: its Reference Run beside every Measurement's Trials on it.
   app.get("/api/benchmarks/:id/cases/:case", (c) =>
     guarded(c, async () => c.json(await engine.benchmarkCase(c.req.param("id"), c.req.param("case")))),
   );
@@ -424,10 +425,10 @@ export function createApp(engine: Engine): Hono {
       ),
     );
   });
-  app.post("/api/benchmark-runs", async (c) => {
+  app.post("/api/measurements", async (c) => {
     const body = await given(c);
     return guarded(c, async () => {
-      // A Benchmark Run measures one Setup: it compares nothing.
+      // A Measurement measures one Setup: it compares nothing.
       const run = await engine.measureBenchmark({
         workflowId: String(body.workflowId ?? ""),
         ...(typeof body.commit === "string" && body.commit ? { commit: body.commit } : {}),
@@ -441,42 +442,52 @@ export function createApp(engine: Engine): Hono {
       return c.json({ id: run.id }, 202);
     });
   });
-  app.get("/api/benchmark-runs", async (c) => c.json((await engine.listBenchmarkRuns()).map(withoutJudgeShown)));
-  // One `benchmark-runs` event, carrying the whole history, per change of a Benchmark Run. Registered before :id.
-  app.get("/api/benchmark-runs/events", (c) =>
-    sse(c, "benchmark-runs", (listener) =>
-      engine.onBenchmarkRunsChange((runs) => listener(runs.map(withoutJudgeShown))),
-    ),
+  app.get("/api/measurements", async (c) => c.json((await engine.listMeasurements()).map(withoutJudgeShown)));
+  // Deletes every Measurement of the Workflow named by `?workflow=`, and the Comparisons that use them; the ids are answered.
+  app.delete("/api/measurements", (c) =>
+    guarded(c, async () => {
+      const workflow = c.req.query("workflow");
+      if (!workflow) return c.json({ error: "Name the Workflow to delete the Measurements of: `?workflow=`" }, 400);
+      return c.json(await engine.deleteMeasurements(workflow));
+    }),
   );
-  app.get("/api/benchmark-runs/:id", async (c) => {
-    const run = await engine.getBenchmarkRun(c.req.param("id"));
-    return run ? c.json(run) : c.json({ error: "No such Benchmark Run" }, 404);
+  // One `measurements` event, carrying the whole history, per change of a Measurement. Registered before :id.
+  app.get("/api/measurements/events", (c) =>
+    sse(c, "measurements", (listener) => engine.onMeasurements((runs) => listener(runs.map(withoutJudgeShown)))),
+  );
+  app.get("/api/measurements/:id", async (c) => {
+    const run = await engine.getMeasurement(c.req.param("id"));
+    return run ? c.json(run) : c.json({ error: "No such Measurement" }, 404);
   });
-  // What one side measured, as it was kept when the Benchmark Run started.
-  app.get("/api/benchmark-runs/:id/setup/:side", async (c) => {
+  // Deletes a finished Measurement and the Comparisons that use it; the ids of those are answered.
+  app.delete("/api/measurements/:id", (c) =>
+    guarded(c, async () => c.json(await engine.deleteMeasurement(c.req.param("id")))),
+  );
+  // What one side measured, as it was kept when the Measurement started.
+  app.get("/api/measurements/:id/setup/:side", async (c) => {
     const side = c.req.param("side");
-    const setup = isSide(side) && (await engine.benchmarkRunSetup(c.req.param("id"), side));
+    const setup = isSide(side) && (await engine.measurementSetup(c.req.param("id"), side));
     return setup ? c.json(setup) : c.json({ error: "No Setup was kept for this side" }, 404);
   });
   // The Workflow a stored Setup holds, parsed, so it can be drawn.
-  app.get("/api/benchmark-runs/:id/setup/:side/workflow", async (c) => {
+  app.get("/api/measurements/:id/setup/:side/workflow", async (c) => {
     const side = c.req.param("side");
-    const stored = isSide(side) && (await engine.benchmarkRunSetup(c.req.param("id"), side));
+    const stored = isSide(side) && (await engine.measurementSetup(c.req.param("id"), side));
     const entry = stored ? storedWorkflow(stored) : undefined;
     return entry ? c.json(entry) : c.json({ error: "No Setup was kept for this side" }, 404);
   });
-  // The summaries of finished Benchmark Runs of one Setup, newest first; `?workflow=` limits them to one Workflow.
+  // The summaries of finished Measurements of one Setup, newest first; `?workflow=` limits them to one Workflow.
   app.get("/api/benchmark-results", async (c) => c.json(await engine.benchmarkResults(c.req.query("workflow"))));
   app.get("/api/benchmark-results/:id", async (c) => {
     const result = await engine.benchmarkResult(c.req.param("id"));
-    return result ? c.json(result) : c.json({ error: "No such stored Benchmark Run" }, 404);
+    return result ? c.json(result) : c.json({ error: "No such stored Measurement" }, 404);
   });
-  // A Comparison of two stored Benchmark Runs, made now with the Margin and Guardrails given, and kept.
+  // A Comparison of two stored Measurements, made now with the Margin and Guardrails given, and kept.
   app.post("/api/benchmark-comparisons", async (c) => {
     const body = await given(c);
     return guarded(c, async () =>
       c.json(
-        await engine.compareBenchmarkRuns({
+        await engine.compareMeasurements({
           baseline: String(body.baseline ?? ""),
           candidate: String(body.candidate ?? ""),
           ...(body.margin === undefined ? {} : { margin: body.margin as number }),
@@ -492,12 +503,12 @@ export function createApp(engine: Engine): Hono {
     return comparison ? c.json(comparison) : c.json({ error: "No such Comparison" }, 404);
   });
   // No more Trials start; running ones finish, and the verdict covers the completed ones.
-  app.post("/api/benchmark-runs/:id/stop", (c) =>
-    guarded(c, async () => c.json(withoutJudgeShown(await engine.stopBenchmarkRun(c.req.param("id"))))),
+  app.post("/api/measurements/:id/stop", (c) =>
+    guarded(c, async () => c.json(withoutJudgeShown(await engine.stopMeasurement(c.req.param("id"))))),
   );
   // What the judges of one Trial were shown, for the Designer to label it by.
-  app.get("/api/benchmark-runs/:id/shown", async (c) => {
-    const run = await engine.getBenchmarkRun(c.req.param("id"));
+  app.get("/api/measurements/:id/shown", async (c) => {
+    const run = await engine.getMeasurement(c.req.param("id"));
     const { case: caseId, side: ofSide, number } = c.req.query();
     // The engine's lookup: a side or number it doesn't know matches no Trial.
     const trial = run && findTrial(run, { case: caseId, side: ofSide, number: Number(number) } as TrialKey);
@@ -506,7 +517,7 @@ export function createApp(engine: Engine): Hono {
       : c.json({ shown: trial.judgeShown });
   });
   // A Calibration Label, written into the Benchmark. Nothing is committed.
-  app.post("/api/benchmark-runs/:id/labels", async (c) => {
+  app.post("/api/measurements/:id/labels", async (c) => {
     const { case: caseId, side: ofSide, number, label } = await given(c);
     // The engine refuses a Trial that is not there, and a label of the wrong kind.
     const trial = { case: caseId, side: ofSide, number } as TrialKey;

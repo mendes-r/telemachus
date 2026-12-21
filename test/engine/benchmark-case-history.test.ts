@@ -23,8 +23,8 @@ const FILE = ".telemachus/workflows/writer.yaml";
 const measure = async ({ engine }: Awaited<ReturnType<typeof benchmarkWorkspace>>, extra: { commit?: string } = {}) =>
   (await measureOne(engine, { k: 2, concurrency: 1, ...extra })).done;
 
-/** A Reference Run frozen with measurements, then two Benchmark Runs: the case's history across versions. */
-it("shows one Case with its Reference Run beside every Benchmark Run's Trials on it", async () => {
+/** A Reference Run frozen with measurements, then two Measurements: the case's history across versions. */
+it("shows one Case with its Reference Run beside every Measurement's Trials on it", async () => {
   const opened = await workspace();
   const { engine } = opened;
   const reference = await (
@@ -51,12 +51,12 @@ it("shows one Case with its Reference Run beside every Benchmark Run's Trials on
   // Another Case's Trials are not in it, and the Reference Run is not a Trial.
   expect((await engine.benchmarkCase("writer", id)).runs.flatMap((r) => r.trials)).toHaveLength(4);
   // The Reference Run's numbers never enter a Comparison: it pairs the Trials only.
-  const { comparison } = await engine.compareBenchmarkRuns({ baseline: first.id, candidate: second.id });
+  const { comparison } = await engine.compareMeasurements({ baseline: first.id, candidate: second.id });
   expect(JSON.stringify(comparison)).not.toContain(reference.id);
   await expect(engine.benchmarkCase("writer", "nope")).rejects.toMatchObject({ code: "unknown-benchmark-case" });
 });
 
-it("marks the Benchmark Runs made before the criteria changed, which a Comparison leaves out of that Case", async () => {
+it("marks the Measurements made before the criteria changed, which a Comparison leaves out of that Case", async () => {
   const opened = await workspace();
   const { engine } = opened;
   const before = await measure(opened);
@@ -69,11 +69,11 @@ it("marks the Benchmark Runs made before the criteria changed, which a Compariso
     [after.id, undefined],
     [before.id, "grader"],
   ]);
-  const { excluded } = await engine.compareBenchmarkRuns({ baseline: before.id, candidate: after.id });
+  const { excluded } = await engine.compareMeasurements({ baseline: before.id, candidate: after.id });
   expect(excluded).toEqual([{ case: "forty-two", reason: "grader-changed" }]);
 });
 
-it("removes a Case from the branch and from later Benchmark Runs", async () => {
+it("removes a Case from the branch and from later Measurements", async () => {
   const other: CaseFiles = { ...ANSWER_CASE };
   const opened = await workspace({ cases: { a: ANSWER_CASE, b: other } });
   const { engine } = opened;
@@ -115,11 +115,11 @@ it("lists a Case whose Run Inputs do not fit the Setup as excluded, and measures
   ]);
 });
 
-it("refuses a Benchmark Run that no Case fits, saying why for each", async () => {
+it("refuses a Measurement that no Case fits, saying why for each", async () => {
   const opened = await workspace({ cases: { extra: GIVES_EXTRA } });
 
   await expect(measureOne(opened.engine, { k: 1 })).rejects.toMatchObject({
-    code: "incompatible-benchmark-run",
+    code: "incompatible-measurement",
     problems: [expect.stringContaining('Benchmark Case "extra"')],
   });
 });
