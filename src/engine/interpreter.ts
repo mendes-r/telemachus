@@ -15,7 +15,7 @@ import type { Cost, Usage } from "./provider-catalog.js";
 import { createFileTools } from "./file-tools.js";
 import { createShellTool } from "./shell-tool.js";
 import type { Confinement } from "./confinement.js";
-import { objectSchema, routeFor } from "./output-fields.js";
+import { missingHandedOn, neededFields, objectSchema, outputHandedOn, routeFor } from "./output-fields.js";
 import type { KeptSessions } from "./kept-sessions.js";
 import {
   ContextOverflowError,
@@ -55,8 +55,13 @@ export interface StepContext {
   tools?: StructuredToolInterface[];
   /** Run Inputs; only the first Step receives them. */
   runInputs?: Record<string, string | number | boolean>;
-  /** The latest Output of every Step with a Transition into this one; nothing else. */
+  /**
+   * The latest Output of every Step with a Transition into this one, narrowed to what that Transition hands on;
+   * nothing else.
+   */
   upstream?: { step: string; output: string }[];
+  /** The optional fields each deciding value needs filled in, because its Transition hands them on. */
+  needed?: ReturnType<typeof neededFields>;
   /** Why this Step's previous attempt was rejected by its Guard. */
   feedback?: { output: string; errors: string[]; operatorComment?: string };
   /**
@@ -313,7 +318,10 @@ export async function runStep(
     step.output.fields.length > 0
       ? {
           name: EXTRACT_TOOL,
-          description: "Submit this Step's final Output. Call it once, when you are done.",
+          description: [
+            "Submit this Step's final Output. Call it once, when you are done.",
+            ...(ctx.needed ?? []).map((n) => `When ${n.condition}, also fill in ${n.fields.join(", ")}.`),
+          ].join(" "),
           inputSchema: objectSchema(step.output.fields),
           endsStep: true,
           async run(args) {
@@ -559,7 +567,11 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             // A Step that continues its bound's context already holds the Run Inputs, which its first Step was given.
             ...(i === 0 && !continuing ? { runInputs: deps.runInputs } : {}),
             ...(earlier.length > 0 ? { answers: [...earlier] } : {}),
-            upstream: upstreamIds.map((id) => ({ step: id, output: state.outputs[id] })),
+            needed: neededFields(workflow, step),
+            upstream: upstreamIds.flatMap((id) => {
+              const output = outputHandedOn(workflow, id, step.id, state.outputs[id]!);
+              return output === undefined ? [] : [{ step: id, output }];
+            }),
             ...(state.feedback[step.id] ? { feedback: state.feedback[step.id]! } : {}),
             trace: { telemetry: deps.telemetry, span },
             signal: deps.signal,
@@ -678,6 +690,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       const chosen = branches ? routeFor(workflow, step, output) : undefined;
       if (branches && chosen === undefined && errors.length === 0)
         errors.push(`"${step.decidedBy}" has a value that takes no Transition`);
+      if (chosen !== undefined) errors.push(...missingHandedOn(workflow, step, output));
       if (errors.length === 0) {
         deps.emit({ type: "step-output", step: step.id, output });
         measure();

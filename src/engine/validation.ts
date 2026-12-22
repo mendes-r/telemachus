@@ -1,7 +1,15 @@
 import type { McpServerResource } from "./mcp.js";
 import { connectedPieces, modelChanged } from "./bound-shape.js";
 import { resolveModel, type ModelProfile } from "./model-profile.js";
-import { decidingField, decidingValues, FIELD_NAME, transitionsFrom } from "./output-fields.js";
+import {
+  decidingField,
+  decidingValues,
+  FIELD_NAME,
+  fieldNames,
+  handedOn,
+  handsOnIgnored,
+  transitionsFrom,
+} from "./output-fields.js";
 import { type ContextBound, type ItemField, type OutputField, type Step, type Workflow } from "./workflow-schema.js";
 
 export type ProblemRule =
@@ -13,6 +21,7 @@ export type ProblemRule =
   | "unreachable-step"
   | "loop-without-exit"
   | "undecided-branch"
+  | "unknown-handed-on-field"
   | "invalid-input"
   | "unknown-skill"
   | "unknown-mcp-server"
@@ -179,6 +188,22 @@ function branchProblems(wf: Workflow, step: Step): WorkflowProblem[] {
   return problems;
 }
 
+/** The names in a `handsOn` that applies which its source Step doesn't declare. */
+function handsOnProblems(wf: Workflow): WorkflowProblem[] {
+  return wf.transitions.flatMap(({ from, to, handsOn }) => {
+    const source = wf.steps.find((s) => s.id === from);
+    if (!source || handsOnIgnored(wf, from, to)) return [];
+    const declared = fieldNames(source);
+    return (handsOn ?? [])
+      .filter((name) => !declared.includes(name))
+      .map((name) => ({
+        rule: "unknown-handed-on-field" as const,
+        transition: { from, to },
+        message: `Transition ${from} -> ${to} hands on "${name}", which Step "${from}" doesn't declare`,
+      }));
+  });
+}
+
 /** What is wrong with the Model Profile a Step names: none, unknown, or unusable here. */
 function modelProblems(step: Step, inventory: ValidationInventory): WorkflowProblem[] {
   if (!inventory.modelProfiles) return [];
@@ -292,6 +317,8 @@ export function validateWorkflow(
     if ((out.get(step.id) ?? []).length > 1) for (const p of branchProblems(wf, step)) add(p);
   }
 
+  for (const p of handsOnProblems(wf)) add(p);
+
   // A Step in two bounds is said once, though each of its bounds finds it.
   const told = new Set<string>();
   for (const bound of wf.contextBounds ?? [])
@@ -370,4 +397,11 @@ export function workflowWarnings(wf: Workflow, profiles: readonly ModelProfile[]
       if (changed && !warnings.some((w) => w.step === step)) warnings.push({ step, message: MODEL_CHANGE_WARNING });
     }
   return warnings;
+}
+
+/** The same kind of note on a Transition. */
+export function transitionWarnings(wf: Workflow): { from: string; to: string; message: string }[] {
+  return wf.transitions
+    .filter(({ from, to }) => handedOn(wf, from, to)?.length === 0)
+    .map(({ from, to }) => ({ from, to, message: `${from} hands nothing on to ${to}.` }));
 }

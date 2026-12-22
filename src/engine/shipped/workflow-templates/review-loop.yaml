@@ -13,14 +13,15 @@ workflow:
   steps:
     - id: draft
       instruction: >-
-        Write the draft the brief asks for. If you were given feedback from a review, change the draft to address
-        every point in it.
+        Write the draft the brief asks for. If you were given a draft and feedback from a review, don't start over:
+        change that draft to address every point in the feedback, and keep the rest as it is.
       model: ""
     - id: review
       instruction: >-
         Review the draft against the brief. Set verdict to pass only when the draft answers the whole brief, has no
         factual or logical errors, and needs no further change. Otherwise set verdict to revise and write feedback
-        that lists each change needed.
+        that lists each change needed. In draft, copy the draft you were given in full and unchanged: put your
+        changes in feedback, not in the draft.
       model: ""
       output:
         fields:
@@ -31,11 +32,12 @@ workflow:
               description: pass if the draft needs no further change.,
             }
           - { name: feedback, type: text, required: false, description: The changes the draft still needs. }
+          - { name: draft, type: text, description: "The draft you reviewed, in full and unchanged." }
       decidedBy: verdict
     - id: finish
       instruction: Present the approved draft as the final result, unchanged except for tidying its formatting.
       model: ""
   transitions:
     - { from: draft, to: review }
-    - { from: review, to: draft, when: [revise] }
-    - { from: review, to: finish, when: [pass], guard: { type: operator-approval } }
+    - { from: review, to: draft, when: [revise], handsOn: [draft, feedback] }
+    - { from: review, to: finish, when: [pass], handsOn: [draft], guard: { type: operator-approval } }

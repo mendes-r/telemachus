@@ -507,6 +507,12 @@ code {
   font-size: var(--text-small);
   color: var(--text-secondary);
 }
+.step-resources .handed-on-nothing {
+  margin: 0.4rem 0 0;
+  padding-left: 0.5rem;
+  border-left: 3px solid var(--status-waiting);
+  font-size: var(--text-small);
+}
 .step-resources .tag {
   font-size: var(--text-meta);
   color: var(--text-secondary);
