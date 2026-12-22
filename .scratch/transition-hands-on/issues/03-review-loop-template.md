@@ -6,9 +6,9 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A test with a scripted model shows `finish` receives the draft and not the feedback
-- [ ] The same test shows `draft`, on `revise`, receives its previous draft and the feedback
-- [ ] The instructions of `review` and `draft` say what to do with the draft they are given
-- [ ] `npm run check` passes
+- [x] A test with a scripted model shows `finish` receives the draft and not the feedback
+- [x] The same test shows `draft`, on `revise`, receives its previous draft and the feedback
+- [x] The instructions of `review` and `draft` say what to do with the draft they are given
+- [x] `npm run check` passes
