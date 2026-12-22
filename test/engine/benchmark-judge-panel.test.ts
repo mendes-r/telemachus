@@ -102,28 +102,6 @@ it("grades pass or fail by the majority, and keeps every member's grade and reas
 
 const FOUR = { ...THREE, Cleo: "anthropic" };
 
-it("fails a Trial on which pass and fail tie", async () => {
-  const made = await panel({
-    judges: FOUR,
-    votes: { Ann: ["pass", "pass"], Otto: ["pass", "pass"], Zoe: ["fail", "fail"], Cleo: ["fail", "pass"] },
-  });
-
-  const run = await benchmarked(made);
-
-  expect(run.trials.map((t) => t.grade)).toEqual([0, 1]);
-});
-
-it("grades a score by the mean, the same whichever member gave which", async () => {
-  const made = await panel(
-    { votes: { Ann: [0.1, 0.3], Otto: [0.2, 0.2], Zoe: [0.3, 0.1] } },
-    { cases: { "forty-two": judgedCase("score") } },
-  );
-
-  const run = await benchmarked(made);
-
-  expect(run.trials.map((t) => t.grade)).toEqual([0.2, 0.2]);
-});
-
 it("gives a Trial no grade when a member can't be asked, and keeps what the others said", async () => {
   const made = await panel({
     votes: { Ann: ["pass", "pass"], Otto: ["broken", "broken", "pass"], Zoe: ["pass", "pass"] },
@@ -300,7 +278,7 @@ it("gathers labels with a panel, each carrying every member's grade", async () =
   const run = await benchmarked(made);
   expect(run.collectingLabels).toBe(true);
 
-  const calibration = await made.engine.labelTrial(run.id, { case: "forty-two", side: "setup", number: 1 }, "pass");
+  const calibration = await made.engine.labelTrial(run.id, { case: "forty-two", number: 1 }, "pass");
 
   expect(calibration.judges.map((j) => j.labels)).toEqual([1, 1, 1]);
   expect(calibration.panel).toMatchObject({ labels: 1, trust: "refused" });

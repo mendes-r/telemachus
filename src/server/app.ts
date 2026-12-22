@@ -13,7 +13,6 @@ import {
   type RunEvent,
 } from "../engine/index.js";
 import { streamIsOver } from "../engine/run-state.js";
-import { isSide } from "../engine/measurement-record.js";
 import { storedWorkflow } from "../engine/setup.js";
 
 /** HTTP status of every typed engine error. Adding an error code without a status is a compile error. */
@@ -406,22 +405,19 @@ export function createApp(engine: Engine): Hono {
   );
   // The newest commits of the Workspace, for picking the one a Setup is read from.
   app.get("/api/commits", async (c) => c.json(await engine.recentCommits()));
-  const side = (value: unknown) => {
+  const setupSource = (value: unknown) => {
     const { workflowId, commit } = (value ?? {}) as Record<string, unknown>;
     return { workflowId: String(workflowId ?? ""), ...(typeof commit === "string" && commit ? { commit } : {}) };
   };
-  // Runs the Grader check, and for the sides given that they match the Benchmark. It spends nothing.
+  // Runs the Grader check, and for the Setup given that it matches the Benchmark. It spends nothing.
   app.post("/api/benchmarks/:id/check", async (c) => {
     const { setup, unconfined } = await given(c);
     return guarded(c, async () =>
       c.json(
-        await engine.checkGraders(
-          c.req.param("id")!,
-          {
-            ...(setup === undefined ? {} : { setup: side(setup) }),
-          },
-          { unconfined: unconfined === true },
-        ),
+        await engine.checkGraders(c.req.param("id")!, {
+          ...(setup === undefined ? {} : { setup: setupSource(setup) }),
+          unconfined: unconfined === true,
+        }),
       ),
     );
   });
@@ -463,18 +459,16 @@ export function createApp(engine: Engine): Hono {
   app.delete("/api/measurements/:id", (c) =>
     guarded(c, async () => c.json(await engine.deleteMeasurement(c.req.param("id")))),
   );
-  // What one side measured, as it was kept when the Measurement started.
-  app.get("/api/measurements/:id/setup/:side", async (c) => {
-    const side = c.req.param("side");
-    const setup = isSide(side) && (await engine.measurementSetup(c.req.param("id"), side));
-    return setup ? c.json(setup) : c.json({ error: "No Setup was kept for this side" }, 404);
+  // The Setup it measured, as it was kept when the Measurement started.
+  app.get("/api/measurements/:id/setup", async (c) => {
+    const setup = await engine.measurementSetup(c.req.param("id"));
+    return setup ? c.json(setup) : c.json({ error: "No Setup was kept for this Measurement" }, 404);
   });
   // The Workflow a stored Setup holds, parsed, so it can be drawn.
-  app.get("/api/measurements/:id/setup/:side/workflow", async (c) => {
-    const side = c.req.param("side");
-    const stored = isSide(side) && (await engine.measurementSetup(c.req.param("id"), side));
+  app.get("/api/measurements/:id/setup/workflow", async (c) => {
+    const stored = await engine.measurementSetup(c.req.param("id"));
     const entry = stored ? storedWorkflow(stored) : undefined;
-    return entry ? c.json(entry) : c.json({ error: "No Setup was kept for this side" }, 404);
+    return entry ? c.json(entry) : c.json({ error: "No Setup was kept for this Measurement" }, 404);
   });
   // The summaries of finished Measurements of one Setup, newest first; `?workflow=` limits them to one Workflow.
   app.get("/api/benchmark-results", async (c) => c.json(await engine.benchmarkResults(c.req.query("workflow"))));
@@ -509,18 +503,18 @@ export function createApp(engine: Engine): Hono {
   // What the judges of one Trial were shown, for the Designer to label it by.
   app.get("/api/measurements/:id/shown", async (c) => {
     const run = await engine.getMeasurement(c.req.param("id"));
-    const { case: caseId, side: ofSide, number } = c.req.query();
-    // The engine's lookup: a side or number it doesn't know matches no Trial.
-    const trial = run && findTrial(run, { case: caseId, side: ofSide, number: Number(number) } as TrialKey);
+    const { case: caseId, number } = c.req.query();
+    // The engine's lookup: a number it doesn't know matches no Trial.
+    const trial = run && findTrial(run, { case: caseId, number: Number(number) } as TrialKey);
     return trial?.judgeShown === undefined
       ? c.json({ error: "No judge was shown a result of this Trial" }, 404)
       : c.json({ shown: trial.judgeShown });
   });
   // A Calibration Label, written into the Benchmark. Nothing is committed.
   app.post("/api/measurements/:id/labels", async (c) => {
-    const { case: caseId, side: ofSide, number, label } = await given(c);
+    const { case: caseId, number, label } = await given(c);
     // The engine refuses a Trial that is not there, and a label of the wrong kind.
-    const trial = { case: caseId, side: ofSide, number } as TrialKey;
+    const trial = { case: caseId, number } as TrialKey;
     return guarded(c, async () => c.json(await engine.labelTrial(c.req.param("id")!, trial, label as LabelGrade), 201));
   });
   app.get("/api/performance", async (c) => c.json(await engine.performance()));

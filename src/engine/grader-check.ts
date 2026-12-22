@@ -5,14 +5,14 @@
  *
  * An Output Field Grader reads the Output of the Step a Trial ended on, and neither commit has one: it fails on the
  * untouched commit by its nature and could never pass on a reference, so nothing is tried. That its field can hold the
- * expected value is checked against each side's Workflow instead (benchmark-compatibility.ts). A Judge Grader is not
+ * expected value is checked against the Setup's Workflow instead (benchmark-compatibility.ts). A Judge Grader is not
  * tried either: there is no Trial on an untouched commit to judge.
  */
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import type { Benchmark, BenchmarkCase, CaseStart } from "./benchmarks.js";
+import type { Benchmark, BenchmarkCase, CaseStart, CommandGrader } from "./benchmarks.js";
 import { grade, readHiddenFiles, type Graded, type GraderResult } from "./grader.js";
-import { TRIABLE_ON_A_COMMIT } from "./grader-kinds.js";
+import { isTriableOnACommit } from "./grader-kinds.js";
 import { applyPatch, createTrialRepository, removeTrialRepository } from "./trial-repository.js";
 import type { WorkspaceGit } from "./workspace-git.js";
 
@@ -35,6 +35,8 @@ export interface GraderCheck {
   cases: CaseCheck[];
 }
 
+type TriableCase = BenchmarkCase & { grader: CommandGrader };
+
 /** The end of what a Grader printed, enough to see what went wrong. */
 const said = ({ output }: GraderResult) => (output.trim() ? `: ${output.trim().slice(-500)}` : "");
 
@@ -50,7 +52,7 @@ export async function checkGraders(
   { run: runCommands, confine }: { run: boolean; confine?: Graded["confine"] },
 ): Promise<GraderCheck> {
   /** Grades a repository holding a start, with a patch applied to it if one is given. */
-  const graded = async (of: BenchmarkCase, start: CaseStart, patch?: string): Promise<GraderResult> => {
+  const graded = async (of: TriableCase, start: CaseStart, patch?: string): Promise<GraderResult> => {
     const repository = await createTrialRepository(workspaceDir, git, { id: `check-${randomUUID()}`, start });
     try {
       if (patch !== undefined) await applyPatch(workspaceDir, repository, patch);
@@ -66,7 +68,7 @@ export async function checkGraders(
     }
   };
 
-  const check = async (of: BenchmarkCase): Promise<string[]> => {
+  const check = async (of: TriableCase): Promise<string[]> => {
     const problems: string[] = [];
     const tryOn = async (what: string, run: () => Promise<string | undefined>) => {
       try {
@@ -97,15 +99,17 @@ export async function checkGraders(
   };
 
   const cases: CaseCheck[] = [];
-  for (const c of benchmark.cases)
+  for (const c of benchmark.cases) {
+    const { grader } = c;
     cases.push({
       case: c.id,
       referenced: !!c.reference,
-      ...(!TRIABLE_ON_A_COMMIT[c.grader.type]
+      ...(!isTriableOnACommit(grader)
         ? { problems: [], unchecked: true }
         : runCommands
-          ? { problems: await check(c) }
+          ? { problems: await check({ ...c, grader }) }
           : { problems: [], untried: true }),
     });
+  }
   return { benchmark: benchmark.id, benchmarkCommit: benchmark.commit, cases };
 }

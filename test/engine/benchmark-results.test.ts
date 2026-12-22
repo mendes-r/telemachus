@@ -64,7 +64,7 @@ it("measures one Setup alone, with no commit, and keeps a small summary outside 
   // The heavy detail is the Measurement, kept locally, with one Trial per Case and number and no second side.
   const record = await made.engine.getMeasurement(run.id);
   expect(record!.trials).toHaveLength(4);
-  expect((await made.engine.measurementSetup(run.id, "setup"))?.hash).toBe(run.setup);
+  expect((await made.engine.measurementSetup(run.id))?.hash).toBe(run.setup);
 });
 
 it("compares any two stored Measurements later, and keeps an earlier Comparison when one is made again", async () => {

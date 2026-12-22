@@ -5,7 +5,7 @@ import type {
   Calibration,
   Comparison,
   GuardrailLimits,
-  MeasuredSide,
+  MeasuredSetup,
   Guardrail,
   GuardrailMeasure,
   GuardrailName,
@@ -34,8 +34,6 @@ const points = (value: number) => Number((value * 100).toFixed(1));
 const signed = (value: number) => `${points(value) > 0 ? "+" : ""}${points(value)}`;
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 const gradeWords = (grade: number) => (grade === 1 ? "pass" : grade === 0 ? "fail" : String(Number(grade.toFixed(2))));
-
-export const SIDE_NAMES = { setup: "Setup" } as const;
 
 /** What the figures of a verdict are read from: a Comparison, with the Margin and Guardrails it used. */
 export interface Verdicted {
@@ -313,7 +311,7 @@ export interface Strip {
   suspect: boolean;
   /** What a Measurement came to on the Case. */
   mean: string;
-  sides: { name: string; trials: StripTrial[] }[];
+  trials: StripTrial[];
 }
 
 function resultOf({ status, grade }: TrialRecord): Pick<StripTrial, "result" | "tone"> {
@@ -332,27 +330,23 @@ function meanOf(trials: TrialRecord[]): { mean: string } {
 
 /** A strip for each Benchmark Case: its Trials, in their order. */
 export function stripsOf({ trials, suspect = [] }: MeasurementRecord): Strip[] {
-  const sides = ["setup"] as const;
   return [...new Set(trials.map((t) => t.case))].sort().map((id) => ({
     case: id,
     suspect: suspect.includes(id),
     ...meanOf(trials.filter((t) => t.case === id)),
-    sides: sides.map((side) => ({
-      name: SIDE_NAMES[side],
-      trials: trials
-        .filter((t) => t.case === id && t.side === side)
-        .sort((a, b) => a.number - b.number)
-        .map((trial) => {
-          const { result, tone } = resultOf(trial);
-          const name = `${SIDE_NAMES[side]} Trial ${trial.number} of ${id}: ${result}`;
-          return { number: trial.number, result, tone, name, ...(trial.runId ? { runId: trial.runId } : {}) };
-        }),
-    })),
+    trials: trials
+      .filter((t) => t.case === id)
+      .sort((a, b) => a.number - b.number)
+      .map((trial) => {
+        const { result, tone } = resultOf(trial);
+        const name = `Trial ${trial.number} of ${id}: ${result}`;
+        return { number: trial.number, result, tone, name, ...(trial.runId ? { runId: trial.runId } : {}) };
+      }),
   }));
 }
 
 /** A Workflow Version's mean past Run, if it has one whose whole cost is known. */
-function pastRun(performance: Performance, { workflowId, version }: MeasuredSide) {
+function pastRun(performance: Performance, { workflowId, version }: MeasuredSetup) {
   // Newest first, so the first is how the Version ran last.
   const found = performance.workflows
     .find((w) => w.workflowId === workflowId)
@@ -363,8 +357,8 @@ function pastRun(performance: Performance, { workflowId, version }: MeasuredSide
 }
 
 /** What the Trials of one Setup are likely to cost, from past Runs of the Workflow Version it matches. */
-export function estimateOfSetup(performance: Performance, side: MeasuredSide, trials: number): string {
-  const past = side.version ? pastRun(performance, side) : undefined;
+export function estimateOfSetup(performance: Performance, setup: MeasuredSetup, trials: number): string {
+  const past = setup.version ? pastRun(performance, setup) : undefined;
   if (!past) return "Estimated cost, from past Runs: none of this Setup.";
   const estimate = { ...past.mean };
   for (const unit of COST_UNITS) estimate[unit] = past.mean[unit] * trials;
@@ -397,7 +391,7 @@ export function splitsOf({ judges, trials }: MeasurementRecord) {
   if (!judges || judges.length < 2) return undefined;
   return splitTrials(trials).map((trial) => ({
     trial,
-    name: `${trial.case}, Trial ${trial.number}, ${SIDE_NAMES[trial.side]}`,
+    name: `${trial.case}, Trial ${trial.number}`,
     votes: judgementsOf(trial)
       .map((j) => j.said)
       .join(", "),

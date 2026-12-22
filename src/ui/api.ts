@@ -20,7 +20,6 @@ import type {
   Connections,
   EngineErrorCode,
   BenchmarkCheck,
-  BenchmarkSide,
   GuideAnswer,
   GuideListening,
   GuideQuestion,
@@ -34,6 +33,7 @@ import type {
   RunEvent,
   RunRecord,
   RunWorkflow,
+  SetupSource,
   SkillResource,
   ValidationResult,
   WorkflowEntry,
@@ -271,11 +271,11 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
     benchmarks: {
       list: () => request<BenchmarkSummary[]>("GET", "/api/benchmarks"),
       /**
-       * Runs a committed Benchmark's Grader check, confined unless `unconfined`, and checks that the sides given match
+       * Runs a committed Benchmark's Grader check, confined unless `unconfined`, and checks that the Setup given matches
        * it.
        */
-      check: (id: string, sides: Partial<Record<"setup", BenchmarkSide>>, unconfined = false) =>
-        request<BenchmarkCheck>("POST", `/api/benchmarks/${enc(id)}/check`, { ...sides, unconfined }),
+      check: (id: string, setup: SetupSource, unconfined = false) =>
+        request<BenchmarkCheck>("POST", `/api/benchmarks/${enc(id)}/check`, { setup, unconfined }),
       get: (id: string) => request<BenchmarkDraft>("GET", `/api/benchmarks/${enc(id)}`),
       /** Each change is one commit on the Benchmarks branch. */
       /** Names the Model Profiles that grade its Judge Grader Cases. */
@@ -302,8 +302,7 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Starts a Measurement of one Setup, which compares nothing. */
       measure: (run: MeasureRequest) => request<{ id: string }>("POST", "/api/measurements", run),
       /** The Workflow a Measurement's stored Setup holds, to be drawn. */
-      setupWorkflow: (id: string, side: "setup" = "setup") =>
-        request<WorkflowEntry>("GET", `/api/measurements/${enc(id)}/setup/${side}/workflow`),
+      setupWorkflow: (id: string) => request<WorkflowEntry>("GET", `/api/measurements/${enc(id)}/setup/workflow`),
       /** The summaries of finished Measurements of one Setup, newest first; one Workflow's when it is given. */
       results: (workflowId?: string) =>
         request<BenchmarkResult[]>(
@@ -317,14 +316,11 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Starts no more Trials; running ones finish. */
       stop: (id: string) => request<MeasurementRecord>("POST", `/api/measurements/${enc(id)}/stop`),
       /** What the judges of one Trial were shown. */
-      shown: (id: string, { case: caseId, side, number }: TrialKey) =>
-        request<{ shown: string }>(
-          "GET",
-          `/api/measurements/${enc(id)}/shown?case=${enc(caseId)}&side=${side}&number=${number}`,
-        ),
+      shown: (id: string, { case: caseId, number }: TrialKey) =>
+        request<{ shown: string }>("GET", `/api/measurements/${enc(id)}/shown?case=${enc(caseId)}&number=${number}`),
       /** Writes a Calibration Label into the Benchmark, for the Designer to commit. */
-      label: (id: string, { case: caseId, side, number }: TrialKey, label: LabelGrade) =>
-        request<Calibration>("POST", `/api/measurements/${enc(id)}/labels`, { case: caseId, side, number, label }),
+      label: (id: string, { case: caseId, number }: TrialKey, label: LabelGrade) =>
+        request<Calibration>("POST", `/api/measurements/${enc(id)}/labels`, { case: caseId, number, label }),
       /** Deletes a finished Measurement, and the Comparisons that use it. */
       remove: (id: string) => request<{ comparisons: string[] }>("DELETE", `/api/measurements/${enc(id)}`),
       /** Deletes every Measurement of a Workflow, and the Comparisons that use them. */

@@ -211,8 +211,13 @@ export class WorkspaceGit {
   }
 
   /** The content with this id, byte for byte. */
-  async blobBytes(id: string): Promise<Buffer> {
-    const { stdout } = await run("git", ["cat-file", "blob", id], {
+  blobBytes(id: string): Promise<Buffer> {
+    return this.bytes("cat-file", "blob", id);
+  }
+
+  /** What git prints, as it prints it. */
+  async bytes(...args: string[]): Promise<Buffer> {
+    const { stdout } = await run("git", args, {
       cwd: this.workspaceDir,
       encoding: "buffer",
       // A file is copied whole, however large.

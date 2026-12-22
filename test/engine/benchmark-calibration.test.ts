@@ -65,7 +65,7 @@ async function benchmarked(made: Opened, more: Record<string, unknown> = {}) {
   return handle.done;
 }
 
-const firstTrial = { case: "forty-two", side: "setup" as const, number: 1 };
+const firstTrial = { case: "forty-two", number: 1 };
 const labelsOf = async (ws: Opened["ws"]) =>
   Promise.all(
     (await listOnBranch(ws, LABELS)).map(

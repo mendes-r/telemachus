@@ -216,8 +216,9 @@ it("hashes a case by its start commit, Run Inputs and Grader, not by what its Re
 const JUDGE_PROFILES = "profiles:\n  - { name: Grading, provider: anthropic, model: m-judge }\n";
 const RUBRIC = { type: "judge", rubric: "answer.txt holds 42." } as const;
 
-async function judged(verdict: "pass" | "fail") {
-  const judge = new ScriptedChatModel([toolCall("extract", { reasoning: `It is a ${verdict}.`, verdict })]);
+const verdictOf = (verdict: "pass" | "fail") => toolCall("extract", { reasoning: `It is a ${verdict}.`, verdict });
+
+async function judged(verdict: "pass" | "fail", judge = new ScriptedChatModel([verdictOf(verdict)])) {
   const made = await workspace({
     benchmark: `${BENCHMARK}judges: [Grading]\n`,
     files: { ".telemachus/model-profiles.yaml": JUDGE_PROFILES },
@@ -242,6 +243,56 @@ it("grades a Reference Run with a Judge Grader from what it changed, and keeps t
   expect(frozen.referenceRun).toMatchObject({ grade: 1, label: "fail", reasoning: "It is a pass." });
   const labels = (await made.engine.calibration("writer")).judges;
   expect(JSON.stringify(labels)).toContain("m-judge");
+});
+
+/** A judge that answers when it is let go, and says when it has been asked. */
+function heldJudge() {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let asked!: () => void;
+  const wasAsked = new Promise<void>((resolve) => (asked = resolve));
+  const answer = async () => {
+    asked();
+    await held;
+    return verdictOf("pass");
+  };
+  return { answer, release, wasAsked };
+}
+
+const BEING_GRADED = { code: "run-active", message: expect.stringContaining("being graded") };
+
+it("can't be frozen or let go while it is first graded, so a Benchmark Case never misses its grade", async () => {
+  const { answer, release, wasAsked } = heldJudge();
+  const { made } = await judged("pass", new ScriptedChatModel([answer]));
+  const handle = await made.engine.startRun("writer", { text: "42" }, { reference: { grader: RUBRIC } });
+  await wasAsked;
+
+  await expect(made.engine.freezeReferenceRun(handle.id)).rejects.toMatchObject(BEING_GRADED);
+  await expect(made.engine.discardReferenceRun(handle.id)).rejects.toMatchObject(BEING_GRADED);
+  await expect(made.engine.setReferenceCriteria(handle.id, ANSWER)).rejects.toMatchObject(BEING_GRADED);
+  await expect(made.engine.discardRun(handle.id)).rejects.toMatchObject(BEING_GRADED);
+
+  release();
+  await handle.done;
+  expect((await made.engine.freezeReferenceRun(handle.id)).referenceRun).toMatchObject({ grade: 1 });
+});
+
+it("loses no other change to a Reference Run while it is graded again", async () => {
+  const { answer, release, wasAsked } = heldJudge();
+  const { made } = await judged("pass", new ScriptedChatModel([answer]));
+  const run = await (await made.engine.startRun("writer", { text: "42" }, { reference: { grader: ANSWER } })).done;
+  const again = made.engine.setReferenceCriteria(run.id, RUBRIC);
+  await wasAsked;
+
+  await expect(made.engine.discardReferenceRun(run.id)).rejects.toMatchObject(BEING_GRADED);
+  await expect(made.engine.freezeReferenceRun(run.id)).rejects.toMatchObject(BEING_GRADED);
+  await expect(made.engine.discardRun(run.id)).rejects.toMatchObject(BEING_GRADED);
+  await expect(made.engine.deleteRun(run.id)).rejects.toMatchObject(BEING_GRADED);
+
+  release();
+  expect((await again).reference).toMatchObject({ state: "waiting", graded: { grade: 1 } });
+  expect((await made.engine.discardReferenceRun(run.id)).reference?.state).toBe("discarded");
+  expect((await made.engine.getRun(run.id))?.reference?.state).toBe("discarded");
 });
 
 it("refuses to freeze with a label that is no grade", async () => {
