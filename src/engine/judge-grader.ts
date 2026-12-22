@@ -5,11 +5,11 @@
  */
 import { tmpdir } from "node:os";
 import type { JudgeGrader } from "./benchmarks.js";
+import type { ChangedFile } from "./changed-files.js";
 import { validateOutput } from "./interpreter.js";
 import type { ResolvedModel } from "./model-profile.js";
 import { objectSchema } from "./output-fields.js";
 import type { ProviderCatalog, Usage } from "./provider-catalog.js";
-import type { TrialChange } from "./trial-repository.js";
 import { runTurns, type TurnTool } from "./turn-loop.js";
 import type { OutputField } from "./workflow-schema.js";
 import type { SubscriptionLimit } from "./host.js";
@@ -35,7 +35,7 @@ const cut = (text: string, most: number, what: string) =>
     : text;
 
 /** One changed file as the judge reads it, within `room` characters. */
-function shownFile({ path, status, size, content, link }: TrialChange, room: number): string {
+function shownFile({ path, status, size, content, link }: ChangedFile, room: number): string {
   const titled = (body: string) => `File ${path} (${status}):\n${body}`;
   if (status === "deleted") return `File ${path} (deleted)`;
   if (link) return titled(`A symbolic link to ${content?.toString("utf8")}`);
@@ -44,7 +44,7 @@ function shownFile({ path, status, size, content, link }: TrialChange, room: num
   return titled(cut(content.toString("utf8"), Math.min(LIMITS.file, room), path));
 }
 
-function shownFiles(changes: TrialChange[]): string {
+function shownFiles(changes: ChangedFile[]): string {
   const shown: string[] = [];
   const left: string[] = [];
   let room = LIMITS.files;
@@ -71,7 +71,7 @@ export function judgeShown(
   { rubric }: JudgeGrader,
   trial: {
     diff: string;
-    changes: TrialChange[];
+    changes: ChangedFile[];
     /** Of the Step the Trial ended on. */
     output?: string;
   },

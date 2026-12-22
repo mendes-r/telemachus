@@ -1035,7 +1035,7 @@ test("Benchmark mode measures one Setup with K Trials per Case and opens a Trial
   await expect(run.getByText("Mean grade 100% over 2 graded Trials", { exact: false })).toBeVisible();
   await expect(run.getByRole("region", { name: "Read this first" })).toContainText("Every Trial passed");
   await run.getByText("Every Trial, with its Grader output").click();
-  await expect(run.getByRole("row", { name: /forty-two \d Setup/ })).toHaveCount(2);
+  await expect(run.getByRole("row", { name: /^forty-two \d / })).toHaveCount(2);
   // Beside the Workflow's name, and in the Measurements band, which offers to compare once there is one before it.
   await expect(page.getByRole("toolbar", { name: "Benchmark actions" })).toContainText("100% mean grade");
   const history = await allMeasurements(page);
@@ -1046,7 +1046,7 @@ test("Benchmark mode measures one Setup with K Trials per Case and opens a Trial
   await run.getByText("Every Trial, with its Grader output").click();
 
   await run
-    .getByRole("row", { name: /forty-two 1 Setup/ })
+    .getByRole("row", { name: /^forty-two 1 / })
     .getByRole("button", { name: "Open in Run view" })
     .click();
   const view = page.getByRole("region", { name: "Run view" });
@@ -1178,7 +1178,7 @@ test("a judged Trial's result is labelled in the report, and counted towards the
   const calibration = run.getByRole("region", { name: "Calibration" });
   await expect(calibration).toContainText("Labelled so far: 0 passes and 0 fails.");
   await run.getByText("Every Trial, with its Grader output").click();
-  const row = run.getByRole("row", { name: /forty-two 1 Setup/ });
+  const row = run.getByRole("row", { name: /^forty-two 1 / });
   await row.getByRole("button", { name: "Label this result" }).click();
   await expect(row.getByRole("group", { name: "Your label" })).toContainText("The answer is 42.");
   await row.getByRole("button", { name: "Fail", exact: true }).click();

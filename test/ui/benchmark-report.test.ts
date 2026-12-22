@@ -33,7 +33,6 @@ import { when } from "../../src/ui/format.js";
 
 const trial = (more: Partial<TrialRecord> = {}): TrialRecord => ({
   case: "a",
-  side: "setup",
   number: 1,
   status: "graded",
   grade: 1,
@@ -182,7 +181,7 @@ it("always notes how Trials differ from Runs, and names what weakens the verdict
     "Approval Guards were approved automatically.",
     "Trials ran in a clone of the Workspace with its git history up to each case's commit, not in a worktree.",
   ];
-  expect(notesOf(run({ trials: [trial({ grade: 0 }), trial({ side: "setup" })] }))).toEqual(unattended);
+  expect(notesOf(run({ trials: [trial({ grade: 0 }), trial({})] }))).toEqual(unattended);
 
   const notes = notesOf(
     run({
@@ -327,17 +326,17 @@ it("gives pass^k and pass@k of both sides", () => {
   expect(reliabilityOf(run({ comparison: comparison() }))).toEqual([]);
 });
 
-it("makes a strip of each Benchmark Case: every Trial's result on both sides, with its Run", () => {
+it("makes a strip of each Benchmark Case: every Trial's result, with its Run", () => {
   const strips = stripsOf(
     run({
       suspect: ["b"],
       trials: [
         trial({ case: "b", number: 1, grade: 0, runId: "r1" }),
-        trial({ case: "a", number: 2, side: "setup", grade: 0.5, runId: "r2" }),
-        trial({ case: "a", number: 1, side: "setup", status: "running", grade: undefined }),
+        trial({ case: "a", number: 2, grade: 0.5, runId: "r2" }),
+        trial({ case: "a", number: 1, status: "running", grade: undefined }),
         trial({ case: "a", number: 1, runId: "r3" }),
         trial({ case: "a", number: 2, status: "ungraded", grade: undefined, errorKind: "infrastructure" }),
-        trial({ case: "b", number: 1, side: "setup", status: "waiting", grade: undefined }),
+        trial({ case: "b", number: 1, status: "waiting", grade: undefined }),
       ],
     }),
   );
@@ -346,19 +345,17 @@ it("makes a strip of each Benchmark Case: every Trial's result on both sides, wi
     ["a", false],
     ["b", true],
   ]);
-  expect(strips[0]!.sides.map((s) => [s.name, s.trials.map((t) => t.result)])).toEqual([
-    ["Setup", ["running", "pass", "0.5", "no grade"]],
-  ]);
-  expect(strips[0]!.sides[0]!.trials[1]).toEqual({
+  expect(strips[0]!.trials.map((t) => t.result)).toEqual(["running", "pass", "0.5", "no grade"]);
+  expect(strips[0]!.trials[1]).toEqual({
     number: 1,
     result: "pass",
     tone: "pass",
-    name: "Setup Trial 1 of a: pass",
+    name: "Trial 1 of a: pass",
     runId: "r3",
   });
-  expect(strips[1]!.sides[0]!.trials[0]).toMatchObject({ result: "fail", tone: "fail" });
+  expect(strips[1]!.trials[0]).toMatchObject({ result: "fail", tone: "fail" });
   const stopped = stripsOf(run({ trials: [trial({ status: "not-run", grade: undefined })] }));
-  expect(stopped[0]!.sides[0]!.trials[0]).toMatchObject({ result: "not run", tone: "none" });
+  expect(stopped[0]!.trials[0]).toMatchObject({ result: "not run", tone: "none" });
 });
 
 it("makes a strip of one Setup's Trials only, with the mean grade of each Benchmark Case", () => {
@@ -366,15 +363,13 @@ it("makes a strip of one Setup's Trials only, with the mean grade of each Benchm
     run({
       measured: { workflowId: "w" },
       trials: [
-        trial({ case: "a", side: "setup", number: 1, grade: 1, runId: "r1" }),
-        trial({ case: "a", side: "setup", number: 2, grade: 0.5, runId: "r2" }),
-        trial({ case: "a", side: "setup", number: 3, status: "ungraded", grade: undefined }),
+        trial({ case: "a", number: 1, grade: 1, runId: "r1" }),
+        trial({ case: "a", number: 2, grade: 0.5, runId: "r2" }),
+        trial({ case: "a", number: 3, status: "ungraded", grade: undefined }),
       ],
     }),
   );
-  expect(strips[0]!.sides.map((s) => [s.name, s.trials.map((t) => t.result)])).toEqual([
-    ["Setup", ["pass", "0.5", "no grade"]],
-  ]);
+  expect(strips[0]!.trials.map((t) => t.result)).toEqual(["pass", "0.5", "no grade"]);
   expect(strips[0]!.mean).toBe("mean grade 75%, 2 graded Trials");
 });
 
@@ -383,10 +378,10 @@ it("notes the Cases that pass everywhere, and the Trials run again", () => {
     run({
       trials: [
         trial({ case: "easy" }),
-        trial({ case: "easy", side: "setup", retried: { error: "529" } }),
+        trial({ case: "easy", retried: { error: "529" } }),
         trial({ case: "half" }),
         trial({ case: "mixed", grade: 0 }),
-        trial({ case: "mixed", side: "setup" }),
+        trial({ case: "mixed" }),
       ],
     }),
   );
@@ -573,10 +568,10 @@ describe("a Judge Panel", () => {
 
   it("lists the Trials the panel split on, with the votes", () => {
     const agreed = voted([1, 1, 1]);
-    const split = voted([1, 0, 1], { case: "b", side: "setup", number: 2 });
+    const split = voted([1, 0, 1], { case: "b", number: 2 });
 
     expect(splitsOf(run({ judges: judges.slice(0, 3), trials: [agreed, split] }))).toEqual([
-      { trial: split, name: "b, Trial 2, Setup", votes: "Ann: pass, Otto: fail, Zoe: pass" },
+      { trial: split, name: "b, Trial 2", votes: "Ann: pass, Otto: fail, Zoe: pass" },
     ]);
     expect(splitsOf(run({ judges: judges.slice(0, 3), trials: [agreed] }))).toEqual([]);
     // One judge can't split: there is no such list.

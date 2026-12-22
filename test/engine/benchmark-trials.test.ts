@@ -52,8 +52,7 @@ it("plans Cases × K Trials, 5 by default, and records what was fixed at the sta
   expect(run).toMatchObject({ status: "finished", k: 5, concurrency: 2, measured: { workflowId: "writer" } });
   expect(run.trials).toHaveLength(10);
   expect(new Set(orderOf(run)).size).toBe(10);
-  expect(run.trials.every((t) => t.side === "setup")).toBe(true);
-  expect(run.models).toMatchObject({ setup: { write: { model: "m" } } });
+  expect(run.models).toMatchObject({ write: { model: "m" } });
   expect(run.suspect).toEqual([]);
 });
 

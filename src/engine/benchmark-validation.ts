@@ -1,10 +1,10 @@
 /**
  * What refuses a Measurement before anything is spent, besides the Grader check and the budget: a setting out of
- * range, and a side that is not a Workflow or does not match the Benchmark. A side is measured as the working copy has
+ * range, and a Setup that is not a Workflow or does not match the Benchmark. It is measured as the working copy has
  * it, committed or not, or as a commit has it.
  */
 import { incompatibilities } from "./benchmark-compatibility.js";
-import { ALL_SIDES, type BenchmarkSide, type MeasureRequest, type Side } from "./measurement-record.js";
+import type { MeasureRequest, SetupSource } from "./measurement-record.js";
 import type { Benchmark } from "./benchmarks.js";
 import { EngineError } from "./runs.js";
 import { readSetup, setupAt, type Setup } from "./setup.js";
@@ -30,7 +30,7 @@ export function settingsOf(request: Pick<MeasureRequest, "k" | "concurrency" | "
   return { k, concurrency, ...(budget === undefined ? {} : { budget }) };
 }
 
-export interface SideEvidence {
+export interface SetupEvidence {
   git: WorkspaceGit;
   workspaceDir: string;
   /** What of a Workflow is not committed, by its file: empty when all a Workflow Version covers is. */
@@ -39,13 +39,10 @@ export interface SideEvidence {
   workflow(id: string): Promise<WorkflowEntry | undefined>;
 }
 
-/** How a side is named in what refuses it. */
-const sideName = (_side: Side, { workflowId }: BenchmarkSide) => `Workflow "${workflowId}"`;
-
-/** The Setup of one side's Workflow, as the working copy has it now, or as the commit chosen has it, never checked out. */
-export async function sideSetup(
-  { workflow, workspaceDir, git }: SideEvidence,
-  { workflowId, commit }: BenchmarkSide,
+/** The Setup of a Workflow, as the working copy has it now, or as the commit chosen has it, never checked out. */
+export async function readSource(
+  { workflow, workspaceDir, git }: SetupEvidence,
+  { workflowId, commit }: SetupSource,
 ): Promise<Setup> {
   const entry = await workflow(workflowId);
   if (!entry?.file) throw new EngineError("unknown-workflow", `No Workflow "${workflowId}" in this Workspace`);
@@ -57,17 +54,13 @@ export async function sideSetup(
   return setupAt(git, resolved, entry.file);
 }
 
-/** Refuses the start with every way in which a side's Workflow doesn't match the Benchmark. */
-export function checkSides(
-  benchmark: Benchmark,
-  request: Partial<Record<Side, BenchmarkSide>>,
-  setups: Partial<Record<Side, Setup>>,
-): void {
-  const mismatched = (Object.keys(setups) as Side[]).flatMap((side) =>
-    incompatibilities(benchmark, request[side]!.workflowId, setups[side]!).map(
-      (problem) => `${sideName(side, request[side]!)}: ${problem}`,
-    ),
-  );
+/** Every way in which a Workflow doesn't match the Benchmark, each naming the Workflow. */
+const mismatchesOf = (benchmark: Benchmark, { workflowId }: SetupSource, setup: Setup) =>
+  incompatibilities(benchmark, workflowId, setup).map((problem) => `Workflow "${workflowId}": ${problem}`);
+
+/** Refuses the start with every way in which the Setup's Workflow doesn't match the Benchmark. */
+export function checkSetup(benchmark: Benchmark, source: SetupSource, setup: Setup): void {
+  const mismatched = mismatchesOf(benchmark, source, setup);
   if (mismatched.length > 0)
     throw new EngineError(
       "incompatible-measurement",
@@ -76,25 +69,17 @@ export function checkSides(
     );
 }
 
-/** What `checkSides` would refuse in the sides given, and a side that can't be one, listed without refusing. */
-export async function sideMismatches(
-  evidence: SideEvidence,
+/** The Setup asked about, unless it can't be one, and what `checkSetup` would refuse in it, without refusing. */
+export async function setupMismatches(
+  evidence: SetupEvidence,
   benchmark: Benchmark,
-  sides: Partial<Record<Side, BenchmarkSide>>,
-): Promise<string[]> {
-  const mismatches: string[] = [];
-  for (const side of ALL_SIDES) {
-    const chosen = sides[side];
-    if (!chosen) continue;
-    try {
-      const setup = await sideSetup(evidence, chosen);
-      mismatches.push(
-        ...incompatibilities(benchmark, chosen.workflowId, setup).map((p) => `${sideName(side, chosen)}: ${p}`),
-      );
-    } catch (e) {
-      if (!(e instanceof EngineError)) throw e;
-      mismatches.push(`${sideName(side, chosen)}: ${e.message}`);
-    }
+  source: SetupSource,
+): Promise<{ setup?: Setup; mismatches: string[] }> {
+  try {
+    const setup = await readSource(evidence, source);
+    return { setup, mismatches: mismatchesOf(benchmark, source, setup) };
+  } catch (e) {
+    if (!(e instanceof EngineError)) throw e;
+    return { mismatches: [`Workflow "${source.workflowId}": ${e.message}`] };
   }
-  return mismatches;
 }
