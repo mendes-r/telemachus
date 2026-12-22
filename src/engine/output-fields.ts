@@ -42,6 +42,9 @@ export const canDecide = (field: OutputField) => field.required && (field.type =
 /** The Transitions leaving a Step. It branches when there is more than one. */
 export const transitionsFrom = (wf: Workflow, stepId: string) => wf.transitions.filter((t) => t.from === stepId);
 
+/** The names of the Output Fields a Step declares, in order: none for free text, or without a Step. */
+export const fieldNames = (step: Step | undefined): string[] => step?.output.fields.map((f) => f.name) ?? [];
+
 /** The field that picks a branching Step's Transition, or undefined when none is set that can. */
 export const decidingField = (step: Step): OutputField | undefined =>
   step.output.fields.find((f) => f.name === step.decidedBy && canDecide(f));
@@ -84,7 +87,7 @@ export function handsOnIgnored(wf: Workflow, from: string, to: string): "one-tra
 export function handedOn(wf: Workflow, from: string, to: string): string[] | undefined {
   const named = wf.transitions.find((t) => t.from === from && t.to === to)?.handsOn;
   if (!named || handsOnIgnored(wf, from, to)) return undefined;
-  const declared = wf.steps.find((s) => s.id === from)?.output.fields.map((f) => f.name) ?? [];
+  const declared = fieldNames(wf.steps.find((s) => s.id === from));
   if (named.length > 0 && declared.every((name) => named.includes(name))) return undefined;
   return declared.filter((name) => named.includes(name));
 }
@@ -102,7 +105,7 @@ export function outputHandedOn(wf: Workflow, from: string, to: string, output: s
  * For each deciding value of a branching Step, the optional fields its Output must fill in because the Transition taken
  * hands them on. Required fields are left out: they are always filled in.
  */
-export function neededFields(wf: Workflow, step: Step): { value: string; when: string; fields: string[] }[] {
+export function neededFields(wf: Workflow, step: Step): { value: string; condition: string; fields: string[] }[] {
   const field = decidingField(step);
   if (!field) return [];
   const optional = new Set(step.output.fields.filter((f) => !f.required).map((f) => f.name));
@@ -112,7 +115,7 @@ export function neededFields(wf: Workflow, step: Step): { value: string; when: s
     return (t.when ?? []).map((value) => {
       // As the model writes it: a yes/no field holds true or false.
       const written = field.type === "yes-no" ? String(value === "yes") : JSON.stringify(value);
-      return { value, when: `${field.name} is ${written}`, fields };
+      return { value, condition: `${field.name} is ${written}`, fields };
     });
   });
 }
@@ -125,5 +128,5 @@ export function missingHandedOn(wf: Workflow, step: Step, output: string): strin
   const value = JSON.parse(output) as Record<string, unknown>;
   return needed.fields
     .filter((name) => !(name in value))
-    .map((name) => `${name}: missing, and handed on when ${needed.when}`);
+    .map((name) => `${name}: missing, and handed on when ${needed.condition}`);
 }

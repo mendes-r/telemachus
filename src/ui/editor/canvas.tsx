@@ -470,8 +470,7 @@ export function WorkflowCanvas(props: CanvasProps) {
   // Each Context Bound is a box derived from where its Steps are drawn now; nothing of it is stored.
   const profiles = useModelProfiles();
   const warnings = readOnly ? [] : workflowWarnings(workflow, profiles);
-  // A bound's sign is about its Steps' context; a warning about a Transition is not one of them.
-  const warningsOf = (steps: string[]) => warnings.filter((w) => !w.transition && steps.includes(w.step));
+  const warningsOf = (steps: string[]) => warnings.filter((w) => steps.includes(w.step));
   const boundNodes: Node<BoundNodeData>[] = boundGeometries(workflow, positions, sizes).map((b) => ({
     id: boundNodeId(b.id),
     type: "bound",

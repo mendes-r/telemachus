@@ -5,6 +5,7 @@ import {
   decidingField,
   decidingValues,
   FIELD_NAME,
+  fieldNames,
   handedOn,
   handsOnIgnored,
   transitionsFrom,
@@ -192,9 +193,9 @@ function handsOnProblems(wf: Workflow): WorkflowProblem[] {
   return wf.transitions.flatMap(({ from, to, handsOn }) => {
     const source = wf.steps.find((s) => s.id === from);
     if (!source || handsOnIgnored(wf, from, to)) return [];
-    const declared = new Set(source.output.fields.map((f) => f.name));
+    const declared = fieldNames(source);
     return (handsOn ?? [])
-      .filter((name) => !declared.has(name))
+      .filter((name) => !declared.includes(name))
       .map((name) => ({
         rule: "unknown-handed-on-field" as const,
         transition: { from, to },
@@ -376,8 +377,6 @@ export function validateWorkflow(
 /** A non-blocking note on a Step: the Workflow can still run. */
 export interface WorkflowWarning {
   step: string;
-  /** Set when the note is about one Transition out of `step`. */
-  transition?: { from: string; to: string };
   message: string;
 }
 
@@ -397,8 +396,12 @@ export function workflowWarnings(wf: Workflow, profiles: readonly ModelProfile[]
       });
       if (changed && !warnings.some((w) => w.step === step)) warnings.push({ step, message: MODEL_CHANGE_WARNING });
     }
-  for (const { from, to } of wf.transitions)
-    if (handedOn(wf, from, to)?.length === 0)
-      warnings.push({ step: from, transition: { from, to }, message: `${from} hands nothing on to ${to}.` });
   return warnings;
+}
+
+/** The same kind of note on a Transition. */
+export function transitionWarnings(wf: Workflow): { from: string; to: string; message: string }[] {
+  return wf.transitions
+    .filter(({ from, to }) => handedOn(wf, from, to)?.length === 0)
+    .map(({ from, to }) => ({ from, to, message: `${from} hands nothing on to ${to}.` }));
 }

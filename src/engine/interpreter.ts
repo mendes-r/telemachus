@@ -320,7 +320,7 @@ export async function runStep(
           name: EXTRACT_TOOL,
           description: [
             "Submit this Step's final Output. Call it once, when you are done.",
-            ...(ctx.needed ?? []).map((n) => `When ${n.when}, also fill in ${n.fields.join(", ")}.`),
+            ...(ctx.needed ?? []).map((n) => `When ${n.condition}, also fill in ${n.fields.join(", ")}.`),
           ].join(" "),
           inputSchema: objectSchema(step.output.fields),
           endsStep: true,

@@ -3,7 +3,7 @@ import { afterEach, expect, it } from "vitest";
 import { claudeCodeHost } from "../../src/engine/claude-code-host.js";
 import { createCopilotHost } from "../../src/engine/copilot-host.js";
 import { openEngine, type Engine } from "../../src/engine/index.js";
-import { workflowWarnings } from "../../src/engine/validation.js";
+import { transitionWarnings } from "../../src/engine/validation.js";
 import { fakeClaudeQuery, reply as claudeReply, result, type FakeScript } from "../support/fake-claude-query.js";
 import { fakeCopilot, type Script } from "../support/fake-copilot.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
@@ -298,8 +298,8 @@ it("warns, without blocking a Run, when a Transition hands on nothing", async ()
   const e = await setup(flow(", handsOn: []"), {});
   const wf = await entry(e);
   expect(wf.valid).toBe(true);
-  expect(workflowWarnings(wf.workflow!, [])).toEqual([
-    { step: "review", transition: { from: "review", to: "finish" }, message: "review hands nothing on to finish." },
+  expect(transitionWarnings(wf.workflow!)).toEqual([
+    { from: "review", to: "finish", message: "review hands nothing on to finish." },
   ]);
 });
 

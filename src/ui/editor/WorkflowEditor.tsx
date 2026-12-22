@@ -6,7 +6,7 @@ import { GuidePanel } from "../guide/guide-panel.js";
 import type { useGuide } from "../guide/use-guide.js";
 import { InventoryScreen } from "../inventory.js";
 import { WorkflowProblems } from "../workflow-problems.js";
-import { workflowWarnings } from "../../engine/validation.js";
+import { transitionWarnings } from "../../engine/validation.js";
 import { unsavedProfiles } from "../model-profile-options.js";
 import { openSettings } from "../settings/open-settings.js";
 import { useInventory, useModelProfiles } from "../use-live-data.js";
@@ -268,14 +268,11 @@ export function WorkflowEditor({
         {/* A warning about a Transition has no box on the canvas to hang on, so it goes in the messages sign. */}
         {openId &&
           draft &&
-          workflowWarnings(draft, profiles).map(
-            ({ transition, message }) =>
-              transition && (
-                <Notice key={`${transition.from}:${transition.to}`} level="warning">
-                  {message}
-                </Notice>
-              ),
-          )}
+          transitionWarnings(draft).map(({ from, to, message }) => (
+            <Notice key={`${from}:${to}`} level="warning">
+              {message}
+            </Notice>
+          ))}
         {openId && (
           <WorkflowProblems
             // Its own for each Workflow, so one opened for one is not open for the next.

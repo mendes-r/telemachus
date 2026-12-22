@@ -1,5 +1,5 @@
 import { sameName } from "../../engine/model-profile.js";
-import { canDecide, decidingValues, transitionsFrom } from "../../engine/output-fields.js";
+import { canDecide, decidingValues, fieldNames, transitionsFrom } from "../../engine/output-fields.js";
 import {
   DEFAULT_MAX_TURNS,
   type FieldType,
@@ -148,7 +148,7 @@ function selection(named: string[], declared: string[]): string[] | undefined {
 
 /** Ticks or unticks a field in what a Transition hands on. */
 export function setHandedOn(wf: Workflow, from: string, to: string, name: string, on: boolean): Workflow {
-  const declared = wf.steps.find((s) => s.id === from)?.output.fields.map((f) => f.name) ?? [];
+  const declared = fieldNames(wf.steps.find((s) => s.id === from));
   return {
     ...wf,
     transitions: wf.transitions.map((t) =>
@@ -169,6 +169,8 @@ export function setHandedOn(wf: Workflow, from: string, to: string, name: string
 /**
  * Carries the selections on a Step's Transitions over an edit of its fields: a renamed field stays selected, a deleted
  * one is taken out, and an added one is selected. `changed` as in `setFields`.
+ *
+ * A selection is stored by name, so no edit in place may give a field a sibling's name: the name box withholds one.
  */
 function carryHandsOn(
   wf: Workflow,
