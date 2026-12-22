@@ -15,5 +15,5 @@ function shuffled<T>(list: readonly T[], random: () => number): T[] {
 /** Cases × K Trials in random order, so that what drifts over time hits every Case alike. `random` gives from 0 to 1. */
 export function planTrials(benchmark: Benchmark, k: number, random: () => number): TrialRecord[] {
   const pairs = benchmark.cases.flatMap((c) => Array.from({ length: k }, (_, i) => ({ case: c.id, number: i + 1 })));
-  return shuffled(pairs, random).map((pair): TrialRecord => ({ ...pair, side: "setup", status: "waiting" }));
+  return shuffled(pairs, random).map((pair): TrialRecord => ({ ...pair, status: "waiting" }));
 }

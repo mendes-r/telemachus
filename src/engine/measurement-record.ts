@@ -7,21 +7,15 @@ import type { Measurements } from "./measurements.js";
 import type { ResolvedModel } from "./model-profile.js";
 import type { Cost } from "./provider-catalog.js";
 
-/** Which Setup of a Measurement a Trial ran: the one a Measurement measures, alone. */
-export type Side = "setup";
-/** Every side a Measurement or a check can name. */
-export const ALL_SIDES: readonly Side[] = ["setup"];
-export const isSide = (name: string): name is Side => name === "setup";
-
-/** A Workflow, measured as the working copy has it (a Setup). */
-export interface BenchmarkSide {
+/** Where a Setup is read from: a Workflow, as the working copy has it or as a commit has it. */
+export interface SetupSource {
   workflowId: string;
   /** Reads the Setup from this commit, with no checkout, instead of from the working copy. */
   commit?: string;
 }
 
-/** A side as a Measurement kept it. */
-export interface MeasuredSide extends BenchmarkSide {
+/** The Setup a Measurement measured, as its record keeps it. */
+export interface MeasuredSetup extends SetupSource {
   /** Its Workflow file, relative to the Workspace root, as the Setup had it. */
   workflowFile?: string;
   /** The hash of its Setup. Absent in a Measurement recorded before Setups. */
@@ -35,14 +29,14 @@ export interface MeasuredSide extends BenchmarkSide {
   version?: string;
 }
 
-/** A Benchmark's Grader check, with how the sides asked about don't match it. */
+/** A Benchmark's Grader check, with how the Setup asked about doesn't match it. */
 export interface BenchmarkCheck extends GraderCheck {
-  /** Why a Measurement of these sides would be refused, one mismatch each; empty without sides. */
+  /** Why a Measurement of the Setup would be refused, one mismatch each; empty without a Setup. */
   mismatches: string[];
-  /** The Cases a Measurement of the side would leave out, because its Workflow can't be given their Run Inputs. */
+  /** The Cases a Measurement of the Setup would leave out, because its Workflow can't be given their Run Inputs. */
   excluded: { case: string; problems: string[] }[];
-  /** What of each side's Setup is not committed, by side: such a side is measured as it is, and is a draft. */
-  uncommitted: Partial<Record<Side, string[]>>;
+  /** What of the Setup is not committed: it is measured as it is, and is a draft. Empty for one read from a commit. */
+  uncommitted: string[];
   /** Why Trials can't be confined on this machine: a Measurement is refused unless it is run unconfined. */
   unconfinable?: string;
   /** How far the judges can be trusted, by the Calibration Labels, when a Case has a Judge Grader. */
@@ -94,8 +88,7 @@ export interface Judgement {
 
 export interface TrialRecord {
   case: string;
-  side: Side;
-  /** Which of its side's K Trials on the Case it is, from 1. */
+  /** Which of the K Trials on the Case it is, from 1. */
   number: number;
   /**
    * `ungraded`: nothing could be said about it; `errorKind` and `error` say why. `not-run`: the Measurement stopped
@@ -137,12 +130,11 @@ export interface TrialRecord {
 /** Which Trial of a Measurement. */
 export interface TrialKey {
   case: string;
-  side: Side;
   number: number;
 }
 
 export const findTrial = ({ trials }: MeasurementRecord, at: TrialKey): TrialRecord | undefined =>
-  trials.find((t) => t.case === at.case && t.side === at.side && t.number === at.number);
+  trials.find((t) => t.case === at.case && t.number === at.number);
 
 export interface MeasurementRecord {
   id: string;
@@ -150,7 +142,7 @@ export interface MeasurementRecord {
   /** The commit the Benchmark was read at. */
   benchmarkCommit: string;
   /** The Setup it measured. */
-  measured: MeasuredSide;
+  measured: MeasuredSetup;
   /** The Benchmark Cases left out because the Setup's Workflow can't be given their Run Inputs, and why. */
   excluded?: { case: string; problems: string[] }[];
   /** The hashes of each Benchmark Case and its Grader, by Case id, as they were when it started. */
@@ -158,8 +150,8 @@ export interface MeasurementRecord {
   /** Trials per Benchmark Case. K and the concurrency are fixed at the start. */
   k: number;
   concurrency: number;
-  /** What each side's Steps resolved to, by Step id, once a Trial of the side has started. */
-  models?: Partial<Record<Side, Record<string, ResolvedModel>>>;
+  /** What the Setup's Steps resolved to, by Step id, once a Trial has started. */
+  models?: Record<string, ResolvedModel>;
   keepTrialRepositories: boolean;
   /** Its Trials ran without Trial Confinement: their verdict may rest on what they should not have reached. */
   unconfined?: true;
@@ -200,6 +192,3 @@ export interface MeasurementHandle {
   id: string;
   done: Promise<MeasurementRecord>;
 }
-
-/** The Setup a Trial of a Measurement ran. */
-export const sideOf = (record: MeasurementRecord, _side: Side): MeasuredSide => record.measured;

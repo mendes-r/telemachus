@@ -86,9 +86,9 @@ function asks(setup: Setup): boolean {
 export async function operatorProblems(
   catalog: Pick<ProviderCatalog, "modelUsability">,
   benchmark: Pick<Benchmark, "simulatedOperator">,
-  setups: Setup[],
+  setup: Setup,
 ): Promise<string[]> {
-  if (!setups.some(asks)) return [];
+  if (!asks(setup)) return [];
   const { simulatedOperator } = benchmark;
   if (!simulatedOperator)
     return ["a Step may ask an Operator Question, and the Benchmark names no Simulated Operator to answer it"];

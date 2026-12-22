@@ -4,14 +4,13 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { overBudget } from "./benchmark-budget.js";
-import { judgeTrial, type JudgingHost } from "./benchmark-judging.js";
 import { halt, pause, resumed, type Clock, type Going } from "./benchmark-pauses.js";
-import { sideOf, type TrialErrorKind, type TrialRecord } from "./measurement-record.js";
-import type { BenchmarkCase, JudgeGrader } from "./benchmarks.js";
+import type { MeasurementRecord, TrialErrorKind, TrialRecord } from "./measurement-record.js";
+import type { BenchmarkCase } from "./benchmarks.js";
 import type { Confinement } from "./confinement.js";
-import { grade, readHiddenFiles } from "./grader.js";
+import { readHiddenFiles } from "./grader.js";
+import { gradeResult } from "./grading.js";
 import { COST_UNITS } from "./measurements.js";
-import { judgeShown } from "./judge-grader.js";
 import type { ResolvedModel } from "./model-profile.js";
 import { runState } from "./run-state.js";
 import { EngineError, type RunRecord, type Runs } from "./runs.js";
@@ -27,9 +26,13 @@ import type { Setup } from "./setup.js";
 import { askSimulatedOperator, briefOf } from "./simulated-operator.js";
 import type { WorkspaceGit } from "./workspace-git.js";
 import type { SubscriptionLimit } from "./host.js";
+import type { ProviderCatalog } from "./provider-catalog.js";
 
 /** What running a Trial needs of the Measurement that runs it. */
-export interface TrialHost extends JudgingHost {
+export interface TrialHost {
+  catalog: Pick<ProviderCatalog, "adapterFor" | "costOf" | "countsInUsd">;
+  save(record: MeasurementRecord): Promise<void>;
+  closed(): boolean;
   /** The judges of the Benchmark's Judge Grader Cases. */
   judges: ResolvedModel[];
   /** The Benchmark's Simulated Operator, which answers its Trials' Operator Questions. */
@@ -75,9 +78,9 @@ export async function runTrial(
   const save = () => host.save(record);
   /** Takes the Trial back to where it was before its last Run, keeping what that Run is remembered by. */
   const again = (keep: Pick<TrialRecord, "interrupted" | "retried">) => {
-    const { case: id, side, number } = trial;
+    const { case: id, number } = trial;
     for (const key of Object.keys(trial)) delete trial[key as keyof TrialRecord];
-    Object.assign(trial, { case: id, side, number, status: "waiting", ...keep });
+    Object.assign(trial, { case: id, number, status: "waiting", ...keep });
   };
   /** Whether a subscription limit cut the last Run short. */
   let cut = false;
@@ -145,7 +148,7 @@ async function runOnce(
 ): Promise<SubscriptionLimit | undefined> {
   const { workspaceDir, git, runs, shell } = host;
   const { record } = going;
-  const { workflowId, version } = sideOf(record, trial.side);
+  const { workflowId, version } = record.measured;
   const runId = randomUUID();
   const ungraded = (errorKind: TrialErrorKind, error: string) => {
     trial.status = "ungraded";
@@ -195,7 +198,7 @@ async function runOnce(
       ...(confinement ? { confinement } : {}),
     });
     trial.runId = runId;
-    (record.models ??= {})[trial.side] ??= (await runs.get(runId))!.models;
+    record.models ??= (await runs.get(runId))!.models;
     let timedOut = false;
     const ended = new AbortController();
     const timing = overTimeLimit(host, ended.signal, async () => {
@@ -207,7 +210,7 @@ async function runOnce(
     let run: RunRecord = await handle.done;
     ended.abort();
     await timing;
-    const pause = run.status === "paused" ? runState(run.events).pause : undefined;
+    const pausedIn = run.status === "paused" ? runState(run.events).pause : undefined;
     // Nothing will ever resume a Trial.
     if (run.status === "paused") run = await runs.cancel(runId);
     trial.measurements = run.measurements;
@@ -226,30 +229,56 @@ async function runOnce(
     } catch (e) {
       trial.diffError = messageOf(e);
     }
-    if (pause?.kind === "exhausted") failed("exhausted", pause.reason);
+    if (pausedIn?.kind === "exhausted") failed("exhausted", pausedIn.reason);
     // Nothing can be said of it yet: it is run again once the limit resets.
-    else if (pause?.kind === "limit") limit = { reason: pause.reason, resetsAt: pause.resetsAt };
+    else if (pausedIn?.kind === "limit") limit = { reason: pausedIn.reason, resetsAt: pausedIn.resetsAt };
     else if (run.status === "failed" && run.trial?.infrastructureFailure) ungraded("infrastructure", run.error!);
     else if (run.status === "failed") failed("failed", run.error!);
     else if (run.status === "cancelled" && timedOut)
       failed("timeout", `The Trial ran over its time limit of ${host.timeLimitMinutes} minutes`);
     else if (run.status !== "succeeded") ungraded("cancelled", "The Run was cancelled");
-    else if (benchmarkCase.grader.type === "judge") {
-      // A judge shown the final Output alone would grade what the Trial claims, not what it left.
-      if (trial.diff === undefined)
-        ungraded("unreadable", `The judge was not asked: its changes could not be read: ${trial.diffError}`);
-      else await judge(host, going, trial, benchmarkCase.grader, repository, run);
-    } else {
-      const result = await grade(benchmarkCase.grader, {
-        directory: join(workspaceDir, repository.path),
-        hidden: await readHiddenFiles(git, benchmarkCase),
-        shell,
-        events: run.events,
-        ...(host.confine ? { confine: (directory: string) => host.confine!(directory, alias) } : {}),
-      });
-      trial.grade = result.grade;
-      trial.graderOutput = result.output;
-      trial.status = "graded";
+    // A judge shown the final Output alone would grade what the Trial claims, not what it left.
+    else if (benchmarkCase.grader.type === "judge" && trial.diff === undefined)
+      ungraded("unreadable", `The judge was not asked: its changes could not be read: ${trial.diffError}`);
+    else {
+      const left = repository;
+      const { grade, said, unjudged, judged } = await gradeResult(
+        benchmarkCase.grader,
+        {
+          directory: join(workspaceDir, left.path),
+          hidden: await readHiddenFiles(git, benchmarkCase),
+          shell,
+          events: run.events,
+          diff: async () => trial.diff!,
+          changes: () => trialChanges(workspaceDir, left),
+          ...(host.confine ? { confine: (directory: string) => host.confine!(directory, alias) } : {}),
+        },
+        {
+          catalog: host.catalog,
+          judges: host.judges,
+          // The Trial is not run again for a judge's limit: the Measurement waits, and asks the judge again.
+          async waitOut(limit) {
+            // A stop lets a running Trial finish, but waits for no limit.
+            if (!record.stopped) {
+              pause(going, host.clock, limit);
+              await host.save(record);
+              await resumed(going, host.clock, () => host.save(record));
+            }
+            return !record.stopped && !host.closed();
+          },
+          closing: () => host.closed(),
+        },
+      );
+      if (judged) {
+        trial.judgeShown = judged.shown;
+        trial.judgeScale = judged.scale;
+        trial.judgements = judged.judgements;
+      } else trial.graderOutput = said;
+      if (grade === undefined) ungraded("judge", unjudged!);
+      else {
+        trial.grade = grade;
+        trial.status = "graded";
+      }
     }
   } catch (e) {
     ungraded("infrastructure", messageOf(e));
@@ -268,21 +297,4 @@ async function runOnce(
     );
   }
   return limit;
-}
-
-/** Shows the Benchmark's judges what the Trial left behind, while its repository is still there to read. */
-async function judge(
-  host: TrialHost,
-  going: Going,
-  trial: TrialRecord,
-  grader: JudgeGrader,
-  repository: TrialRepository,
-  run: RunRecord,
-) {
-  const shown = judgeShown(grader, {
-    diff: trial.diff!,
-    changes: await trialChanges(host.workspaceDir, repository),
-    output: run.events.findLast((e) => e.type === "step-output")?.output,
-  });
-  await judgeTrial(host, going, trial, host.judges, grader, shown);
 }

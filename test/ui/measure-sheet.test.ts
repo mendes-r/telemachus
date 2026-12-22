@@ -60,7 +60,7 @@ async function mount(props: Partial<Parameters<typeof MeasureSheet>[0]> = {}) {
 beforeEach(() => {
   list.mockReset().mockResolvedValue(BENCHMARKS);
   measure.mockReset().mockResolvedValue({ id: "run-1" });
-  check.mockReset().mockResolvedValue({ cases: [], mismatches: [], excluded: [], uncommitted: {} });
+  check.mockReset().mockResolvedValue({ cases: [], mismatches: [], excluded: [], uncommitted: [] });
 });
 
 describe("the Measure sheet", () => {
@@ -68,7 +68,7 @@ describe("the Measure sheet", () => {
     const { host } = await mount();
     expect(host.querySelector("select:not([aria-label='Setup from'])")).toBeNull();
     expect(host.textContent).toContain("10 Trials · 5 on each of 2 Benchmark Cases");
-    expect(check).toHaveBeenCalledWith("writer", { setup: { workflowId: "writer" } }, false);
+    expect(check).toHaveBeenCalledWith("writer", { workflowId: "writer" }, false);
   });
 
   it("can't start while the Workflow has no Benchmark Cases", async () => {
@@ -92,7 +92,7 @@ describe("the Measure sheet", () => {
       cases: [],
       mismatches: [],
       excluded: [],
-      uncommitted: { setup: ["workflows/writer.yaml"] },
+      uncommitted: ["workflows/writer.yaml"],
     });
     const { host } = await mount();
     expect(host.textContent).toContain("workflows/writer.yaml");
@@ -134,7 +134,7 @@ describe("the Measure sheet", () => {
       source.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await flush();
-    expect(check).toHaveBeenLastCalledWith("writer", { setup: { workflowId: "writer", commit: "abc1234567" } }, false);
+    expect(check).toHaveBeenLastCalledWith("writer", { workflowId: "writer", commit: "abc1234567" }, false);
     // Unsaved edits are not what is measured, so they are neither saved nor mentioned.
     expect(host.textContent).not.toContain("unsaved edits");
     await click(host, "Start");

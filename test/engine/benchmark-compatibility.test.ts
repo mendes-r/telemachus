@@ -57,7 +57,7 @@ it("measures any Workflow whose Run Inputs its Benchmark's Cases fit", async () 
     const run = await (await start(made, workflowId)).done;
 
     expect(run).toMatchObject({ status: "finished", measured: { workflowId } });
-    expect(run.trials.map((t) => [t.side, t.grade])).toEqual([["setup", 1]]);
+    expect(run.trials.map((t) => t.grade)).toEqual([1]);
     expect((await made.engine.getRun(run.trials[0]!.runId!))!.workflowId).toBe(workflowId);
   }
 });
@@ -106,7 +106,7 @@ it("shows the mismatches in the check before a start, with the Grader check, run
   const check = await made.engine.checkGraders("writer", { setup: side });
 
   expect(check.cases).toMatchObject([{ case: "forty-two", problems: [] }]);
-  expect(check.uncommitted).toEqual({ setup: [".telemachus/workflows/writer.yaml"] });
+  expect(check.uncommitted).toEqual([".telemachus/workflows/writer.yaml"]);
   expect(check.mismatches).toEqual([]);
   const never = await made.engine.checkGraders("writer", { setup: { workflowId: "nothing" } });
   expect(never.mismatches).toEqual(['Workflow "nothing": No Workflow "nothing" in this Workspace']);
@@ -155,7 +155,7 @@ it.each([
   const started = await measureOne(made.engine, { setup: side, k: 1 });
 
   const named = file.endsWith("model-profiles.yaml") ? 'Model Profile "fast"' : file;
-  expect(check.uncommitted).toEqual({ setup: [named] });
+  expect(check.uncommitted).toEqual([named]);
   const run = await started.done;
   expect(run.status).toBe("finished");
   expect(run.measured!.version).toBeUndefined();

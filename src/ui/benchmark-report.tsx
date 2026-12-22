@@ -13,7 +13,6 @@ import {
   pauseOf,
   progressOf,
   reliabilityOf,
-  SIDE_NAMES,
   splitsOf,
   stripsOf,
   measuredAs,
@@ -136,7 +135,7 @@ function Guardrails({ run }: { run: Verdicted }) {
   );
 }
 
-/** Each Benchmark Case's Trials, side under side, each opening in the Run view. */
+/** Each Benchmark Case's Trials, each opening in the Run view. */
 function Strips({ run, onOpenRun }: { run: MeasurementRecord; onOpenRun(id: string): void }) {
   return (
     <section aria-label="Benchmark Cases">
@@ -147,27 +146,22 @@ function Strips({ run, onOpenRun }: { run: MeasurementRecord; onOpenRun(id: stri
             {strip.suspect && <small className="strip-suspect"> suspect</small>}
             {strip.mean && <small> {strip.mean}</small>}
           </h3>
-          {strip.sides.map((side) => (
-            <div key={side.name} className="strip-side">
-              {strip.sides.length > 1 && <span>{side.name}</span>}
-              <ol>
-                {side.trials.map((t) => (
-                  <li key={t.number}>
-                    <button
-                      type="button"
-                      data-tone={t.tone}
-                      aria-label={t.name}
-                      title={t.name}
-                      disabled={!t.runId}
-                      onClick={() => onOpenRun(t.runId!)}
-                    >
-                      {t.result}
-                    </button>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          ))}
+          <ol>
+            {strip.trials.map((t) => (
+              <li key={t.number}>
+                <button
+                  type="button"
+                  data-tone={t.tone}
+                  aria-label={t.name}
+                  title={t.name}
+                  disabled={!t.runId}
+                  onClick={() => onOpenRun(t.runId!)}
+                >
+                  {t.result}
+                </button>
+              </li>
+            ))}
+          </ol>
         </section>
       ))}
     </section>
@@ -189,7 +183,6 @@ function TrialRow({
     <tr>
       <td>{trial.case}</td>
       <td>{trial.number}</td>
-      <td>{SIDE_NAMES[trial.side]}</td>
       <td>
         {trial.status === "graded" ? trial.grade : trial.status === "not-run" ? "not run" : trial.status}
         {trial.error && <p>{trial.error}</p>}
@@ -369,7 +362,6 @@ export function BenchmarkReport({
             <tr>
               <th>Benchmark Case</th>
               <th>Trial</th>
-              <th>Side</th>
               <th>Grade</th>
               <th>Run</th>
             </tr>
@@ -377,7 +369,7 @@ export function BenchmarkReport({
           <tbody>
             {run.trials.map((trial) => (
               <TrialRow
-                key={`${trial.case} ${trial.side} ${trial.number}`}
+                key={`${trial.case} ${trial.number}`}
                 runId={run.id}
                 trial={trial}
                 calibration={calibration.value}

@@ -1,5 +1,5 @@
 /**
- * Whether a Workflow, as one side's Setup has it, can be compared on a Benchmark: it has to take exactly the
+ * Whether a Workflow, as a Setup has it, can be compared on a Benchmark: it has to take exactly the
  * problem the Benchmark Cases give, and give what their Output Field Graders read. Checked before anything is spent, so
  * that no Trial fails for a reason that has nothing to do with quality.
  */

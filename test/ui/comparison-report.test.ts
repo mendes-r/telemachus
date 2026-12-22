@@ -24,9 +24,9 @@ const asked: string[] = [];
 vi.mock("../../src/ui/api.js", () => ({
   api: {
     measurements: {
-      setupWorkflow: (id: string, side = "setup") => {
-        asked.push(`${id} ${side}`);
-        return Promise.resolve(setups[id === "old" ? (side === "baseline" ? "one" : "two") : id]);
+      setupWorkflow: (id: string) => {
+        asked.push(id);
+        return Promise.resolve(setups[id]);
       },
     },
   },
