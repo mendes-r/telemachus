@@ -27,6 +27,12 @@ export const measurementLabel = ({ measured }: MeasurementRecord) => {
   return commit ? `at ${short(commit)}` : "draft";
 };
 
+/** The same after "with" or "than". */
+export const measurementRef = ({ measured }: MeasurementRecord) => {
+  const commit = measured?.commit ?? measured?.version;
+  return commit ? short(commit) : "the draft";
+};
+
 export interface TimelineRow {
   measurement: MeasurementRecord;
   /** What joins it to the Measurement before it, when there is one. */

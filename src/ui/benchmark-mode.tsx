@@ -323,8 +323,8 @@ export function BenchmarkMode({
         <SharingNotice />
         {benchmarks.value && caseCount === 0 && band === null && (
           <p className="field-note benchmark-empty" role="status">
-            {workflowName} has no Benchmark Cases yet, so it can&apos;t be measured. A Benchmark Case is a Reference Run
-            kept: in Run mode, start a Run as a Reference Run, and freeze it when it ends.
+            {workflowName} has no Benchmark Cases yet, so it can&apos;t be measured. A Benchmark Case is made from a
+            Reference Run: in Run mode, start a Run as a Reference Run, and freeze it when it ends.
           </p>
         )}
       </section>

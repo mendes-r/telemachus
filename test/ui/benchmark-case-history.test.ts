@@ -40,10 +40,14 @@ it("says why a Measurement's Trials are left out of Comparisons on the Case, or 
   ]);
 
   expect(rows.map((r) => [r.id, r.note, r.summary])).toEqual([
-    ["a", "Left out of Comparisons on this Case: its criteria changed since", "1 of 1 graded Trial passed"],
+    [
+      "a",
+      "Left out of Comparisons on this Benchmark Case: its criteria or hidden files changed since",
+      "1 of 1 graded Trial passed",
+    ],
     [
       "b",
-      "Left out of Comparisons on this Case: what it starts from or is given changed since",
+      "Left out of Comparisons on this Benchmark Case: its start commit or Run Inputs changed since",
       "1 of 1 graded Trial passed",
     ],
     ["c", 'Excluded from this Measurement: Input "x" is not declared by the Workflow', "No Trials"],

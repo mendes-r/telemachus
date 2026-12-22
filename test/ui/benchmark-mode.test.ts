@@ -134,9 +134,7 @@ describe("Benchmark mode", () => {
   it("says in Settings where a Case's criteria live", async () => {
     const host = await show("answer");
     await click(button(host, "Settings"));
-    expect(host.textContent).toContain(
-      "Each Benchmark Case keeps its own criteria: open a Case to read or change them.",
-    );
+    expect(host.textContent).toContain("Each Benchmark Case keeps its own criteria: open one to read or change them.");
   });
 
   it("keeps the Benchmark's settings in a band of their own", async () => {

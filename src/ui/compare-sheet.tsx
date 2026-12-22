@@ -91,7 +91,7 @@ export function CompareSheet({ workflowId, preselected, onCompared, onClose }: C
     >
       <header>
         <h2>Compare</h2>
-        <button type="button" className="icon-only" aria-label="Close compare" onClick={onClose}>
+        <button type="button" className="icon-only" aria-label="Close Compare" onClick={onClose}>
           <span aria-hidden="true">×</span>
         </button>
       </header>
@@ -140,15 +140,15 @@ export function CompareSheet({ workflowId, preselected, onCompared, onClose }: C
           </label>
           {candidate && baselines.length === 0 && (
             <p className="field-note" role="status">
-              No other Measurement of {candidate.benchmark} to compare it with. Only runs of the same Benchmark can be
-              paired.
+              No other Measurement of {candidate.benchmark} to compare it with. Only Measurements of the same Benchmark
+              can be compared.
             </p>
           )}
         </>
       )}
       <label className="inline-check">
         <input type="checkbox" checked={others} onChange={(e) => setOthers(e.target.checked)} />
-        Include other Workflows&apos; results
+        Include Measurements of other Workflows
       </label>
       {pairable && (
         <details>
@@ -164,6 +164,9 @@ export function CompareSheet({ workflowId, preselected, onCompared, onClose }: C
               value={margin}
               onChange={(e) => setMargin(e.target.value)}
             />
+            <small>
+              The smallest gain worth having: how many more pairs of Trials the candidate must win than lose.
+            </small>
           </label>
           <fieldset>
             <legend>Guardrails (optional)</legend>
@@ -181,7 +184,7 @@ export function CompareSheet({ workflowId, preselected, onCompared, onClose }: C
               </label>
             ))}
           </fieldset>
-          <p className="field-note">Both are kept with the Comparison.</p>
+          <p className="field-note">The Margin and Guardrails are kept with the Comparison.</p>
         </details>
       )}
       {error && <Notice level="error">{error}</Notice>}

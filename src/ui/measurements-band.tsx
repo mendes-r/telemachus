@@ -4,7 +4,7 @@
  */
 import { useState, type KeyboardEvent } from "react";
 import type { MeasurementRecord, StoredComparison } from "../engine/index.js";
-import { comparisonTitle, measurementLabel, measurementTimeline } from "./benchmark-bands-model.js";
+import { comparisonTitle, measurementLabel, measurementRef, measurementTimeline } from "./benchmark-bands-model.js";
 import { figuresLine, meanGradeOf } from "./benchmark-overview-model.js";
 import { chipOf, VERDICT_LABELS } from "./benchmark-report-model.js";
 import { when } from "./format.js";
@@ -236,7 +236,7 @@ export function MeasurementsBand({
                 <p className="timeline-between">
                   {next.comparison ? (
                     <button type="button" className="link" onClick={() => onOpenComparison(next.comparison!.id)}>
-                      <Verdict comparison={next.comparison} /> than {measurementLabel(next.older)}
+                      <Verdict comparison={next.comparison} /> than {measurementRef(next.older)}
                     </button>
                   ) : (
                     <button
@@ -244,7 +244,7 @@ export function MeasurementsBand({
                       className="link quiet"
                       onClick={() => onCompare([next.older.id, measurement.id])}
                     >
-                      Compare with {measurementLabel(next.older)}
+                      Compare with {measurementRef(next.older)}
                     </button>
                   )}
                 </p>

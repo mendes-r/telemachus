@@ -2893,6 +2893,14 @@ button.quiet-danger {
 .case-panel form > button {
   margin-right: 0.5rem;
 }
+.freeze-dialog > button {
+  margin-bottom: 0.75rem;
+}
+.freeze-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
 .file-actions {
   display: inline-flex;
   gap: 0.25rem;
@@ -2940,6 +2948,9 @@ button.quiet-danger {
   margin-top: auto;
   padding-top: 1rem;
 }
+.measure-choices .checkbox + .field-note {
+  margin-top: -0.35rem;
+}
 .measure-choices details {
   margin: 0.5rem 0;
 }
@@ -2963,7 +2974,7 @@ button.measurement-note[data-fresh="unsaved"] span {
 .sharing-conflict pre {
   max-height: 10rem;
   overflow: auto;
-  margin: 0.25rem 0 0;
+  margin: 0.25rem 0 0.5rem;
   white-space: pre-wrap;
 }
 

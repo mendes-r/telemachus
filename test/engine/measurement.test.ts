@@ -152,10 +152,10 @@ it("keeps the validity notes in the Measurement record", async () => {
 
   expect((await opened.engine.getMeasurement(id))!.validityNotes).toEqual([
     "Passed by every Trial, so they can show no difference: forty-two.",
-    "Without a reference, so nothing shows they can be solved: forty-two.",
+    "No reference solution, so nothing shows they can be solved: forty-two.",
     "Operator Questions in Trials were answered by the Simulated Operator, not a person.",
     "Approval Guards were approved automatically.",
-    "Trials ran in a clone of the Workspace with its git history up to each case's commit, not in a worktree.",
+    "Trials ran in a clone of the Workspace with its git history up to each Benchmark Case's commit, not in a worktree.",
   ]);
 });
 

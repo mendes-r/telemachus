@@ -1,7 +1,7 @@
 /**
  * The status line at the top of Benchmark mode: where the Benchmarks are kept, how many Cases are not shared and how
  * many came from teammates, and the Share button. Opening Benchmark mode fetches the branch; Share pushes it, and
- * nothing else, only when clicked. Cases changed on both copies open a sheet to pick a side.
+ * nothing else, only when clicked. Cases changed on both copies open a sheet to choose which copy to keep.
  */
 import { useEffect, useRef, useState } from "react";
 import type { SharingConflict, SharingPick, SharingStatus } from "../engine/index.js";
@@ -30,7 +30,7 @@ function ConflictSheet({
       ref={sheet}
       className="measure-sheet"
       role="dialog"
-      aria-label="Pick a side"
+      aria-label="Choose which copy to keep"
       tabIndex={-1}
       onSubmit={(e) => {
         e.preventDefault();
@@ -39,13 +39,14 @@ function ConflictSheet({
       onKeyDown={(e) => e.key === "Escape" && onClose()}
     >
       <header>
-        <h2>Pick a side</h2>
-        <button type="button" className="icon-only" aria-label="Close pick a side" onClick={onClose}>
+        <h2>Choose which copy to keep</h2>
+        <button type="button" className="icon-only" aria-label="Close without choosing" onClick={onClose}>
           <span aria-hidden="true">×</span>
         </button>
       </header>
       <p className="field-note">
-        These were changed on this machine and by a teammate. Pick the one to keep for each; the other is dropped.
+        These were changed both on this machine and by a teammate. For each, choose the copy to keep: the other
+        one&apos;s changes are dropped.
       </p>
       {conflicts.map((c) => (
         <fieldset key={c.key} className="sharing-conflict">
@@ -59,7 +60,7 @@ function ConflictSheet({
                 onChange={() => setPicks({ ...picks, [c.key]: side })}
               />{" "}
               {side === "mine" ? "This machine's" : "The team's"}
-              <pre>{c[side] ?? "(removed)"}</pre>
+              <pre>{c[side] ?? "(deleted)"}</pre>
             </label>
           ))}
         </fieldset>
@@ -69,7 +70,7 @@ function ConflictSheet({
           Cancel
         </button>
         <button type="submit" className="primary" disabled={!done || busy}>
-          Combine
+          Keep chosen copies
         </button>
       </div>
     </form>
@@ -115,7 +116,7 @@ export function SharingNotice() {
   }
 
   if (!status) return error ? <Notice level="error">{error}</Notice> : null;
-  // What is shared is a message like any other, in the Notice sign: a warning while there is a side to pick.
+  // What is shared is a message like any other, in the Notice sign: a warning while there is a copy to choose.
   const conflicted = status.conflicts.length > 0;
   return (
     <>
@@ -125,7 +126,7 @@ export function SharingNotice() {
         action={
           conflicted ? (
             <button type="button" onClick={() => setPicking(true)}>
-              Pick a side
+              Choose copies
             </button>
           ) : (
             <button type="button" disabled={busy || !canShare(status)} onClick={() => act(api.benchmarkBranch.share)}>
@@ -134,6 +135,8 @@ export function SharingNotice() {
           )
         }
       >
+        {conflicted &&
+          "Some changes were made both on this machine and by a teammate. Choose which to keep before you share. "}
         {sharingLines(status).join(" · ")}{" "}
         <a href={SHARING_DOCS} target="_blank" rel="noreferrer">
           How sharing works

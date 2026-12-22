@@ -18,7 +18,8 @@ export function CalibrationSummary({ calibration, error }: { calibration?: Calib
           ))}
           <p>{labelledSoFar(calibration)}</p>
           <p className="field-note">
-            Label a result under Every Trial. Labels are files in the Benchmark, for you to commit.
+            Label a result under Every Trial: each label is saved to the Benchmark at once. κ is how far a judge agrees
+            with your labels: 1 is full agreement, 0 is no better than chance.
           </p>
         </>
       )}
@@ -48,7 +49,7 @@ export function LabelTrial({
     attempt(async () => {
       await api.measurements.label(runId, trial, grade);
       setLabelled(grade);
-      // Its files are written: the counts, and what is not committed, are read again.
+      // The label is committed to the Benchmarks branch: the counts are read again.
       benchmarksChanged();
     });
   const scored = (event: FormEvent) => {

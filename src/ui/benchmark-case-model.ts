@@ -31,9 +31,9 @@ export function caseRunRows(runs: CaseRun[]): CaseRunRow[] {
     const note = excluded
       ? `Excluded from this Measurement: ${excluded.join("; ")}`
       : changed === "grader"
-        ? "Left out of Comparisons on this Case: its criteria changed since"
+        ? "Left out of Comparisons on this Benchmark Case: its criteria or hidden files changed since"
         : changed === "case"
-          ? "Left out of Comparisons on this Case: what it starts from or is given changed since"
+          ? "Left out of Comparisons on this Benchmark Case: its start commit or Run Inputs changed since"
           : undefined;
     return {
       id,
