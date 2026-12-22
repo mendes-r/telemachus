@@ -1405,3 +1405,49 @@ test("a Benchmark's Trial Confinement settings are edited and kept on its branch
   await expect(settings.getByRole("textbox", { name: "Allowed hosts" })).toHaveValue("registry.npmjs.org");
   await expect(settings.getByRole("spinbutton", { name: "Time limit per Trial, in minutes" })).toHaveValue("15");
 });
+
+test("a Transition out of a branching Step hands on the fields ticked, and handing on nothing is warned about", async ({
+  page,
+}) => {
+  const file = join(workspaceDir(), ".telemachus/workflows/handed-on.yaml");
+  writeFileSync(
+    file,
+    `name: Handed on
+steps:
+  - id: review
+    instruction: Review it.
+    model: { name: m }
+    decidedBy: verdict
+    output:
+      fields:
+        - { name: verdict, type: choice, options: [pass, revise] }
+  - { id: publish, instruction: Publish it., model: { name: m } }
+  - { id: revise, instruction: Revise it., model: { name: m } }
+transitions:
+  - { from: review, to: publish, when: [pass] }
+  - { from: review, to: revise, when: [revise] }
+`,
+  );
+  await page.goto("/");
+  await openWorkflow(page, "Handed on");
+  await page.getByRole("button", { name: "Outline", exact: true }).click();
+  const outline = page.getByRole("region", { name: "Outline panel" });
+  await page.getByTestId("step-review").click();
+  await outline.getByRole("button", { name: "to publish when pass Transition" }).click();
+  const handedOn = outline.getByRole("region", { name: "Handed on" });
+  const verdict = handedOn.getByRole("checkbox", { name: "verdict" });
+  await expect(verdict).toBeChecked();
+  await verdict.uncheck();
+  await expect(handedOn).toContainText("review hands nothing on to publish.");
+  await expect(await message(page, "review hands nothing on to publish.")).toBeVisible();
+
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await save.click();
+  await expect(said(page)).toContainText("Saved.");
+  expect(readFileSync(file, "utf8")).toContain("handsOn: []");
+
+  await verdict.check();
+  await expect(sign(page)).not.toContainText("hands nothing on");
+  await save.click();
+  await expect.poll(() => readFileSync(file, "utf8")).not.toContain("handsOn");
+});

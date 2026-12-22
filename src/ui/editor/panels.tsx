@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Inventory } from "../../engine/index.js";
-import { decidingField, decidingValues, transitionsFrom } from "../../engine/output-fields.js";
+import { decidingField, decidingValues, handsOnIgnored, transitionsFrom } from "../../engine/output-fields.js";
 import { stepIdProblem, workflowWarnings, type WorkflowProblem } from "../../engine/validation.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
 import { StepContext } from "./bound-panels.js";
@@ -137,7 +137,8 @@ export function StepPanel({
         <ModelProfileSelect label="Model Profile" value={step.model} onChange={(model) => patch({ model })} />
       </div>
       {workflowWarnings(workflow, profiles)
-        .filter((w) => w.step === step.id)
+        // One about a Transition is shown by the editor and under its Handed on.
+        .filter((w) => w.step === step.id && !w.transition)
         .map((w) => (
           <Notice key={w.message} level="warning" className="step-warning">
             {w.message}
@@ -257,6 +258,9 @@ export function TransitionPanel({
   const branches = out.length > 1;
   const field = source && decidingField(source);
   const fields = source?.output.fields ?? [];
+  const names = fields.map((f) => f.name).join(", ");
+  const ignored = handsOnIgnored(workflow, from, to);
+  const nothing = workflowWarnings(workflow, []).find((w) => w.transition?.from === from && w.transition.to === to);
   return (
     <fieldset aria-label="Transition settings" className="panel-subject">
       <legend>
@@ -311,11 +315,33 @@ export function TransitionPanel({
       </section>
       <section aria-label="Handed on" className="step-resources">
         <h4>Handed on</h4>
-        <p className="none">
-          {fields.length
-            ? `${to} receives these fields: ${fields.map((f) => f.name).join(", ")}.`
-            : `${to} receives whatever ${from} writes, as free text.`}
-        </p>
+        {fields.length === 0 ? (
+          <p className="none">
+            {to} receives whatever {from} writes, as free text.
+          </p>
+        ) : ignored ? (
+          <p className="none">
+            {to} receives all of these fields: {names}.{" "}
+            {ignored === "one-transition"
+              ? `There is nothing to choose while ${from} has only one Transition.`
+              : `There is nothing to choose because the two Steps share one context.`}
+          </p>
+        ) : (
+          <>
+            <p className="none">{to} receives</p>
+            {fields.map((f) => (
+              <label key={f.name} className="field-required">
+                <input
+                  type="checkbox"
+                  checked={t.handsOn?.includes(f.name) ?? true}
+                  onChange={(e) => onChange(form.setHandedOn(workflow, from, to, f.name, e.target.checked))}
+                />{" "}
+                {f.name}
+              </label>
+            ))}
+          </>
+        )}
+        {nothing && <p className="handed-on-nothing">{nothing.message}</p>}
       </section>
     </fieldset>
   );
