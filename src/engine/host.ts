@@ -12,8 +12,41 @@ export interface HostTool {
   endsStep?: boolean;
 }
 
+/** An image of an Answer, as everything that is written down names it. */
+export interface ImageRef {
+  id: string;
+  /** Its media type, read from its content: PNG, JPEG, GIF or WebP. */
+  type: string;
+  /** In bytes. */
+  size: number;
+}
+
+/**
+ * An image as a model is given it. It is never written to disk: a host must not keep it in a file, a log or a session
+ * that outlives `close`, and names it in its transcript by its `ImageRef`. The engine never sets `keep` or `resume`
+ * for a session that may hold one.
+ */
+export interface HostImage extends ImageRef {
+  /** Its bytes, as base64. */
+  data: string;
+}
+
+/** What `send` delivers: a text, or one with the images it speaks of. */
+export type UserMessage = string | { text: string; images: HostImage[] };
+
+export const userMessage = (message: UserMessage): { text: string; images: HostImage[] } =>
+  typeof message === "string" ? { text: message, images: [] } : message;
+
+/** A text and its images as a transcript holds them: the images by name only. */
+export const imageRefs = ({ text, images }: { text: string; images?: readonly ImageRef[] }) => ({
+  text,
+  ...(images?.length ? { images: images.map(({ id, type, size }): ImageRef => ({ id, type, size })) } : {}),
+});
+
 export interface ToolResult {
   text: string;
+  /** Images that belong to the text: an Answer's. Only a host whose `whyNoImages` finds nothing in the way gets any. */
+  images?: HostImage[];
   /** The call was refused or the tool failed; `text` says why. */
   isError?: boolean;
   /** The Step is over: stop the loop and let `send` resolve. */
@@ -43,6 +76,13 @@ export interface TranscriptMessage {
   toolCallId?: string;
   /** The tool a `tool` message answers. */
   name?: string;
+  /** The images a `user` or `tool` message held. */
+  images?: ImageRef[];
+}
+
+/** A `TranscriptMessage` as a session starts from it, with the images it holds. */
+export interface PriorMessage extends TranscriptMessage {
+  images?: HostImage[];
 }
 
 export interface SessionRequest {
@@ -54,7 +94,7 @@ export interface SessionRequest {
    * Earlier messages of the Context Bound, which the session starts from: what the model already read, did and said.
    * Sent again as they are, ahead of whatever `send` is given. Absent for a session that starts from nothing.
    */
-  priorMessages?: TranscriptMessage[];
+  priorMessages?: PriorMessage[];
   /**
    * The `handle` of a session an earlier Step kept: continue it instead of starting afresh. It already holds the
    * earlier messages, so `priorMessages` is absent. The session may be gone; `startSession` or the first `send` then
@@ -116,7 +156,7 @@ export interface HostSession {
    * `messages` is empty when the Step has nothing to hand over besides the system prompt; a host that needs a prompt
    * sends BEGIN_MESSAGE. A later `send` continues the same session.
    */
-  send(messages: string[]): Promise<string>;
+  send(messages: UserMessage[]): Promise<string>;
   /**
    * The messages this session added after `priorMessages`, prompts sent, replies and tool results included, in order.
    * Called before `close`. A host that can't say leaves it out; a Context Bound then carries nothing past its Step.
@@ -157,6 +197,12 @@ export interface HostAdapter {
    * and owns the timeout and the wording for a check that fails, so this may simply reject.
    */
   status?(): Promise<HostStatus>;
+  /**
+   * Why `model` can't be given images, in words that follow "Images can't be attached: "; undefined when it can, or
+   * when that is only known by trying. Asked each time a Step that may ask starts, so it must be quick and not reject.
+   * A host without it is given none.
+   */
+  whyNoImages?(model: string): Promise<string | undefined>;
   startSession(request: SessionRequest): Promise<HostSession>;
   /** Deletes a session that was kept (or resumed) and is not wanted any more. Never rejects for a session that is gone. */
   discard?(handle: string): Promise<void>;
@@ -169,6 +215,9 @@ export interface HostAdapter {
  * tool.
  */
 export const NOT_RUN: ToolResult = { text: "Not run: this reply submits the Step's Output.", isError: true };
+
+/** Why a host that has no `whyNoImages` can't be given images. */
+export const NO_IMAGES_HERE = "not available on this Provider yet";
 
 /** What a host that needs a non-empty first prompt sends. */
 export const BEGIN_MESSAGE = "Begin.";

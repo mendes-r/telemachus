@@ -3,6 +3,9 @@ import { toJsonSchema } from "@langchain/core/utils/json_schema";
 import type { Span } from "@opentelemetry/api";
 import { performance } from "node:perf_hooks";
 import { z } from "zod";
+import { imageCount } from "./answer-image-rules.js";
+import type { HeldImages } from "./held-images.js";
+import type { ImageRef } from "./host.js";
 import type { QuestionOutcome, RunEvent } from "./runs.js";
 import type { Trace, TurnTool } from "./turn-loop.js";
 
@@ -28,7 +31,13 @@ export const NOT_ANSWERING_REFUSED_TEXT =
 export interface OperatorAnswer {
   question: string;
   answer: string;
+  /** The images it held; their bytes are in the Run's `HeldImages`, for as long as it goes on. */
+  images?: ImageRef[];
 }
+
+/** An Answer's text as a model reads it: one that is images alone says so. */
+export const answerText = ({ answer, images }: Pick<OperatorAnswer, "answer" | "images">) =>
+  answer || !images ? answer : `The Operator answered with ${imageCount(images.length)}.`;
 
 /** What an `ask_operator` call comes back with: the Operator's answer, or why there is none. */
 export interface AskReply {
@@ -37,7 +46,7 @@ export interface AskReply {
 }
 
 /** What putting a question settles with. `endedMs` is the one clock reading the wait was measured to. */
-type Settled = { text?: string; outcome: QuestionOutcome; endedMs: number };
+type Settled = { text?: string; images?: ImageRef[]; outcome: QuestionOutcome; endedMs: number };
 
 /** The monotonic clock every wait is measured on: milliseconds from an arbitrary origin, never going back. */
 export type Clock = () => number;
@@ -52,7 +61,9 @@ export interface AttemptQuestions {
 
 interface Pending {
   id: string;
-  settle(outcome: Exclude<QuestionOutcome, "refused">, answer?: string): void;
+  /** Why its Answer can't hold images, if it can't. */
+  noImages?: string;
+  settle(outcome: Exclude<QuestionOutcome, "refused">, answer?: string, images?: ImageRef[]): void;
 }
 
 export interface OperatorQuestionsOptions {
@@ -67,6 +78,8 @@ export interface OperatorQuestionsOptions {
   /** The wall-clock time a question was asked, for `askedAt`. Defaults to the system time. */
   wallClock?: () => Date;
   newId?: () => string;
+  /** The images of the Run's Answers. Without it none can be given. */
+  images?: HeldImages;
   /**
    * Answers every question at once, in place of a person, so nobody waits and the Step never learns that no one is
    * there. A failure of it is the Run's to fail with: it is not given to the Step.
@@ -100,11 +113,16 @@ export class OperatorQuestions {
    * Gives the Operator's answer to the oldest waiting question. False when none is waiting, which is also what a
    * second answer sent at once finds.
    */
-  answer(text: string): boolean {
+  answer(text: string, images: ImageRef[] = []): boolean {
     const pending = this.pending[0];
     if (!pending) return false;
-    pending.settle("answered", text);
+    pending.settle("answered", text, images);
     return true;
+  }
+
+  /** The oldest waiting question, which is the one an answer goes to. */
+  get waiting(): { noImages?: string } | undefined {
+    return this.pending[0];
   }
 
   /**
@@ -129,10 +147,12 @@ export class OperatorQuestions {
     step: string;
     attempt: number;
     earlier: OperatorAnswer[];
+    /** Why the Step's model can't be given images, if it can't. */
+    noImages?: string;
     /** The Step's span: each question becomes a child of it carrying only the outcome and the time waited. */
     trace?: Trace;
   }): AttemptQuestions {
-    const { step, attempt, trace } = args;
+    const { step, attempt, trace, noImages } = args;
     const answers = [...args.earlier];
     let told = false; // this attempt has been told no Operator is available
     // Every ask counts, refused ones too. Waits that overlap (parallel tool calls) count once.
@@ -141,10 +161,13 @@ export class OperatorQuestions {
     const ask = async (question: string, startedMs: number): Promise<Settled> => {
       // Once an attempt has been told no Operator is available, asking again is refused, so a Step with
       // unlimited Turns can't loop on instant replies. A new attempt starts afresh.
-      const reply = await this.put({ step, attempt, question, refuse: told, startedMs });
+      const reply = await this.put({ step, attempt, question, refuse: told, startedMs, noImages });
       if (reply.outcome === "no-operator") told = true;
       // Only what the Operator really answered is handed on to later attempts.
-      if (reply.outcome === "answered") answers.push({ question, answer: reply.text! });
+      if (reply.outcome === "answered") {
+        const { text: answer = "", images } = reply;
+        answers.push({ question, answer, ...(images ? { images } : {}) });
+      }
       return reply;
     };
 
@@ -180,7 +203,8 @@ export class OperatorQuestions {
             outcome = settled.outcome;
             endedMs = settled.endedMs;
             if (settled.outcome === "cancelled") throw new Error("Run cancelled by the Operator");
-            const reply = { text: settled.text!, outcome: settled.outcome };
+            const { images: refs } = settled;
+            const reply = { text: answerText({ answer: settled.text!, images: refs }), outcome: settled.outcome };
             const refused = reply.outcome === "refused";
             this.options.emit({
               type: "tool-call",
@@ -190,7 +214,8 @@ export class OperatorQuestions {
               result: reply.text,
               ...(refused ? { refused: true } : {}),
             });
-            return refused ? { text: reply.text, isError: true as const } : { text: reply.text };
+            if (refused) return { text: reply.text, isError: true as const };
+            return refs && this.options.images ? this.options.images.give(reply.text, refs) : { text: reply.text };
           } finally {
             if (--asking.waiting === 0) asking.waitedMs += endedMs - asking.since;
             // Only the outcome and the time go to the trace, never the question or the answer.
@@ -215,13 +240,23 @@ export class OperatorQuestions {
     question: string;
     refuse: boolean;
     startedMs: number;
+    noImages?: string;
   }): Promise<Settled> {
-    const { step, attempt, question, startedMs } = q;
+    const { step, attempt, question, startedMs, noImages } = q;
     const { emit } = this.options;
     return new Promise<Settled>((resolve, reject) => {
       const askedAt = this.wallClock().toISOString();
       const questionId = this.newId();
-      const asked = () => emit({ type: "question-asked", step, attempt, question, askedAt, questionId });
+      const asked = () =>
+        emit({
+          type: "question-asked",
+          step,
+          attempt,
+          question,
+          askedAt,
+          questionId,
+          ...(noImages !== undefined ? { noImages } : {}),
+        });
       const { answerer } = this.options;
       if (answerer && !q.refuse) {
         asked();
@@ -262,23 +297,26 @@ export class OperatorQuestions {
       }
       const pending: Pending = {
         id: questionId,
-        settle: (outcome, answer) => {
+        ...(noImages !== undefined ? { noImages } : {}),
+        settle: (outcome, answer, given = []) => {
           const at = this.pending.indexOf(pending);
           if (at < 0) return; // already closed
           this.pending.splice(at, 1);
           const endedMs = this.now();
+          const images = given.length > 0 ? { images: given } : {};
           emit({
             type: "question-answered",
             step,
             attempt,
             question,
             ...(answer !== undefined ? { answer } : {}),
+            ...images,
             outcome,
             askedAt,
             waitedMs: Math.round(endedMs - startedMs),
             questionId,
           });
-          resolve({ ...(answer !== undefined ? { text: answer } : {}), outcome, endedMs });
+          resolve({ ...(answer !== undefined ? { text: answer } : {}), ...images, outcome, endedMs });
         },
       };
       this.pending.push(pending);

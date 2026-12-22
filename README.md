@@ -93,7 +93,7 @@ It serves the UI on a free local port and opens your browser. You can pass the W
 
 A Step starts from your `AGENTS.md`, its own instruction and skills, and the Outputs of the Steps that lead to it. To let connected Steps share one model context, select them and choose **Share context**. This draws a Context Bound, saved as `contextBounds`. All Steps of a bound must use the same Provider. Its transcript is kept with the Run, in the git-ignored Run store. See [ADR 0010](docs/adr/0010-telemachus-owns-the-context-of-a-context-bound.md) and [Context Bounds on a subscription Provider](docs/subscription-providers.md#context-bounds-resuming-a-kept-session).
 
-**6. Run it** in Run mode: press the green triangle beside the Workflow's name and fill in any Run Inputs. The panel on the right follows each Step; answer its questions and approve Outputs there. The Run works on `telemachus/run-<id>` in its own worktree under `.telemachus/worktrees`. When it finishes, review the diff under _Changes_ and merge the branch yourself.
+**6. Run it** in Run mode: press the green triangle beside the Workflow's name and fill in any Run Inputs. The panel on the right follows each Step; answer its questions (on `claude-code`, with images too) and approve Outputs there. The Run works on `telemachus/run-<id>` in its own worktree under `.telemachus/worktrees`. When it finishes, review the diff under _Changes_ and merge the branch yourself.
 
 **7. Measure and compare** (early) in [Benchmark mode](#benchmark-mode): measure the Workflow as it is, change it, measure it again, and compare the two measurements.
 

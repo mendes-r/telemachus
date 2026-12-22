@@ -10,6 +10,7 @@ First release.
 - Enforced Workflows: Steps joined by Transitions, run by Telemachus as a fixed state machine, with Output-schema and Operator-approval Guards, branches and loops.
 - Builder mode to design Workflows, with the Guide; Run mode to start, follow, approve and review Runs on their own branch and worktree.
 - The Run panel reads like a chat: replies, questions and Outputs are drawn as Markdown, Output Fields by name, and each tool call opens to what it was given and answered. Calls that worked are folded together, each Step shows its status, and a branching Step says where it went and why. The Performance band and the Guide read the same way.
+- An Answer to an Operator Question can hold images: drop, paste or pick up to 5 (PNG, JPEG, GIF or WebP, 5 MB each), with or without text. For now on Claude Code only. They are held in memory until the Run finishes and never saved to disk. In a Context Bound, a Step that may ask, and the Step after it, now read the shared context again instead of continuing a session Claude Code would have saved.
 - API Providers (`anthropic`, `openai`, `azure-openai`, `ollama`) and Subscription Providers (`claude-code`, `copilot`).
 - Model Profiles: names the Workspace gives to a Provider's model, which Steps and the Guide pick. They, and this machine's Connections, are edited in the settings view.
 - Connections: per-machine, non-secret Provider values (such as `GH_HOST`) in `~/.telemachus/settings.json`. Every Provider reads the shell, then Connections, then the Workspace `.env`.

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ActionBar, ActionCircle } from "./action-bar.js";
-import { errorMessage } from "./api.js";
+import { api, errorMessage } from "./api.js";
 import { WorkflowCanvas } from "./editor/canvas.js";
 import { withLayout } from "./editor/geometry.js";
 import type { Workflow } from "../engine/workflow-schema.js";
@@ -175,7 +175,14 @@ export function RunView({
             ))}
         </ActionBar>
       </section>
-      <RunPanel model={model} picked={picked} actions={actions} workflow={workflow} models={run?.models}>
+      <RunPanel
+        model={model}
+        picked={picked}
+        actions={actions}
+        workflow={workflow}
+        models={run?.models}
+        imageUrl={(image) => api.runs.imageUrl(runId, image)}
+      >
         {notices}
         {run?.reference && <ReferenceRunNote run={run} />}
         {changes}

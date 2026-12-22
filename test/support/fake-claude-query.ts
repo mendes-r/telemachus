@@ -10,8 +10,14 @@ export interface FakeClaude {
   options: any;
   /** The content of the next user message the adapter sends. */
   nextUser(): Promise<string>;
+  /** The same, as the content blocks it is made of. */
+  nextContent(): Promise<any[]>;
   /** Calls a tool the way Claude Code does, then runs the PostToolUse hooks; `stopped` says a hook ended the loop. */
-  call(name: string, args: unknown, toolUseId?: string): Promise<{ text: string; isError: boolean; stopped: boolean }>;
+  call(
+    name: string,
+    args: unknown,
+    toolUseId?: string,
+  ): Promise<{ text: string; content: any[]; isError: boolean; stopped: boolean }>;
   listTools(): Promise<{ name: string; inputSchema: unknown; _meta?: unknown }[]>;
 }
 
@@ -48,6 +54,10 @@ export function fakeClaudeQuery(scripts: FakeScript[], account: object = SIGNED_
         const content = value.message.content;
         return typeof content === "string" ? content : content.map((b: { text: string }) => b.text).join("\n\n");
       },
+      async nextContent() {
+        const { value } = await input.next();
+        return value.message.content;
+      },
       async call(name, args, toolUseId) {
         const result = (await (
           await connect()
@@ -62,7 +72,7 @@ export function fakeClaudeQuery(scripts: FakeScript[], account: object = SIGNED_
             const out = await hook({ hook_event_name: "PostToolUse", tool_name: `mcp__tm__${name}` }, undefined, {});
             stopped ||= out.continue === false;
           }
-        return { text: result.content[0].text, isError: !!result.isError, stopped };
+        return { text: result.content[0].text, content: result.content, isError: !!result.isError, stopped };
       },
       listTools: async () => (await (await connect()).listTools()).tools,
     };

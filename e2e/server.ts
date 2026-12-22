@@ -90,6 +90,15 @@ name: Asking
 steps:
   - { id: only, instruction: Ask first., questions: true, model: { provider: claude-code, name: m } }
 `,
+  // Its Step asks for a screenshot, then waits for approval, so that the Run is unfinished once it is answered.
+  ".telemachus/workflows/shown.yaml": `
+name: Shown
+steps:
+  - { id: look, instruction: Look first., questions: true, model: { provider: claude-code, name: m } }
+  - { id: fix, instruction: Fix it., model: { name: m-shown } }
+transitions:
+  - { from: look, to: fix, guard: { type: operator-approval } }
+`,
   // Two Steps: the first loads a skill and finishes, the second asks a question, for the Run panel.
   ".telemachus/workflows/panelled.yaml": `
 name: Panelled
@@ -180,18 +189,27 @@ git("remote", "add", "origin", remote);
 writeFileSync(join(tmpdir(), "telemachus-e2e-remote.txt"), remote);
 
 const model = new ScriptedChatModel([new AIMessage("Draft v1"), new AIMessage("published")]);
+const fixed = new ScriptedChatModel([new AIMessage("Fixed.")]);
 const plain = new ScriptedChatModel([new AIMessage("Done.")]);
 const bounded = new ScriptedChatModel([new AIMessage("The plan."), new AIMessage("The build.")]);
 const stuck = new ScriptedChatModel([
   new AIMessageChunk({ content: "", tool_calls: [{ name: "extract", args: { title: 42 }, id: "t" }] }),
 ]);
-const limited = new FakeHost([
-  { limit: { reason: "Five-hour limit reached", resetsAt: "2030-01-01T10:00:00.000Z" } },
-  { text: "Done after the reset." },
-]);
+const limited = new FakeHost(
+  [
+    { limit: { reason: "Five-hour limit reached", resetsAt: "2030-01-01T10:00:00.000Z" } },
+    { text: "Done after the reset." },
+  ],
+  // Asked of the claude-code host as a whole, which this one stands for.
+  { seesImages: true },
+);
 const asking = new FakeHost([
   { calls: [{ name: "ask_operator", args: { question: "Which version should the notes name?" } }] },
   { text: "Notes name the answer." },
+]);
+const shown = new FakeHost([
+  { calls: [{ name: "ask_operator", args: { question: "What does the page look like?" } }] },
+  { text: "The page is **red**." },
 ]);
 // One script per Run of the Panelled Workflow, and two tests run it.
 const panelled = new FakeHost(
@@ -234,11 +252,13 @@ const claudeCode = Object.assign(limited, {
       ? guideOnClaude.startSession(request)
       : request.systemPrompt.includes("Ask first.")
         ? asking.startSession(request)
-        : request.systemPrompt.includes("Release it.")
-          ? inputs.startSession(request)
-          : request.systemPrompt.includes("Panel ")
-            ? panelled.startSession(request)
-            : startLimited(request),
+        : request.systemPrompt.includes("Look first.")
+          ? shown.startSession(request)
+          : request.systemPrompt.includes("Release it.")
+            ? inputs.startSession(request)
+            : request.systemPrompt.includes("Panel ")
+              ? panelled.startSession(request)
+              : startLimited(request),
   status: async () => ({
     models: [
       { id: "fake-opus", name: "Fake Opus" },
@@ -299,6 +319,7 @@ const engine = await openEngine({
       "m-stuck": stuck,
       "m-bounded": bounded,
       "m-plain": plain,
+      "m-shown": fixed,
       "fake-haiku": guideModel,
       "fake-claude": slowGuide,
     })[spec.model] ?? model,

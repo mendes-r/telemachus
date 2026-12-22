@@ -1,4 +1,4 @@
-import type { QuestionOutcome } from "../engine/index.js";
+import type { ImageRef, QuestionOutcome } from "../engine/index.js";
 import { decidingField, decidingValue, handedOn, routeFor } from "../engine/output-fields.js";
 import type { StepStatus, Visit } from "../engine/run-state.js";
 import type { Workflow } from "../engine/workflow-schema.js";
@@ -24,7 +24,7 @@ export type FeedItem =
   /** A skill load or a tool call; `failed` also covers a refused one. */
   | FeedCall
   /** An Operator Question, with no `outcome` while it waits. */
-  | { kind: "question"; id?: string; question: string; answer?: string; outcome?: QuestionOutcome }
+  | { kind: "question"; id?: string; question: string; answer?: string; images?: ImageRef[]; outcome?: QuestionOutcome }
   | { kind: "note"; text: string };
 
 /** One visit to a Step, as the Run panel shows it. */
@@ -144,7 +144,7 @@ export function runFeed(model: RunModel): FeedSection[] {
       items.push({ kind: "question", id: e.questionId, question: e.question });
     } else if (e.type === "question-answered") {
       const asked = items.find((i) => i.kind === "question" && !i.outcome && i.id === e.questionId);
-      const closed = { answer: e.answer, outcome: e.outcome };
+      const closed = { answer: e.answer, outcome: e.outcome, ...(e.images ? { images: e.images } : {}) };
       if (asked) Object.assign(asked, closed);
       else items.push({ kind: "question", id: e.questionId, question: e.question, ...closed });
     } else if (e.type === "attempt-failed") {

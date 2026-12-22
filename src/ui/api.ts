@@ -245,9 +245,11 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Rejects the Output with a comment, which the Step receives as feedback. */
       reject: async (id: string, comment: string) =>
         void (await request("POST", `/api/runs/${enc(id)}/reject`, { comment })),
-      /** Answers the Operator Question a running Run's Step is waiting on. */
-      answer: async (id: string, answer: string) =>
-        void (await request("POST", `/api/runs/${enc(id)}/answer`, { answer })),
+      /** Answers the Operator Question a running Run's Step is waiting on, with text, images (as base64) or both. */
+      answer: async (id: string, answer: string, images: string[] = []) =>
+        void (await request("POST", `/api/runs/${enc(id)}/answer`, { answer, ...(images.length ? { images } : {}) })),
+      /** Where an Answer's image is served, until its Run finishes or Telemachus restarts. */
+      imageUrl: (id: string, image: string) => `/api/runs/${enc(id)}/images/${enc(image)}`,
       /** Says whether the Operator is answering the Run's Operator Questions. */
       setAnswering: async (id: string, answering: boolean) =>
         void (await request("POST", `/api/runs/${enc(id)}/answering`, { answering })),

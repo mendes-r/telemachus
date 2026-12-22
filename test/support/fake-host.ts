@@ -5,7 +5,7 @@ import {
   type SessionRequest,
   type ToolResult,
 } from "../../src/engine/index.js";
-import type { HostSession, TranscriptMessage } from "../../src/engine/host.js";
+import { userMessage, type HostSession, type TranscriptMessage, type UserMessage } from "../../src/engine/host.js";
 
 /** One scripted Turn: what the model says and which of Telemachus's tools it calls, or the subscription limit. */
 export interface FakeTurn {
@@ -24,6 +24,8 @@ export interface FakeSession {
   request: SessionRequest;
   /** The messages of each `send`, in order. */
   sent: string[][];
+  /** The same, as they were given: with their images. */
+  delivered: UserMessage[][];
   results: ToolResult[];
   closed: boolean;
 }
@@ -38,17 +40,26 @@ export class FakeHost implements HostAdapter {
   turns = 0;
   closed = false;
 
-  constructor(public script: FakeTurn[]) {}
+  constructor(
+    public script: FakeTurn[],
+    private readonly options: { seesImages?: boolean } = {},
+  ) {}
+
+  async whyNoImages() {
+    return this.options.seesImages ? undefined : "not available on this Provider yet";
+  }
 
   async startSession(request: SessionRequest): Promise<HostSession> {
-    const session: FakeSession = { request, sent: [], results: [], closed: false };
+    const session: FakeSession = { request, sent: [], delivered: [], results: [], closed: false };
     this.sessions.push(session);
+    // The images as they were given: leaving their bytes out of what is stored is the engine's to do.
     const said: TranscriptMessage[] = [];
     return {
       transcript: () => said,
-      send: async (messages: string[]) => {
-        session.sent.push(messages);
-        said.push(...messages.map((text) => ({ role: "user" as const, text })));
+      send: async (messages: UserMessage[]) => {
+        session.delivered.push(messages);
+        session.sent.push(messages.map((m) => userMessage(m).text));
+        said.push(...messages.map((m) => ({ role: "user" as const, ...(typeof m === "string" ? { text: m } : m) })));
         for (;;) {
           if (!request.turnStarted()) return "";
           const turn = this.script.shift();
@@ -72,6 +83,13 @@ export class FakeHost implements HostAdapter {
           for (const [i, call] of turn.calls.entries()) {
             const result = await request.callTool(call.name, call.args ?? {}, ids[i], replyId);
             session.results.push(result);
+            said.push({
+              role: "tool",
+              text: result.text,
+              ...(result.images ? { images: result.images } : {}),
+              toolCallId: ids[i],
+              name: call.name,
+            });
             ended ||= !!result.endsStep;
           }
           if (ended) return turn.text ?? "";

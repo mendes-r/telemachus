@@ -1,12 +1,15 @@
 import type { Span } from "@opentelemetry/api";
 import {
+  imageRefs,
   LimitReachedError,
   type HostAdapter,
   type HostSession,
   type HostTool,
   type HostUsage,
+  type PriorMessage,
   type SessionRequest,
   type TranscriptMessage,
+  type UserMessage,
   NOT_RUN,
   type ToolResult,
   type SubscriptionLimit,
@@ -38,9 +41,9 @@ export interface TurnsRequest {
   model: ModelSpec;
   systemPrompt: string;
   /** What the first `send` carries; empty when the unit has nothing to hand over beyond the system prompt. */
-  opening: string[];
+  opening: UserMessage[];
   /** Earlier messages the session starts from; see `SessionRequest.priorMessages`. */
-  priorMessages?: TranscriptMessage[];
+  priorMessages?: PriorMessage[];
   /**
    * A kept session to continue instead of replaying `priorMessages`. If the host can't resume it, the unit starts
    * again from `priorMessages`.
@@ -236,7 +239,7 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
     else if (req.priorMessages?.length) request.priorMessages = req.priorMessages;
     try {
       session = await req.host.startSession(request);
-      let prompts = req.opening;
+      let prompts: UserMessage[] = req.opening;
       while (output === undefined) {
         const reply = await session.send(prompts);
         signal?.throwIfAborted();
@@ -247,7 +250,8 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
         else prompts = [SUBMIT_PROMPT(ender.name)];
       }
       closeChat();
-      transcript = session.transcript?.();
+      // The transcript is stored with the Run: whatever the host reports, an image's bytes never go into it.
+      transcript = session.transcript?.().map((m) => ({ ...m, ...imageRefs(m) }));
       usable = output !== undefined;
     } catch (e) {
       closeChat(e);

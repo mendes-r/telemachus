@@ -2,6 +2,7 @@ import { useLayoutEffect, useState, type ReactNode } from "react";
 import type { QuestionOutcome, RunPause, RunRecord } from "../engine/index.js";
 import { handedOn } from "../engine/output-fields.js";
 import type { Workflow } from "../engine/workflow-schema.js";
+import { AnswerImages } from "./answer-images.js";
 import { Composer } from "./composer.js";
 import { modelLabel } from "./format.js";
 import { CallDetails, Markdown, Readable } from "./readable.js";
@@ -20,6 +21,7 @@ import type { RunModel } from "./run-model.js";
 import { SidePanel, useFollow } from "./side-panel.js";
 import { STEP_STATUS } from "./step-status.js";
 import { startsStructured, structured } from "./structured-text.js";
+import { useAttachments } from "./use-attachments.js";
 import type { RunActions } from "./use-run.js";
 
 /** Wide enough for a line of prose and a command, and still room for the graph. */
@@ -88,7 +90,18 @@ function Calls({ calls }: { calls: FeedCall[] }) {
   );
 }
 
-function Item({ item, writing }: { item: FeedItem | FeedCalls; writing: boolean }) {
+function Item({
+  item,
+  writing,
+  over,
+  imageUrl,
+}: {
+  item: FeedItem | FeedCalls;
+  writing: boolean;
+  /** The Run has finished. */
+  over: boolean;
+  imageUrl: (image: string) => string;
+}) {
   if (item.kind === "calls") return <Calls calls={item.calls} />;
   if (item.kind === "call") return <Call call={item} />;
   if (item.kind === "reply") {
@@ -102,7 +115,10 @@ function Item({ item, writing }: { item: FeedItem | FeedCalls; writing: boolean 
   return item.outcome ? (
     <div className="feed-question">
       <Markdown text={item.question} />
-      <p className="feed-answer">{item.outcome === "answered" ? item.answer : UNANSWERED[item.outcome]}</p>
+      <div className="feed-answer">
+        {item.outcome === "answered" ? item.answer : UNANSWERED[item.outcome]}
+        {item.images && <AnswerImages urls={item.images.map((image) => imageUrl(image.id))} over={over} />}
+      </div>
     </div>
   ) : null;
 }
@@ -123,9 +139,26 @@ function StatusMark({ status }: { status: FeedSection["status"] }) {
 }
 
 /** The question a Step waits on, with its answer field. */
-function Question({ step, question, actions }: { step: string; question: string; actions: RunActions }) {
+function Question({
+  asked: { step, question, noImages },
+  actions,
+}: {
+  asked: NonNullable<RunModel["question"]>;
+  actions: RunActions;
+}) {
   const [text, setText] = useState("");
-  const send = () => void actions.answer(text).then((ok) => ok && setText(""));
+  const [sending, setSending] = useState(false);
+  const { attachments, toSend, refuse } = useAttachments(noImages);
+  const empty = text.trim() === "" && attachments.images.length === 0;
+  // Once sent, the question closes and this goes with it. A refused Answer is kept as it was, to be put right.
+  async function send() {
+    if (empty || sending) return;
+    setSending(true);
+    const { sent, refused } = await actions.answer(text, await toSend());
+    if (sent) setText("");
+    refuse(refused ?? null);
+    setSending(false);
+  }
   return (
     <section aria-label="Waiting for your answer" className="side-panel-pinned run-panel-waiting">
       <h3>Waiting for your answer: {step}</h3>
@@ -137,9 +170,10 @@ function Question({ step, question, actions }: { step: string; question: string;
         placeholder="Your answer (Shift+Enter for a new line)"
         value={text}
         onChange={setText}
-        onSend={() => text.trim() !== "" && send()}
+        onSend={() => void send()}
+        attachments={attachments}
       >
-        <button type="button" className="primary" onClick={send} disabled={text.trim() === ""}>
+        <button type="button" className="primary" onClick={() => void send()} disabled={empty || sending}>
           Send answer
         </button>
       </Composer>
@@ -217,6 +251,7 @@ export function RunPanel({
   actions,
   workflow,
   models,
+  imageUrl = () => "",
   children,
 }: {
   model: RunModel;
@@ -226,6 +261,8 @@ export function RunPanel({
   /** The latest click on a Step of the graph: its latest section is opened and scrolled to. */
   picked: { step: string } | null;
   actions: RunActions;
+  /** Where an image of one of the Run's Answers is served. */
+  imageUrl?: (image: string) => string;
   /** What else is worth knowing about the Run, shown after its Steps. */
   children?: ReactNode;
 }) {
@@ -296,7 +333,13 @@ export function RunPanel({
                   {models?.[s.step] && <p className="feed-model">{modelLabel(models[s.step]!)}</p>}
                   {s.continues && <p className="feed-continues">Continues the context of Step {s.continues}</p>}
                   {foldCalls(s.items).map((item, i, all) => (
-                    <Item key={i} item={item} writing={s.replying && i === all.length - 1} />
+                    <Item
+                      key={i}
+                      item={item}
+                      writing={s.replying && i === all.length - 1}
+                      over={!!model.finished}
+                      imageUrl={imageUrl}
+                    />
                   ))}
                   {s.output !== undefined && (
                     <details className="feed-output" open>
@@ -327,14 +370,7 @@ export function RunPanel({
       {pending ? (
         <Approval pause={pending} workflow={workflow} actions={actions} />
       ) : (
-        question && (
-          <Question
-            key={question.questionId ?? question.askedAt}
-            step={question.step}
-            question={question.question}
-            actions={actions}
-          />
-        )
+        question && <Question key={question.questionId ?? question.askedAt} asked={question} actions={actions} />
       )}
     </SidePanel>
   );

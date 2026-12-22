@@ -16,14 +16,17 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import {
   BEGIN_MESSAGE,
   LimitReachedError,
+  userMessage,
   type HostAdapter,
   type HostModel,
   type HostSession,
   type SessionRequest,
+  type ToolResult,
+  type UserMessage,
 } from "./host.js";
 import { loadOptionalSdk, SdkMissingError } from "./optional-sdk.js";
 import type { Env } from "./providers.js";
-import { replayText, transcriptRecorder } from "./transcript.js";
+import { replay, transcriptRecorder } from "./transcript.js";
 
 export type ClaudeQuery = typeof sdkQuery;
 
@@ -70,7 +73,7 @@ function toolServer(
   request: SessionRequest,
   replyOf: Map<string, string>,
   ended: () => void,
-  recorded: (callId: string | undefined, name: string, text: string) => void,
+  recorded: (callId: string | undefined, name: string, result: ToolResult) => void,
 ) {
   const server = sdk.createSdkMcpServer({ name: SERVER, tools: [] });
   server.instance.server.setRequestHandler(ListToolsRequestSchema, () => ({
@@ -91,9 +94,15 @@ function toolServer(
       callId,
       callId === undefined ? undefined : replyOf.get(callId),
     );
-    recorded(callId, params.name, result.text);
+    recorded(callId, params.name, result);
     if (result.endsStep) ended();
-    return { content: [{ type: "text" as const, text: result.text }], ...(result.isError ? { isError: true } : {}) };
+    return {
+      content: [
+        { type: "text" as const, text: result.text },
+        ...(result.images ?? []).map(({ data, type }) => ({ type: "image" as const, data, mimeType: type })),
+      ],
+      ...(result.isError ? { isError: true } : {}),
+    };
   });
   // An Operator Question holds a call open for as long as the Operator takes: the call must neither be moved to the
   // background nor time out. No `timeout` is set (the default is unbounded unless MCP_TOOL_TIMEOUT is). The option
@@ -102,17 +111,34 @@ function toolServer(
   return { ...server, ...unbackgrounded };
 }
 
+type ContentBlock = Exclude<SDKUserMessage["message"]["content"], string>[number];
+
+/** A message as the content blocks the Messages API takes: its text, then its images. */
+const contentOf = (message: UserMessage): ContentBlock[] => {
+  const { text, images } = userMessage(message);
+  return [
+    { type: "text", text },
+    ...images.map(
+      ({ type, data }) =>
+        ({ type: "image", source: { type: "base64", media_type: type, data } }) as Extract<
+          ContentBlock,
+          { type: "image" }
+        >,
+    ),
+  ];
+};
+
 /** A queue of user messages the SDK reads for as long as the session is open. */
 function userInput() {
   const queue: SDKUserMessage[] = [];
   let wake: (() => void) | undefined;
   let closed = false;
   return {
-    push(texts: string[]) {
+    push(messages: UserMessage[]) {
       queue.push({
         type: "user",
         parent_tool_use_id: null,
-        message: { role: "user", content: texts.map((text) => ({ type: "text", text })) },
+        message: { role: "user", content: messages.flatMap(contentOf) },
       });
       wake?.();
     },
@@ -155,7 +181,8 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
   const replyOf = new Map<string, string>();
   const options: Options = {
     ...lockdown(env),
-    // Only a session a Context Bound will continue is kept: every other one leaves nothing behind (ADR 0006).
+    // Only a session a Context Bound will continue is kept: every other one leaves nothing behind (ADR 0006). Claude
+    // Code writes the images of a session it keeps to files of its own, so the engine never keeps one that may have any.
     persistSession: !!request.keep || !!request.resume,
     ...(request.resume ? { resume: request.resume } : {}),
     model: request.model,
@@ -169,7 +196,7 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
               request,
               replyOf,
               () => (stepEnded = true),
-              (callId, name, text) => transcript.toolResult(callId ?? `call-${name}`, name, text),
+              (callId, name, result) => transcript.toolResult(callId ?? `call-${name}`, name, result),
             ),
           }
         : {},
@@ -219,7 +246,7 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
       const opening = prompts.length > 0 ? prompts : [BEGIN_MESSAGE];
       const prior = replayed ? [] : (request.priorMessages ?? []);
       replayed = true;
-      input.push(prior.length > 0 ? [replayText(prior), ...opening] : opening);
+      input.push(prior.length > 0 ? [replay(prior), ...opening] : opening);
       running ??= sdk.query({ prompt: input, options });
       messages ??= running[Symbol.asyncIterator]();
       /** Text of the latest reply. */
@@ -414,6 +441,8 @@ export function claudeCodeHost({
       };
     },
     status: () => probe(load, env),
+    // Every model Claude Code offers can see.
+    whyNoImages: async () => undefined,
     async close() {
       await Promise.all([...open].map((s) => s.close()));
     },

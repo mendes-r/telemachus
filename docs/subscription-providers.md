@@ -98,6 +98,7 @@ Inside a **Context Bound**, when a Step uses the same Provider and model as the 
 - The engine decides; a host only reports a session handle and deletes on request ([ADR 0008](adr/0008-host-adapters-map-sdk-events-the-engine-decides.md)).
 - Only a Step that a later Step of its bound may continue asks its host to keep the session (Claude Code: `persistSession`, then `resume`; Copilot: not deleted on close, then `resumeSession`). Every other Step, and the bound's last Step, still uses a session that isn't persisted and is deleted on close (ADR 0006).
 - A kept session is deleted when the bound's last Step closes, when a Step can't continue it (model change, a rejected Output, a Step entered from outside the bound), and when the Run finishes, fails, is cancelled or pauses. A Run resumed after a pause replays, because the sessions went with the pause. A session left by a crash or a closed engine is not tracked.
+- A session that may hold an image of an **Answer** is neither kept nor resumed: see [Images in Answers](#images-in-answers).
 - A model change has the same effect as before: it replays and re-reads the whole context.
 - A long bound can outgrow the model's context window. Claude Code (`compact_boundary`) and Copilot (`session.compaction_complete`, when it succeeds) compact their own context and report it through `SessionRequest.compacted`; the engine records a `compacted` event against the Step, the Run panel shows it, and the context size stored for the bound's next Step is the size after compaction. An API Provider can't compact: its host throws `ContextOverflowError` when the API says the request is too large, and the Run fails with a reason naming the bound and the Step.
 
@@ -106,6 +107,19 @@ To confirm against the real services (only fakes have run; the opt-in smoke test
 - Claude Code: that `resume` with `persistSession` on continues the session with the same `session_id` (the engine copes with a new id), that a resumed session keeps the Step's new MCP tools and system prompt as given, and that `deleteSession` removes the session file.
 - Copilot: that `resumeSession` accepts the same config as `createSession` (including `customTools` and `systemMessage: replace`), that a session disconnected without deleting can be resumed later, and that a missing session rejects.
 - Whether a resumed session really avoids re-billing the earlier context (cache reads) compared with replaying.
+
+## Images in Answers
+
+An **Answer** can hold images on `claude-code` only, for now; elsewhere **Attach images** is off and says so. Images are never saved ([ADR 0007](adr/0007-operator-questions-are-a-blocking-tool-with-no-authority.md)), and Claude Code is a program of its own, so what it writes matters. Read in the bundled program (Agent SDK 0.3.337, Claude Code 2.1.337), not seen in a real session:
+
+- A session it keeps (`persistSession: true`) puts an image on disk up to three times: in the session's transcript, as a file under its `tool-results`, and, for an image in a user message, in an image store in its temporary directory that `deleteSession` does not clear.
+- A session it does not keep (`persistSession: false`) writes none of these.
+
+So the engine never sets `keep` or `resume` for a session that may hold an image. In a **Context Bound**, a **Step** that may ask, the one after it, and every later one for which the context holds an image, replay the transcript instead of resuming, which reads the context again.
+
+What remains outside Telemachus's control: Anthropic receives the images, like everything else a **Step** reads, and a variable of your own environment that makes Claude Code log its requests would log them too.
+
+To confirm against the real service: that a **Step** describes an image it was given both in a tool result and in a replayed context, that five images of 5 MB get through, and that nothing new appears under `~/.claude/projects` or the temporary directory afterwards. After an update of the SDK, check the two points above again.
 
 ## Installing without the SDKs
 

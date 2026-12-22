@@ -1458,6 +1458,9 @@ button.icon-only.settings-gear:hover {
   gap: 0.5rem;
 }
 .feed-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
   padding-left: 0.75rem;
   border-left: 2px solid var(--accent);
   color: var(--text);
@@ -1676,6 +1679,69 @@ button.icon-only.settings-gear:hover {
 }
 .composer .side-panel-actions {
   padding: 0.25rem 0.5rem 0.5rem;
+}
+.composer-attach {
+  margin-right: auto;
+}
+.composer-attach[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.composer > .composer-note,
+.composer > .composer-refused {
+  margin: 0;
+  padding: 0.25rem 0.75rem;
+  font-size: var(--text-small);
+  color: var(--text-secondary);
+}
+.composer > .composer-refused {
+  color: var(--status-failed);
+  overflow-wrap: anywhere;
+}
+.composer-images,
+.feed-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.composer-images {
+  margin: 0;
+  padding: 0.6rem 0.75rem 0;
+  list-style: none;
+}
+.composer-images li {
+  position: relative;
+}
+.composer-images img,
+.feed-images img {
+  display: block;
+  width: 4rem;
+  height: 4rem;
+  object-fit: cover;
+  border: 1px solid var(--border);
+}
+.composer-images button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  background: var(--work-area);
+}
+.feed-images button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.enlarged-image {
+  max-width: 90vw;
+  max-height: 90vh;
+  padding: 0.75rem;
+}
+.enlarged-image img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(90vh - 5rem);
+  margin-top: 0.75rem;
 }
 .side-panel-actions {
   display: flex;
@@ -2504,7 +2570,8 @@ button.primary:disabled:hover {
   color: var(--on-frame);
   overflow-wrap: anywhere;
 }
-.settings::backdrop {
+.settings::backdrop,
+.enlarged-image::backdrop {
   background: rgb(0 0 0 / 50%);
 }
 .settings > header {

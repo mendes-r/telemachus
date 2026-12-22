@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BenchmarkMode } from "./benchmark-mode.js";
 import { onBenchmarkModeRequested, setBenchmarkView, WORKFLOW } from "./benchmark-view.js";
+import { keepDroppedFilesOut } from "./dropped-files.js";
 import { ProvidersProvider } from "./editor/providers.js";
 import { useWorkflowDocument } from "./editor/use-workflow-document.js";
 import { WorkflowEditor } from "./editor/WorkflowEditor.js";
@@ -108,4 +109,5 @@ function App() {
   );
 }
 
+keepDroppedFilesOut(window);
 createRoot(document.getElementById("root")!).render(<App />);

@@ -7,10 +7,17 @@ import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { BEGIN_MESSAGE, LimitReachedError, type HostAdapter, type SessionRequest } from "./host.js";
+import {
+  BEGIN_MESSAGE,
+  LimitReachedError,
+  userMessage,
+  type HostAdapter,
+  type SessionRequest,
+  type UserMessage,
+} from "./host.js";
 import { loadOptionalSdk, SdkMissingError } from "./optional-sdk.js";
 import type { Env } from "./providers.js";
-import { replayText, transcriptRecorder } from "./transcript.js";
+import { replay, transcriptRecorder } from "./transcript.js";
 
 /** The part of the SDK's `CopilotSession` the adapter uses, so tests can replace it. */
 export interface CopilotSessionLike {
@@ -244,7 +251,7 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
           const first = !replayed;
           const prior = first ? (request.priorMessages ?? []) : [];
           replayed = true;
-          const prompts = prior.length > 0 ? [replayText(prior), ...messages] : messages;
+          const prompts = prior.length > 0 ? [replay(prior), ...messages] : messages;
           try {
             return await send(open, request, replyOf, prompts, transcript);
           } catch (e) {
@@ -311,7 +318,7 @@ function sessionConfig(
       isTerminal: t.endsStep ?? false,
       async handler(args, invocation) {
         const result = await request.callTool(t.name, args, invocation.toolCallId, replyOf.get(invocation.toolCallId));
-        transcript.toolResult(invocation.toolCallId, t.name, result.text);
+        transcript.toolResult(invocation.toolCallId, t.name, result);
         // A terminal tool stops the loop by itself; anything else that ends the Step has to be stopped.
         if (result.endsStep && !t.endsStep) stopLoop();
         return { textResultForLlm: result.text, resultType: result.isError ? "failure" : "success" };
@@ -342,7 +349,7 @@ function send(
   session: CopilotSessionLike,
   request: SessionRequest,
   replyOf: Map<string, string>,
-  messages: string[],
+  messages: UserMessage[],
   transcript: ReturnType<typeof transcriptRecorder>,
   turnCounted = false,
 ): Promise<string> {
@@ -434,6 +441,6 @@ function send(
       }
     });
     request.signal.addEventListener("abort", abort);
-    session.send({ prompt: messages.join("\n\n") || BEGIN_MESSAGE }).catch(settle);
+    session.send({ prompt: messages.map((m) => userMessage(m).text).join("\n\n") || BEGIN_MESSAGE }).catch(settle);
   });
 }

@@ -3,7 +3,7 @@ import type { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
 import { tool } from "@langchain/core/tools";
 import { concat } from "@langchain/core/utils/stream";
-import { ContextOverflowError, type HostAdapter, type TranscriptMessage } from "./host.js";
+import { ContextOverflowError, userMessage, type HostAdapter, type TranscriptMessage } from "./host.js";
 
 /** Whether an API's error says the request was larger than the model's context window, as the common APIs word it. */
 const overflows = (e: unknown): boolean => {
@@ -97,7 +97,7 @@ export function chatModelHost(model: BaseChatModel, { langSmith = true }: ChatMo
       return {
         transcript: () => messages.slice(1 + prior.length).map(toTranscript),
         async send(prompts) {
-          messages.push(...prompts.map((p) => new HumanMessage(p)));
+          messages.push(...prompts.map((p) => new HumanMessage(userMessage(p).text)));
           while (request.turnStarted()) {
             let reply: any;
             let text = "";
