@@ -725,6 +725,61 @@ test("the Run panel follows a Run, collapses finished Steps, hides until needed,
   await expect(panel.getByText("The outline.")).toBeVisible();
 });
 
+test("the Operator follows the model's reasoning as it streams, and can open it again after an approval", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Approved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await startRun(page, "Reasoned");
+
+  const panel = page.getByRole("complementary", { name: "Run panel" });
+  const fold = panel.locator("summary", { hasText: /^Reasoning$/ }).first();
+  const thoughts = panel.getByText(/^Thought \d+, at some length\.$/);
+  // All of it is there and more than fits, and the panel follows the newest.
+  await expect.poll(() => thoughts.count()).toBeGreaterThan(40);
+  await expect(thoughts.last()).toBeInViewport();
+  await expect(fold).not.toBeInViewport();
+
+  // Scrolled away, the Operator reads on undisturbed, also when the model moves on.
+  await panel.getByRole("list", { name: "Steps" }).hover();
+  await page.mouse.wheel(0, -20000);
+  await expect(fold).toBeInViewport();
+  const latest = panel.getByRole("button", { name: "Jump to latest" });
+  await expect(latest).toBeVisible();
+  writeFileSync(join(tmpdir(), "telemachus-e2e-enough.txt"), "");
+  await expect(page.getByRole("region", { name: "Pending approval" })).toBeVisible();
+  await expect(thoughts.first()).toBeInViewport();
+  await latest.click();
+  await expect(thoughts).toHaveCount(0);
+
+  // One line now, opened from the keyboard, and read from its top.
+  await fold.focus();
+  await page.keyboard.press("Enter");
+  await expect(thoughts.first()).toBeInViewport();
+  await expect(panel.getByText("The last thought.")).toBeAttached();
+
+  // Approving opens the stream again: what was read stays, as it was left.
+  await panel.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
+  await expect(panel.getByText("Published it.")).toBeAttached();
+  await expect(panel.getByText("The last thought.")).toBeAttached();
+  await fold.press("Space");
+  await expect(thoughts).toHaveCount(0);
+
+  // Nothing kept it: opened again, the Run has none.
+  await page.reload();
+  await openWorkflow(page, "Reasoned");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Runs", exact: true }).click();
+  await page
+    .getByRole("region", { name: "Run history" })
+    .getByRole("button", { name: /^Reasoned / })
+    .click();
+  await expect(panel.getByText("Published it.")).toBeVisible();
+  await expect(fold).toHaveCount(0);
+});
+
 test("the start button stays visible on hover, and the Performance band shows only the open Run", async ({ page }) => {
   await page.goto("/");
   await openWorkflow(page, "Approved");

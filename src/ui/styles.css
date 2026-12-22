@@ -149,7 +149,6 @@ legend {
 p,
 small,
 .field-note,
-.feed-reasoning,
 .share-context-reason {
   text-wrap: pretty;
 }
@@ -1432,13 +1431,17 @@ button.icon-only.settings-gear:hover {
 .feed-fold > summary:hover {
   color: var(--text);
 }
-.feed-calls {
+.feed-calls,
+.feed-reasoning {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
   margin: 0.35rem 0 0 0.4rem;
   padding-left: 0.75rem;
   border-left: 1px solid var(--frame-muted);
+}
+.feed-reasoning {
+  color: var(--text-secondary);
 }
 .feed-output > summary {
   margin-bottom: 0.35rem;
@@ -1610,21 +1613,6 @@ button.icon-only.settings-gear:hover {
   border-left: 1px solid var(--frame-muted);
 }
 
-/* Only the newest three lines of reasoning: the text hangs from the bottom of the box and its top is cut off. */
-.feed-reasoning {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  max-height: 4.2em;
-  overflow: hidden;
-  line-height: 1.4;
-  font-style: italic;
-  color: var(--text-secondary);
-}
-.feed-reasoning p {
-  margin: 0;
-  white-space: pre-wrap;
-}
 .side-panel-latest {
   margin: 0.35rem var(--panel-inset);
 }

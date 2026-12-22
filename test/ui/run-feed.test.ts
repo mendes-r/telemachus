@@ -101,12 +101,64 @@ describe("runFeed", () => {
     ]);
   });
 
-  it("shows reasoning only while it is the latest thing the model is doing", () => {
+  const block = (n: number, text: string, streaming = false) => ({ kind: "reasoning", n, text, streaming });
+
+  it("shows reasoning at its place, streaming until anything else happens", () => {
     const so_far: RunEvent[] = [started("a"), turn("a", 1), thinks("a", "Let me "), thinks("a", "see.")];
-    expect(feed(so_far)[0].reasoning).toBe("Let me see.");
-    for (const next of [says("a", "Right."), call("a", "read_file"), thinks("a", "")])
-      expect(feed([...so_far, next])[0].reasoning).toBe("");
-    expect(feed([...so_far, { type: "run-finished", status: "failed" }])[0].reasoning).toBe("");
+    expect(feed(so_far)[0]!.items).toEqual([block(1, "Let me see.", true)]);
+    for (const next of [says("a", "Right."), call("a", "read_file"), thinks("a", ""), turn("a", 2), output("a")])
+      expect(feed([...so_far, next])[0]!.items[0]).toEqual(block(1, "Let me see."));
+    expect(feed([...so_far, { type: "run-finished", status: "failed" }])[0]!.items).toEqual([block(1, "Let me see.")]);
+    // The Operator's own switch is not the model moving on.
+    const switched: RunEvent = { type: "answering-changed", answering: false };
+    expect(feed([...so_far, switched, thinks("a", " Yes.")])[0]!.items).toEqual([block(1, "Let me see. Yes.", true)]);
+  });
+
+  it("keeps several blocks of reasoning in one Step each at its place", () => {
+    const [section] = feed([
+      started("a"),
+      thinks("a", "One."),
+      says("a", "Right."),
+      thinks("a", ""),
+      turn("a", 2),
+      thinks("a", "Two."),
+      thinks("a", ""),
+      call("a", "read_file"),
+      turn("a", 3),
+      thinks("a", "\n"),
+      thinks("a", "Three."),
+    ]);
+    expect(section!.items).toEqual([
+      block(1, "One."),
+      { kind: "reply", text: "Right." },
+      block(2, "Two."),
+      { kind: "call", type: "tool", name: "read_file", failed: false, ran: ran("read_file") },
+      block(3, "Three.", true),
+    ]);
+  });
+
+  it("shows an Output once when reasoning came in the middle of the reply that gave it", () => {
+    const parts = (first: string, second: string, out: string) =>
+      feed([
+        started("a"),
+        says("a", first),
+        thinks("a", "Hm."),
+        says("a", second),
+        thinks("a", ""),
+        { type: "step-output", step: "a", output: out },
+      ])[0]!;
+    const plain = parts("Done", " now.", "Done now.");
+    expect(plain.output).toBeUndefined();
+    expect(plain.items.map((i) => i.kind)).toEqual(["reply", "reasoning", "reply"]);
+    const fields = parts('{"a":', "1}", '{ "a": 1 }');
+    expect(fields.output).toBe('{ "a": 1 }');
+    expect(fields.items).toEqual([block(1, "Hm.")]);
+  });
+
+  it("does not fold calls together across a block of reasoning", () => {
+    const calls = [call("a", "x"), call("a", "x"), call("a", "x")];
+    const [section] = feed([started("a"), ...calls, thinks("a", "Hm."), ...calls]);
+    expect(foldCalls(section!.items).map((i) => i.kind)).toEqual(["calls", "reasoning", "calls"]);
   });
 
   it("shows a question with its answer, an approval decision and a failed attempt where they happened", () => {

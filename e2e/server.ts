@@ -1,7 +1,7 @@
 // Test-only entry: serves the built UI over a fixture Workspace, with the scripted fake model (no API keys).
 import { AIMessage, AIMessageChunk, type BaseMessage } from "@langchain/core/messages";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
@@ -68,6 +68,15 @@ name: Approved
 steps:
   - { id: draft, instruction: Draft., model: { name: m } }
   - { id: publish, instruction: Publish., model: { name: m } }
+transitions:
+  - { from: draft, to: publish, guard: { type: operator-approval } }
+`,
+  // Its first model reasons until the test has seen enough, and an approval follows.
+  ".telemachus/workflows/reasoned.yaml": `
+name: Reasoned
+steps:
+  - { id: draft, instruction: Think first., model: { name: m-reasons } }
+  - { id: publish, instruction: Publish., model: { name: m-reasons } }
 transitions:
   - { from: draft, to: publish, guard: { type: operator-approval } }
 `,
@@ -226,6 +235,21 @@ const slowGuide = new StreamingChatModel(async function* (messages, signal) {
   await untilAborted(signal);
   cutOff++;
 });
+// Reasons, a paragraph at a time, until the test writes the file that says it has seen enough.
+const enough = join(tmpdir(), "telemachus-e2e-enough.txt");
+rmSync(enough, { force: true });
+const reasons = new StreamingChatModel(async function* (messages, signal) {
+  if (!JSON.stringify(messages).includes("Think first.")) {
+    yield { reasoning: "Ready to publish." };
+    return yield "Published it.";
+  }
+  for (let n = 1; !existsSync(enough) && !signal.aborted; n++) {
+    yield { reasoning: `Thought ${n}, at some length.\n\n` };
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  yield { reasoning: "The last thought." };
+  yield "The draft.";
+});
 const startLimited = limited.startSession.bind(limited);
 const claudeCode = Object.assign(limited, {
   // The Asking Workflow gets its own script; every other Workflow runs on the limit script.
@@ -299,6 +323,7 @@ const engine = await openEngine({
       "m-stuck": stuck,
       "m-bounded": bounded,
       "m-plain": plain,
+      "m-reasons": reasons,
       "fake-haiku": guideModel,
       "fake-claude": slowGuide,
     })[spec.model] ?? model,
