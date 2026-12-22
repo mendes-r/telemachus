@@ -1,5 +1,5 @@
 import { measurementsOf, type Measurements } from "./measurements.js";
-import type { OperatorQuestion, RunEvent, RunStatus } from "./runs.js";
+import type { OperatorQuestion, RunEvent, RunRecord, RunStatus } from "./runs.js";
 import { ANSWERING_BY_DEFAULT } from "./workflow-schema.js";
 
 type Of<T extends RunEvent["type"]> = Extract<RunEvent, { type: T }>;
@@ -209,6 +209,10 @@ export function runState(events: readonly RunEvent[]): RunState {
 
 /** A Run that has finished, failed or been cancelled: nothing more will happen to it. */
 export const isFinished = (status: RunStatus) => status !== "running" && status !== "paused";
+
+/** Whether a Reference Run is over in a way that can be frozen, and the Designer has yet to freeze or discard it. */
+export const isWaitingToBeFrozen = ({ status, reference }: Pick<RunRecord, "status" | "reference">) =>
+  reference?.state === "waiting" && (status === "succeeded" || status === "failed");
 
 /** Whether a Run's event stream has nothing more to send until the Operator acts: the Run is paused or finished. */
 export const streamIsOver = (state: Pick<RunState, "status">) => state.status !== "running";

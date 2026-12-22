@@ -4,7 +4,7 @@
  */
 import { caseHashes } from "./benchmark-hashes.js";
 import { draftOf, type BenchmarkCaseDraft } from "./benchmark-editing.js";
-import type { MeasurementRecord, MeasuredSide, TrialRecord } from "./measurement-record.js";
+import type { MeasurementRecord, MeasuredSetup, TrialRecord } from "./measurement-record.js";
 import { readBenchmark, type BenchmarkSource } from "./benchmarks.js";
 import type { Measurements } from "./measurements.js";
 import { EngineError } from "./runs.js";
@@ -25,7 +25,7 @@ export interface CaseRun {
   startedAt: string;
   status: MeasurementRecord["status"];
   /** The Setup it measured: its Workflow Version, when it matches one, and its commit, when it was read from one. */
-  measured: Pick<MeasuredSide, "setup" | "version" | "commit">;
+  measured: Pick<MeasuredSetup, "setup" | "version" | "commit">;
   trials: CaseTrial[];
   /** Why the Case was left out of this Measurement: its Run Inputs did not fit the Setup. */
   excluded?: string[];

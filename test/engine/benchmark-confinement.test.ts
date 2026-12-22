@@ -849,7 +849,7 @@ describe("Trial Confinement where there is no sandbox", () => {
 
     expect(check.unconfinable).toContain("bubblewrap");
     expect(check.cases).toEqual([{ case: "one", referenced: false, problems: [], untried: true }]);
-    const unconfined = await made.engine.checkGraders("writer", {}, { unconfined: true });
+    const unconfined = await made.engine.checkGraders("writer", { unconfined: true });
     expect(unconfined.cases[0]!.problems).toEqual([expect.stringContaining("passes on the untouched")]);
   });
 });

@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ActionBar, ActionCircle } from "./action-bar.js";
-import { api, ApiError, errorMessage } from "./api.js";
+import { errorMessage } from "./api.js";
 import { WorkflowCanvas } from "./editor/canvas.js";
 import { withLayout } from "./editor/geometry.js";
 import type { Workflow } from "../engine/workflow-schema.js";
@@ -11,37 +11,6 @@ import { RunPanel } from "./run-panel.js";
 import { useRun } from "./use-run.js";
 import { VersionBadge } from "./version-badge.js";
 import { Notice } from "./notice.js";
-
-/** The diff of a finished Run's branch and the action to discard the branch and worktree. Telemachus never merges. */
-function useRunBranch(runId: string, hasBranch: boolean) {
-  const [diff, setDiff] = useState<string | null>(null);
-  const [discarded, setDiscarded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState(false);
-  useEffect(() => {
-    setDiff(null);
-    setDiscarded(false);
-    setError(null);
-    if (!hasBranch) return;
-    api.runs
-      .diff(runId)
-      .then(setDiff)
-      .catch((e) => {
-        if (e instanceof ApiError && e.code === "run-discarded") setDiscarded(true);
-        else setError(errorMessage(e));
-      });
-  }, [runId, hasBranch]);
-  async function discard() {
-    setConfirming(false);
-    try {
-      await api.runs.discard(runId);
-      setDiscarded(true);
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  }
-  return { diff, discarded, error, discard, confirming, setConfirming };
-}
 
 const CancelIcon = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -59,15 +28,22 @@ export function RunView({
   openWorkflowId?: string | null;
   openLayout?: Workflow["layout"];
 }) {
-  const { model, run, workflow, changedSince, actions, actionError } = useRun(runId);
+  const { model, run, workflow, changedSince, branch, discardBranch, actions, actionError } = useRun(runId);
+  const [confirming, setConfirming] = useState(false);
+  const [discardError, setDiscardError] = useState<string | null>(null);
+  // Removes the branch and worktree. Telemachus never merges.
+  async function discard() {
+    setConfirming(false);
+    setDiscardError(null);
+    await discardBranch().catch((e: unknown) => setDiscardError(errorMessage(e)));
+  }
+  const branchError = discardError ?? branch.error;
   // The latest click on a Step of the graph: a new object each time, so clicking the same Step again jumps again.
   const [picked, setPicked] = useState<{ step: string } | null>(null);
   const { finished, pause, question } = model;
   const pending = pause?.kind === "approval" ? pause : undefined;
   // A subscription limit or a Step out of attempts is resumed; an approval is decided instead.
   const stopped = pause && pause.kind !== "approval" ? pause : undefined;
-  // A Trial has no branch of the Workspace. Until the record is read, it isn't known whether this is one.
-  const branch = useRunBranch(runId, finished !== undefined && run !== undefined && !run.trial);
   const live = !finished && (pending || question || model.phase === "live" || model.phase === "paused");
   // Until the first event arrives nothing is known, so no status is claimed.
   const status = model.phase === "loading" ? "loading…" : model.status;
@@ -109,12 +85,12 @@ export function RunView({
       ) : (
         <details>
           <summary>Changes</summary>
-          {branch.diff !== null && (
+          {branch.diff !== undefined && (
             <pre aria-label="Run diff">{branch.diff === "" ? "This Run changed no files." : branch.diff}</pre>
           )}
         </details>
       )}
-      {branch.error && <Notice level="error">{branch.error}</Notice>}
+      {branchError && <Notice level="error">{branchError}</Notice>}
     </section>
   );
 
@@ -173,7 +149,7 @@ export function RunView({
           {finished &&
             !run?.trial &&
             !branch.discarded &&
-            (branch.confirming ? (
+            (confirming ? (
               <div
                 className="delete-confirm"
                 role="group"
@@ -181,19 +157,19 @@ export function RunView({
                 onKeyDown={(e) => {
                   if (e.key !== "Escape") return;
                   e.preventDefault();
-                  branch.setConfirming(false);
+                  setConfirming(false);
                 }}
               >
                 <span>Discard this Run's branch and worktree? Changes you haven't merged are lost.</span>
-                <button type="button" className="danger" onClick={() => void branch.discard()}>
+                <button type="button" className="danger" onClick={() => void discard()}>
                   Discard
                 </button>
-                <button type="button" autoFocus onClick={() => branch.setConfirming(false)}>
+                <button type="button" autoFocus onClick={() => setConfirming(false)}>
                   Cancel
                 </button>
               </div>
             ) : (
-              <button type="button" onClick={() => branch.setConfirming(true)}>
+              <button type="button" onClick={() => setConfirming(true)}>
                 Discard branch
               </button>
             ))}

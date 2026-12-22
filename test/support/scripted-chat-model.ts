@@ -3,7 +3,7 @@ import type { BaseMessage } from "@langchain/core/messages";
 import type { AIMessage } from "@langchain/core/messages";
 import type { ChatResult } from "@langchain/core/outputs";
 
-export type ScriptItem = AIMessage | ((messages: BaseMessage[]) => AIMessage);
+export type ScriptItem = AIMessage | ((messages: BaseMessage[]) => AIMessage | Promise<AIMessage>);
 
 /**
  * A chat model that replays a script. Records every call (messages seen and
@@ -31,7 +31,7 @@ export class ScriptedChatModel extends BaseChatModel {
     this.calls.push({ messages, tools: this.boundTools.map((t) => t.name), bound: this.boundTools });
     const next = this.script.shift();
     if (!next) throw new Error("ScriptedChatModel: script exhausted");
-    const message = typeof next === "function" ? next(messages) : next;
+    const message = typeof next === "function" ? await next(messages) : next;
     return { generations: [{ message, text: String(message.content) }] };
   }
 }

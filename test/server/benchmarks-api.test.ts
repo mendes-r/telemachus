@@ -63,7 +63,7 @@ it("measures a Setup from a commit, and opens the Setup it kept from the Measure
   expect(await (await app.request(`/api/measurements/${id}`)).json()).toMatchObject({
     measured: { commit: open.base },
   });
-  const setup = await app.request(`/api/measurements/${id}/setup/setup`);
+  const setup = await app.request(`/api/measurements/${id}/setup`);
   expect(setup.status).toBe(200);
   expect(await setup.json()).toMatchObject({ workflowFile: ".telemachus/workflows/writer.yaml", version: open.base });
   expect((await post(app, { workflowId: "writer", commit: "nope" })).status).toBe(404);
@@ -73,7 +73,7 @@ it("measures a Setup from a commit, and opens the Setup it kept from the Measure
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ setup: { workflowId: "writer", commit: open.base } }),
   });
-  expect(await check.json()).toMatchObject({ mismatches: [], excluded: [], uncommitted: {} });
+  expect(await check.json()).toMatchObject({ mismatches: [], excluded: [], uncommitted: [] });
 });
 
 it("answers a refused Measurement with the reason, and a Workflow with no Benchmark with 404", async () => {
@@ -187,8 +187,8 @@ it("labels a Trial of a judged Measurement, and keeps what judges were shown out
   await open.engine.idle();
   expect(await calibration()).toMatchObject({ passes: 0, fails: 0, judges: [{ labels: 0 }] });
 
-  const trial = { case: "forty-two", side: "setup", number: 1 };
-  const query = "case=forty-two&side=setup&number=1";
+  const trial = { case: "forty-two", number: 1 };
+  const query = "case=forty-two&number=1";
   const shown = await app.request(`/api/measurements/${id}/shown?${query}`);
   expect(((await shown.json()) as { shown: string }).shown).toContain("It holds it.");
   expect((await app.request(`/api/measurements/${id}/shown?case=none`)).status).toBe(404);
@@ -219,7 +219,7 @@ it("measures one Setup, lists its stored result, and compares two stored results
   expect((await app.request(`/api/benchmark-results/${first}`)).status).toBe(200);
   expect((await app.request("/api/benchmark-results/none")).status).toBe(404);
   // The Setup kept with it, read as the Workflow it holds, to be drawn.
-  const drawn = (await (await app.request(`/api/measurements/${first}/setup/setup/workflow`)).json()) as {
+  const drawn = (await (await app.request(`/api/measurements/${first}/setup/workflow`)).json()) as {
     workflow: { steps: unknown[] };
   };
   expect(drawn.workflow.steps.length).toBeGreaterThan(0);
@@ -401,7 +401,7 @@ it("keeps the Calibration Labels of a deleted Measurement's Trials", async () =>
   await app.request(`/api/measurements/${id}/labels`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ case: "forty-two", side: "setup", number: 1, label: "fail" }),
+    body: JSON.stringify({ case: "forty-two", number: 1, label: "fail" }),
   });
   const labels = async () => (await (await app.request("/api/benchmarks/writer/calibration")).json()) as object;
   expect(await labels()).toMatchObject({ fails: 1 });

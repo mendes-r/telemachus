@@ -2,7 +2,7 @@
 import { spawn } from "node:child_process";
 import { lstat, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { BenchmarkCase, CommandGrader, Grader } from "./benchmarks.js";
+import type { BenchmarkCase, CommandGrader, Grader, JudgeGrader } from "./benchmarks.js";
 import type { Confinement } from "./confinement.js";
 import { gradeByOutputField } from "./output-field-grader.js";
 import type { RunEvent } from "./runs.js";
@@ -47,16 +47,14 @@ export interface Graded {
   events: RunEvent[];
 }
 
-export async function grade(grader: Grader, trial: Graded): Promise<GraderResult> {
+/** Runs a Grader that is no model's judgement: grading.ts asks a Judge Grader's judges. */
+export async function grade(grader: Exclude<Grader, JudgeGrader>, trial: Graded): Promise<GraderResult> {
   switch (grader.type) {
     case "command":
       await copyIn(trial.directory, trial.hidden);
       return gradeByCommand(grader, trial);
     case "output-field":
       return gradeByOutputField(grader, trial.events);
-    case "judge":
-      // A judge is a model call, with retries, limits and a cost of its own: benchmark-judging.ts asks it.
-      throw new Error("A Judge Grader is asked, not run");
   }
 }
 

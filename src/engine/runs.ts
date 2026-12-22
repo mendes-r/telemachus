@@ -7,7 +7,15 @@ import { isSpanContextValid } from "@opentelemetry/api";
 import { Command, GraphRecursionError } from "@langchain/langgraph";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
 import { buildGraph, type ApprovalDecision, type PauseRequest } from "./interpreter.js";
-import { isFinished, runState, streamIsOver, type ApprovalRecord, type RunPause, type RunState } from "./run-state.js";
+import {
+  isFinished,
+  isWaitingToBeFrozen,
+  runState,
+  streamIsOver,
+  type ApprovalRecord,
+  type RunPause,
+  type RunState,
+} from "./run-state.js";
 import { OperatorQuestions } from "./operator-questions.js";
 import { McpUsageError, startMcpHost, type McpHost, type McpUsageErrorCode } from "./mcp-host.js";
 import type { ProviderCatalog } from "./provider-catalog.js";
@@ -508,8 +516,8 @@ type Checkpointer = BaseCheckpointSaver & { deleteThread(threadId: string): Prom
 
 export class Runs {
   private live = new Map<string, LiveRun>();
-  /** Runs whose approval, rejection or resume is being applied, so a second one is refused. */
-  private deciding = new Set<string>();
+  /** Runs a change is being applied to, so a second one is refused rather than lost. */
+  private changing = new Set<string>();
   private saver?: Checkpointer;
 
   constructor(
@@ -895,9 +903,7 @@ export class Runs {
     plan: (record: RunRecord) => { event: RunEvent; value: unknown } | undefined,
   ): Promise<RunHandle> {
     const refused = () => new EngineError(code, refusal);
-    if (this.deciding.has(id)) throw refused();
-    this.deciding.add(id);
-    try {
+    return this.changingAlone(id, refused, async () => {
       const record = await this.get(id);
       if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
       const resume = record.status === "paused" ? plan(record) : undefined;
@@ -910,9 +916,44 @@ export class Runs {
       const host = await this.startHost(record, entry.workflow, source);
       // The event announcing what the Operator did sets the Run going again in its record.
       return this.drive(record, entry.workflow, host, shellPath, resume);
+    });
+  }
+
+  /** Applies one change to a Run while no other is applied to it. */
+  private async changingAlone<T>(id: string, refused: () => EngineError, change: () => Promise<T>): Promise<T> {
+    if (this.changing.has(id)) throw refused();
+    this.changing.add(id);
+    try {
+      return await change();
     } finally {
-      this.deciding.delete(id);
+      this.changing.delete(id);
     }
+  }
+
+  /** Applies one change to a finished Run, unless it is a Reference Run being graded: either would undo the other. */
+  private async changingFinished<T>(id: string, change: () => Promise<T>): Promise<T> {
+    const refused = () =>
+      new EngineError("run-active", `Run "${id}" is being graded or changed: wait until that is over, then try again`);
+    const live = this.live.get(id);
+    // Its first grading goes on after it has ended, while it is still live.
+    if (live && isWaitingToBeFrozen(live.record)) throw refused();
+    return this.changingAlone(id, refused, change);
+  }
+
+  /**
+   * Changes what marks a Run as a Reference Run, one change at a time and never while it is graded: a grade can take
+   * minutes, and whichever was saved last would undo the other. `change` sets the record's `reference`, which is then
+   * saved and announced; when it throws, nothing is.
+   */
+  changeReference<T>(id: string, change: (record: RunRecord) => Promise<T>): Promise<{ record: RunRecord; result: T }> {
+    return this.changingFinished(id, async () => {
+      const record = await this.get(id);
+      if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
+      const result = await change(record);
+      await this.deps.store.save(record);
+      this.deps.changed?.();
+      return { record, result };
+    });
   }
 
   /** Cancels a running or paused Run. A running Run's MCP servers are stopped; a paused Run's checkpoint is dropped. */
@@ -992,27 +1033,31 @@ export class Runs {
   }
 
   /** Removes a finished Run's worktree and branch. Nothing is merged. */
-  async discard(id: string): Promise<void> {
-    const record = await this.finishedRunWithBranch(id);
-    await this.deps.git.discard(record);
-    record.discarded = true;
-    await this.deps.store.save(record);
-    this.deps.changed?.();
+  discard(id: string): Promise<void> {
+    return this.changingFinished(id, async () => {
+      const record = await this.finishedRunWithBranch(id);
+      await this.deps.git.discard(record);
+      record.discarded = true;
+      await this.deps.store.save(record);
+      this.deps.changed?.();
+    });
   }
 
   /**
    * Takes a finished Run out of history. Its branch is kept, so nothing the Operator has yet to merge is lost:
    * `discard` is what removes a branch. A worktree that can't be removed without losing changes is left in place.
    */
-  async delete(id: string): Promise<void> {
-    const record = await this.get(id);
-    if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
-    if (this.live.has(id) || !isFinished(record.status))
-      throw new EngineError("run-active", `Run "${id}" is not finished: cancel it first`);
-    if (!record.discarded && record.branch && record.worktree && record.baseCommit)
-      await this.deps.git.removeWorktree(record as RunRecord & RunWorktree).catch(() => {});
-    await this.deps.store.delete(id);
-    this.deps.changed?.();
+  delete(id: string): Promise<void> {
+    return this.changingFinished(id, async () => {
+      const record = await this.get(id);
+      if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
+      if (this.live.has(id) || !isFinished(record.status))
+        throw new EngineError("run-active", `Run "${id}" is not finished: cancel it first`);
+      if (!record.discarded && record.branch && record.worktree && record.baseCommit)
+        await this.deps.git.removeWorktree(record as RunRecord & RunWorktree).catch(() => {});
+      await this.deps.store.delete(id);
+      this.deps.changed?.();
+    });
   }
 
   /** Forgets a finished Trial's Run record: its Measurement's summary keeps what was worth keeping of it. */

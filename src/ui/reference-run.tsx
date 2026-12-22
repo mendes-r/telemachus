@@ -4,6 +4,7 @@
  */
 import { useState, type FormEvent } from "react";
 import type { Grader, LabelGrade, RunRecord } from "../engine/index.js";
+import { isWaitingToBeFrozen } from "../engine/run-state.js";
 import { api } from "./api.js";
 import { showInBenchmarkMode } from "./benchmark-view.js";
 import { GraderFieldset } from "./grader-fields.js";
@@ -14,16 +15,14 @@ import { Notice } from "./notice.js";
 
 export const gradeText = (grade: number) => `${Math.round(grade * 100)}%`;
 
-/** Whether a Reference Run has ended in a way that can be frozen. */
-export const isWaitingToBeFrozen = (run: RunRecord) =>
-  run.reference?.state === "waiting" && (run.status === "succeeded" || run.status === "failed");
-
 function FreezeDialog({ run, onClose }: { run: RunRecord; onClose(): void }) {
   const reference = run.reference!;
   const [form, setForm] = useState(() => graderForm(reference.grader));
   const [label, setLabel] = useState("");
   const [failure, setFailure] = useState<Failure | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [acting, setBusy] = useState(false);
+  // The engine refuses a change while the Run is graded: it would leave the Benchmark Case without its grade.
+  const busy = acting || (!reference.graded && !reference.gradeError);
   const scored = reference.grader.type === "judge" && reference.grader.scale === "score";
   const labelGrade = (): LabelGrade | undefined =>
     label === "" ? undefined : label === "pass" || label === "fail" ? label : Number(label);
@@ -156,7 +155,7 @@ export function ReferenceRunNote({ run: seen }: { run: RunRecord }) {
         <p role="status">Discarded: this Run is not kept as a Benchmark Case.</p>
       </section>
     );
-  const over = run.status === "succeeded" || run.status === "failed";
+  const over = isWaitingToBeFrozen(run);
   return (
     <section aria-label="Reference Run">
       <p role="status">

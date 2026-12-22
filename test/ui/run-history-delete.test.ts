@@ -8,6 +8,7 @@ import { History } from "../../src/ui/run-mode.js";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock("../../src/ui/use-live-data.js", () => ({
+  live: { workflows: { subscribe: () => () => {} } },
   useRuns: () => [],
   useLoadedRuns: () => [],
   useWorkflows: () => [],

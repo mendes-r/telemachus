@@ -22,6 +22,7 @@ import {
 } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { CaseStart } from "./benchmarks.js";
+import { changedFiles, type ChangedFile } from "./changed-files.js";
 import { makeWritable, type Confinement } from "./confinement.js";
 import { MODEL_PROFILES_FILE } from "./model-profiles-file.js";
 import type { SetupFile } from "./setup.js";
@@ -337,45 +338,11 @@ export async function trialDiff(workspaceDir: string, { path, baseTree }: TrialR
   }
 }
 
-/** A file the Trial added, changed or deleted. */
-export interface TrialChange {
-  path: string;
-  status: "added" | "changed" | "deleted";
-  /** Its size in bytes and, unless it is too large to read, what it holds now: a symbolic link's is its target. */
-  size: number;
-  content?: Buffer;
-  link?: true;
-}
-
-const LARGEST_READ = 1_000_000;
-const SYMLINK = "120000";
-
 /** The files a Trial changed, read from git's copy of them, so that no link the Trial made is followed. */
-export async function trialChanges(workspaceDir: string, { path, baseTree }: TrialRepository): Promise<TrialChange[]> {
+export async function trialChanges(workspaceDir: string, { path, baseTree }: TrialRepository): Promise<ChangedFile[]> {
   const dir = join(workspaceDir, path);
   await stageAll(dir);
-  const raw = (await inTrial(dir, ["diff", "--cached", "--raw", "-z", "--no-renames", "--abbrev=64", baseTree])).split(
-    "\0",
-  );
-  const changes: TrialChange[] = [];
-  // Pairs of ":<old mode> <new mode> <old id> <new id> <status>" and a path.
-  for (let i = 0; i + 1 < raw.length; i += 2) {
-    const [, mode, , id, letter] = raw[i]!.split(" ");
-    const file = raw[i + 1]!;
-    if (letter === "D" || mode === SUBMODULE) {
-      changes.push({ path: file, status: letter === "D" ? "deleted" : "changed", size: 0 });
-      continue;
-    }
-    const size = Number(await inTrial(dir, ["cat-file", "-s", id!]));
-    changes.push({
-      path: file,
-      status: letter === "A" ? "added" : "changed",
-      size,
-      ...(size > LARGEST_READ ? {} : { content: await inTrialBytes(dir, ["cat-file", "blob", id!]) }),
-      ...(mode === SYMLINK ? { link: true as const } : {}),
-    });
-  }
-  return changes;
+  return changedFiles((...args) => inTrialBytes(dir, args), "--cached", baseTree);
 }
 
 const fresh = (path: string) => `${path}-${randomBytes(16).toString("hex")}`;

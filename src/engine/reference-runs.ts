@@ -6,28 +6,17 @@
  */
 import { stringify } from "yaml";
 import { benchmarkFolder } from "./benchmark-branch.js";
-import { readBenchmarkDraft, type BenchmarkCaseDraft } from "./benchmark-editing.js";
-import {
-  judgeProblems,
-  GraderSchema,
-  readSettings,
-  type BenchmarkSource,
-  type Grader,
-  type JudgeGrader,
-} from "./benchmarks.js";
+import { judgeProblems, GraderSchema, readSettings, type BenchmarkSource, type Grader } from "./benchmarks.js";
 import { labelFile } from "./calibration-labels.js";
 import type { LabelGrade } from "./calibration.js";
-import type { Judgement } from "./measurement-record.js";
-import { grade } from "./grader.js";
+import { changedFiles } from "./changed-files.js";
+import { gradeResult } from "./grading.js";
 import { withoutDefaults } from "./grader-kinds.js";
-import { askJudge, judgeShown } from "./judge-grader.js";
-import { panelGrade } from "./judge-panel.js";
-import { COST_UNITS } from "./measurements.js";
 import { findModelProfile, resolvedProfile } from "./model-profile.js";
 import { loadModelProfiles } from "./model-profiles-file.js";
-import type { Cost, ProviderCatalog } from "./provider-catalog.js";
+import type { ProviderCatalog } from "./provider-catalog.js";
+import { isWaitingToBeFrozen } from "./run-state.js";
 import { EngineError, type ReferenceGrade, type ReferenceState, type RunRecord } from "./runs.js";
-import type { TrialChange } from "./trial-repository.js";
 import { git as runGit } from "./workspace-git.js";
 
 /** What grading, freezing and discarding a Reference Run need of the engine. */
@@ -36,8 +25,6 @@ export interface ReferenceDeps {
   catalog: Pick<ProviderCatalog, "adapterFor" | "costOf" | "countsInUsd">;
   /** A POSIX shell for a command Grader; undefined when there is none. */
   findShell(): string | undefined;
-  /** Keeps the Run's record after a change to its flag. */
-  save(record: RunRecord): Promise<void>;
 }
 
 const invalid = (problems: string[]) =>
@@ -67,90 +54,33 @@ export async function referenceRequest(
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-const LARGEST_READ = 1_000_000;
-
-/** The files that differ between two commits, read from git. */
-async function changesBetween(deps: ReferenceDeps, from: string, to: string): Promise<TrialChange[]> {
-  const { git, workspaceDir } = deps.source;
-  const raw = (await runGit(workspaceDir, "diff", "--raw", "-z", "--no-renames", "--abbrev=64", from, to)).split("\0");
-  const changes: TrialChange[] = [];
-  for (let i = 0; i + 1 < raw.length; i += 2) {
-    const [, mode, , id, letter] = raw[i]!.split(" ");
-    const path = raw[i + 1]!;
-    if (letter === "D" || mode === "160000") {
-      changes.push({ path, status: letter === "D" ? "deleted" : "changed", size: 0 });
-      continue;
-    }
-    const size = Number((await runGit(workspaceDir, "cat-file", "-s", id!)).trim());
-    changes.push({
-      path,
-      status: letter === "A" ? "added" : "changed",
-      size,
-      ...(size > LARGEST_READ ? {} : { content: await git.blobBytes(id!) }),
-      ...(mode === "120000" ? { link: true as const } : {}),
-    });
-  }
-  return changes;
-}
-
-/** Asks the Benchmark's judges, each once more after a failure. A subscription limit is an error here. */
-async function judged(
+/** Grades what a Reference Run left, with `grader`. Throws when it can't be graded. */
+async function gradeLeft(
   deps: ReferenceDeps,
   record: RunRecord,
-  grader: JudgeGrader,
+  grader: Grader,
   result: string,
 ): Promise<ReferenceGrade> {
-  const judges = await judgesOf(deps, record.workflowId);
-  const shown = judgeShown(grader, {
-    diff: await runGit(deps.source.workspaceDir, "diff", record.baseCommit!, result),
-    changes: await changesBetween(deps, record.baseCommit!, result),
-    output: record.events.findLast((e) => e.type === "step-output")?.output,
-  });
-  const judgements: Judgement[] = [];
-  for (const judge of judges) {
-    const spec = { provider: judge.provider, model: judge.model };
-    const spent: Cost = { costUsd: 0, estimatedCostUsd: 0, credits: 0 };
-    let said: Judgement | undefined;
-    for (let attempt = 0; !said && attempt < 2; attempt++) {
-      const { usage, graded, limit, error } = await askJudge(deps.catalog, judge, grader, shown);
-      const cost = deps.catalog.costOf(spec, usage);
-      for (const unit of COST_UNITS) spent[unit] += cost[unit];
-      if (graded) said = { judge, ...graded };
-      else if (limit) said = { judge, error: `Stopped at a subscription limit: ${limit.reason}` };
-      else if (attempt === 1) said = { judge, error: error! };
-    }
-    judgements.push({ ...said!, cost: spent });
-  }
-  const failed = judgements.filter((j) => j.grade === undefined);
-  if (failed.length > 0)
-    throw new Error(failed.map((j) => `Judge "${j.judge.profile}" could not be asked: ${j.error}`).join("; "));
-  const reasoning =
-    judgements.length === 1
-      ? judgements[0]!.reasoning!
-      : judgements.map((j) => `${j.judge.profile}: ${j.reasoning}`).join("\n\n");
-  return {
-    grade: panelGrade(
-      grader.scale,
-      judgements.map((j) => j.grade!),
-    ),
-    reasoning,
-    judged: { shown, scale: grader.scale, judgements },
-  };
-}
-
-/** Grades what a Reference Run left, with `grader`: its worktree for a command, its Output for a field, a judge's eyes for a rubric. */
-async function gradeResult(deps: ReferenceDeps, record: RunRecord, grader: Grader, result: string) {
-  if (grader.type === "judge") return judged(deps, record, grader, result);
+  const { source, catalog } = deps;
   const shell = grader.type === "command" ? deps.findShell() : "";
   if (shell === undefined) throw new Error("There is no POSIX shell here to run the Grader's command");
-  const graded = await grade(grader, {
-    directory: deps.source.git.absolute(record.worktree!),
-    hidden: [],
-    shell,
-    events: record.events,
-  });
-  if (graded.unjudged) throw new Error(graded.unjudged);
-  return { grade: graded.grade, reasoning: graded.output };
+  const judges = grader.type === "judge" ? await judgesOf(deps, record.workflowId) : [];
+  const start = record.baseCommit!;
+  const { grade, said, unjudged, judged } = await gradeResult(
+    grader,
+    {
+      directory: source.git.absolute(record.worktree!),
+      hidden: [],
+      shell,
+      events: record.events,
+      diff: () => runGit(source.workspaceDir, "diff", start, result),
+      changes: () => changedFiles((...args) => source.git.bytes(...args), start, result),
+    },
+    // Nobody waits for a judge's subscription limit here: the Designer grades it again later.
+    { catalog, judges },
+  );
+  if (unjudged !== undefined) throw new Error(unjudged);
+  return { grade: grade!, reasoning: said, ...(judged ? { judged } : {}) };
 }
 
 /** Grades a finished Reference Run, and keeps the grade, or why there is none, in its record. Never throws. */
@@ -163,19 +93,19 @@ export async function gradeReference(deps: ReferenceDeps, record: RunRecord): Pr
     // What the Run left, taken before the Grader, which may leave files of its own, runs.
     reference.result ??= await deps.source.git.resolveCommit(`refs/heads/${record.branch}`);
     if (!reference.result) throw new Error("The Run's branch is gone");
-    reference.graded = await gradeResult(deps, record, reference.grader, reference.result);
+    reference.graded = await gradeLeft(deps, record, reference.grader, reference.result);
   } catch (e) {
     reference.gradeError = messageOf(e);
   }
 }
 
-/** The Reference Run `record` names, which must still wait for the Designer and be over. */
-function waiting(record: RunRecord | undefined, id: string): RunRecord & { reference: ReferenceState } {
-  if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
-  if (!record.reference) throw new EngineError("not-a-reference-run", `Run "${id}" is not a Reference Run`);
-  if (record.reference.state !== "waiting")
-    throw new EngineError("not-a-reference-run", `Reference Run "${id}" is already ${record.reference.state}`);
-  if (record.status !== "succeeded" && record.status !== "failed")
+/** The Run as a Reference Run that still waits for the Designer and is over; refuses any other. */
+function waiting(record: RunRecord): RunRecord & { reference: ReferenceState } {
+  const { id, reference } = record;
+  if (!reference) throw new EngineError("not-a-reference-run", `Run "${id}" is not a Reference Run`);
+  if (reference.state !== "waiting")
+    throw new EngineError("not-a-reference-run", `Reference Run "${id}" is already ${reference.state}`);
+  if (!isWaitingToBeFrozen(record))
     throw new EngineError(
       "run-active",
       `Reference Run "${id}" is not over: it can be frozen once it has succeeded or failed`,
@@ -183,42 +113,32 @@ function waiting(record: RunRecord | undefined, id: string): RunRecord & { refer
   return record as RunRecord & { reference: ReferenceState };
 }
 
+// Each of these changes a Run's record and saves nothing: `Runs.changeReference` applies them.
+
 /** Changes the criteria of a Reference Run that waits, and grades its result again with them. */
-export async function setReferenceCriteria(
-  deps: ReferenceDeps,
-  record: RunRecord | undefined,
-  id: string,
-  grader: unknown,
-): Promise<RunRecord> {
-  const found = waiting(record, id);
+export async function setReferenceCriteria(deps: ReferenceDeps, record: RunRecord, grader: unknown): Promise<void> {
+  const found = waiting(record);
   found.reference = { ...found.reference, ...(await referenceRequest(deps, found.workflowId, { grader })) };
   await gradeReference(deps, found);
-  await deps.save(found);
-  return found;
 }
 
 /** Lets go of a Reference Run: nothing is written, and it is an ordinary Run again. */
-export async function discardReference(
-  deps: ReferenceDeps,
-  record: RunRecord | undefined,
-  id: string,
-): Promise<RunRecord> {
-  const found = waiting(record, id);
-  found.reference.state = "discarded";
-  await deps.save(found);
-  return found;
+export async function discardReference(record: RunRecord): Promise<void> {
+  waiting(record).reference.state = "discarded";
 }
 
 const CASE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
-/** The Case a Reference Run is frozen as: the commit it started from, its Run Inputs and criteria, and what it left. */
+/**
+ * Freezes a Reference Run as a Benchmark Case: the commit it started from, its Run Inputs and criteria, and what it left.
+ * Returns the Case's id.
+ */
 export async function freezeReference(
   deps: ReferenceDeps,
-  record: RunRecord | undefined,
-  id: string,
+  record: RunRecord,
   { label }: { label?: LabelGrade } = {},
-): Promise<BenchmarkCaseDraft> {
-  const found = waiting(record, id);
+): Promise<string> {
+  const found = waiting(record);
   const { reference } = found;
   const invalidLabel = (why: string) => new EngineError("invalid-calibration-label", why);
   if (
@@ -229,7 +149,7 @@ export async function freezeReference(
   )
     throw invalidLabel("The label must be pass, fail or a score from 0 to 1");
   if (!found.baseCommit || !reference.result)
-    throw new EngineError("invalid-reference-run", `Reference Run "${id}" has no result to freeze`);
+    throw new EngineError("invalid-reference-run", `Reference Run "${found.id}" has no result to freeze`);
   const { source } = deps;
   const root = benchmarkFolder(found.workflowId);
   const taken = new Set(
@@ -289,7 +209,5 @@ export async function freezeReference(
   );
   reference.state = "frozen";
   reference.caseId = caseId;
-  await deps.save(found);
-  const frozen = (await readBenchmarkDraft(source, found.workflowId)).cases.find((c) => c.id === caseId);
-  return frozen!;
+  return caseId;
 }
