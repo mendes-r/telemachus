@@ -1,11 +1,11 @@
-default: Sonnet
+default: 😬 Sonnet
 profiles:
-  - name: Sonnet
+  - name: 😬 Sonnet
     provider: claude-code
     model: sonnet
-  - name: 😀 Haiku
+  - name: 🥵 Junior
     provider: claude-code
     model: haiku
-  - name: Sage
+  - name: 😎 Sage
     provider: claude-code
     model: opus

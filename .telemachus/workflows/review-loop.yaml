@@ -17,7 +17,7 @@ steps:
   - id: draft
     instruction: Write the draft the brief asks for. If you were given feedback from
       a review, change the draft to address every point in it.
-    model: Sonnet
+    model: "😬 Sonnet"
     output:
       fields:
         - name: draft
@@ -31,7 +31,7 @@ steps:
       the draft answers the whole brief, has no factual or logical errors, and
       needs no further change. Otherwise set verdict to revise and write
       feedback that lists each change needed.
-    model: Sonnet
+    model: "😬 Sonnet"
     output:
       fields:
         - name: verdict
@@ -54,7 +54,7 @@ steps:
   - id: finish
     instruction: Present the approved draft as the final result, unchanged except
       for tidying its formatting.
-    model: Sonnet
+    model: "😬 Sonnet"
 transitions:
   - from: draft
     to: review
