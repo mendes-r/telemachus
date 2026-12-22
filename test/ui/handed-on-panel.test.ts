@@ -189,24 +189,38 @@ describe("a pending approval", () => {
         actions: {} as never,
       }),
     );
-  const output = () => host.querySelector('[aria-label="Output awaiting approval from review"]')!.textContent;
+  /** Each field of the Output waiting for approval, as its name and its value. */
+  const output = () =>
+    [...host.querySelectorAll('[aria-label="Output awaiting approval from review"] dl > div')].map((field) => [
+      field.querySelector("dt")!.textContent,
+      field.querySelector("dd")!.textContent,
+    ]);
   const box = () => host.querySelector('[aria-label="Pending approval"]')!.textContent;
 
   it("shows the whole Output and marks the fields that go on", () => {
     approval(workflow({ handsOn: ["draft"] }));
-    expect(output()).toBe("verdict: pass\n\ndraft (handed on): Draft v1");
+    expect(output()).toEqual([
+      ["verdict", "pass"],
+      ["draft (handed on)", "Draft v1"],
+    ]);
     expect(box()).toContain("publish receives only the fields marked (handed on).");
   });
 
   it("says when none of them go on", () => {
     approval(workflow({ handsOn: [] }));
-    expect(output()).toBe("verdict: pass\n\ndraft: Draft v1");
+    expect(output()).toEqual([
+      ["verdict", "pass"],
+      ["draft", "Draft v1"],
+    ]);
     expect(box()).toContain("publish receives none of it.");
   });
 
   it("marks nothing when everything goes on", () => {
     approval(workflow());
-    expect(output()).toBe("verdict: pass\n\ndraft: Draft v1");
+    expect(output()).toEqual([
+      ["verdict", "pass"],
+      ["draft", "Draft v1"],
+    ]);
     expect(box()).toContain("publish receives all of it.");
   });
 });

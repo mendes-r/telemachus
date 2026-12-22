@@ -2,11 +2,28 @@ import { useLayoutEffect, useState, type ReactNode } from "react";
 import type { QuestionOutcome, RunPause, RunRecord } from "../engine/index.js";
 import { handedOn } from "../engine/output-fields.js";
 import type { Workflow } from "../engine/workflow-schema.js";
-import { modelLabel, readableOutput } from "./format.js";
-import { runFeed, type CallType, type FeedItem, type FeedSection } from "./run-feed.js";
+import { Composer } from "./composer.js";
+import { modelLabel } from "./format.js";
+import { CallDetails, Markdown, Readable } from "./readable.js";
+import {
+  branchTaken,
+  callsLabel,
+  foldCalls,
+  runFeed,
+  type CallType,
+  type FeedCall,
+  type FeedCalls,
+  type FeedItem,
+  type FeedSection,
+} from "./run-feed.js";
 import type { RunModel } from "./run-model.js";
 import { SidePanel, useFollow } from "./side-panel.js";
+import { STEP_STATUS } from "./step-status.js";
+import { startsStructured, structured } from "./structured-text.js";
 import type { RunActions } from "./use-run.js";
+
+/** Wide enough for a line of prose and a command, and still room for the graph. */
+const DEFAULT_WIDTH = 400;
 
 const ICONS = {
   skill: "M4 5a2 2 0 012-2h14v15H6a2 2 0 00-2 2zM4 20a2 2 0 002 2h14",
@@ -22,19 +39,10 @@ const UNANSWERED: Record<Exclude<QuestionOutcome, "answered">, string> = {
   refused: "Not asked: the Step had already been told no Operator was available",
 };
 
-function Item({ item }: { item: FeedItem }) {
-  if (item.kind === "reply") return <p className="feed-reply">{item.text}</p>;
-  if (item.kind === "note") return <p className="feed-note">{item.text}</p>;
-  // A question still waiting is pinned at the bottom of the panel; it joins the feed once closed.
-  if (item.kind === "question")
-    return item.outcome ? (
-      <div className="feed-question">
-        <p>{item.question}</p>
-        <p className="feed-answer">{item.outcome === "answered" ? item.answer : UNANSWERED[item.outcome]}</p>
-      </div>
-    ) : null;
-  return (
-    <p className="feed-call" data-failed={item.failed || undefined}>
+/** One skill load or tool call. A tool call opens to what it was given and what it answered. */
+function Call({ call: { type, name, failed, ran } }: { call: FeedCall }) {
+  const line = (
+    <>
       <svg
         viewBox="0 0 24 24"
         width="14"
@@ -43,12 +51,74 @@ function Item({ item }: { item: FeedItem }) {
         stroke="currentColor"
         strokeWidth="2"
         role="img"
-        aria-label={item.failed ? `${TYPES[item.type]} failed` : TYPES[item.type]}
+        aria-label={failed ? `${TYPES[type]} failed` : TYPES[type]}
       >
-        <path d={ICONS[item.failed ? "failed" : item.type]} />
+        <path d={ICONS[failed ? "failed" : type]} />
       </svg>
-      <span>{item.name}</span>
-    </p>
+      <span className="feed-call-name">{name}</span>
+      {ran?.what && <code className="feed-call-what">{ran.what}</code>}
+    </>
+  );
+  if (!ran)
+    return (
+      <p className="feed-call" data-failed={failed || undefined}>
+        {line}
+      </p>
+    );
+  return (
+    <details className="feed-fold">
+      <summary className="feed-call" data-failed={failed || undefined}>
+        {line}
+      </summary>
+      <CallDetails tool={ran.tool} args={ran.args} result={ran.result} />
+    </details>
+  );
+}
+
+function Calls({ calls }: { calls: FeedCall[] }) {
+  return (
+    <details className="feed-fold">
+      <summary className="feed-call">{callsLabel(calls)}</summary>
+      <div className="feed-calls">
+        {calls.map((call, i) => (
+          <Call key={i} call={call} />
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function Item({ item, writing }: { item: FeedItem | FeedCalls; writing: boolean }) {
+  if (item.kind === "calls") return <Calls calls={item.calls} />;
+  if (item.kind === "call") return <Call call={item} />;
+  if (item.kind === "reply") {
+    // Fields can be read only once they are all there; until then they would show as raw JSON.
+    if (writing && startsStructured(item.text) && !structured(item.text))
+      return <p className="feed-note">Writing its fields…</p>;
+    return <Readable text={item.text} />;
+  }
+  if (item.kind === "note") return <p className="feed-note">{item.text}</p>;
+  // A question still waiting is pinned at the bottom of the panel; it joins the feed once closed.
+  return item.outcome ? (
+    <div className="feed-question">
+      <Markdown text={item.question} />
+      <p className="feed-answer">{item.outcome === "answered" ? item.answer : UNANSWERED[item.outcome]}</p>
+    </div>
+  ) : null;
+}
+
+/** What a visit's status is called. A Step that waits says for what in the box at the foot of the panel. */
+const statusLabel = (status: FeedSection["status"]) =>
+  status === "stopped" ? "Stopped" : status === "waiting" ? "Waiting" : STEP_STATUS[status].label;
+
+function StatusMark({ status }: { status: FeedSection["status"] }) {
+  return (
+    <span className={`feed-status status-${status === "stopped" ? "not-started" : status}`}>
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+        <path d={STEP_STATUS[status === "stopped" ? "not-started" : status].icon} />
+      </svg>
+      {statusLabel(status)}
+    </span>
   );
 }
 
@@ -59,24 +129,20 @@ function Question({ step, question, actions }: { step: string; question: string;
   return (
     <section aria-label="Waiting for your answer" className="side-panel-pinned run-panel-waiting">
       <h3>Waiting for your answer: {step}</h3>
-      <p>{question}</p>
-      <textarea
-        aria-label="Answer"
+      <div className="side-panel-reading">
+        <Markdown text={question} />
+      </div>
+      <Composer
+        label="Answer"
         placeholder="Your answer (Shift+Enter for a new line)"
-        rows={4}
         value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-          e.preventDefault();
-          if (text.trim() !== "") send();
-        }}
-      />
-      <div className="side-panel-actions">
-        <button type="button" onClick={send} disabled={text.trim() === ""}>
+        onChange={setText}
+        onSend={() => text.trim() !== "" && send()}
+      >
+        <button type="button" className="primary" onClick={send} disabled={text.trim() === ""}>
           Send answer
         </button>
-      </div>
+      </Composer>
     </section>
   );
 }
@@ -104,7 +170,9 @@ function Approval({
         {next ? `Approve and the Run goes on to ${next}.` : "Approve and the Run goes on."} Reject and {step} runs again
         with your comment.
       </p>
-      <pre aria-label={`Output awaiting approval from ${step}`}>{readableOutput(output, hasFields, narrowed)}</pre>
+      <div className="side-panel-reading" role="group" aria-label={`Output awaiting approval from ${step}`}>
+        <Readable text={output} handedOn={narrowed} />
+      </div>
       {hasFields && next && (
         <p>
           {!narrowed
@@ -114,17 +182,7 @@ function Approval({
               : `${next} receives only the fields marked (handed on).`}
         </p>
       )}
-      <textarea
-        aria-label="Comment (required to reject)"
-        placeholder="Comment (required to reject)"
-        rows={4}
-        value={comment}
-        onChange={(e) => setComment(e.target.value)}
-      />
-      <div className="side-panel-actions">
-        <button type="button" onClick={() => void actions.approve().then((ok) => ok && setComment(""))}>
-          Approve
-        </button>
+      <Composer label="Comment (required to reject)" value={comment} onChange={setComment}>
         <button
           type="button"
           onClick={() => void actions.reject(comment).then((ok) => ok && setComment(""))}
@@ -132,9 +190,21 @@ function Approval({
         >
           Reject
         </button>
-      </div>
+        <button
+          type="button"
+          className="primary"
+          onClick={() => void actions.approve().then((ok) => ok && setComment(""))}
+        >
+          Approve
+        </button>
+      </Composer>
     </section>
   );
+}
+
+/** Which way a branching Step went, after its Output. */
+function BranchNote({ text }: { text?: string }) {
+  return text ? <p className="feed-note">{text}</p> : null;
 }
 
 /**
@@ -193,12 +263,24 @@ export function RunPanel({
     if (jumpTo) feed.current?.querySelector(`[data-key="${CSS.escape(jumpTo)}"]`)?.scrollIntoView({ block: "nearest" });
   }, [feed, jumpTo, seen.picked]);
 
-  const isOpen = (s: FeedSection) => chosen[s.key] ?? s.open;
+  // While the Operator reads back, a Step that finishes stays open: closing it would move the text under their eyes.
+  const [held, setHeld] = useState<string[]>([]);
+  const isOpen = (s: FeedSection) => chosen[s.key] ?? (s.open || held.includes(s.key));
+  if (following && held.length > 0) setHeld([]);
+  const unheld = following ? [] : sections.filter((s) => s.open && !held.includes(s.key));
+  if (unheld.length > 0) setHeld([...held, ...unheld.map((s) => s.key)]);
   return (
-    <SidePanel name="Run panel" title="Steps" widthKey="telemachus.runPanelWidth" hidden={hidden} onHidden={setHidden}>
+    <SidePanel
+      name="Run panel"
+      title="Steps"
+      widthKey="telemachus.runPanelWidth"
+      defaultWidth={DEFAULT_WIDTH}
+      hidden={hidden}
+      onHidden={setHidden}
+    >
       <div className="side-panel-feed" ref={feed} onScroll={onScroll}>
         <ol aria-label="Steps">
-          {sections.map((s) => (
+          {sections.map((s, at) => (
             <li key={s.key} data-key={s.key}>
               <button
                 type="button"
@@ -206,23 +288,25 @@ export function RunPanel({
                 aria-expanded={isOpen(s)}
                 onClick={() => setChosen({ ...chosen, [s.key]: !isOpen(s) })}
               >
-                {s.name}
+                <span>{s.name}</span>
+                <StatusMark status={s.status} />
               </button>
               {isOpen(s) && (
                 <div className="feed-body">
                   {models?.[s.step] && <p className="feed-model">{modelLabel(models[s.step]!)}</p>}
                   {s.continues && <p className="feed-continues">Continues the context of Step {s.continues}</p>}
-                  {s.items.map((item, i) => (
-                    <Item key={i} item={item} />
+                  {foldCalls(s.items).map((item, i, all) => (
+                    <Item key={i} item={item} writing={s.replying && i === all.length - 1} />
                   ))}
                   {s.output !== undefined && (
-                    <details className="feed-output">
+                    <details className="feed-output" open>
                       <summary>Output</summary>
-                      <pre aria-label={`Output of ${s.name}`}>
-                        {readableOutput(s.output, !!workflow?.steps.find((x) => x.id === s.step)?.output.fields.length)}
-                      </pre>
+                      <div role="group" aria-label={`Output of ${s.name}`}>
+                        <Readable text={s.output} />
+                      </div>
                     </details>
                   )}
+                  <BranchNote text={branchTaken(workflow, s, sections[at + 1])} />
                   {s.reasoning && (
                     <div className="feed-reasoning" aria-label="Reasoning">
                       <p>{s.reasoning}</p>

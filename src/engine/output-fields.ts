@@ -54,7 +54,7 @@ export const decidingValues = (field: OutputField): string[] =>
   field.type === "yes-no" ? YES_NO : [...new Set((field.options ?? []).filter((o) => o !== ""))];
 
 /** An Output's deciding value as a Transition's `when` names it, or undefined when it has none. */
-function decidingValue(step: Step, output: string): string | undefined {
+export function decidingValue(step: Step, output: string): string | undefined {
   const field = decidingField(step);
   if (!field) return undefined;
   let value: unknown;
