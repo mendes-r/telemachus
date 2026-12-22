@@ -1,3 +1,4 @@
+import { AIMessage, AIMessageChunk } from "@langchain/core/messages";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -14,11 +15,11 @@ afterEach(async () => {
 });
 
 const PROFILES = "default: Opus\nprofiles:\n  - { name: Opus, provider: anthropic, model: claude-opus-4 }\n";
-const start = async (files: Record<string, string> = {}) => {
+const start = async (files: Record<string, string> = {}, model = new ScriptedChatModel([])) => {
   ws = createFixtureWorkspace(files);
   engine = await openEngine({
     workspaceDir: ws.dir,
-    chatModelFactory: () => new ScriptedChatModel([]),
+    chatModelFactory: () => model,
     env: { ANTHROPIC_API_KEY: "k" },
   });
   return engine;
@@ -64,13 +65,45 @@ describe("Workflow Templates", () => {
     const wf = (await e.createWorkflow("Loop", { template: "review-loop" })).workflow!;
     expect(wf.steps.map((s) => s.id)).toEqual(["draft", "review", "finish"]);
     expect(wf.steps[1]!.decidedBy).toBe("verdict");
-    expect(wf.transitions).toContainEqual({ from: "review", to: "draft", when: ["revise"] });
+    expect(wf.transitions).toContainEqual({
+      from: "review",
+      to: "draft",
+      when: ["revise"],
+      handsOn: ["draft", "feedback"],
+    });
     expect(wf.transitions).toContainEqual({
       from: "review",
       to: "finish",
       when: ["pass"],
+      handsOn: ["draft"],
       guard: { type: "operator-approval" },
     });
+  });
+
+  it("hands the Review loop's draft on to `finish`, and back to `draft` with the feedback", async () => {
+    const review = (args: Record<string, unknown>) =>
+      new AIMessageChunk({ content: "", tool_calls: [{ name: "extract", args, id: "t" }] });
+    const model = new ScriptedChatModel([
+      new AIMessage("FIRST-DRAFT"),
+      review({ verdict: "revise", draft: "FIRST-DRAFT", feedback: "FIRST-FEEDBACK" }),
+      new AIMessage("SECOND-DRAFT"),
+      review({ verdict: "pass", draft: "SECOND-DRAFT", feedback: "PASS-FEEDBACK" }),
+      new AIMessage("FINAL"),
+    ]);
+    const e = await start({ ".telemachus/model-profiles.yaml": PROFILES }, model);
+    await e.createWorkflow("Loop", { template: "review-loop" });
+    const paused = await (await e.startRun("loop", { brief: "BRIEF" })).done;
+    const run = await (await e.approveRun(paused.id)).done;
+    expect(run.error).toBeUndefined();
+    expect(run.status).toBe("succeeded");
+
+    const given = (call: number) => model.calls[call]!.messages.map((m) => String(m.content)).join("\n");
+    const revising = given(2);
+    expect(revising).toContain("FIRST-DRAFT");
+    expect(revising).toContain("FIRST-FEEDBACK");
+    const finishing = given(4);
+    expect(finishing).toContain("SECOND-DRAFT");
+    expect(finishing).not.toContain("PASS-FEEDBACK");
   });
 
   it("takes the Workflow Template's name for a blank name, and suffixes a taken one", async () => {
