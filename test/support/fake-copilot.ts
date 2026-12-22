@@ -41,14 +41,24 @@ export function fakeCopilot(
     resumed: [] as string[],
     authChecks: 0,
     stopped: 0,
-    models: [] as { id: string; name: string; policy?: { state: string } }[],
+    models: [] as {
+      id: string;
+      name: string;
+      policy?: { state: string };
+      capabilities?: { supports: { reasoningEffort: boolean } };
+    }[],
+    /** Whether the runtime fails to say which models there are. */
+    modelsFail: false,
     createClient(options: object): CopilotClientLike {
       fake.options.push(options as Record<string, any>);
       return {
         start: async () => {},
         stop: async () => (fake.stopped++, []),
         getAuthStatus: async () => (fake.authChecks++, { isAuthenticated: authenticated }),
-        listModels: async () => fake.models,
+        listModels: async () => {
+          if (fake.modelsFail) throw new Error("the model list can't be had");
+          return fake.models;
+        },
         deleteSession: async (id) => void fake.deleted.push(id),
         resumeSession: async (id, config) => {
           if (resumeFails) throw new Error(`Session not found: ${id}`);

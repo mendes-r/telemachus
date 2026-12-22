@@ -27,7 +27,14 @@ export interface CopilotClientLike {
   start(): Promise<void>;
   stop(): Promise<unknown>;
   getAuthStatus(): Promise<{ isAuthenticated: boolean }>;
-  listModels(): Promise<{ id: string; name: string; policy?: { state: string } }[]>;
+  listModels(): Promise<
+    {
+      id: string;
+      name: string;
+      policy?: { state: string };
+      capabilities?: { supports: { reasoningEffort: boolean } };
+    }[]
+  >;
   createSession(config: SessionConfig): Promise<CopilotSessionLike>;
   resumeSession(sessionId: string, config: SessionConfig): Promise<CopilotSessionLike>;
   deleteSession(sessionId: string): Promise<void>;
@@ -92,6 +99,19 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
   let startedHost: string | undefined;
   /** Sessions that are open, which a restart would cut off. */
   let sessions = 0;
+  /** Models that refused a reasoning summary: not asked for one again. */
+  const refusedSummary = new Set<string>();
+
+  /**
+   * Whether to ask the model for a summary of its reasoning. Copilot doesn't say which models can give one, so only
+   * those whose reasoning can be configured are asked; one that refuses is then run without.
+   */
+  const summarises = async (runtime: CopilotClientLike, model: string) => {
+    if (refusedSummary.has(model)) return false;
+    // The SDK asks for the list once and keeps it.
+    const models = await runtime.listModels().catch(() => []);
+    return models.find((m) => m.id === model)?.capabilities?.supports.reasoningEffort === true;
+  };
 
   const start = async () => {
     const clean = runtimeEnv(env);
@@ -191,44 +211,61 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
       let replayed = false;
       let session: CopilotSessionLike | undefined;
       const stopLoop = () => void session?.abort().catch(() => {});
-      const config = sessionConfig(request, replyOf, stopLoop, transcript);
-      session = await orEnded(
-        request.resume ? runtime.resumeSession(request.resume, config) : runtime.createSession(config),
-      );
-      const open = session;
-      const close = async () => {
+      /** Ends a session. It is deleted whatever happens: the runtime keeps a session's messages until then. */
+      const end = async (ending: CopilotSessionLike, keep = false) => {
         try {
-          await open.disconnect();
+          await ending.disconnect();
         } finally {
-          ended();
-          // Deleted whatever happens, unless a Context Bound keeps it for its next Step: the runtime keeps a
-          // session's messages until then.
-          if (!request.keep) await runtime.deleteSession(open.sessionId).catch(() => {});
+          if (!keep) await runtime.deleteSession(ending.sessionId).catch(() => {});
         }
       };
-      try {
-        // Never switch to another model on a rate limit: that would quietly change the Step's model.
-        await open.rpc.options.update({ continueOnAutoMode: false });
-      } catch (e) {
-        await close().catch(() => {});
-        throw e;
-      }
+      const openSession = async (summary: boolean) => {
+        const config = sessionConfig(request, replyOf, stopLoop, transcript, summary);
+        const opened = await (request.resume
+          ? runtime.resumeSession(request.resume, config)
+          : runtime.createSession(config));
+        try {
+          // Never switch to another model on a rate limit: that would quietly change the Step's model.
+          await opened.rpc.options.update({ continueOnAutoMode: false });
+        } catch (e) {
+          await end(opened, request.keep).catch(() => {});
+          throw e;
+        }
+        session = opened;
+        return opened;
+      };
+      const summary = await orEnded(summarises(runtime, request.model));
+      let open = await orEnded(openSession(summary));
       return {
         transcript: () => transcript.messages(),
         handle: () => open.sessionId,
-        send(messages) {
+        async send(messages) {
           transcript.prompts(messages);
-          const prior = replayed ? [] : (request.priorMessages ?? []);
+          const first = !replayed;
+          const prior = first ? (request.priorMessages ?? []) : [];
           replayed = true;
-          return send(
-            open,
-            request,
-            replyOf,
-            prior.length > 0 ? [replayText(prior), ...messages] : messages,
-            transcript,
-          );
+          const prompts = prior.length > 0 ? [replayText(prior), ...messages] : messages;
+          try {
+            return await send(open, request, replyOf, prompts, transcript);
+          } catch (e) {
+            if (!summary || !(e instanceof SummaryRefusedError)) throw e;
+            refusedSummary.add(request.model);
+            // Starting afresh would lose what a continued session holds. The model has already answered in that one,
+            // so it isn't expected to refuse.
+            if (!first || request.resume) throw e;
+            await end(open).catch(() => {});
+            open = await openSession(false);
+            return send(open, request, replyOf, prompts, transcript, e.turnCounted);
+          }
         },
-        close,
+        async close() {
+          try {
+            // Kept for the next Step of a Context Bound, if there is one.
+            await end(open, request.keep);
+          } finally {
+            ended();
+          }
+        },
       };
     },
 
@@ -245,6 +282,7 @@ function sessionConfig(
   replyOf: Map<string, string>,
   stopLoop: () => void,
   transcript: ReturnType<typeof transcriptRecorder>,
+  summary: boolean,
 ): SessionConfig {
   return {
     clientName: "telemachus",
@@ -253,6 +291,8 @@ function sessionConfig(
     systemMessage: { mode: "replace", content: request.systemPrompt },
     workingDirectory: request.cwd,
     streaming: true,
+    // Asks to be shown the reasoning. The effort is left alone, so the model isn't told to reason more or less.
+    ...(summary ? { reasoningSummary: "concise" as const } : {}),
     // Only Telemachus's tools: no built-in or MCP tools, instruction files, skills or subagents of Copilot's own.
     availableTools: ["custom:*"],
     skipCustomInstructions: true,
@@ -280,17 +320,39 @@ function sessionConfig(
   };
 }
 
-/** Sends the messages and follows the session's events until it is idle. Resolves to the last reply's text. */
+/** The model refused to be asked for a summary of its reasoning, before it said anything. */
+class SummaryRefusedError extends Error {
+  constructor(
+    message: string,
+    /** The refused call was already counted as a Turn. */
+    readonly turnCounted: boolean,
+  ) {
+    super(message);
+  }
+}
+
+const refusesSummary = ({ message, providerErrorParam }: { message: string; providerErrorParam?: string }) =>
+  [message, providerErrorParam].some((text) => /reasoning[\W_]*(generate_)?summar/i.test(text ?? ""));
+
+/**
+ * Sends the messages and follows the session's events until it is idle. Resolves to the last reply's text.
+ * `turnCounted` says that the first Turn is already counted: the messages were sent before, and the call was refused.
+ */
 function send(
   session: CopilotSessionLike,
   request: SessionRequest,
   replyOf: Map<string, string>,
   messages: string[],
   transcript: ReturnType<typeof transcriptRecorder>,
+  turnCounted = false,
 ): Promise<string> {
   if (request.signal.aborted) return Promise.resolve("");
   return new Promise((resolve, reject) => {
     let text = "";
+    /** The next Turn to start is one that was counted before. */
+    let recounted = turnCounted;
+    let started = false;
+    let replied = false;
     let grace: NodeJS.Timeout | undefined;
     const settle = (error?: unknown) => {
       clearTimeout(grace);
@@ -319,7 +381,9 @@ function send(
       switch (event.type) {
         // Copilot has no Turn limit of its own: refusing a Turn aborts the signal, and so the session.
         case "assistant.turn_start":
-          if (request.turnStarted()) text = "";
+          started = true;
+          if (recounted) recounted = false;
+          else if (request.turnStarted()) text = "";
           break;
         case "assistant.reasoning_delta":
           request.reasoning(event.data.deltaContent);
@@ -328,6 +392,7 @@ function send(
           request.text(event.data.deltaContent);
           break;
         case "assistant.message": {
+          replied = true;
           text += event.data.content;
           request.replyEnded();
           // The reply names its tool calls before any of them runs.
@@ -359,7 +424,9 @@ function send(
         case "session.error": {
           const { errorType, message } = event.data;
           const limited = errorType === "rate_limit" || errorType === "quota";
-          settle(limited ? new LimitReachedError(message) : new Error(message));
+          if (limited) settle(new LimitReachedError(message));
+          else if (!replied && refusesSummary(event.data)) settle(new SummaryRefusedError(message, started));
+          else settle(new Error(message));
           break;
         }
         case "session.idle":
