@@ -75,7 +75,7 @@ export function ComparisonReport({ comparison }: { comparison: StoredComparison 
     >
       <h2>{comparisonTitle(comparison)}</h2>
       <p>
-        Made {when(comparison.createdAt)}. Margin {Math.round(comparison.margin * 100)} pairs in 100.
+        Compared {when(comparison.createdAt)}. Margin: {Math.round(comparison.margin * 100)} pairs out of 100.
       </p>
       <label>
         <input type="checkbox" checked={showing} onChange={(e) => setShowing(e.target.checked)} /> Show Workflows

@@ -121,7 +121,8 @@ export function calibrationOf(
   };
 }
 
-export const kappaText = (kappa: number | undefined) => (kappa === undefined ? "not measurable" : kappa.toFixed(2));
+export const kappaText = (kappa: number | undefined) =>
+  kappa === undefined ? "κ not measurable yet" : `κ = ${kappa.toFixed(2)}`;
 
 /** What the thresholds apply to, and what to call it: the Judge Panel, or else the one judge. */
 function gated({ judges, panel }: Calibration): (Agreement & { name: string })[] {
@@ -147,6 +148,6 @@ export function calibrationNotes(calibration: Calibration): string[] {
   return gated(calibration).flatMap(({ labels, kappa, trust }) => {
     if (trust === "full") return [];
     const count = `${labels} ${labels === 1 ? "label" : "labels"}`;
-    return [`${who} not yet fully calibrated (${count}, κ = ${kappaText(kappa)}).`];
+    return [`${who} not yet fully calibrated (${count}, ${kappaText(kappa)}).`];
   });
 }

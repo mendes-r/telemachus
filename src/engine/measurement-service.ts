@@ -165,7 +165,7 @@ export class MeasurementService {
     if (uncalibrated.length > 0)
       throw new EngineError(
         "uncalibrated-judge",
-        `Nothing was run. ${uncalibrated.join("; ")}. To get results to label, start it as only collecting them.`,
+        `Nothing was run. ${uncalibrated.join("; ")}. To get results to label, start it with Only collect results to label ticked.`,
         uncalibrated,
       );
     if (settings.budget !== undefined) checkBudget((m) => this.deps.catalog.countsInUsd(m), setup, benchmark.judges);

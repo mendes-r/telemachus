@@ -79,7 +79,9 @@ export async function labelTrial(
     throw invalid("No judge was shown a result of this Trial, so there is nothing to label");
   const score = typeof label === "number" && label >= 0 && label <= 1;
   if (trial.judgeScale === "score" ? !score : label !== "pass" && label !== "fail")
-    throw invalid(trial.judgeScale === "score" ? "The label must be a score from 0 to 1" : "The label: pass or fail");
+    throw invalid(
+      trial.judgeScale === "score" ? "The label must be a score from 0 to 1" : "The label must be pass or fail",
+    );
   const shown = trial.judgeShown;
   const { path } = labelFile(run.benchmark, trial.case, shown, label, []);
   const now = trial.judgements.flatMap(({ judge: { provider, model }, grade }) =>

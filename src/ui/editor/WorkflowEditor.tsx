@@ -321,7 +321,10 @@ export function WorkflowEditor({
             ) : (
               <ActionCircle label="Delete Workflow" icon={DeleteIcon} onClick={() => setConfirmingDelete(true)} />
             ))}
-          {openId && <MeasurementNote workflowId={openId} setupHash={setupHash} dirty={doc.dirty} />}
+          {/* It makes room for the question, which would push it under the messages sign. */}
+          {openId && !confirmingDelete && (
+            <MeasurementNote workflowId={openId} setupHash={setupHash} dirty={doc.dirty} />
+          )}
         </ActionBar>
         {/* Messages sit in the page's flow, below the action bar, so that they never cover its buttons. */}
         {doc.status && <Notice level="info">{doc.status}</Notice>}

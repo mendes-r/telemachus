@@ -187,7 +187,7 @@ function TrialRow({
         {trial.status === "graded" ? trial.grade : trial.status === "not-run" ? "not run" : trial.status}
         {trial.error && <p>{trial.error}</p>}
         {trial.interrupted?.map((cut, i) => (
-          <p key={i}>Infrastructure retry after a subscription limit: {cut.error}</p>
+          <p key={i}>Run again after a subscription limit: {cut.error}</p>
         ))}
         {trial.retried && <p>Run again after an infrastructure failure: {trial.retried.error}</p>}
         {trial.diffError && <p>Its changes could not be kept: {trial.diffError}</p>}

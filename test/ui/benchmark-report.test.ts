@@ -83,7 +83,7 @@ describe("the headline", () => {
     expect(headlineOf(run({ comparison: comparison() }))).toEqual({
       verdict: "better",
       label: "Better",
-      detail: "The candidate is better than the baseline by more than the Margin of 10 pairs in 100.",
+      detail: "The candidate is better than the baseline by more than the Margin of 10 pairs out of 100.",
       figures: [
         { name: "Candidate wins", value: "30%" },
         { name: "Baseline wins", value: "10%" },
@@ -105,13 +105,13 @@ describe("the headline", () => {
     };
     expect(said({ verdict: "better-within-margin" })).toEqual([
       "Better, but not by the margin",
-      "The candidate is better than the baseline, but not proven to be by the Margin of 10 pairs in 100.",
+      "The candidate is better than the baseline, but not proven to be by the Margin of 10 pairs out of 100.",
     ]);
     expect(said({ verdict: "worse" })).toEqual(["Worse", "The candidate is worse than the baseline."]);
     const unsure = { ...wins, pValue: 0.5 };
     expect(said({ verdict: "no-meaningful-difference", wins: unsure })).toEqual([
       "No meaningful difference",
-      "Any difference is within the Margin of 10 pairs in 100 either way.",
+      "Any difference is within the Margin of 10 pairs out of 100 either way.",
     ]);
     expect(said({ verdict: "cant-tell", casesNeeded: 42, wins: unsure })).toEqual([
       "Can't tell",
@@ -179,7 +179,7 @@ it("always notes how Trials differ from Runs, and names what weakens the verdict
   const unattended = [
     "Operator Questions in Trials were answered by the Simulated Operator, not a person.",
     "Approval Guards were approved automatically.",
-    "Trials ran in a clone of the Workspace with its git history up to each case's commit, not in a worktree.",
+    "Trials ran in a clone of the Workspace with its git history up to each Benchmark Case's commit, not in a worktree.",
   ];
   expect(notesOf(run({ trials: [trial({ grade: 0 }), trial({})] }))).toEqual(unattended);
 
@@ -193,7 +193,7 @@ it("always notes how Trials differ from Runs, and names what weakens the verdict
   expect(notes).toEqual([
     "Suspect Benchmark Cases, failed by every Trial: a, b. Check them before blaming a Workflow.",
     "1 Trial failed for an infrastructure reason, twice, and has no grade.",
-    "Without a reference, so nothing shows they can be solved: c.",
+    "No reference solution, so nothing shows they can be solved: c.",
     ...unattended,
   ]);
 });
@@ -225,7 +225,7 @@ it("says both when the candidate is better but breaks a guardrail", () => {
     verdict: "better",
     label: "Better, but over the Turns guardrail",
     detail:
-      "The candidate is better than the baseline by more than the Margin of 10 pairs in 100. " +
+      "The candidate is better than the baseline by more than the Margin of 10 pairs out of 100. " +
       "Its Turns per Run is 50% above the baseline's, over the limit of 20%.",
   });
   expect(
@@ -431,7 +431,7 @@ it("says that a Measurement is paused, why, and when it goes on", () => {
     run({ status: "running", pause: { reason, ...(resetsAt ? { resetsAt } : {}), resumesAt: at } });
 
   expect(pauseOf(paused(at))).toBe(
-    `Paused at a subscription limit: 5-hour limit reached. It goes on at the reset time, ${when(at)}.`,
+    `Paused at a subscription limit: 5-hour limit reached. It resumes at the reset time, ${when(at)}.`,
   );
   expect(pauseOf(paused())).toBe(
     `Paused at a subscription limit: 5-hour limit reached. No reset time was given: it tries again at ${when(at)}.`,
@@ -506,17 +506,17 @@ describe("calibration", () => {
 
   it("says how far each judge is to be trusted, and by what", () => {
     expect(calibrationLines(calibration(12, undefined, "refused"))).toEqual([
-      "Grading: 12 labels, κ = not measurable. A Measurement needs 30 labels and κ 0.4.",
+      "Grading: 12 labels, κ not measurable yet. A Measurement needs at least 30 labels and κ 0.4.",
     ]);
     expect(calibrationLines(calibration(34, 0.518, "partial"))).toEqual([
-      "Grading: 34 labels, κ = 0.52. Not yet fully calibrated: that takes 100 labels and κ 0.6.",
+      "Grading: 34 labels, κ = 0.52. Not yet fully calibrated: that takes at least 100 labels and κ 0.6.",
     ]);
     expect(calibrationLines(calibration(1, 1, "full"))).toEqual(["Grading: 1 label, κ = 1.00. Fully calibrated."]);
   });
 
   it("counts the passes and fails labelled, and asks for plenty of fails", () => {
     expect(labelledSoFar({ passes: 1, fails: 2 })).toBe(
-      "Labelled so far: 1 pass and 2 fails. Label plenty of fails: only they show up a lenient judge.",
+      "Labelled so far: 1 pass and 2 fails. Label plenty of fails: only they can show that a judge is too lenient.",
     );
   });
 
@@ -597,7 +597,7 @@ describe("a Judge Panel", () => {
         panel: { labels: 34, kappa: 0.52, trust: "partial" },
       }),
     ).toEqual([
-      "Judge Panel: 34 labels, κ = 0.52. Not yet fully calibrated: that takes 100 labels and κ 0.6.",
+      "Judge Panel: 34 labels, κ = 0.52. Not yet fully calibrated: that takes at least 100 labels and κ 0.6.",
       "Ann: 34 labels, κ = 0.30.",
       "Otto: 34 labels, κ = 0.70.",
       "Zoe: 34 labels, κ = 0.20.",

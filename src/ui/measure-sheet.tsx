@@ -64,7 +64,7 @@ function CheckResults({ check }: { check: BenchmarkCheck }) {
               ) : c.unchecked ? (
                 <p>Its Grader reads what a Trial leaves behind, so nothing is tried before the Trials run.</p>
               ) : (
-                !c.referenced && <p>Without a reference, nothing shows that it can be solved.</p>
+                !c.referenced && <p>It has no reference solution, so nothing shows that it can be solved.</p>
               )}
             </li>
           ))}
@@ -177,7 +177,7 @@ export function MeasureSheet({
     <div ref={sheet} className="measure-sheet" role="dialog" aria-label="Measure" tabIndex={-1}>
       <header>
         <h2>Measure {workflowId}</h2>
-        <button type="button" className="icon-only" aria-label="Close measure" onClick={onClose}>
+        <button type="button" className="icon-only" aria-label="Close Measure" onClick={onClose}>
           <span aria-hidden="true">×</span>
         </button>
       </header>
@@ -207,8 +207,8 @@ export function MeasureSheet({
                 ))}
               </select>
               <small>
-                The Workflow, its skills and Model Profiles, read from a commit without checking it out, or as the files
-                are now.
+                What is measured: the Workflow, its skills and its Model Profiles, as the files are now or as a commit
+                has them. The commit is not checked out.
               </small>
             </label>
             <label>
@@ -219,8 +219,8 @@ export function MeasureSheet({
               Budget, in USD (optional)
               <input type="number" min={0} step="any" value={budget} onChange={(e) => setBudget(e.target.value)} />
               <small>
-                No more Trials start once this is spent, counting a subscription&apos;s API-equivalent estimate. Refused
-                when a Step&apos;s cost can&apos;t be counted.
+                No more Trials start once this is spent. Subscription use counts at its estimated API price. With a
+                budget, the Measurement can&apos;t start if a Step&apos;s cost can&apos;t be counted.
               </small>
             </label>
             {judged && (
@@ -236,14 +236,14 @@ export function MeasureSheet({
                   Only collect results to label
                 </label>
                 <p className="field-note">
-                  Runs the Trials however little the judge is calibrated. Label its results in the report, then commit
-                  the labels.
+                  Runs the Trials even when the judge has too few labels, or agrees with them too little, to measure
+                  with. Label the results in the report to calibrate it.
                 </p>
               </details>
             )}
             {calibration.error && <Notice level="error">{calibration.error}</Notice>}
             <details>
-              <summary>More</summary>
+              <summary>Advanced</summary>
               <label>
                 Trials at once
                 <input
@@ -260,6 +260,10 @@ export function MeasureSheet({
                 <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
                 Keep Trial detail
               </label>
+              <p className="field-note">
+                Keeps each Trial&apos;s Run and Trial repository, to open from the report. Otherwise only a summary of
+                each graded Trial is kept.
+              </p>
               <label className="checkbox">
                 <input type="checkbox" checked={unconfined} onChange={(e) => setUnconfined(e.target.checked)} />
                 Run unconfined
@@ -281,7 +285,7 @@ export function MeasureSheet({
               <p className="field-note">
                 {setupOf(benchmark.cases.length, Number(k))
                   .replace(/^\d+ Trials?\. /, "")
-                  .replace("The smallest gain", "Compared later with a run like it, the smallest gain")}
+                  .replace("The smallest gain", "Compared later with a Measurement like it, the smallest gain")}
               </p>
             )}
             {past.value && versions.value && (
@@ -294,7 +298,7 @@ export function MeasureSheet({
             )}
             {!commit && uncommitted.length > 0 && (
               <p role="status">
-                Not committed, so the Measurement is marked draft, measured as the files are now:{" "}
+                These have uncommitted changes, which are measured too, so the Measurement is marked draft:{" "}
                 {uncommitted.map((file, i) => (
                   <span key={file}>
                     {i > 0 && ", "}

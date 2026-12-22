@@ -41,23 +41,23 @@ export function BenchmarkSettingsForm({ benchmark }: { benchmark: BenchmarkDraft
       <fieldset>
         <legend>Trial Confinement</legend>
         <p className="field-note">
-          What the shells, MCP servers and Graders of this Benchmark&apos;s Trials are held to. A Run unconfined holds
-          to the time limit only.
+          What the shells, MCP servers and Graders of this Benchmark&apos;s Trials may reach. A Measurement started with
+          Run unconfined keeps only the time limit.
         </p>
         <label>
           Allowed hosts
           <textarea value={form.allowedHosts} onChange={(e) => change({ allowedHosts: e.target.value })} />
           <small>
-            One to a line, as <code>registry.npmjs.org</code> or <code>localhost:3000</code>. With none there is no
-            network.
+            One per line, such as <code>registry.npmjs.org</code> or <code>localhost:3000</code>. Leave empty for no
+            network access.
           </small>
         </label>
         <label>
           Allowed environment variables
           <textarea value={form.allowedEnv} onChange={(e) => change({ allowedEnv: e.target.value })} />
           <small>
-            Names, one to a line, passed on besides <code>PATH</code>, <code>HOME</code> and <code>LANG</code>. Their
-            values stay on each machine.
+            Names only, one per line. <code>PATH</code>, <code>HOME</code> and <code>LANG</code> are always passed on.
+            Values stay on each machine.
           </small>
         </label>
         <label>
@@ -72,7 +72,7 @@ export function BenchmarkSettingsForm({ benchmark }: { benchmark: BenchmarkDraft
           />
         </label>
         <button type="submit" disabled={!typed}>
-          Save settings
+          Save Trial Confinement
         </button>
         {error && <Notice level="error">{error}</Notice>}
       </fieldset>
@@ -134,9 +134,8 @@ function JudgeFields({ judges, onChange }: { judges: string[]; onChange(judges: 
         </button>
       )}
       <small>
-        Every Judge Grader Case of this Benchmark is graded by these. Name one judge, or a Judge Panel of{" "}
-        {PANEL.smallest} to {PANEL.largest} from at least {PANEL.providers} Providers, which grades by majority, or by
-        the mean for scores.
+        Name one judge, or a Judge Panel of {PANEL.smallest} to {PANEL.largest} from at least {PANEL.providers}{" "}
+        Providers. A panel grades by majority, or by the mean for scores.
       </small>
     </>
   );
@@ -150,7 +149,7 @@ export function JudgesForm({ benchmark }: { benchmark: BenchmarkDraft }) {
     <form aria-label="Judges" onSubmit={(e) => void setting.save(e)}>
       <fieldset>
         <legend>Judges</legend>
-        <p className="field-note">The Model Profiles that grade this Benchmark&apos;s Judge Grader Cases.</p>
+        <p className="field-note">The Model Profiles that grade every Benchmark Case with a Judge Grader.</p>
         <JudgeFields judges={setting.value} onChange={setting.set} />
         <button type="submit" disabled={!setting.changed || !setting.value.some(Boolean)}>
           Save judges
@@ -192,7 +191,7 @@ export function SimulatedOperatorForm({ benchmark }: { benchmark: BenchmarkDraft
 export function BenchmarkSettings({ benchmark }: { benchmark: BenchmarkDraft }) {
   return (
     <div className="benchmark-settings">
-      <p className="field-note">Each Benchmark Case keeps its own criteria: open a Case to read or change them.</p>
+      <p className="field-note">Each Benchmark Case keeps its own criteria: open one to read or change them.</p>
       <JudgesForm key={JSON.stringify(benchmark.judges)} benchmark={benchmark} />
       <SimulatedOperatorForm key={benchmark.simulatedOperator ?? ""} benchmark={benchmark} />
       <BenchmarkSettingsForm benchmark={benchmark} />

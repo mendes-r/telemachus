@@ -265,7 +265,11 @@ export class BenchmarkSharing {
     const plan = await this.plan(mine, theirs);
     const missing = [...plan.conflicting].filter((key) => picks[key] !== "mine" && picks[key] !== "theirs");
     if (missing.length > 0)
-      throw new EngineError("invalid-benchmark", `Pick a side for ${missing.join(", ")}`, missing);
+      throw new EngineError(
+        "invalid-benchmark",
+        `Choose which copy to keep for each of these: ${missing.join(", ")}`,
+        missing,
+      );
     await this.combine(mine, theirs, plan, picks);
     return this.status();
   }
@@ -279,7 +283,7 @@ export class BenchmarkSharing {
     if (status.conflicts.length > 0)
       throw new EngineError(
         "benchmark-conflicts",
-        "Pick a side for the Cases changed on both copies before sharing.",
+        "Before sharing, choose which copy to keep of what was changed on both.",
         status.conflicts.map((c) => c.key),
       );
     const head = await this.branch.head();

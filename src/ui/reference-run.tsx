@@ -91,19 +91,25 @@ function FreezeDialog({ run, onClose }: { run: RunRecord; onClose(): void }) {
           </select>
         )}
       </label>
-      <button type="submit" className="primary" disabled={busy}>
-        Freeze
-      </button>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => void act(() => api.runs.discardReference(run.id)).then((ok) => ok && onClose())}
-      >
-        Discard
-      </button>
-      <button type="button" onClick={onClose}>
-        Close
-      </button>
+      <p className="field-note">
+        Freezing makes this Run a Benchmark Case. Discarding keeps the Run in the history, but it can no longer become
+        one.
+      </p>
+      <div className="freeze-actions">
+        <button type="submit" className="primary" disabled={busy}>
+          Freeze
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void act(() => api.runs.discardReference(run.id)).then((ok) => ok && onClose())}
+        >
+          Discard
+        </button>
+        <button type="button" onClick={onClose}>
+          Close
+        </button>
+      </div>
       {failure && <Notice level="error">{failure.message}</Notice>}
     </form>
   );

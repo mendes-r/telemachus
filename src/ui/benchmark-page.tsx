@@ -101,7 +101,7 @@ function CaseRow({ found, onEdit }: { found: BenchmarkCaseDraft; onEdit(): void 
         {found.grader ? GRADER_KINDS[found.grader.type].label : "–"}
         {found.grader && <Criteria grader={found.grader} />}
         {found.hidden.length > 0 && <small>{filesText(found.hidden.length, "hidden file")}</small>}
-        {found.reference && <small>with a reference</small>}
+        {found.reference && <small>with a reference solution</small>}
       </td>
       <td>
         {reference?.grade === undefined ? "–" : gradeText(reference.grade)}
@@ -114,7 +114,7 @@ function CaseRow({ found, onEdit }: { found: BenchmarkCaseDraft; onEdit(): void 
             : found.unavailable
               ? "Unavailable"
               : found.unreadable
-                ? `Fix cases/${found.id}.yaml on the branch by hand`
+                ? `Can't be read: fix cases/${found.id}.yaml on telemachus/benchmarks by hand`
                 : "Needs work"}
         </span>
         {found.unavailable && <small>its start commit is not on this machine: fetch it, then measure</small>}
@@ -174,7 +174,7 @@ export function BenchmarkCases({
       </p>
       {cases.length === 0 ? (
         <p className="field-note" role="status">
-          No Benchmark Cases yet. A Benchmark Case is a Reference Run kept: in Run mode, switch on{" "}
+          No Benchmark Cases yet. A Benchmark Case is made from a Reference Run: in Run mode, switch on{" "}
           <em>Reference Run</em> when you start a Run, write what a good result is, and freeze the Run when it ends.
         </p>
       ) : wide ? (
@@ -300,7 +300,7 @@ function CaseRuns({ benchmarkId, caseId }: { benchmarkId: string; caseId: string
   const fetched = useFetched(key, () => api.benchmarks.caseView(benchmarkId, caseId));
   const rows = caseRunRows(fetched.value?.runs ?? []);
   return (
-    <section aria-label="Measurements on this Case">
+    <section aria-label="Measurements on this Benchmark Case">
       <h3>Measurements</h3>
       {fetched.error && <Notice level="error">{fetched.error}</Notice>}
       {fetched.value && rows.length === 0 && (
@@ -411,8 +411,8 @@ export function CasePanel({
         <p>There is no Benchmark Case {caseId}.</p>
       ) : found.unreadable ? (
         <p>
-          Its file can&apos;t be read, so it can&apos;t be shown here. Fix <code>cases/{found.id}.yaml</code> on the
-          branch by hand.
+          Its file can&apos;t be read, so it can&apos;t be shown here. Fix <code>cases/{found.id}.yaml</code> by hand on
+          the branch <code>telemachus/benchmarks</code>.
         </p>
       ) : (
         <>
@@ -437,7 +437,7 @@ export function CasePanel({
         <p className="page-footer">
           <ConfirmDelete
             label="Delete Benchmark Case"
-            question="Delete this Benchmark Case and its hidden files?"
+            question="Delete this Benchmark Case and its hidden files? Later Measurements won't include it."
             onDelete={async () => {
               await api.benchmarks.removeCase(benchmark.id, found.id);
               benchmarksChanged();
