@@ -6,6 +6,7 @@ Notable changes for people who use Telemachus. The format follows [Keep a Change
 
 First release.
 
+- A Transition out of a branching Step can hand on only the Output Fields you tick under **Handed on**; the others are kept from the next Step. A field handed on is filled in when that Transition is taken, even if optional, and a Run waiting for approval marks which fields go on. The Review loop template now hands on the draft.
 - Enforced Workflows: Steps joined by Transitions, run by Telemachus as a fixed state machine, with Output-schema and Operator-approval Guards, branches and loops.
 - Builder mode to design Workflows, with the Guide; Run mode to start, follow, approve and review Runs on their own branch and worktree.
 - API Providers (`anthropic`, `openai`, `azure-openai`, `ollama`) and Subscription Providers (`claude-code`, `copilot`).

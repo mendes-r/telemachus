@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import type { QuestionOutcome, RunPause, RunRecord } from "../engine/index.js";
+import { handedOn } from "../engine/output-fields.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { modelLabel, readableOutput } from "./format.js";
 import { runFeed, type CallType, type FeedItem, type FeedSection } from "./run-feed.js";
@@ -93,6 +94,9 @@ function Approval({
 }) {
   const [comment, setComment] = useState("");
   const source = workflow?.steps.find((s) => s.id === step);
+  const hasFields = !!source?.output.fields.length;
+  // Undefined when the next Step is handed everything.
+  const narrowed = workflow && next ? handedOn(workflow, step, next) : undefined;
   return (
     <section aria-label="Pending approval" className="side-panel-pinned run-panel-waiting">
       <h3>Approve the Output of {step}?</h3>
@@ -100,9 +104,16 @@ function Approval({
         {next ? `Approve and the Run goes on to ${next}.` : "Approve and the Run goes on."} Reject and {step} runs again
         with your comment.
       </p>
-      <pre aria-label={`Output awaiting approval from ${step}`}>
-        {readableOutput(output, !!source?.output.fields.length)}
-      </pre>
+      <pre aria-label={`Output awaiting approval from ${step}`}>{readableOutput(output, hasFields, narrowed)}</pre>
+      {hasFields && next && (
+        <p>
+          {!narrowed
+            ? `${next} receives all of it.`
+            : narrowed.length === 0
+              ? `${next} receives none of it.`
+              : `${next} receives only the fields marked (handed on).`}
+        </p>
+      )}
       <textarea
         aria-label="Comment (required to reject)"
         placeholder="Comment (required to reject)"

@@ -72,11 +72,11 @@ A skill a **Step** loads into context before it begins.
 A skill a **Step** may load on demand. Skills the **Step** doesn't declare can't be loaded at all.
 
 **Transition**:
-A directed edge between two **Steps**, and the only way a **Run** can move from one to the other. Out of a branching **Step** it names the deciding values that take it. It may carry a **Guard**.
+A directed edge between two **Steps**, and the only way a **Run** can move from one to the other. Out of a branching **Step** it names the deciding values that take it, and may name the **Output Fields** it hands on. It may carry a **Guard**.
 _Avoid_: Edge, link, connection
 
 **Output**:
-What a **Step** hands on when it finishes: free text, or the **Output Fields** it declares. Only the **Steps** that a **Transition** leads to can read it.
+What a **Step** hands on when it finishes: free text, or the **Output Fields** it declares. Only the **Steps** that a **Transition** leads to can read it, and only the **Output Fields** that **Transition** hands on: all of them, unless it names some.
 _Avoid_: Result, answer, artifact
 
 **Output Field**:

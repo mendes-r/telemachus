@@ -1,7 +1,13 @@
 import { useState } from "react";
 import type { Inventory } from "../../engine/index.js";
-import { decidingField, decidingValues, transitionsFrom } from "../../engine/output-fields.js";
-import { stepIdProblem, workflowWarnings, type WorkflowProblem } from "../../engine/validation.js";
+import {
+  decidingField,
+  decidingValues,
+  fieldNames,
+  handsOnIgnored,
+  transitionsFrom,
+} from "../../engine/output-fields.js";
+import { stepIdProblem, transitionWarnings, workflowWarnings, type WorkflowProblem } from "../../engine/validation.js";
 import type { Workflow } from "../../engine/workflow-schema.js";
 import { StepContext } from "./bound-panels.js";
 import * as form from "./form-state.js";
@@ -257,6 +263,9 @@ export function TransitionPanel({
   const branches = out.length > 1;
   const field = source && decidingField(source);
   const fields = source?.output.fields ?? [];
+  const names = fieldNames(source).join(", ");
+  const ignored = handsOnIgnored(workflow, from, to);
+  const nothing = transitionWarnings(workflow).find((w) => w.from === from && w.to === to);
   return (
     <fieldset aria-label="Transition settings" className="panel-subject">
       <legend>
@@ -311,11 +320,33 @@ export function TransitionPanel({
       </section>
       <section aria-label="Handed on" className="step-resources">
         <h4>Handed on</h4>
-        <p className="none">
-          {fields.length
-            ? `${to} receives these fields: ${fields.map((f) => f.name).join(", ")}.`
-            : `${to} receives whatever ${from} writes, as free text.`}
-        </p>
+        {fields.length === 0 ? (
+          <p className="none">
+            {to} receives whatever {from} writes, as free text.
+          </p>
+        ) : ignored ? (
+          <p className="none">
+            {to} receives all of these fields: {names}.{" "}
+            {ignored === "one-transition"
+              ? `There is nothing to choose while ${from} has only one Transition.`
+              : `There is nothing to choose because both Steps are in one Context Bound.`}
+          </p>
+        ) : (
+          <>
+            <p className="none">{to} receives</p>
+            {fields.map((f) => (
+              <label key={f.name} className="field-required">
+                <input
+                  type="checkbox"
+                  checked={t.handsOn?.includes(f.name) ?? true}
+                  onChange={(e) => onChange(form.setHandedOn(workflow, from, to, f.name, e.target.checked))}
+                />{" "}
+                {f.name}
+              </label>
+            ))}
+          </>
+        )}
+        {nothing && <p className="handed-on-nothing">{nothing.message}</p>}
       </section>
     </fieldset>
   );

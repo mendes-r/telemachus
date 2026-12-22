@@ -6,6 +6,7 @@ import { GuidePanel } from "../guide/guide-panel.js";
 import type { useGuide } from "../guide/use-guide.js";
 import { InventoryScreen } from "../inventory.js";
 import { WorkflowProblems } from "../workflow-problems.js";
+import { transitionWarnings } from "../../engine/validation.js";
 import { unsavedProfiles } from "../model-profile-options.js";
 import { openSettings } from "../settings/open-settings.js";
 import { useInventory, useModelProfiles } from "../use-live-data.js";
@@ -135,7 +136,8 @@ export function WorkflowEditor({
   const transition = draft?.transitions.find((t) => edgeId(t.from, t.to) === selection?.transition);
 
   // Model Profiles made from a file's own Providers and models, which the Designer should see before they are written.
-  const unsaved = unsavedProfiles(draft?.steps ?? [], useModelProfiles());
+  const profiles = useModelProfiles();
+  const unsaved = unsavedProfiles(draft?.steps ?? [], profiles);
   const openId = doc.id;
   const openName = draft?.name ?? doc.entry?.workflow?.name ?? openId ?? "";
   const fileProblems = doc.entry?.problems ?? [];
@@ -263,6 +265,14 @@ export function WorkflowEditor({
             </button>
           </Notice>
         )}
+        {/* A warning about a Transition has no box on the canvas to hang on, so it goes in the messages sign. */}
+        {openId &&
+          draft &&
+          transitionWarnings(draft).map(({ from, to, message }) => (
+            <Notice key={`${from}:${to}`} level="warning">
+              {message}
+            </Notice>
+          ))}
         {openId && (
           <WorkflowProblems
             // Its own for each Workflow, so one opened for one is not open for the next.
