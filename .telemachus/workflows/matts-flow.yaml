@@ -86,7 +86,8 @@ steps:
     output:
       fields:
         - name: branch
-          description: Send the branch or worktree of the implemented code
+          description: Send the branch or worktree location of the implemented code and a
+            small summary of the changes (2-4 sentences)
           type: text
   - id: PR
     instruction: >-
@@ -119,7 +120,7 @@ steps:
       available:
         - domain-modeling
   - id: to Tickets
-    instruction: Ask the operator if it wants to jump to the Retro step or not.
+    instruction: Create work units able to be implemented
     model: 😎 Sage
     files:
       write: true
@@ -143,6 +144,7 @@ steps:
       write: false
       paths:
         - "**"
+    shell: true
     skills:
       required:
         - code-review
