@@ -30,6 +30,7 @@ vi.mock("../../src/ui/api.js", () => ({
   api: {
     measurements: { comparisons: () => Promise.resolve([]) },
     benchmarks: {
+      caseView: () => Promise.resolve({ runs: [] }),
       list: () => Promise.resolve([{ id: "answer", cases: cases.map((c) => c.id) }]),
       get: (id: string) =>
         Promise.resolve({ id, judges: [], allowedHosts: [], allowedEnv: [], timeLimitMinutes: 30, cases }),
@@ -115,6 +116,19 @@ describe("Benchmark mode", () => {
     expect(line("by-judge", "tr")?.textContent).toBe("It is complete.");
     expect(line("by-command", "tr")?.textContent).toBe("true");
     expect(line("by-field", "tr")?.textContent).toBe("verdict");
+  });
+
+  it("opens a Case in the same band, in place of the list, and goes back to it", async () => {
+    cases = [kase("forty-two"), kase("other")];
+    const host = await show("answer");
+    await click(button(host, "Benchmark Cases"));
+    await click(host.querySelector<HTMLElement>('li[aria-label="Benchmark Case forty-two"] button')!);
+    const band = host.querySelector('[aria-label="Benchmark Cases panel"]')!;
+    expect(band.querySelector('[aria-label="Benchmark Case"] h2')?.textContent).toBe("forty-two");
+    expect(band.querySelector(".benchmark-cases")).toBeNull();
+    expect(host.querySelector(".side-panel")).toBeNull();
+    await click([...band.querySelectorAll("button")].find((b) => b.textContent?.includes("All Benchmark Cases"))!);
+    expect(band.querySelector('li[aria-label="Benchmark Case other"]')).not.toBeNull();
   });
 
   it("says in Settings where a Case's criteria live", async () => {

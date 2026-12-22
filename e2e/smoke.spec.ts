@@ -1084,11 +1084,23 @@ test("a Benchmark Case is followed across Measurements, beside what its Referenc
     .getByRole("row", { name: "Benchmark Case forty-two" })
     .getByRole("button", { name: "forty-two" })
     .click();
-  const panel = page.getByRole("complementary", { name: "Benchmark Case" });
+  const panel = page.getByRole("region", { name: "Benchmark Case", exact: true });
   const runs = panel.getByRole("region", { name: "Measurements on this Case" });
   await expect(runs.getByRole("listitem").first()).toContainText("Version ");
   await expect(runs.getByRole("listitem").first()).toContainText("1 of 1 graded Trial passed");
   await expect(runs.getByRole("listitem").first()).toContainText("Trial 1: 100%");
+
+  // The Case took the list's place in the band, and the open band kept its place between the other two.
+  await expect(answer).toHaveCount(0);
+  const dock = page.getByRole("complementary", { name: "Dock" });
+  const left = async (name: string) => (await dock.getByRole("button", { name, exact: true }).boundingBox())!.x;
+  expect(await left("Measurements")).toBeLessThan(await left("Benchmark Cases"));
+  expect(await left("Benchmark Cases")).toBeLessThan(await left("Settings"));
+  // What floats at the top right does not cover the band at the right edge.
+  const actions = (await page.getByRole("toolbar", { name: "Benchmark actions" }).boundingBox())!;
+  expect(actions.x + actions.width).toBeLessThanOrEqual(await left("Settings"));
+  await page.getByRole("button", { name: "All Benchmark Cases" }).click();
+  await expect(answer).toBeVisible();
 });
 
 test("Measure saves the edits made in Builder mode first, and Builder mode says when it changed since", async ({
@@ -1245,7 +1257,7 @@ test("a Reference Run is graded when it ends, waits to be frozen, and becomes a 
   await expect(made).toContainText("100%");
   await expect(made).toContainText("Ready");
   await made.getByRole("button", { name: id }).click();
-  const panel = page.getByRole("complementary", { name: "Benchmark Case" });
+  const panel = page.getByRole("region", { name: "Benchmark Case", exact: true });
   await expect(panel).toContainText("Reference Run");
   await panel.getByLabel("Grader command").fill("test -f answer.txt");
   await panel.getByRole("button", { name: "Save criteria" }).click();
