@@ -133,6 +133,66 @@ const mapWhen = (wf: Workflow, stepId: string, map: (t: Transition) => string[])
   transitions: wf.transitions.map((t) => (t.from === stepId ? withWhen(t, map(t)) : t)),
 });
 
+const withHandsOn = ({ handsOn: _drop, ...t }: Transition, handsOn: string[] | undefined): Transition =>
+  handsOn ? { ...t, handsOn } : t;
+
+/**
+ * A selection as it is stored: in the order the Step declares its fields, and gone once it names every one of them,
+ * which means the same. An empty one stays, also when the Step has no fields left.
+ */
+function selection(named: string[], declared: string[]): string[] | undefined {
+  if (declared.length > 0 && declared.every((name) => named.includes(name))) return undefined;
+  const unknown = named.filter((name) => !declared.includes(name));
+  return [...new Set([...declared.filter((name) => named.includes(name)), ...unknown])];
+}
+
+/** Ticks or unticks a field in what a Transition hands on. */
+export function setHandedOn(wf: Workflow, from: string, to: string, name: string, on: boolean): Workflow {
+  const declared = wf.steps.find((s) => s.id === from)?.output.fields.map((f) => f.name) ?? [];
+  return {
+    ...wf,
+    transitions: wf.transitions.map((t) =>
+      t.from === from && t.to === to
+        ? // A name the Step doesn't declare has no box to untick, so it goes with the first change.
+          withHandsOn(
+            t,
+            selection(
+              withList(t.handsOn ?? declared, name, on).filter((n) => declared.includes(n)),
+              declared,
+            ),
+          )
+        : t,
+    ),
+  };
+}
+
+/**
+ * Carries the selections on a Step's Transitions over an edit of its fields: a renamed field stays selected, a deleted
+ * one is taken out, and an added one is selected. `changed` as in `setFields`.
+ */
+function carryHandsOn(
+  wf: Workflow,
+  stepId: string,
+  before: OutputField[],
+  after: OutputField[],
+  changed?: number,
+): Workflow {
+  const renamed = changed !== undefined && before.length === after.length ? before[changed]?.name : undefined;
+  const now = (name: string) => (name === renamed ? after[changed!]!.name : name);
+  const old = before.map((f) => now(f.name));
+  const declared = after.map((f) => f.name);
+  const added = declared.filter((name) => !old.includes(name));
+  const removed = old.filter((name) => !declared.includes(name));
+  return {
+    ...wf,
+    transitions: wf.transitions.map((t) =>
+      t.from === stepId && t.handsOn
+        ? withHandsOn(t, selection([...t.handsOn.map(now).filter((n) => !removed.includes(n)), ...added], declared))
+        : t,
+    ),
+  };
+}
+
 /**
  * Sets a Step's Output fields. The deciding field takes its Transitions along: `changed` says which field was edited in
  * place, so renaming it or one of its options keeps them. If it can no longer decide, or is removed, they are let go.
@@ -140,7 +200,7 @@ const mapWhen = (wf: Workflow, stepId: string, map: (t: Transition) => string[])
 export function setFields(wf: Workflow, stepId: string, fields: OutputField[], changed?: number): Workflow {
   const step = wf.steps.find((s) => s.id === stepId);
   if (!step) return wf;
-  const next = patchStep(wf, stepId, { output: { fields } });
+  const next = carryHandsOn(patchStep(wf, stepId, { output: { fields } }), stepId, step.output.fields, fields, changed);
   const at = step.output.fields.findIndex((f) => f.name === step.decidedBy);
   if (step.decidedBy === undefined || at < 0) return next;
   const before = step.output.fields[at]!;
@@ -187,9 +247,7 @@ export function createDecisionField(wf: Workflow, stepId: string): Workflow {
     : [{ name: "summary", type: "text" as const, required: true }];
   const taken = fields.map((f) => f.name);
   const name = taken.includes("decision") ? unused("decision", taken) : "decision";
-  const added = patchStep(wf, stepId, {
-    output: { fields: [...fields, { name, type: "choice", options: targets, required: true }] },
-  });
+  const added = setFields(wf, stepId, [...fields, { name, type: "choice", options: targets, required: true }]);
   return setDecidedBy(added, stepId, name);
 }
 
