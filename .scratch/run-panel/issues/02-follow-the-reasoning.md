@@ -4,12 +4,12 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Streaming reasoning is shown in full, and the panel follows it unless the Operator has scrolled away
-- [ ] It folds when anything else happens, unless the Operator opened it, and several blocks in one Step each keep their place
-- [ ] Tool calls on either side of a block are not folded together across it
-- [ ] Reasoning already shown is still there, in place, after an approval, a rejection, a resume and an Answer
-- [ ] The saved Run record holds no reasoning (test)
-- [ ] The fold can be used from the keyboard, and streaming text is not read out piece by piece to a screen reader
-- [ ] `npm run check` and `npm run test:e2e` pass
+- [x] Streaming reasoning is shown in full, and the panel follows it unless the Operator has scrolled away
+- [x] It folds when anything else happens, unless the Operator opened it, and several blocks in one Step each keep their place
+- [x] Tool calls on either side of a block are not folded together across it
+- [x] Reasoning already shown is still there, in place, after an approval, a rejection, a resume and an Answer
+- [x] The saved Run record holds no reasoning (test)
+- [x] The fold can be used from the keyboard, and streaming text is not read out piece by piece to a screen reader
+- [x] `npm run check` and `npm run test:e2e` pass

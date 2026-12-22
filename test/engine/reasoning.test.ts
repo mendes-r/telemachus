@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { AIMessageChunk } from "@langchain/core/messages";
 import { openEngine, type Engine, type HostAdapter, type RunEvent } from "../../src/engine/index.js";
@@ -56,6 +58,12 @@ describe("a model's reasoning", () => {
     const replayed: RunEvent[] = [];
     await engine.subscribe(record.id, (e) => replayed.push(e));
     expect(JSON.stringify(replayed)).not.toContain("Secret thoughts.");
+    await engine.close();
+    const files = readdirSync(ws!.dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
+    const holding = (text: string) =>
+      files.filter((f) => readFileSync(join(f.parentPath, f.name)).includes(text)).map((f) => f.name);
+    expect(holding("Done.")).toContain(`${record.id}.json`);
+    expect(holding("Secret thoughts.")).toEqual([]);
   });
 });
 

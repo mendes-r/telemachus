@@ -15,6 +15,7 @@ import {
   type FeedCall,
   type FeedCalls,
   type FeedItem,
+  type FeedReasoning,
   type FeedSection,
 } from "./run-feed.js";
 import type { RunModel } from "./run-model.js";
@@ -90,13 +91,50 @@ function Calls({ calls }: { calls: FeedCall[] }) {
   );
 }
 
+/**
+ * One block of the model's reasoning, folded to its name or open in full. A screen reader is not told of the text as it
+ * streams: it is there to be read, like the rest of the feed.
+ */
+function Reasoning({
+  text,
+  open,
+  onToggle,
+  onToggled,
+}: {
+  text: string;
+  open: boolean;
+  onToggle: () => void;
+  /** The block has opened or closed, and the feed has its new height. */
+  onToggled: () => void;
+}) {
+  return (
+    <details className="feed-fold" open={open} onToggle={onToggled}>
+      <summary
+        className="feed-call"
+        onClick={(e) => {
+          // The panel says whether it is open, or the browser would change it a second time.
+          e.preventDefault();
+          onToggle();
+        }}
+      >
+        Reasoning
+      </summary>
+      {open && (
+        <div className="feed-reasoning" aria-live="off">
+          <Markdown text={text} />
+        </div>
+      )}
+    </details>
+  );
+}
+
 function Item({
   item,
   writing,
   over,
   imageUrl,
 }: {
-  item: FeedItem | FeedCalls;
+  item: Exclude<FeedItem, FeedReasoning> | FeedCalls;
   writing: boolean;
   /** The Run has finished. */
   over: boolean;
@@ -270,7 +308,7 @@ export function RunPanel({
   const { question } = model;
   const pending = model.pause?.kind === "approval" ? model.pause : undefined;
   const [hidden, setHidden] = useState(false);
-  /** The sections the Operator opened or closed, against their own default. */
+  /** The sections and blocks of reasoning the Operator opened or closed, against their own default. */
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
   const { ref: feed, following, setFollowing, onScroll } = useFollow();
   /** The section to scroll to once it has rendered. */
@@ -300,12 +338,27 @@ export function RunPanel({
     if (jumpTo) feed.current?.querySelector(`[data-key="${CSS.escape(jumpTo)}"]`)?.scrollIntoView({ block: "nearest" });
   }, [feed, jumpTo, seen.picked]);
 
-  // While the Operator reads back, a Step that finishes stays open: closing it would move the text under their eyes.
+  // While the Operator reads back, a Step or reasoning that finishes stays open: closing it would move the text under
+  // their eyes.
   const [held, setHeld] = useState<string[]>([]);
-  const isOpen = (s: FeedSection) => chosen[s.key] ?? (s.open || held.includes(s.key));
+  const isOpen = ({ key, open }: { key: string; open: boolean }) => chosen[key] ?? (open || held.includes(key));
+  const block = (s: FeedSection, { n, streaming }: FeedReasoning) => ({
+    key: `${s.key}:reasoning:${n}`,
+    open: streaming,
+  });
   if (following && held.length > 0) setHeld([]);
-  const unheld = following ? [] : sections.filter((s) => s.open && !held.includes(s.key));
-  if (unheld.length > 0) setHeld([...held, ...unheld.map((s) => s.key)]);
+  const unheld = following
+    ? []
+    : sections
+        .flatMap((s) => [s, ...s.items.filter((i) => i.kind === "reasoning").map((i) => block(s, i))])
+        .filter(({ key, open }) => open && !held.includes(key));
+  if (unheld.length > 0) setHeld([...held, ...unheld.map(({ key }) => key)]);
+
+  const toggleReasoning = (key: string, open: boolean) => {
+    // Opened to be read from its top, so the feed doesn't jump to its end; `onScroll` then says where the feed stands.
+    if (open) setFollowing(false);
+    setChosen({ ...chosen, [key]: open });
+  };
   return (
     <SidePanel
       name="Run panel"
@@ -315,7 +368,8 @@ export function RunPanel({
       hidden={hidden}
       onHidden={setHidden}
     >
-      <div className="side-panel-feed" ref={feed} onScroll={onScroll}>
+      {/* `nokey`: the canvas pans on Space, and would take that key from the folds. */}
+      <div className="side-panel-feed nokey" ref={feed} onScroll={onScroll}>
         <ol aria-label="Steps">
           {sections.map((s, at) => (
             <li key={s.key} data-key={s.key}>
@@ -332,15 +386,29 @@ export function RunPanel({
                 <div className="feed-body">
                   {models?.[s.step] && <p className="feed-model">{modelLabel(models[s.step]!)}</p>}
                   {s.continues && <p className="feed-continues">Continues the context of Step {s.continues}</p>}
-                  {foldCalls(s.items).map((item, i, all) => (
-                    <Item
-                      key={i}
-                      item={item}
-                      writing={s.replying && i === all.length - 1}
-                      over={!!model.finished}
-                      imageUrl={imageUrl}
-                    />
-                  ))}
+                  {foldCalls(s.items).map((item, i, all) => {
+                    if (item.kind !== "reasoning")
+                      return (
+                        <Item
+                          key={i}
+                          item={item}
+                          writing={s.replying && i === all.length - 1}
+                          over={!!model.finished}
+                          imageUrl={imageUrl}
+                        />
+                      );
+                    const { key, open } = block(s, item);
+                    const shown = isOpen({ key, open });
+                    return (
+                      <Reasoning
+                        key={key}
+                        text={item.text}
+                        open={shown}
+                        onToggle={() => toggleReasoning(key, !shown)}
+                        onToggled={onScroll}
+                      />
+                    );
+                  })}
                   {s.output !== undefined && (
                     <details className="feed-output" open>
                       <summary>Output</summary>
@@ -350,11 +418,6 @@ export function RunPanel({
                     </details>
                   )}
                   <BranchNote text={branchTaken(workflow, s, sections[at + 1])} />
-                  {s.reasoning && (
-                    <div className="feed-reasoning" aria-label="Reasoning">
-                      <p>{s.reasoning}</p>
-                    </div>
-                  )}
                 </div>
               )}
             </li>

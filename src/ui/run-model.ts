@@ -30,7 +30,10 @@ export interface RunModel {
   stepStatus: Record<string, StepStatus>;
 }
 
-/** What has arrived of a Run's events. `replay` is what a reopened stream has sent while it is still catching up. */
+/**
+ * What has arrived of a Run's events, its reasoning too, which nothing else keeps. `replay` is what a reopened stream
+ * has sent while it is still catching up.
+ */
 export interface RunStream {
   key: string;
   events: RunEvent[];
@@ -39,20 +42,33 @@ export interface RunStream {
 
 const isKept = (e: RunEvent) => e.type !== "reasoning";
 
+/** The events with one more. Reasoning that carries on the last event's joins it, as it arrives a few letters at a time. */
+function withEvent(events: RunEvent[], event: RunEvent): RunEvent[] {
+  const last = events.at(-1);
+  return event.type === "reasoning" && last?.type === "reasoning" && last.step === event.step && last.text && event.text
+    ? [...events.slice(0, -1), { ...event, text: last.text + event.text }]
+    : [...events, event];
+}
+
+/** The replayed events with the reasoning already shown put back, each after as many kept events as it followed before. */
+function withReasoning(replay: RunEvent[], shown: RunEvent[]): RunEvent[] {
+  let next = 0;
+  const caughtUp = shown.flatMap((e) => (isKept(e) ? replay.slice(next, ++next) : [e]));
+  return [...caughtUp, ...replay.slice(next)];
+}
+
 /**
- * Adds one event of the stream `key`. A Run's stream is reopened after the Operator acts, and replays from the start:
- * what is shown stays until the replay has caught up with it, so the view never blanks.
+ * Adds one event of the stream `key`. A Run's stream is reopened after the Operator acts, and replays from the start,
+ * without reasoning: what is shown stays until the replay has caught up with it, so the view never blanks.
  */
 export function followStream(stream: RunStream | undefined, key: string, event: RunEvent): RunStream {
-  const shown = stream?.events ?? [];
-  const reopened = stream !== undefined && (stream.key !== key || stream.replay !== undefined);
-  let before = reopened ? (stream.key === key ? stream.replay! : []) : shown;
-  // Reasoning is only shown until something else happens, so it is not held on to after that.
-  if (event.type !== "reasoning" || !event.text) before = before.filter(isKept);
-  const events = [...before, event];
-  return reopened && events.length < shown.filter(isKept).length
-    ? { key, events: shown, replay: events }
-    : { key, events };
+  if (!stream || (stream.key === key && !stream.replay)) return { key, events: withEvent(stream?.events ?? [], event) };
+  const { events: shown } = stream;
+  const replay = [...(stream.key === key ? stream.replay! : []), event];
+  // Reasoning is never replayed, so it says that the replay is over.
+  return isKept(event) && replay.length < shown.filter(isKept).length
+    ? { key, events: shown, replay }
+    : { key, events: withReasoning(replay, shown) };
 }
 
 export function reduceRun(events: RunEvent[]): RunModel {

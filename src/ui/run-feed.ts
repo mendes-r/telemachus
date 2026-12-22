@@ -18,9 +18,25 @@ export interface FeedCall {
   ran?: { tool: string; what: string; args: unknown; result: string };
 }
 
+interface FeedReply {
+  kind: "reply";
+  text: string;
+}
+
+export interface FeedReasoning {
+  kind: "reasoning";
+  /** Which block of its visit it is, counted from 1: what tells it apart when the items around it change. */
+  n: number;
+  text: string;
+  /** The model is still at it: nothing else has happened since. */
+  streaming: boolean;
+}
+
 export type FeedItem =
-  /** What the model said in one Turn. */
-  | { kind: "reply"; text: string }
+  /** What the model said in one Turn, or a part of it when reasoning came in between. */
+  | FeedReply
+  /** One stretch of the model's reasoning. Only the page has it: it is never saved. */
+  | FeedReasoning
   /** A skill load or a tool call; `failed` also covers a refused one. */
   | FeedCall
   /** An Operator Question, with no `outcome` while it waits. */
@@ -43,9 +59,9 @@ export interface FeedSection {
   continues?: string;
   /** The Step's Output, when the last reply doesn't already show it. */
   output?: string;
-  /** What the model is reasoning right now; empty as soon as it does anything else. */
-  reasoning: string;
 }
+
+const textOf = (reply: FeedReply[] = []) => reply.map((part) => part.text).join("");
 
 const callItem = (type: CallType, name: string, failed: boolean, ran?: FeedCall["ran"]): FeedCall => ({
   kind: "call",
@@ -71,10 +87,19 @@ export function runFeed(model: RunModel): FeedSection[] {
   const current = new Map<string, FeedSection>();
   /** Sections whose last reply is still being streamed. */
   const replying = new Set<FeedSection>();
+  /** The replies of each section, each in the parts reasoning cut it into. */
+  const replies = new Map<FeedSection, FeedReply[][]>();
+  /** The block of reasoning each section is streaming. */
+  const reasoning = new Map<FeedSection, FeedReasoning>();
+  const endReasoning = (section: FeedSection) => {
+    const block = reasoning.get(section);
+    if (block) block.streaming = false;
+    reasoning.delete(section);
+  };
   for (const e of model.events) {
     if (e.type === "step-started") {
       const visit = model.visits[sections.length];
-      const section = {
+      const section: FeedSection = {
         key: `${visit.id}:${visit.visit}`,
         step: visit.id,
         name: visitLabel(visit),
@@ -82,7 +107,6 @@ export function runFeed(model: RunModel): FeedSection[] {
         replying: false,
         open: visit.state !== "done",
         items: [],
-        reasoning: "",
         ...(e.continues ? { continues: e.continues } : {}),
       };
       sections.push(section);
@@ -90,32 +114,48 @@ export function runFeed(model: RunModel): FeedSection[] {
       continue;
     }
     if (e.type === "run-paused" || e.type === "run-finished") {
-      for (const s of sections) s.reasoning = "";
+      sections.forEach(endReasoning);
       continue;
     }
     const section = "step" in e ? current.get(e.step) : undefined;
     if (!section) continue;
+    const { items } = section;
     if (e.type === "reasoning") {
-      section.reasoning = e.text ? section.reasoning + e.text : "";
+      const block = reasoning.get(section);
+      if (!e.text) endReasoning(section);
+      else if (block) block.text += e.text;
+      else if (e.text.trim()) {
+        const n = items.filter((i) => i.kind === "reasoning").length + 1;
+        const begun: FeedReasoning = { kind: "reasoning", n, text: e.text, streaming: true };
+        items.push(begun);
+        reasoning.set(section, begun);
+      }
       continue;
     }
-    section.reasoning = "";
-    const { items } = section;
+    endReasoning(section);
     if (e.type === "activity") {
       const last = items.at(-1);
       if (last?.kind === "reply" && replying.has(section)) last.text += e.text;
-      else items.push({ kind: "reply", text: e.text });
+      else {
+        const part: FeedReply = { kind: "reply", text: e.text };
+        const said = replies.get(section) ?? [];
+        if (last?.kind === "reasoning" && replying.has(section)) said.at(-1)!.push(part);
+        else said.push([part]);
+        replies.set(section, said);
+        items.push(part);
+      }
       replying.add(section);
       continue;
     }
     if (e.type === "step-output") {
+      const said = replies.get(section) ?? [];
       if (structured(e.output)) {
         // The model often writes the fields it hands on in its reply too: they are shown once, as the Output.
-        section.items = items.filter((i) => i.kind !== "reply" || !sameData(i.text, e.output));
+        const repeated = new Set<FeedItem>(said.filter((reply) => sameData(textOf(reply), e.output)).flat());
+        section.items = items.filter((i) => !repeated.has(i));
         section.output = e.output;
       } else {
-        const said = items.findLast((i) => i.kind === "reply")?.text;
-        section.output = said?.trim() === e.output.trim() ? undefined : e.output;
+        section.output = said.length > 0 && textOf(said.at(-1)).trim() === e.output.trim() ? undefined : e.output;
       }
       replying.delete(section);
     } else if (e.type === "turn") replying.delete(section);
