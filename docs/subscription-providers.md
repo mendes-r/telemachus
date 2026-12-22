@@ -56,6 +56,24 @@ Each runs a text **Step** and a JSON **Step**, and a **Step** that asks the **Op
 
 Record what you find in the ticket for the adapter, and tick its smoke-test criterion once it passes.
 
+## Reasoning summaries on Copilot
+
+A session asks for a concise summary of the model's reasoning (`reasoningSummary: "concise"`), so the **Run panel** can show it. It never sets the reasoning effort.
+
+The SDK doesn't say which models can summarise. So only a model that Copilot lists as having configurable reasoning (`capabilities.supports.reasoningEffort`) is asked. If it refuses the option before its first reply, the same Turn runs again in a new session without it, and that model isn't asked again until Telemachus restarts.
+
+What GitHub's documentation said about credits on 2026-12-22:
+
+- Tokens are what is billed, output tokens ("what the model generates") included, at a price per model ([Models and pricing](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing)). That page mentions neither reasoning nor summaries.
+- `reasoningTokens` is "Output tokens used for reasoning/chain-of-thought (subset of `outputTokens`)" ([Streaming events](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/streaming-events)). So reasoning is counted as output.
+- In Copilot CLI, setting `reasoningSummary` to `none` suppresses summaries "without disabling reasoning" ([CLI configuration](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference)).
+
+Not verified:
+
+- Whether a summary adds output tokens, and so credits, to the reasoning it summarises. No GitHub page we found says. To find out, compare the credits of the same **Step** with and without the option. If summaries cost more, leave the option out.
+- That a model without a summary behaves as assumed. OpenAI says that [models differ in the summary settings they support](https://platform.openai.com/docs/guides/reasoning), but the SDK doesn't document what Copilot does with one a model lacks. A refusal is recognised by an error that names the reasoning summary, which has only been tested against a fake.
+- That Copilot streams the summary as `assistant.reasoning_delta`.
+
 ## Open decisions
 
 One small design question is still open, in a ticket:
