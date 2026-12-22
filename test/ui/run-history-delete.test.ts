@@ -39,7 +39,7 @@ async function confirmation(r: RunRecord) {
 
 describe("deleting from the Run history", () => {
   it("warns that a waiting Reference Run will be lost as a Benchmark Case", async () => {
-    expect(await confirmation(run({ state: "waiting" }))).toContain("lost as a Benchmark Case");
+    expect(await confirmation(run({ state: "waiting" }))).toContain("can't become a Benchmark Case");
   });
 
   it.each([[{ state: "frozen" }], [{ state: "discarded" }], [undefined]])(

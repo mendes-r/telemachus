@@ -106,6 +106,6 @@ it("says why a judge is refused, and that it is not yet fully calibrated", () =>
     'judge "Grading" agrees with your labels at κ = 0.00, below 0.4',
   ]);
   expect(calibrationNotes(of(table(20, 5, 10, 15)))).toEqual(["Judge not yet fully calibrated (50 labels, κ = 0.40)."]);
-  expect(calibrationNotes(of([]))).toEqual(["Judge not yet fully calibrated (0 labels, κ = not measurable)."]);
+  expect(calibrationNotes(of([]))).toEqual(["Judge not yet fully calibrated (0 labels, κ not measurable yet)."]);
   expect(calibrationNotes(of(table(50, 0, 0, 50)))).toEqual([]);
 });

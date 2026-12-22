@@ -88,7 +88,7 @@ export interface Headline {
 }
 
 /** The margin in the words of what the verdict rests on. */
-const marginWords = ({ margin }: Verdicted) => `Margin of ${points(margin ?? 0)} pairs in 100`;
+const marginWords = ({ margin }: Verdicted) => `Margin of ${points(margin ?? 0)} pairs out of 100`;
 
 /** How many Trials each Benchmark Case got, per side. */
 export const trialsPerCase = ({ k }: MeasurementRecord) => `${count(k, "Trial")} per Benchmark Case`;
@@ -196,7 +196,7 @@ export function pauseOf({ pause }: MeasurementRecord): string | undefined {
   if (!pause) return undefined;
   const { reason, resetsAt, resumesAt } = pause;
   const next = resetsAt
-    ? `It goes on at the reset time, ${when(resumesAt)}.`
+    ? `It resumes at the reset time, ${when(resumesAt)}.`
     : `No reset time was given: it tries again at ${when(resumesAt)}.`;
   return `Paused at a subscription limit: ${reason.replace(/\.$/, "")}. ${next}`;
 }
@@ -415,12 +415,12 @@ export function judgingOf({ judges, trials }: MeasurementRecord): string | undef
 export function calibrationLines({ judges, panel, thresholds }: Calibration): string[] {
   const { minLabels, minKappa, trustedLabels, trustedKappa } = thresholds;
   const agrees = (name: string, { labels, kappa }: Agreement) =>
-    `${name}: ${count(labels, "label")}, κ = ${kappaText(kappa)}.`;
+    `${name}: ${count(labels, "label")}, ${kappaText(kappa)}.`;
   // The thresholds apply to the panel's grade, or to the one judge's.
   const trusted = (name: string, of: Agreement) => {
     const means = {
-      refused: `A Measurement needs ${minLabels} labels and κ ${minKappa}.`,
-      partial: `Not yet fully calibrated: that takes ${trustedLabels} labels and κ ${trustedKappa}.`,
+      refused: `A Measurement needs at least ${minLabels} labels and κ ${minKappa}.`,
+      partial: `Not yet fully calibrated: that takes at least ${trustedLabels} labels and κ ${trustedKappa}.`,
       full: "Fully calibrated.",
     }[of.trust];
     return `${agrees(name, of)} ${means}`;
@@ -432,7 +432,7 @@ export function calibrationLines({ judges, panel, thresholds }: Calibration): st
 
 export function labelledSoFar({ passes, fails }: Pick<Calibration, "passes" | "fails">): string {
   const labelled = `${passes} ${passes === 1 ? "pass" : "passes"} and ${count(fails, "fail")}`;
-  return `Labelled so far: ${labelled}. Label plenty of fails: only they show up a lenient judge.`;
+  return `Labelled so far: ${labelled}. Label plenty of fails: only they can show that a judge is too lenient.`;
 }
 
 /** A commit as shown: its first seven characters, or "draft" for a Setup that matches none. */

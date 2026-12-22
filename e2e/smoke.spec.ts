@@ -1025,7 +1025,7 @@ test("Benchmark mode measures one Setup with K Trials per Case and opens a Trial
   await sheet.getByText(/^Graders:/).click();
   await expect(sheet.getByRole("list", { name: "Grader check" })).toContainText("forty-two: ready");
   // A graded Trial keeps its Run record only on request.
-  await sheet.getByText("More", { exact: true }).click();
+  await sheet.getByText("Advanced", { exact: true }).click();
   await sheet.getByRole("checkbox", { name: "Keep Trial detail" }).check();
   await sheet.getByRole("button", { name: "Start" }).click();
 
@@ -1085,7 +1085,7 @@ test("a Benchmark Case is followed across Measurements, beside what its Referenc
     .getByRole("button", { name: "forty-two" })
     .click();
   const panel = page.getByRole("region", { name: "Benchmark Case", exact: true });
-  const runs = panel.getByRole("region", { name: "Measurements on this Case" });
+  const runs = panel.getByRole("region", { name: "Measurements on this Benchmark Case" });
   await expect(runs.getByRole("listitem").first()).toContainText("Version ");
   await expect(runs.getByRole("listitem").first()).toContainText("1 of 1 graded Trial passed");
   await expect(runs.getByRole("listitem").first()).toContainText("Trial 1: 100%");
@@ -1150,7 +1150,7 @@ test("a Measurement can be run unconfined, and is marked so in its report and hi
   await page.goto("/");
   await openWorkflow(page, "Answer");
   const sheet = await openMeasure(page, "1");
-  await sheet.getByText("More", { exact: true }).click();
+  await sheet.getByText("Advanced", { exact: true }).click();
   await sheet.getByRole("checkbox", { name: "Run unconfined" }).check();
   await sheet.getByRole("button", { name: "Start" }).click();
 
@@ -1386,14 +1386,14 @@ test("a Benchmark's Trial Confinement settings are edited and kept on its branch
   await openBand(page, "Settings");
   const settings = page.getByRole("form", { name: "Trial Confinement" });
   await settings.getByRole("textbox", { name: "Allowed hosts" }).fill("https://example.com");
-  await settings.getByRole("button", { name: "Save settings" }).click();
+  await settings.getByRole("button", { name: "Save Trial Confinement" }).click();
   await expect(await message(page, "allowedHosts")).toBeVisible();
 
   await settings.getByRole("textbox", { name: "Allowed hosts" }).fill("registry.npmjs.org");
   await settings.getByRole("textbox", { name: "Allowed environment variables" }).fill("CI");
   await settings.getByRole("spinbutton", { name: "Time limit per Trial, in minutes" }).fill("15");
-  await settings.getByRole("button", { name: "Save settings" }).click();
-  await expect(settings.getByRole("button", { name: "Save settings" })).toBeDisabled();
+  await settings.getByRole("button", { name: "Save Trial Confinement" }).click();
+  await expect(settings.getByRole("button", { name: "Save Trial Confinement" })).toBeDisabled();
   expect(
     execFileSync("git", ["show", "telemachus/benchmarks:judged/settings.yaml"], { cwd: workspaceDir() }).toString(),
   ).toContain("timeLimitMinutes: 15");

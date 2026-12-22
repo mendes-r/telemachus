@@ -141,7 +141,7 @@ function ProfileItem({
       <p className="field-note">
         {steps === 0 ? "No Step uses it." : `Used by ${steps} Step${steps === 1 ? "" : "s"}.`}
         {!profile.saved &&
-          " Made from a Workflow file: it is written, with any change you make here, when you save that Workflow."}
+          " Made from the model a Workflow file names. It is saved, with any change you make here, when you save that Workflow."}
       </p>
       {profile.usable ? (
         <p className="settings-state" data-usable="true">
@@ -206,7 +206,7 @@ export function ModelProfilesSection({
       </p>
       {loaded?.problem && <Notice level="error">{loaded.problem}</Notice>}
       {!loaded && <p role="status">Loading Model Profiles…</p>}
-      {loaded && profiles.length === 0 && <p className="field-note">None yet. A Step needs one.</p>}
+      {loaded && profiles.length === 0 && <p className="field-note">No Model Profiles yet. Every Step needs one.</p>}
       <ul className="settings-list">
         {profiles.map((p) => (
           <ProfileItem key={p.name} profile={p} onRename={onRename} />

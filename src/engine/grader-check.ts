@@ -89,11 +89,11 @@ export async function checkGraders(
     });
     const { reference } = of;
     if (reference)
-      await tryOn("the reference", async () => {
+      await tryOn("the reference solution", async () => {
         const result = await ("commit" in reference
           ? graded(of, { commit: reference.commit })
           : graded(of, of.start, reference.patch));
-        return result.grade === 1 ? undefined : `the Grader does not pass on the reference${said(result)}`;
+        return result.grade === 1 ? undefined : `the Grader does not pass on the reference solution${said(result)}`;
       });
     return problems;
   };

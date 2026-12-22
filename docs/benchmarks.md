@@ -186,7 +186,7 @@ A panel costs a judge call per member for every Trial. It is not reliably better
 
 ## Calibration
 
-A judge, or a panel, is trusted as far as it agrees with you. In the report, **Label this result**, under Every Trial, shows what the judge was shown of a Trial, and takes your own grade of it: pass or fail, or a score from 0 to 1 for a judge that scores. Each label is one file in the Benchmark, for you to commit:
+A judge, or a panel, is trusted as far as it agrees with you. In the report, **Label this result**, under Every Trial, shows what the judge was shown of a Trial, and takes your own grade of it: pass or fail, or a score from 0 to 1 for a judge that scores. Each label is one file in the Benchmark, committed to its branch as you save it:
 
 ```yaml
 case: notes
@@ -220,7 +220,7 @@ A Measurement reads the labels as committed, and records the calibration it ran 
 
 A report of a panel says _Judge Panel not yet fully calibrated (n labels, κ = …)_.
 
-**Getting the first labels.** A new judge has none, so tick **Only collect results to label** when you start (`collectLabels` in the engine). The Trials run and are judged however little the judge is calibrated, at the usual cost, and the Measurement gives no verdict. Label its results, commit, and start again. Trials that give the same result count once, so 30 labels need 30 different results.
+**Getting the first labels.** A new judge has none, so tick **Only collect results to label** when you start (`collectLabels` in the engine). The Trials run and are judged however little the judge is calibrated, at the usual cost, and the Measurement gives no verdict. Label its results, and start again. Trials that give the same result count once, so 30 labels need 30 different results.
 
 **What a label measures.** The judge's grade is kept in the label when you write it. **A newly added judge, or one changed to another Provider or model, has graded none of the labels you already have, and starts at 0.** Telemachus does not ask it about old results. A panel counts only the labels all its members have graded, so adding one member puts the whole panel back at 0, and turning a single judge into a panel does too: collect results to label again. Labelling a result that a new run gave the new judge adds its grade to the label. A label written for a Trial on which a member could not be asked does not count for the panel. Removing a member keeps the labels. Changing what a good result is does not drop the labels made under the old one: delete those files if they no longer say what you mean.
 

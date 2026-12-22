@@ -31,15 +31,16 @@ export function DeleteConfirm({
     >
       <span>
         Delete {name} and its file?
-        {found && ` It has a Benchmark of ${found.cases.length} ${found.cases.length === 1 ? "Case" : "Cases"}.`}
+        {found &&
+          ` Its Benchmark has ${found.cases.length} ${found.cases.length === 1 ? "Benchmark Case" : "Benchmark Cases"}.`}
       </span>
       {found ? (
         <>
           <button type="button" className="danger" onClick={() => onDelete("keep")}>
-            Delete, keep its Benchmark
+            Delete Workflow only
           </button>
           <button type="button" className="danger" onClick={() => onDelete("delete")}>
-            Delete with its Benchmark
+            Delete with Benchmark
           </button>
         </>
       ) : (

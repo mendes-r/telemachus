@@ -242,7 +242,7 @@ export function History({
               >
                 <span>
                   {isWaitingToBeFrozen(r)
-                    ? "This Reference Run is still waiting to be frozen. It will be lost as a Benchmark Case. Delete it from history?"
+                    ? "This Reference Run isn't frozen yet: once deleted, it can't become a Benchmark Case. Delete it from history?"
                     : "Delete this Run from history?"}
                   {r.branch && !r.discarded ? ` Its branch ${r.branch} is kept.` : ""}
                 </span>
