@@ -57,7 +57,7 @@ npm install && npm run build
 
 Once published, `npx telemachus` will run the latest release with nothing to install.
 
-**2. Prepare the Workspace.** It must be a git repository with at least one commit. Your `AGENTS.md`, skills and MCP configs are picked up where they are.
+**2. Prepare the Workspace.** It must be a git repository with at least one commit. Your `AGENTS.md`, skills and MCP configs are picked up where they are. A Run starts local MCP servers in its own worktree, so commit any script they name by a relative path.
 
 **3. Set up your Providers.** A Step names a Model Profile: a name for one model of one Provider, such as `fast`. Add them in the settings view (the gear left of the mode switch, once Telemachus is running), where you also rename them and choose the default that new Steps get. They are kept in `.telemachus/model-profiles.yaml`, to commit with your Workflows.
 

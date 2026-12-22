@@ -69,7 +69,7 @@ const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port }, (info) =
   if (!process.env.TELEMACHUS_NO_OPEN) void open(url);
 });
 let stopping = false;
-process.on("SIGINT", () => {
+const shutDown = () => {
   // Once only, and open connections (the browser's live-update stream) are dropped, or `close` never finishes.
   if (stopping) return;
   stopping = true;
@@ -81,4 +81,6 @@ process.on("SIGINT", () => {
         .finally(() => process.exit(0)),
   );
   (server as { closeAllConnections?: () => void }).closeAllConnections?.();
-});
+};
+// Ctrl-C, being told to stop, and the terminal closing: exiting is what ends the commands Runs still have going.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, shutDown);

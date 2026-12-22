@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AIMessage } from "@langchain/core/messages";
@@ -191,4 +192,61 @@ it("shuts servers down when the Run fails", async () => {
   expect(record.status).toBe("failed");
   const [[, pid]] = started() as [[string, string]];
   await vi.waitFor(() => expect(alive(Number(pid))).toBe(false));
+});
+
+const SHELL_SERVER = readFileSync(new URL("../support/shell-mcp-server.mjs", import.meta.url), "utf8");
+const shellServer = {
+  mcp: { shell: { command: process.execPath, args: ["./server.mjs"] } },
+  files: { "server.mjs": SHELL_SERVER },
+};
+
+it("starts servers in the Run's worktree, so their relative paths are the Run's own", async () => {
+  const engine = await setup({
+    ...shellServer,
+    steps: step("a", [["shell", "sh"]]),
+    models: [new ScriptedChatModel([call("shell__sh", { command: "pwd; echo hi > made.txt" }), new AIMessage("ok")])],
+  });
+  const record = await (await engine.startRun("w", {})).done;
+  expect(record.status).toBe("succeeded");
+  const worktree = realpathSync(join(ws.dir, record.worktree!));
+  expect(record.events.find((e) => e.type === "tool-call")).toMatchObject({
+    result: expect.stringContaining(`${worktree}\n`),
+  });
+  expect(await engine.runDiff(record.id)).toContain("made.txt");
+});
+
+it("starts servers in the same worktree again when a paused Run goes on", async () => {
+  const guarded = step("a", [["shell", "sh"]]) + step("b", [["shell", "sh"]]);
+  const engine = await setup({
+    ...shellServer,
+    steps: guarded,
+    models: [
+      new ScriptedChatModel([new AIMessage("one")]),
+      new ScriptedChatModel([call("shell__sh", { command: "pwd" }), new AIMessage("two")]),
+    ],
+    files: {
+      ...shellServer.files,
+      ".telemachus/workflows/w.yaml": `name: Tools\ntransitions:\n  - { from: a, to: b, guard: { type: operator-approval } }\nsteps:\n${guarded}`,
+    },
+  });
+  const paused = await (await engine.startRun("w", {})).done;
+  expect(paused.status).toBe("paused");
+  const record = await (await engine.approveRun(paused.id)).done;
+  expect(record.status).toBe("succeeded");
+  expect(record.worktree).toBe(paused.worktree);
+  expect(record.events.find((e) => e.type === "tool-call")).toMatchObject({
+    result: expect.stringContaining(`${realpathSync(join(ws.dir, record.worktree!))}\n`),
+  });
+});
+
+it("leaves no Run, worktree or branch behind when a server does not start", async () => {
+  const engine = await setup({
+    mcp: { broken: { command: process.execPath, args: ["-e", "process.exit(1)"] } },
+    steps: step("a", [["broken", "read"]]),
+    models: [],
+  });
+  await expect(engine.startRun("w", {})).rejects.toMatchObject({ code: "mcp-start-failed" });
+  expect(await engine.listRuns()).toEqual([]);
+  expect(readdirSync(join(ws.dir, ".telemachus/worktrees"))).toEqual([".gitignore"]);
+  expect(execFileSync("git", ["branch", "--list", "telemachus/*"], { cwd: ws.dir, encoding: "utf8" })).toBe("");
 });

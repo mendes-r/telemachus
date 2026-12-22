@@ -553,13 +553,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             fileTools: [
               ...(step.files ? createFileTools(deps.worktreeDir, step.files) : []),
               ...(step.shell && deps.shellPath
-                ? [
-                    createShellTool(
-                      deps.worktreeDir,
-                      deps.shellPath,
-                      deps.launch ? { wrap: deps.launch, signal: deps.signal } : undefined,
-                    ),
-                  ]
+                ? [createShellTool(deps.worktreeDir, deps.shellPath, { signal: deps.signal, trial: deps.launch })]
                 : []),
             ],
             // A Step that continues its bound's context already holds the Run Inputs, which its first Step was given.

@@ -1,7 +1,7 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { AIMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { EngineError, openEngine } from "../../src/engine/index.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
@@ -84,4 +84,50 @@ it("reports a missing POSIX shell before the Run starts", async () => {
 it("does not require a shell for Workflows that never grant it", async () => {
   const { engine } = await setup("", [new AIMessage("done")], () => undefined);
   expect((await (await engine.startRun("work", {})).done).status).toBe("succeeded");
+});
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+it("ends the command a Run is running, and what the command started, when the Run is cancelled", async () => {
+  // The shell waits for a child of its own, so ending only the shell would leave the child going.
+  const { engine } = await setup("    shell: true", [
+    call("run_command", { command: "sleep 60 & echo $$ $! > pids; wait; touch survived" }),
+    new AIMessage("done"),
+  ]);
+  const { id } = await engine.startRun("work", {});
+  const pids = await vi.waitFor(
+    async () => {
+      const { worktree } = (await engine.getRun(id))!;
+      const found = readFileSync(join(ws.dir, worktree!, "pids"), "utf8")
+        .trim()
+        .split(" ")
+        .map(Number);
+      expect(found).toHaveLength(2);
+      return found;
+    },
+    { timeout: 10_000 },
+  );
+  expect(pids.map(alive)).toEqual([true, true]);
+
+  const record = await engine.cancelRun(id);
+  expect(record.status).toBe("cancelled");
+  await vi.waitFor(() => expect(pids.map(alive)).toEqual([false, false]));
+  expect(existsSync(join(ws.dir, record.worktree!, "survived"))).toBe(false);
+});
+
+it("leaves what a finished command put in the background going, for the Run's later commands", async () => {
+  const { engine, toolResults } = await setup("    shell: true", [
+    call("run_command", { command: "sleep 60 >/dev/null 2>&1 & echo $! > pid" }),
+    call("run_command", { command: "kill $(cat pid) && echo was running" }, "c2"),
+    new AIMessage("done"),
+  ]);
+  expect((await (await engine.startRun("work", {})).done).status).toBe("succeeded");
+  expect(toolResults()[1]).toContain("was running");
 });

@@ -2414,12 +2414,20 @@ button.primary:disabled:hover {
   margin: calc(var(--dock-head) + 0.5rem) 1.5rem 0;
   max-width: 40rem;
 }
-/* Wide: the bands stay together on the left, and the open one is the sheet to their right. */
+/*
+ * Wide: every band keeps its place, so those after the open one are at the right edge of the window. What floats at the
+ * top right (the action bar, the Notice sign) keeps clear of them.
+ */
+:root:has(.benchmark-layout.wide .dock-band.open + .dock-band) {
+  --bands-after: 36px;
+}
+:root:has(.benchmark-layout.wide .dock-band.open + .dock-band + .dock-band) {
+  --bands-after: 72px;
+}
 .benchmark-layout.wide .dock {
   flex: 1;
 }
 .benchmark-layout.wide .dock-band.open {
-  order: 1;
   flex: 1;
   width: auto;
 }
@@ -2438,7 +2446,7 @@ button.primary:disabled:hover {
 /* Clear of the messages sign, fixed at the top right of the window. */
 .benchmark-layout.wide .dock-content .action-bar-anchor.titled {
   left: auto;
-  right: 96px;
+  right: calc(96px + var(--bands-after, 0px));
 }
 .benchmark-layout.wide .dock-content .benchmark-empty {
   display: none;
@@ -2459,7 +2467,7 @@ button.primary:disabled:hover {
 .band-widen {
   margin-left: auto;
 }
-.benchmark-layout .dock-panel :is(.benchmark-report, .benchmark-cases, .measurements) {
+.benchmark-layout .dock-panel :is(.benchmark-report, .benchmark-cases, .case-panel, .measurements) {
   max-width: 64rem;
 }
 /* Show Workflows: the two stored Setups side by side, filling the sheet under the verdict. */
@@ -2552,8 +2560,7 @@ button.primary:disabled:hover {
   border: 0;
   color: inherit;
 }
-.band-list button:hover,
-.band-list button[aria-current="true"] {
+.band-list button:hover {
   background: var(--frame-muted);
 }
 .band-list small {
@@ -2816,9 +2823,6 @@ button.quiet-danger {
   display: block;
   color: var(--text-secondary);
 }
-.case-table tr[aria-current="true"] {
-  background: var(--surface);
-}
 .case-criteria {
   display: block;
   max-width: 28rem;
@@ -2861,6 +2865,16 @@ button.quiet-danger {
 .case-panel {
   overflow-y: auto;
   padding: 0 1rem 5rem;
+}
+/* The band scrolls and has its own padding. */
+.dock-panel > .case-panel {
+  overflow: visible;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.dock-panel > .case-panel > h2 {
+  margin: 0;
+  font-size: var(--text-title);
 }
 .case-panel form > button[type="submit"] {
   background: var(--primary-fill);
@@ -2949,7 +2963,7 @@ button.measurement-note[data-fresh="unsaved"] span {
   --sign-text: var(--text-secondary);
   position: fixed;
   top: 9px;
-  right: 44px;
+  right: calc(44px + var(--bands-after, 0px));
   z-index: 20;
   display: flex;
   flex-direction: column;
