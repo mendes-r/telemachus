@@ -12,7 +12,6 @@ import {
 const trial = (caseId: string, grade?: number, costUsd = 0): TrialRecord =>
   ({
     case: caseId,
-    side: "setup",
     number: 1,
     status: grade === undefined ? "ungraded" : "graded",
     ...(grade === undefined ? {} : { grade }),

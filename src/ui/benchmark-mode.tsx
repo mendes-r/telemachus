@@ -1,6 +1,7 @@
 /**
  * Benchmark mode: the open Workflow, drawn read-only and faded, with three bands over it. Measurements lists how it was
- * measured and the verdicts between them, and opens their reports; Benchmark Cases keeps its Benchmark's Cases;
+ * measured and the verdicts between them, and opens their reports; Benchmark Cases keeps its Benchmark's Cases,
+ * and opens one in place of the list;
  * Settings holds the Benchmark's judges, Simulated Operator and Trial Confinement. A band opens narrow and can take the
  * whole width; a report always does. Measure, beside the Workflow's name, is the one way to measure it.
  */
@@ -257,18 +258,33 @@ export function BenchmarkMode({
             icon: CasesIcon,
             panel: (
               <>
-                <BandHead wide={wide} onWide={(on) => widen("cases", on)} />
-                {benchmarkBody((benchmark) => (
-                  <BenchmarkCases
-                    benchmark={benchmark}
-                    name={pageEntry?.workflow?.name ?? benchmark.id}
-                    inputs={inputs}
-                    wide={wide}
-                    editing={editing}
-                    onEdit={(caseId) => show({ kind: "benchmark", id: benchmark.id, editing: { case: caseId } })}
-                    onDeleted={() => show(WORKFLOW)}
-                  />
-                ))}
+                <BandHead wide={wide} onWide={(on) => widen("cases", on)}>
+                  {editing !== undefined && (
+                    <button type="button" className="link" onClick={() => show({ kind: "benchmark", id: benchmarkId })}>
+                      <span aria-hidden="true">‹ </span>All Benchmark Cases
+                    </button>
+                  )}
+                </BandHead>
+                {benchmarkBody((benchmark) =>
+                  editing !== undefined ? (
+                    <CasePanel
+                      key={editing}
+                      benchmark={benchmark}
+                      inputs={inputs}
+                      caseId={editing}
+                      onClose={() => show({ kind: "benchmark", id: benchmark.id })}
+                    />
+                  ) : (
+                    <BenchmarkCases
+                      benchmark={benchmark}
+                      name={pageEntry?.workflow?.name ?? benchmark.id}
+                      inputs={inputs}
+                      wide={wide}
+                      onEdit={(caseId) => show({ kind: "benchmark", id: benchmark.id, editing: { case: caseId } })}
+                      onDeleted={() => show(WORKFLOW)}
+                    />
+                  ),
+                )}
               </>
             ),
           },
@@ -312,14 +328,6 @@ export function BenchmarkMode({
           </p>
         )}
       </section>
-      {draft.value && editing !== undefined && (
-        <CasePanel
-          benchmark={draft.value}
-          inputs={inputs}
-          caseId={editing}
-          onClose={() => show({ kind: "benchmark", id: draft.value!.id })}
-        />
-      )}
       {measuring && (
         <MeasureSheet
           workflowId={openId}

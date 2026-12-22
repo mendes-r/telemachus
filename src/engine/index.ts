@@ -43,8 +43,7 @@ import {
   type MeasurementRecord,
   type MeasureRequest,
   type BenchmarkCheck,
-  type BenchmarkSide,
-  type Side,
+  type SetupSource,
 } from "./measurement-service.js";
 import { systemSandbox, type Sandbox } from "./confinement.js";
 import {
@@ -59,7 +58,7 @@ import { readSetup, type StoredSetup } from "./setup.js";
 import type { GuardrailLimits } from "./verdict.js";
 import type { BenchmarkResult, StoredComparison } from "./benchmark-results.js";
 import { EngineError, Runs, type RunEvent, type RunHandle, type RunRecord } from "./runs.js";
-import { pendingApprovals, type PendingApproval } from "./run-state.js";
+import { isWaitingToBeFrozen, pendingApprovals, type PendingApproval } from "./run-state.js";
 import { problemText, validateWorkflow, type ValidationResult } from "./validation.js";
 import {
   createWorkflow,
@@ -149,10 +148,9 @@ export type {
   BenchmarkCheck,
   MeasurementHandle,
   MeasurementRecord,
-  BenchmarkSide,
   MeasureRequest,
-  MeasuredSide,
-  Side,
+  MeasuredSetup,
+  SetupSource,
   Judgement,
   TrialErrorKind,
   TrialRecord,
@@ -299,16 +297,16 @@ export interface Engine {
   referenceRuns(): Promise<RunRecord[]>;
   /**
    * Changes the criteria of a Reference Run that waits, and grades its result again with them. Throws EngineError for a
-   * Run that is not one, is not over, or whose criteria can't be used.
+   * Run that is not one, is not over, is being graded, or whose criteria can't be used.
    */
   setReferenceCriteria(runId: string, grader: unknown): Promise<RunRecord>;
   /**
    * Freezes a waiting Reference Run into a Benchmark Case of its Workflow, with the Designer's grade as its Calibration
    * Label if one is given: one commit on the branch `telemachus/benchmarks`, and the refs
-   * `refs/telemachus/cases/<id>/start` and `/result`. Throws EngineError.
+   * `refs/telemachus/cases/<id>/start` and `/result`. Throws EngineError, also while the Run is being graded.
    */
   freezeReferenceRun(runId: string, options?: { label?: LabelGrade }): Promise<BenchmarkCaseDraft>;
-  /** Lets go of a waiting Reference Run: nothing is written. Throws EngineError. */
+  /** Lets go of a waiting Reference Run: nothing is written. Throws EngineError, also while it is being graded. */
   discardReferenceRun(runId: string): Promise<RunRecord>;
   getRun(id: string): Promise<RunRecord | undefined>;
   /**
@@ -381,11 +379,7 @@ export interface Engine {
    * It spends nothing. A Measurement runs the same before it starts, its Graders confined the same way: where they
    * can't be, no Grader command is run unless `unconfined`.
    */
-  checkGraders(
-    workflowId: string,
-    sides?: Partial<Record<Side, BenchmarkSide>>,
-    options?: { unconfined?: boolean },
-  ): Promise<BenchmarkCheck>;
+  checkGraders(workflowId: string, options?: { setup?: SetupSource; unconfined?: boolean }): Promise<BenchmarkCheck>;
   /**
    * A Workflow's Benchmark as the branch has it, each Benchmark Case with why a Measurement would refuse it. It has
    * no Cases and the default settings until something is written. Throws EngineError for a Workflow that is unknown.
@@ -466,8 +460,8 @@ export interface Engine {
    */
   deleteMeasurements(workflowId: string): Promise<{ measurements: string[]; comparisons: string[] }>;
   getMeasurement(id: string): Promise<MeasurementRecord | undefined>;
-  /** What one side of a Measurement measured, as it was kept when it started; undefined when nothing was kept. */
-  measurementSetup(id: string, side: Side): Promise<StoredSetup | undefined>;
+  /** The Setup a Measurement measured, as it was kept when it started; undefined when nothing was kept. */
+  measurementSetup(id: string): Promise<StoredSetup | undefined>;
   /** Measurement history, newest first. */
   listMeasurements(): Promise<MeasurementRecord[]>;
   /** Calls `listener` with the history whenever a Measurement changes. Returns an unsubscribe function. */
@@ -751,17 +745,15 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       return entry?.workflow?.inputs;
     },
   };
-  const runStore = new RunStore(workspaceDir);
   const referenceDeps: ReferenceDeps = {
     source: benchmarkSource,
     catalog,
     findShell,
-    save: (record) => runStore.save(record),
   };
   const runs = new Runs({
     gradeReference: (record) => gradeReference(referenceDeps, record),
     changed: () => void publishRuns(),
-    store: runStore,
+    store: new RunStore(workspaceDir),
     git,
     env,
     catalog,
@@ -777,8 +769,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
         workspaceContext: () => readAgentsMd(dir),
         // A Trial can point a skill file anywhere: one that leads out of its Trial repository is not its skill.
         skills: async () => (repository === undefined ? readSkills() : skillsWithin(dir, await readSkills(dir))),
-        // In a Trial, a server's relative paths are the Trial repository's, not the Workspace's.
-        mcp: { dir, ...(repository === undefined ? {} : { cwd: dir }) },
+        dir,
       };
     },
     skillResources: () => readSkills(),
@@ -895,25 +886,15 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
         ...options,
         ...(reference ? { reference: await referenceRequest(referenceDeps, id, reference) } : {}),
       }),
-    referenceRuns: async () =>
-      (await runs.list()).filter(
-        (r) => r.reference?.state === "waiting" && (r.status === "succeeded" || r.status === "failed"),
-      ),
-    setReferenceCriteria: async (id, grader) => {
-      const record = await setReferenceCriteria(referenceDeps, await runs.get(id), id, grader);
-      void publishRuns();
-      return record;
-    },
+    referenceRuns: async () => (await runs.list()).filter(isWaitingToBeFrozen),
+    setReferenceCriteria: async (id, grader) =>
+      (await runs.changeReference(id, (record) => setReferenceCriteria(referenceDeps, record, grader))).record,
     freezeReferenceRun: async (id, options) => {
-      const frozen = await freezeReference(referenceDeps, await runs.get(id), id, options);
-      void publishRuns();
-      return frozen;
+      const { record, result } = await runs.changeReference(id, (r) => freezeReference(referenceDeps, r, options));
+      const { cases } = await readBenchmarkDraft(benchmarkSource, record.workflowId);
+      return cases.find((c) => c.id === result)!;
     },
-    discardReferenceRun: async (id) => {
-      const record = await discardReference(referenceDeps, await runs.get(id), id);
-      void publishRuns();
-      return record;
-    },
+    discardReferenceRun: async (id) => (await runs.changeReference(id, discardReference)).record,
     getRun: (id) => runs.get(id),
     workflowVersions: async (id) => {
       const entry = (await listWorkflows(workspaceDir)).find((w) => w.id === id);
@@ -974,7 +955,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     shareBenchmarks: () => sharing.share(),
     resolveBenchmarkConflicts: (picks) => sharing.resolve(picks),
     benchmarks: () => listBenchmarks(benchmarkSource),
-    checkGraders: (id, sides, options) => measurements.check(id, sides, options),
+    checkGraders: (id, options) => measurements.check(id, options),
     benchmark: async (id) => {
       await knownWorkflow(id);
       return readBenchmarkDraft(benchmarkSource, id);
@@ -1008,7 +989,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     deleteMeasurement: (id) => measurements.remove(id),
     deleteMeasurements: (workflowId) => measurements.removeAll(workflowId),
     getMeasurement: (id) => measurements.get(id),
-    measurementSetup: (id, side) => measurements.setup(id, side),
+    measurementSetup: (id) => measurements.setup(id),
     listMeasurements: () => measurements.list(),
     onMeasurements(listener) {
       benchmarkListeners.add(listener);

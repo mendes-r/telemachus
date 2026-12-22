@@ -6,19 +6,22 @@ inputs:
 maxTurns: unlimited
 layout:
   Grill:
-    x: -620
+    x: -760
     y: -320
   Implementer:
-    x: 260
-    y: -360
+    x: 120
+    y: -320
   PR:
-    x: 560
-    y: -360
+    x: 780
+    y: -320
   to Spec:
-    x: -420
+    x: -500
     y: -500
   to Tickets:
     x: -240
+    y: -320
+  external code reviewer:
+    x: 460
     y: -320
   Retro:
     x: -40
@@ -36,7 +39,7 @@ steps:
 
 
       Finish by giving the decision value
-    model: Sonnet
+    model: 😎 Sage
     files:
       write: false
       paths:
@@ -67,7 +70,7 @@ steps:
       Implement the tickets receiven.
       The tickets are located through the summary from the input.
       Give to the next step a small summary of the changes
-    model: 😀 Haiku
+    model: 🥵 Junior
     files:
       write: true
       paths:
@@ -80,13 +83,18 @@ steps:
         - tdd
         - implement
         - code-review
+    output:
+      fields:
+        - name: branch
+          description: Send the branch or worktree of the implemented code
+          type: text
   - id: PR
     instruction: >-
       Create a PR with a single line summary of the implementation.
 
       Push the current branch and open a PR with gh pr create, using the pr
       skill for the body. Reply with the PR URL, or the exact error if it fails.
-    model: 😀 Haiku
+    model: 🥵 Junior
     files:
       write: false
       paths:
@@ -100,7 +108,7 @@ steps:
         - code-review
   - id: to Spec
     instruction: Describe what this Step should do.
-    model: Sonnet
+    model: 😎 Sage
     files:
       write: true
       paths:
@@ -112,12 +120,11 @@ steps:
         - domain-modeling
   - id: to Tickets
     instruction: Ask the operator if it wants to jump to the Retro step or not.
-    model: Sonnet
+    model: 😎 Sage
     files:
       write: true
       paths:
         - "**"
-    questions: true
     skills:
       required:
         - to-tickets
@@ -129,26 +136,27 @@ steps:
           description: Where the tickets were published (file paths or issue links) and
             what they cover.
           type: text
-        - name: decision
-          description: Ask the Operator with ask_operator whether to do a retro before
-            implementing. Give the Retro value if yes, the Implementer value if
-            no.
-          options:
-            - Implementer
-            - Retro
-          type: choice
-    decidedBy: decision
-  - id: Retro
-    instruction: Analyse the current session.
-    model: Sonnet
+  - id: external code reviewer
+    instruction: Review the code and propose techincal changes to the code.
+    model: 😬 Sonnet
+    files:
+      write: false
+      paths:
+        - "**"
     skills:
       required:
-        - retro
-      available:
-        - domain-modeling
+        - code-review
+      available: []
+    output:
+      fields:
+        - name: veridict
+          description: Are changes needed to the code?
+          type: yes-no
+        - name: changes
+          description: Changes to the code with an example and instructions to implement it.
+          type: text
+    decidedBy: veridict
 transitions:
-  - from: Implementer
-    to: PR
   - from: Grill
     to: to Spec
     when:
@@ -161,14 +169,16 @@ transitions:
     to: to Tickets
   - from: to Tickets
     to: Implementer
-    when:
-      - Implementer
-  - from: to Tickets
-    to: Retro
-    when:
-      - Retro
-  - from: Retro
+  - from: Implementer
+    to: external code reviewer
+  - from: external code reviewer
     to: Implementer
+    when:
+      - yes
+  - from: external code reviewer
+    to: PR
+    when:
+      - no
 contextBounds:
   - id: bound-1
     name: Grilling
@@ -176,4 +186,3 @@ contextBounds:
       - Grill
       - to Spec
       - to Tickets
-      - Retro

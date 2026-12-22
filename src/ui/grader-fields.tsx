@@ -11,12 +11,18 @@ const GRADER_FIELDS: {
     <>
       <label>
         Setup command (optional)
-        <textarea value={value.setup} onChange={(e) => onChange({ ...value, setup: e.target.value })} />
+        <textarea
+          className="code"
+          value={value.setup}
+          onChange={(e) => onChange({ ...value, setup: e.target.value })}
+        />
       </label>
       <label>
         Grader command
-        <textarea value={value.run} onChange={(e) => onChange({ ...value, run: e.target.value })} />
-        <small>Exit code 0 passes. A last line like {'{"score": 0.5}'} gives a score instead.</small>
+        <textarea className="code" value={value.run} onChange={(e) => onChange({ ...value, run: e.target.value })} />
+        <small>
+          Exit code 0 passes. A last line like <code>{'{"score": 0.5}'}</code> gives a score instead.
+        </small>
       </label>
       <label>
         Timeout in seconds

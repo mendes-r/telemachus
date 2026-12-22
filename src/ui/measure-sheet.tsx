@@ -135,7 +135,7 @@ export function MeasureSheet({
     if (!benchmark || check) return;
     let current = true;
     api.benchmarks
-      .check(benchmark.id, { setup: { workflowId, ...(commit ? { commit } : {}) } }, unconfined)
+      .check(benchmark.id, { workflowId, ...(commit ? { commit } : {}) }, unconfined)
       .then((result) => current && setChecked({ of: picked, check: result }))
       .catch((e) => current && setCheckFailed({ of: picked, message: errorMessage(e) }));
     return () => {
@@ -146,7 +146,7 @@ export function MeasureSheet({
   }, [picked]);
 
   const trials = Number(k) * (benchmark?.cases.length ?? 0);
-  const uncommitted = check?.uncommitted.setup ?? [];
+  const uncommitted = check?.uncommitted ?? [];
   const valid = !!benchmark && Number(k) >= 1 && Number(concurrency) >= 1;
 
   async function start() {

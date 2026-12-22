@@ -1,5 +1,5 @@
 /** A Measurement's budget: whether it can be enforced at all, and what has been spent against it. */
-import type { MeasurementRecord, Side, TrialRecord } from "./measurement-record.js";
+import type { MeasurementRecord, TrialRecord } from "./measurement-record.js";
 import { resolveModel, type ResolvedModel } from "./model-profile.js";
 import { stepsOf } from "./model-profiles-file.js";
 import type { ModelSpec } from "./providers.js";
@@ -16,18 +16,17 @@ export function modelsAt(setup: Setup): [string, ModelSpec | undefined][] {
 export function checkBudget(
   /** Whether what a model spends is known in USD. */
   countsInUsd: (model: ModelSpec) => boolean,
-  setups: Partial<Record<Side, Setup>>,
+  setup: Setup,
   judges: ResolvedModel[],
 ): void {
   const problems: string[] = judges
     .filter((judge) => !countsInUsd(judge))
     .map((j) => `judge "${j.profile}": the cost of ${j.model} on ${j.provider} is not known in USD`);
-  for (const setup of Object.values(setups))
-    for (const [step, model] of modelsAt(setup))
-      if (!model || !countsInUsd(model))
-        problems.push(
-          `Step "${step}": the cost of ${model ? `${model.model} on ${model.provider}` : "its model"} is not known in USD`,
-        );
+  for (const [step, model] of modelsAt(setup))
+    if (!model || !countsInUsd(model))
+      problems.push(
+        `Step "${step}": the cost of ${model ? `${model.model} on ${model.provider}` : "its model"} is not known in USD`,
+      );
   if (problems.length > 0)
     throw new EngineError(
       "unenforceable-budget",

@@ -14,11 +14,9 @@ import {
   type BenchmarkCheck,
   type MeasurementHandle,
   type MeasurementRecord,
-  type BenchmarkSide,
   type MeasureRequest,
-  type MeasuredSide,
-  type Side,
-  ALL_SIDES,
+  type MeasuredSetup,
+  type SetupSource,
 } from "./measurement-record.js";
 import {
   BenchmarkResultStore,
@@ -33,7 +31,7 @@ import { MeasurementStore } from "./measurement-store.js";
 import { caseHashes } from "./benchmark-hashes.js";
 import { removeTrialRepository } from "./trial-repository.js";
 import { messageOf, runTrial, type TrialHost } from "./benchmark-trials.js";
-import { checkSides, settingsOf, sideMismatches, sideSetup, type SideEvidence } from "./benchmark-validation.js";
+import { checkSetup, readSource, settingsOf, setupMismatches, type SetupEvidence } from "./benchmark-validation.js";
 import { fitting, type ExcludedCase } from "./benchmark-compatibility.js";
 import { readBenchmark, type Benchmark, type BenchmarkSource } from "./benchmarks.js";
 import type { Sandbox } from "./confinement.js";
@@ -62,7 +60,7 @@ export class MeasurementService {
   private saving: Promise<void> = Promise.resolve();
 
   constructor(
-    private deps: SideEvidence & {
+    private deps: SetupEvidence & {
       workspaceDir: string;
       /** The branch the Benchmarks are kept on, and what they are read against. */
       branch: BenchmarkBranch;
@@ -108,28 +106,22 @@ export class MeasurementService {
    */
   async check(
     id: string,
-    sides: Partial<Record<Side, BenchmarkSide>> = {},
-    { unconfined = false }: { unconfined?: boolean } = {},
+    { setup: source, unconfined = false }: { setup?: SetupSource; unconfined?: boolean } = {},
   ): Promise<BenchmarkCheck> {
     const shell = this.shell();
     const whole = await readBenchmark(this.deps.source, id);
-    const mismatches = await sideMismatches(this.deps, whole, sides);
+    const { setup, mismatches } = source ? await setupMismatches(this.deps, whole, source) : { mismatches: [] };
     let benchmark = whole;
     const excluded: ExcludedCase[] = [];
-    if (sides.setup && mismatches.length === 0) {
-      const setup = await sideSetup(this.deps, sides.setup);
-      const fits = fitting(whole, sides.setup.workflowId, setup);
+    if (source && setup && mismatches.length === 0) {
+      const fits = fitting(whole, source.workflowId, setup);
       benchmark = fits.benchmark;
       excluded.push(...fits.excluded);
       mismatches.push(...(await judgeMismatches(this.deps, benchmark.judges)));
-      mismatches.push(...(await operatorProblems(this.deps.catalog, benchmark, [setup])));
+      mismatches.push(...(await operatorProblems(this.deps.catalog, benchmark, setup)));
     }
-    const uncommitted: BenchmarkCheck["uncommitted"] = {};
-    for (const side of ALL_SIDES) {
-      const file =
-        sides[side] && sides[side].commit === undefined && (await this.deps.workflow(sides[side].workflowId))?.file;
-      if (file) uncommitted[side] = await this.deps.uncommitted(file);
-    }
+    const file = source && source.commit === undefined && (await this.deps.workflow(source.workflowId))?.file;
+    const uncommitted = file ? await this.deps.uncommitted(file) : [];
     const calibration = calibrationFor(benchmark);
     const unconfinable = await this.deps.sandbox.unavailable();
     const commands = unconfined
@@ -148,20 +140,9 @@ export class MeasurementService {
   }
 
   /** Starts a Measurement of one Setup: it compares nothing, and keeps a summary to be compared with later. */
-  measure(request: MeasureRequest): Promise<MeasurementHandle> {
+  async measure(request: MeasureRequest): Promise<MeasurementHandle> {
     const { workflowId, commit } = request;
-    return this.begin(
-      request,
-      { setup: { workflowId, ...(commit === undefined ? {} : { commit }) } },
-      settingsOf(request),
-    );
-  }
-
-  private async begin(
-    request: Pick<MeasureRequest, "workflowId" | "keepTrialRepositories" | "unconfined" | "collectLabels">,
-    sides: Partial<Record<Side, BenchmarkSide>>,
-    settings: ReturnType<typeof settingsOf>,
-  ): Promise<MeasurementHandle> {
+    const settings = settingsOf(request);
     const shell = this.shell();
     const unconfined = request.unconfined === true;
     const unconfinable = unconfined ? undefined : await this.deps.sandbox.unavailable();
@@ -171,15 +152,13 @@ export class MeasurementService {
         `Nothing was run. Trials can't be confined on this machine. ${unconfinable} Or choose to run unconfined.`,
         [unconfinable],
       );
-    const whole = await readBenchmark(this.deps.source, request.workflowId);
-    // What each side is, as the working copy has it now: nothing edited after this reaches a Trial.
-    const names = Object.keys(sides) as Side[];
-    const setups: Partial<Record<Side, Setup>> = {};
-    for (const side of names) setups[side] = await sideSetup(this.deps, sides[side]!);
-    checkSides(whole, sides, setups);
+    const whole = await readBenchmark(this.deps.source, workflowId);
+    // The Setup as the working copy has it now: nothing edited after this reaches a Trial.
+    const setup = await readSource(this.deps, request);
+    checkSetup(whole, request, setup);
     // A Case whose Run Inputs the Setup can't be given is listed on the record and left out of its Trials.
-    const { benchmark, excluded } = fitting(whole, request.workflowId, setups.setup!);
-    checkOperator(await operatorProblems(this.deps.catalog, benchmark, Object.values(setups)));
+    const { benchmark, excluded } = fitting(whole, workflowId, setup);
+    checkOperator(await operatorProblems(this.deps.catalog, benchmark, setup));
     await checkJudges(this.deps, benchmark.judges);
     const calibration = calibrationFor(benchmark);
     const uncalibrated = calibration && !request.collectLabels ? calibrationProblems(calibration) : [];
@@ -189,7 +168,7 @@ export class MeasurementService {
         `Nothing was run. ${uncalibrated.join("; ")}. To get results to label, start it as only collecting them.`,
         uncalibrated,
       );
-    if (settings.budget !== undefined) checkBudget((m) => this.deps.catalog.countsInUsd(m), setups, benchmark.judges);
+    if (settings.budget !== undefined) checkBudget((m) => this.deps.catalog.countsInUsd(m), setup, benchmark.judges);
     const confine = unconfined ? undefined : this.confining(benchmark);
     const { cases } = await checkGraders(this.deps.workspaceDir, this.deps.git, shell, benchmark, {
       run: true,
@@ -203,25 +182,21 @@ export class MeasurementService {
         failures,
       );
     const id = randomUUID();
-    const measured = async (side: Side): Promise<MeasuredSide> => {
-      const setup = setups[side]!;
-      const { commit } = sides[side]!;
-      // A Setup read from a commit is that commit's, whether or not the commit changed the Workflow file.
-      const version =
-        commit === undefined ? await matchingVersion(this.deps.git, setup) : await this.deps.git.resolveCommit(commit);
-      return {
-        workflowId: sides[side]!.workflowId,
-        workflowFile: setup.workflowFile,
-        setup: setup.hash,
-        ...(version && commit !== undefined ? { commit: version } : {}),
-        ...(version ? { version } : {}),
-      };
+    // A Setup read from a commit is that commit's, whether or not the commit changed the Workflow file.
+    const version =
+      commit === undefined ? await matchingVersion(this.deps.git, setup) : await this.deps.git.resolveCommit(commit);
+    const measured: MeasuredSetup = {
+      workflowId,
+      workflowFile: setup.workflowFile,
+      setup: setup.hash,
+      ...(version && commit !== undefined ? { commit: version } : {}),
+      ...(version ? { version } : {}),
     };
     const record: MeasurementRecord = {
       id,
       benchmark: benchmark.id,
       benchmarkCommit: benchmark.commit,
-      measured: await measured("setup"),
+      measured,
       caseHashes: caseHashes(benchmark),
       ...(excluded.length > 0 ? { excluded } : {}),
       ...settings,
@@ -237,11 +212,11 @@ export class MeasurementService {
       trials: planTrials(benchmark, settings.k, this.deps.random),
     };
     // What a commit holds is kept by git already; the working copy's is written in as a tree, once for identical files.
-    for (const side of names) if (sides[side]!.commit === undefined) await keepSetup(this.deps.git, setups[side]!);
+    if (commit === undefined) await keepSetup(this.deps.git, setup);
     await this.store.save(record);
     const going: Going = { record, halt: new AbortController(), guesses: 0 };
     this.live.set(record.id, going);
-    const done = (going.done = this.drive(going, benchmark, setups, shell));
+    const done = (going.done = this.drive(going, benchmark, setup, shell));
     await this.publish();
     return { id: record.id, done };
   }
@@ -297,10 +272,9 @@ export class MeasurementService {
     return this.results.comparison(id);
   }
 
-  /** What one side of a Measurement measured, as it was kept when it started; undefined when nothing was kept. */
-  async setup(id: string, side: Side): Promise<StoredSetup | undefined> {
-    const record = await this.get(id);
-    const measured = side === "setup" ? record?.measured : undefined;
+  /** The Setup a Measurement measured, as it was kept when it started; undefined when nothing was kept. */
+  async setup(id: string): Promise<StoredSetup | undefined> {
+    const measured = (await this.get(id))?.measured;
     if (!measured?.workflowFile || !measured.setup) return undefined;
     const kept = measured.commit
       ? await setupAt(this.deps.git, measured.commit, measured.workflowFile).catch(() => undefined)
@@ -374,12 +348,7 @@ export class MeasurementService {
     await this.store.delete(record.id);
   }
 
-  private async drive(
-    going: Going,
-    benchmark: Benchmark,
-    setups: Partial<Record<Side, Setup>>,
-    shell: string,
-  ): Promise<MeasurementRecord> {
+  private async drive(going: Going, benchmark: Benchmark, setup: Setup, shell: string): Promise<MeasurementRecord> {
     const { record } = going;
     const host: TrialHost = {
       catalog: this.deps.catalog,
@@ -404,7 +373,7 @@ export class MeasurementService {
           if (this.closed || record.stopped || next >= record.trials.length) return;
           const trial = record.trials[next++]!;
           const found = benchmark.cases.find((c) => c.id === trial.case)!;
-          await runTrial(host, going, trial, found, setups[trial.side]!);
+          await runTrial(host, going, trial, found, setup);
         }
       };
       const workers = await Promise.allSettled(Array.from({ length: record.concurrency }, work));

@@ -1035,7 +1035,7 @@ test("Benchmark mode measures one Setup with K Trials per Case and opens a Trial
   await expect(run.getByText("Mean grade 100% over 2 graded Trials", { exact: false })).toBeVisible();
   await expect(run.getByRole("region", { name: "Read this first" })).toContainText("Every Trial passed");
   await run.getByText("Every Trial, with its Grader output").click();
-  await expect(run.getByRole("row", { name: /forty-two \d Setup/ })).toHaveCount(2);
+  await expect(run.getByRole("row", { name: /^forty-two \d / })).toHaveCount(2);
   // Beside the Workflow's name, and in the Measurements band, which offers to compare once there is one before it.
   await expect(page.getByRole("toolbar", { name: "Benchmark actions" })).toContainText("100% mean grade");
   const history = await allMeasurements(page);
@@ -1046,7 +1046,7 @@ test("Benchmark mode measures one Setup with K Trials per Case and opens a Trial
   await run.getByText("Every Trial, with its Grader output").click();
 
   await run
-    .getByRole("row", { name: /forty-two 1 Setup/ })
+    .getByRole("row", { name: /^forty-two 1 / })
     .getByRole("button", { name: "Open in Run view" })
     .click();
   const view = page.getByRole("region", { name: "Run view" });
@@ -1084,11 +1084,23 @@ test("a Benchmark Case is followed across Measurements, beside what its Referenc
     .getByRole("row", { name: "Benchmark Case forty-two" })
     .getByRole("button", { name: "forty-two" })
     .click();
-  const panel = page.getByRole("complementary", { name: "Benchmark Case" });
+  const panel = page.getByRole("region", { name: "Benchmark Case", exact: true });
   const runs = panel.getByRole("region", { name: "Measurements on this Case" });
   await expect(runs.getByRole("listitem").first()).toContainText("Version ");
   await expect(runs.getByRole("listitem").first()).toContainText("1 of 1 graded Trial passed");
   await expect(runs.getByRole("listitem").first()).toContainText("Trial 1: 100%");
+
+  // The Case took the list's place in the band, and the open band kept its place between the other two.
+  await expect(answer).toHaveCount(0);
+  const dock = page.getByRole("complementary", { name: "Dock" });
+  const left = async (name: string) => (await dock.getByRole("button", { name, exact: true }).boundingBox())!.x;
+  expect(await left("Measurements")).toBeLessThan(await left("Benchmark Cases"));
+  expect(await left("Benchmark Cases")).toBeLessThan(await left("Settings"));
+  // What floats at the top right does not cover the band at the right edge.
+  const actions = (await page.getByRole("toolbar", { name: "Benchmark actions" }).boundingBox())!;
+  expect(actions.x + actions.width).toBeLessThanOrEqual(await left("Settings"));
+  await page.getByRole("button", { name: "All Benchmark Cases" }).click();
+  await expect(answer).toBeVisible();
 });
 
 test("Measure saves the edits made in Builder mode first, and Builder mode says when it changed since", async ({
@@ -1166,7 +1178,7 @@ test("a judged Trial's result is labelled in the report, and counted towards the
   const calibration = run.getByRole("region", { name: "Calibration" });
   await expect(calibration).toContainText("Labelled so far: 0 passes and 0 fails.");
   await run.getByText("Every Trial, with its Grader output").click();
-  const row = run.getByRole("row", { name: /forty-two 1 Setup/ });
+  const row = run.getByRole("row", { name: /^forty-two 1 / });
   await row.getByRole("button", { name: "Label this result" }).click();
   await expect(row.getByRole("group", { name: "Your label" })).toContainText("The answer is 42.");
   await row.getByRole("button", { name: "Fail", exact: true }).click();
@@ -1245,7 +1257,7 @@ test("a Reference Run is graded when it ends, waits to be frozen, and becomes a 
   await expect(made).toContainText("100%");
   await expect(made).toContainText("Ready");
   await made.getByRole("button", { name: id }).click();
-  const panel = page.getByRole("complementary", { name: "Benchmark Case" });
+  const panel = page.getByRole("region", { name: "Benchmark Case", exact: true });
   await expect(panel).toContainText("Reference Run");
   await panel.getByLabel("Grader command").fill("test -f answer.txt");
   await panel.getByRole("button", { name: "Save criteria" }).click();
@@ -1392,4 +1404,50 @@ test("a Benchmark's Trial Confinement settings are edited and kept on its branch
   await openBand(page, "Settings");
   await expect(settings.getByRole("textbox", { name: "Allowed hosts" })).toHaveValue("registry.npmjs.org");
   await expect(settings.getByRole("spinbutton", { name: "Time limit per Trial, in minutes" })).toHaveValue("15");
+});
+
+test("a Transition out of a branching Step hands on the fields ticked, and handing on nothing is warned about", async ({
+  page,
+}) => {
+  const file = join(workspaceDir(), ".telemachus/workflows/handed-on.yaml");
+  writeFileSync(
+    file,
+    `name: Handed on
+steps:
+  - id: review
+    instruction: Review it.
+    model: { name: m }
+    decidedBy: verdict
+    output:
+      fields:
+        - { name: verdict, type: choice, options: [pass, revise] }
+  - { id: publish, instruction: Publish it., model: { name: m } }
+  - { id: revise, instruction: Revise it., model: { name: m } }
+transitions:
+  - { from: review, to: publish, when: [pass] }
+  - { from: review, to: revise, when: [revise] }
+`,
+  );
+  await page.goto("/");
+  await openWorkflow(page, "Handed on");
+  await page.getByRole("button", { name: "Outline", exact: true }).click();
+  const outline = page.getByRole("region", { name: "Outline panel" });
+  await page.getByTestId("step-review").click();
+  await outline.getByRole("button", { name: "to publish when pass Transition" }).click();
+  const handedOn = outline.getByRole("region", { name: "Handed on" });
+  const verdict = handedOn.getByRole("checkbox", { name: "verdict" });
+  await expect(verdict).toBeChecked();
+  await verdict.uncheck();
+  await expect(handedOn).toContainText("review hands nothing on to publish.");
+  await expect(await message(page, "review hands nothing on to publish.")).toBeVisible();
+
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await save.click();
+  await expect(said(page)).toContainText("Saved.");
+  expect(readFileSync(file, "utf8")).toContain("handsOn: []");
+
+  await verdict.check();
+  await expect(sign(page)).not.toContainText("hands nothing on");
+  await save.click();
+  await expect.poll(() => readFileSync(file, "utf8")).not.toContain("handsOn");
 });

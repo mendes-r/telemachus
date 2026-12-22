@@ -1,9 +1,9 @@
 /**
  * A Workflow's Benchmark Cases in Benchmark mode's Benchmark Cases band: a list when the band is narrow, a table when it
- * takes the full width, and one Case open in a panel beside it. A Case is made by freezing a Reference Run in Run mode.
+ * takes the full width, and one Case open in place of either. A Case is made by freezing a Reference Run in Run mode.
  * Every change is one commit on the branch `telemachus/benchmarks`.
  */
-import { useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import type { BenchmarkCaseDraft, BenchmarkDraft, Grader } from "../engine/index.js";
 import type { RunInputDecl } from "../engine/workflow-schema.js";
 import { api } from "./api.js";
@@ -11,7 +11,6 @@ import { GraderFieldset } from "./grader-fields.js";
 import { criteriaSummary, graderForm, graderOf, GRADER_KINDS } from "./grader-form.js";
 import { gradeText } from "./reference-run.js";
 import { failureOf, type Failure } from "./model-profile-refusal.js";
-import { SidePanel } from "./side-panel.js";
 import { caseRunRows } from "./benchmark-case-model.js";
 import { when } from "./format.js";
 import { benchmarksChanged, useFetched } from "./use-fetched.js";
@@ -87,11 +86,11 @@ function Criteria({ grader }: { grader: Grader }) {
   );
 }
 
-function CaseRow({ found, open, onEdit }: { found: BenchmarkCaseDraft; open: boolean; onEdit(): void }) {
+function CaseRow({ found, onEdit }: { found: BenchmarkCaseDraft; onEdit(): void }) {
   const ready = found.problems.length === 0 && !found.unavailable;
   const reference = found.referenceRun;
   return (
-    <tr aria-label={`Benchmark Case ${found.id}`} aria-current={open || undefined}>
+    <tr aria-label={`Benchmark Case ${found.id}`}>
       <th scope="row">
         <button type="button" className="link" onClick={onEdit}>
           {found.id}
@@ -143,7 +142,6 @@ export function BenchmarkCases({
   name,
   inputs,
   wide,
-  editing,
   onEdit,
   onDeleted,
 }: {
@@ -154,9 +152,7 @@ export function BenchmarkCases({
   inputs: RunInputDecl[];
   /** The band takes the full width: a table, with every column. */
   wide: boolean;
-  /** The Case open in its panel. */
-  editing?: string;
-  /** Opens a Case in its panel. */
+  /** Opens a Case, in place of the list. */
   onEdit(caseId: string): void;
   /** The Benchmark was deleted. */
   onDeleted(): void;
@@ -194,7 +190,7 @@ export function BenchmarkCases({
           </thead>
           <tbody>
             {cases.map((found) => (
-              <CaseRow key={found.id} found={found} open={editing === found.id} onEdit={() => onEdit(found.id)} />
+              <CaseRow key={found.id} found={found} onEdit={() => onEdit(found.id)} />
             ))}
           </tbody>
         </table>
@@ -202,7 +198,7 @@ export function BenchmarkCases({
         <ul className="band-list">
           {cases.map((found) => (
             <li key={found.id} aria-label={`Benchmark Case ${found.id}`}>
-              <button type="button" aria-current={editing === found.id} onClick={() => onEdit(found.id)}>
+              <button type="button" onClick={() => onEdit(found.id)}>
                 <strong>{found.id}</strong>
                 <small>
                   {found.grader ? GRADER_KINDS[found.grader.type].label : "No Grader"} ·{" "}
@@ -389,7 +385,7 @@ function CriteriaForm({
   );
 }
 
-/** One Benchmark Case, in a panel beside the Benchmark's page. */
+/** One Benchmark Case, in the Benchmark Cases band in place of the list. */
 export function CasePanel({
   benchmark,
   inputs,
@@ -402,56 +398,54 @@ export function CasePanel({
   onClose(): void;
 }) {
   const found = benchmark.cases.find((c) => c.id === caseId);
+  const ref = useRef<HTMLElement>(null);
+  // The band keeps its scroll position from the list: a Case is read from its top.
+  useLayoutEffect(() => {
+    const band = ref.current?.closest(".dock-panel");
+    if (band) band.scrollTop = 0;
+  }, []);
   return (
-    <SidePanel
-      name="Benchmark Case"
-      title={caseId}
-      widthKey="telemachus.case-panel-width"
-      defaultWidth={440}
-      hidden={false}
-      onHidden={onClose}
-    >
-      <div className="case-panel">
-        {!found ? (
-          <p>There is no Benchmark Case {caseId}.</p>
-        ) : found.unreadable ? (
+    <section ref={ref} aria-label="Benchmark Case" className="case-panel">
+      <h2>{caseId}</h2>
+      {!found ? (
+        <p>There is no Benchmark Case {caseId}.</p>
+      ) : found.unreadable ? (
+        <p>
+          Its file can&apos;t be read, so it can&apos;t be shown here. Fix <code>cases/{found.id}.yaml</code> on the
+          branch by hand.
+        </p>
+      ) : (
+        <>
           <p>
-            Its file can&apos;t be read, so it can&apos;t be shown here. Fix <code>cases/{found.id}.yaml</code> on the
-            branch by hand.
+            Starts from <code>{found.commit?.slice(0, 7)}</code>
+            {inputs.length > 0 && (
+              <>, given {inputs.map((i) => `${i.name}: ${String(found.inputs[i.name] ?? "")}`).join("; ")}</>
+            )}
+            .
           </p>
-        ) : (
-          <>
-            <p>
-              Starts from <code>{found.commit?.slice(0, 7)}</code>
-              {inputs.length > 0 && (
-                <>, given {inputs.map((i) => `${i.name}: ${String(found.inputs[i.name] ?? "")}`).join("; ")}</>
-              )}
-              .
-            </p>
-            <ReferenceResult found={found} />
-            <CaseRuns benchmarkId={benchmark.id} caseId={found.id} />
-            <CriteriaForm
-              key={JSON.stringify(found.grader)}
-              benchmark={benchmark}
-              found={found}
-              onSaved={benchmarksChanged}
-            />
-          </>
-        )}
-        {found && (
-          <p className="page-footer">
-            <ConfirmDelete
-              label="Delete Benchmark Case"
-              question="Delete this Benchmark Case and its hidden files?"
-              onDelete={async () => {
-                await api.benchmarks.removeCase(benchmark.id, found.id);
-                benchmarksChanged();
-                onClose();
-              }}
-            />
-          </p>
-        )}
-      </div>
-    </SidePanel>
+          <ReferenceResult found={found} />
+          <CaseRuns benchmarkId={benchmark.id} caseId={found.id} />
+          <CriteriaForm
+            key={JSON.stringify(found.grader)}
+            benchmark={benchmark}
+            found={found}
+            onSaved={benchmarksChanged}
+          />
+        </>
+      )}
+      {found && (
+        <p className="page-footer">
+          <ConfirmDelete
+            label="Delete Benchmark Case"
+            question="Delete this Benchmark Case and its hidden files?"
+            onDelete={async () => {
+              await api.benchmarks.removeCase(benchmark.id, found.id);
+              benchmarksChanged();
+              onClose();
+            }}
+          />
+        </p>
+      )}
+    </section>
   );
 }

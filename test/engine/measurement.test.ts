@@ -45,7 +45,7 @@ it("runs one Trial on a Case in a repository of its own, grades each and keeps i
   expect(run).toMatchObject({ status: "finished", k: 1 });
   // The commit of the Benchmarks branch it was read from; its summary was saved on the branch after.
   git(ws.dir, "merge-base", "--is-ancestor", run.benchmarkCommit, "telemachus/benchmarks");
-  expect(run.trials.map((t) => [t.case, t.side, t.status, t.grade])).toEqual([["forty-two", "setup", "graded", 1]]);
+  expect(run.trials.map((t) => [t.case, t.status, t.grade])).toEqual([["forty-two", "graded", 1]]);
   for (const trial of run.trials) {
     expect(trial.diff).toContain("+42");
     expect(trial.diff).not.toContain("check/answer.sh");
@@ -522,7 +522,7 @@ it("fails a Measurement that a stopped Telemachus left going, and removes its Tr
       pid: process.pid,
       startedAt: "2026-01-01T00:00:00.000Z",
       keepTrialRepositories: false,
-      trials: [{ case: "forty-two", side: "setup", status: "running", repository: ".telemachus/worktrees/run-lost" }],
+      trials: [{ case: "forty-two", status: "running", repository: ".telemachus/worktrees/run-lost" }],
     }),
   );
 
@@ -535,6 +535,34 @@ it("fails a Measurement that a stopped Telemachus left going, and removes its Tr
   expect(existsSync(repository)).toBe(false);
   expect(existsSync(folder)).toBe(false);
   await reopened.close();
+});
+
+it("reads a Measurement saved while its one Setup was still named as a side", async () => {
+  const opened = await workspace();
+  const dir = join(opened.ws.dir, ".telemachus/measurements");
+  mkdirSync(dir, { recursive: true });
+  const model = { profile: "Fast", provider: "anthropic", model: "m" };
+  const saved = (id: string, models: unknown) =>
+    writeFileSync(
+      join(dir, `${id}.json`),
+      JSON.stringify({
+        id,
+        status: "finished",
+        startedAt: "2026-01-01T00:00:00.000Z",
+        measured: { workflowId: "writer" },
+        models,
+        trials: [{ case: "forty-two", side: "setup", number: 1, status: "graded", grade: 1 }],
+      }),
+    );
+  saved("sided", { setup: { write: model } });
+  // Saved since, by a Workflow whose Step happens to be named "setup".
+  saved("since", { setup: model });
+
+  expect(await opened.engine.getMeasurement("sided")).toMatchObject({ models: { write: model } });
+  expect((await opened.engine.getMeasurement("sided"))!.trials).toEqual([
+    { case: "forty-two", number: 1, status: "graded", grade: 1 },
+  ]);
+  expect((await opened.engine.getMeasurement("since"))!.models).toEqual({ setup: model });
 });
 
 it("settles when the engine is closed in the middle of a Measurement, and starts no more Trials", async () => {
