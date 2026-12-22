@@ -124,7 +124,7 @@ Click a Transition; its settings open under its name in the **Outline**.
 
 - **Taken when**: if it is the only Transition out of its Step, it is always taken. Otherwise tick the values of the deciding field that take it; ticking a value moves it from any other Transition. On the canvas each branch carries a small chip with its values (hover it to see the deciding field).
 - **Before it is taken**: tick **Operator approval** to have the Run wait for the Operator to approve the Step's Output. It is the only Guard, and it is asked only when this Transition is the one taken. The canvas labels it "Needs approval".
-- **Handed on**: the Output fields the Step it leads to receives.
+- **Handed on**: the Output fields the Step it leads to receives. All of them, unless the Workflow file gives the Transition a `handsOn` list of field names, which Builder mode can't edit yet. It applies only out of a branching Step, and not between two Steps of one Context Bound. A listed field must be filled in when that Transition is taken, unless the list names every field. `handsOn: []` hands on nothing, with a warning that doesn't stop a Run.
 
 To change which Steps a Transition joins, remove it and drag a new one.
 

@@ -300,6 +300,6 @@ export const PANEL_FIELDS = {
   field: ["name", "type", "description", "required", "options", "fields"],
   files: ["write", "paths"],
   mcpTool: ["server", "tool"],
-  transition: ["from", "to", "when", "guard"],
+  transition: ["from", "to", "when", "handsOn", "guard"],
   guards: ["operator-approval"],
 } as const;

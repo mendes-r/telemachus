@@ -50,8 +50,8 @@ export const decidingField = (step: Step): OutputField | undefined =>
 export const decidingValues = (field: OutputField): string[] =>
   field.type === "yes-no" ? YES_NO : [...new Set((field.options ?? []).filter((o) => o !== ""))];
 
-/** The Step a branching Step's Output leads to, or undefined when its deciding value takes no Transition. */
-export function routeFor(wf: Workflow, step: Step, output: string): string | undefined {
+/** An Output's deciding value as a Transition's `when` names it, or undefined when it has none. */
+function decidingValue(step: Step, output: string): string | undefined {
   const field = decidingField(step);
   if (!field) return undefined;
   let value: unknown;
@@ -60,6 +60,70 @@ export function routeFor(wf: Workflow, step: Step, output: string): string | und
   } catch {
     return undefined;
   }
-  const named = typeof value === "boolean" ? (value ? "yes" : "no") : value;
-  return transitionsFrom(wf, step.id).find((t) => t.when?.includes(named as string))?.to;
+  return typeof value === "boolean" ? (value ? "yes" : "no") : (value as string);
+}
+
+/** The Step a branching Step's Output leads to, or undefined when its deciding value takes no Transition. */
+export function routeFor(wf: Workflow, step: Step, output: string): string | undefined {
+  const value = decidingValue(step, output);
+  if (value === undefined) return undefined;
+  return transitionsFrom(wf, step.id).find((t) => t.when?.includes(value))?.to;
+}
+
+/** Why a `handsOn` on a Transition is kept but has no effect, or undefined when it applies. */
+export function handsOnIgnored(wf: Workflow, from: string, to: string): "one-transition" | "context-bound" | undefined {
+  if (transitionsFrom(wf, from).length < 2) return "one-transition";
+  if (wf.contextBounds?.some((b) => b.steps.includes(from) && b.steps.includes(to))) return "context-bound";
+  return undefined;
+}
+
+/**
+ * The Output Fields that `to` is narrowed to when it reads `from`'s Output, or undefined when it is handed everything.
+ * Naming every declared field is the same as naming none.
+ */
+export function handedOn(wf: Workflow, from: string, to: string): string[] | undefined {
+  const named = wf.transitions.find((t) => t.from === from && t.to === to)?.handsOn;
+  if (!named || handsOnIgnored(wf, from, to)) return undefined;
+  const declared = wf.steps.find((s) => s.id === from)?.output.fields.map((f) => f.name) ?? [];
+  if (named.length > 0 && declared.every((name) => named.includes(name))) return undefined;
+  return declared.filter((name) => named.includes(name));
+}
+
+/** What `to` is given of `from`'s Output, or undefined when it isn't given that Output at all. */
+export function outputHandedOn(wf: Workflow, from: string, to: string, output: string): string | undefined {
+  const names = handedOn(wf, from, to);
+  if (!names) return output;
+  if (names.length === 0) return undefined;
+  const value = JSON.parse(output) as Record<string, unknown>;
+  return JSON.stringify(Object.fromEntries(Object.entries(value).filter(([k]) => names.includes(k))), null, 2);
+}
+
+/**
+ * For each deciding value of a branching Step, the optional fields its Output must fill in because the Transition taken
+ * hands them on. Required fields are left out: they are always filled in.
+ */
+export function neededFields(wf: Workflow, step: Step): { value: string; when: string; fields: string[] }[] {
+  const field = decidingField(step);
+  if (!field) return [];
+  const optional = new Set(step.output.fields.filter((f) => !f.required).map((f) => f.name));
+  return transitionsFrom(wf, step.id).flatMap((t) => {
+    const fields = (handedOn(wf, step.id, t.to) ?? []).filter((name) => optional.has(name));
+    if (fields.length === 0) return [];
+    return (t.when ?? []).map((value) => {
+      // As the model writes it: a yes/no field holds true or false.
+      const written = field.type === "yes-no" ? String(value === "yes") : JSON.stringify(value);
+      return { value, when: `${field.name} is ${written}`, fields };
+    });
+  });
+}
+
+/** How an Output falls short of what the Transition its deciding value takes hands on. */
+export function missingHandedOn(wf: Workflow, step: Step, output: string): string[] {
+  const taken = decidingValue(step, output);
+  const needed = neededFields(wf, step).find((n) => n.value === taken);
+  if (!needed) return [];
+  const value = JSON.parse(output) as Record<string, unknown>;
+  return needed.fields
+    .filter((name) => !(name in value))
+    .map((name) => `${name}: missing, and handed on when ${needed.when}`);
 }

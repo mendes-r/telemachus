@@ -63,6 +63,11 @@ export const TransitionSchema = z.object({
   to: z.string().min(1),
   /** The values of the source Step's deciding field that take this Transition. Read only when the Step branches. */
   when: z.array(z.string()).optional(),
+  /**
+   * The Output Fields of the source Step this Transition hands on; absent means all, empty means none. Read only when
+   * the Step branches, and not between two Steps of one Context Bound (ADR 0021).
+   */
+  handsOn: z.array(z.string()).optional(),
   guard: GuardSchema.optional(),
 });
 
