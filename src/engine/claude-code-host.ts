@@ -15,6 +15,7 @@ import type {
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import {
   BEGIN_MESSAGE,
+  ImageRefusedError,
   LimitReachedError,
   userMessage,
   type HostAdapter,
@@ -26,6 +27,7 @@ import {
 } from "./host.js";
 import { loadOptionalSdk, SdkMissingError } from "./optional-sdk.js";
 import type { Env } from "./providers.js";
+import { refusesImage } from "./refused-image.js";
 import { replay, transcriptRecorder } from "./transcript.js";
 
 export type ClaudeQuery = typeof sdkQuery;
@@ -127,6 +129,16 @@ const contentOf = (message: UserMessage): ContentBlock[] => {
     ),
   ];
 };
+
+/**
+ * What Claude Code adds to the message it puts in place of a reply when a call failed. Read in what it sends, and
+ * missing from the SDK's type definitions.
+ */
+interface ApiError {
+  api_error?: string;
+  api_error_params?: { media?: string };
+  api_error_status?: number;
+}
 
 /** A queue of user messages the SDK reads for as long as the session is open. */
 function userInput() {
@@ -284,11 +296,20 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
           const text = content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
           // A cut-off reply is still a reply; every other error is the end of the Step.
           if (message.error && message.error !== "max_output_tokens") {
+            const { api_error, api_error_params, api_error_status } = message as ApiError;
+            // It took the image out and is making the call again: not an end, and not a Turn of its own.
+            if (api_error === "media_removed" && api_error_params?.media === "image") {
+              request.imageLeftOut();
+              continue;
+            }
             const reason = text || `Claude Code reported "${message.error}"`;
             failure =
               message.error === "rate_limit" || message.error === "billing_error"
                 ? new LimitReachedError(reason, resetTime(limit?.resetsAt))
-                : new Error(reason);
+                : refusesImage({ message: reason, status: api_error_status })
+                  ? // Claude Code says what a call was only once it answers, so a refused one was not counted.
+                    new ImageRefusedError(new Error(reason), false)
+                  : new Error(reason);
             continue;
           }
           // One model call yields an assistant message per content block, all with the same id.

@@ -5,7 +5,13 @@ import {
   type SessionRequest,
   type ToolResult,
 } from "../../src/engine/index.js";
-import { userMessage, type HostSession, type TranscriptMessage, type UserMessage } from "../../src/engine/host.js";
+import {
+  ImageRefusedError,
+  userMessage,
+  type HostSession,
+  type TranscriptMessage,
+  type UserMessage,
+} from "../../src/engine/host.js";
 
 /** One scripted Turn: what the model says and which of Telemachus's tools it calls, or the subscription limit. */
 export interface FakeTurn {
@@ -18,6 +24,13 @@ export interface FakeTurn {
   usage?: HostUsage;
   /** The subscription limit is reached during this Turn, after its text and usage. */
   limit?: { reason: string; resetsAt?: string };
+  /** The model call fails with this. */
+  fails?: Error;
+  /**
+   * The Provider refuses an image: the call fails with it, as one that was counted as a Turn or one that wasn't, or
+   * the runtime makes the call again by itself, without the image.
+   */
+  refusesImage?: "counted" | "uncounted" | "handled";
 }
 
 export interface FakeSession {
@@ -42,10 +55,11 @@ export class FakeHost implements HostAdapter {
 
   constructor(
     public script: FakeTurn[],
-    private readonly options: { seesImages?: boolean } = {},
+    private readonly options: { seesImages?: boolean; blind?: string[] } = {},
   ) {}
 
-  async whyNoImages() {
+  async whyNoImages(model?: string) {
+    if (model && this.options.blind?.includes(model)) return `${model} can't see images`;
     return this.options.seesImages ? undefined : "not available on this Provider yet";
   }
 
@@ -61,8 +75,16 @@ export class FakeHost implements HostAdapter {
         session.sent.push(messages.map((m) => userMessage(m).text));
         said.push(...messages.map((m) => ({ role: "user" as const, ...(typeof m === "string" ? { text: m } : m) })));
         for (;;) {
+          const refused = this.script[0]?.refusesImage;
+          if (refused === "uncounted") {
+            this.script.shift();
+            throw new ImageRefusedError(new Error("400 Could not process image"), false);
+          }
           if (!request.turnStarted()) return "";
           const turn = this.script.shift();
+          if (refused === "counted") throw new ImageRefusedError(new Error("400 Could not process image"), true);
+          if (refused === "handled") request.imageLeftOut();
+          if (turn?.fails) throw turn.fails;
           if (!turn) throw new Error("FakeHost: script exhausted");
           this.turns++;
           if (turn.reasoning) request.reasoning(turn.reasoning);

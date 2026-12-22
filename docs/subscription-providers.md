@@ -96,7 +96,7 @@ Before anyone else is given Telemachus:
 Inside a **Context Bound**, when a Step uses the same Provider and model as the Step before it, the engine resumes the session that Step left instead of replaying the stored transcript ([ADR 0010](adr/0010-telemachus-owns-the-context-of-a-context-bound.md)). The Step's start-of-Step message is sent into that session. The transcript stays the source of truth: a model change, a session that can't be resumed, or a resume that fails before the model is called replays it instead, and the Run continues.
 
 - The engine decides; a host only reports a session handle and deletes on request ([ADR 0008](adr/0008-host-adapters-map-sdk-events-the-engine-decides.md)).
-- Only a Step that a later Step of its bound may continue asks its host to keep the session (Claude Code: `persistSession`, then `resume`; Copilot: not deleted on close, then `resumeSession`). Every other Step, and the bound's last Step, still uses a session that isn't persisted and is deleted on close (ADR 0006).
+- Only a Step that a later Step of its bound may continue asks its host to keep the session (Claude Code: `persistSession`, then `resume`; Copilot: its files stay in Telemachus's memory after close, then `resumeSession`). Every other Step, and the bound's last Step, still uses a session that isn't persisted and is deleted on close (ADR 0006).
 - A kept session is deleted when the bound's last Step closes, when a Step can't continue it (model change, a rejected Output, a Step entered from outside the bound), and when the Run finishes, fails, is cancelled or pauses. A Run resumed after a pause replays, because the sessions went with the pause. A session left by a crash or a closed engine is not tracked.
 - A session that may hold an image of an **Answer** is neither kept nor resumed: see [Images in Answers](#images-in-answers).
 - A model change has the same effect as before: it replays and re-reads the whole context.
@@ -110,16 +110,52 @@ To confirm against the real services (only fakes have run; the opt-in smoke test
 
 ## Images in Answers
 
-An **Answer** can hold images on `claude-code` only, for now; elsewhere **Attach images** is off and says so. Images are never saved ([ADR 0007](adr/0007-operator-questions-are-a-blocking-tool-with-no-authority.md)), and Claude Code is a program of its own, so what it writes matters. Read in the bundled program (Agent SDK 0.3.337, Claude Code 2.1.337), not seen in a real session:
+An **Answer** can hold images on every Provider. They are never saved ([ADR 0007](adr/0007-operator-questions-are-a-blocking-tool-with-no-authority.md)).
 
-- A session it keeps (`persistSession: true`) puts an image on disk up to three times: in the session's transcript, as a file under its `tool-results`, and, for an image in a user message, in an image store in its temporary directory that `deleteSession` does not clear.
-- A session it does not keep (`persistSession: false`) writes none of these.
+| Provider                                        | How the model is given them                                          | When **Attach images** is off                                                         |
+| ----------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `claude-code`                                   | In the tool's result                                                 | Never: every model Claude Code offers can see                                         |
+| `copilot`                                       | In the tool's result                                                 | When Copilot lists the model as unable to see (`capabilities.supports.vision: false`) |
+| `anthropic`, `openai`, `azure-openai`, `ollama` | In a user message right after the tool results, which hold text only | Never: no API says it beforehand, so it is tried                                      |
 
-So the engine never sets `keep` or `resume` for a session that may hold an image. In a **Context Bound**, a **Step** that may ask, the one after it, and every later one for which the context holds an image, replay the transcript instead of resuming, which reads the context again.
+If Copilot's list can't be had within 5 seconds, the image is tried too. A later **Step** of a **Context Bound** with a model that can't see is given the text alone, and the feed says so.
 
-What remains outside Telemachus's control: Anthropic receives the images, like everything else a **Step** reads, and a variable of your own environment that makes Claude Code log its requests would log them too.
+### When a Provider refuses an image
 
-To confirm against the real service: that a **Step** describes an image it was given both in a tool result and in a replayed context, that five images of 5 MB get through, and that nothing new appears under `~/.claude/projects` or the temporary directory afterwards. After an update of the SDK, check the two points above again.
+The call is made again without the images, with a note in place of each, and the feed says that the image was not read. The Turn counts once.
+
+- **What counts as a refusal** is in `src/engine/refused-image.ts`: a message, error code or place in the request that names an image, or a request that is too large (HTTP 413) while the context holds one. A login, limit or load error never counts, whatever its text says. A refusal in words not listed there fails the Run with the Provider's own error. Add the words when you meet one.
+- **Claude Code** takes the image out and calls again by itself for some refusals (`api_error: "media_removed"`). The SDK's type definitions don't mention that field.
+- **Copilot** does so too (`session.warning` with `warningType: "image_error"`), but sends the image again on the next Turn, where it is refused again. So each later Turn of that session makes one refused call more. We found no statement of whether refused calls are billed.
+- For every other refusal the engine starts a new session from the transcript, which reads the context again.
+
+### What reaches the disk
+
+Claude Code and Copilot are programs of their own, so what they write matters. On 2026-12-22 both (Agent SDK 0.3.337 with Claude Code 2.1.337, Copilot SDK 1.0.34) were run on macOS with no network, against a local server standing in for the model, and their folders were searched for the image's bytes:
+
+- **Claude Code** writes an image to disk in a session it keeps (`persistSession: true`): in the session's transcript and as a file under its `tool-results`. The bundled program also has an image store in its temporary directory for images in user messages, which `deleteSession` does not clear; that was read, not seen. A session it does not keep wrote no image, answered or refused.
+- **Copilot** writes every image to disk **in every session**, kept or not: as base64 in `events.jsonl` under its base directory. It is there from the tool's result until `deleteSession`, so a crash would leave it. The SDK has no option to turn that off. So Telemachus gives the runtime a file system of its own (`sessionFs`, in `src/engine/session-files.ts`) that exists only in memory. With it no image reached the base, home or temporary folder, and a kept session could still be resumed.
+
+Five images of 5 MB in one **Answer** reached the stand-in model on both. Both programs made them smaller first.
+
+The engine never sets `keep` or `resume` for a session that may hold an image, on either. In a **Context Bound**, a **Step** that may ask, the one after it, and every later one for which the context holds an image, replay the transcript instead of resuming, which reads the context again. A **Step** whose model is known not to see images is not affected.
+
+**LangSmith:** if your shell turns LangChain's tracing on (`LANGSMITH_TRACING`), every call of an API Provider is sent there. A call whose context holds an image is left out, text included. The calls before it are traced as before.
+
+What Telemachus can't prevent:
+
+- The Provider receives the images, like everything else a **Step** reads, and keeps them as its own terms say. With `ollama` they go to your Ollama server.
+- A variable of your own environment that makes Claude Code log its requests, or that makes Copilot's runtime trace its messages (`COPILOT_OTEL_ENABLED` with content capture on), would record them too.
+- Memory can be swapped to disk by the operating system.
+
+### Not verified
+
+- Nothing was run against a real Claude, Copilot, OpenAI, Azure or Ollama service. The words of a refusal come from their documentation, client libraries and the bundled programs, or are assumed. Ollama's in particular are assumed, and an Ollama model that can't see may ignore the image without an error, which nobody is told.
+- Whether a signed-in Copilot session writes anything more than the runs above did: they used a custom model provider, with no login.
+- Copilot models have limits of their own on the number and size of images (`capabilities.limits.vision`). What the runtime does above them was not tested.
+- `sessionFs` on Windows and Linux.
+
+To confirm with the smoke tests' setup: that a **Step** describes an image it was given both in a tool result and in a replayed context, that five images of 5 MB get through, and that nothing new appears under `~/.claude/projects`, `~/.telemachus/copilot` or the temporary directory afterwards. After an update of either SDK, check what reaches the disk again.
 
 ## Installing without the SDKs
 

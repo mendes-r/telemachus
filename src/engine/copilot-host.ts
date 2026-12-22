@@ -9,14 +9,18 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import {
   BEGIN_MESSAGE,
+  ImageRefusedError,
   LimitReachedError,
   userMessage,
   type HostAdapter,
+  type HostImage,
   type SessionRequest,
   type UserMessage,
 } from "./host.js";
 import { loadOptionalSdk, SdkMissingError } from "./optional-sdk.js";
 import type { Env } from "./providers.js";
+import { refusesImage } from "./refused-image.js";
+import { SESSION_FILES, sessionFiles } from "./session-files.js";
 import { replay, transcriptRecorder } from "./transcript.js";
 
 /** The part of the SDK's `CopilotSession` the adapter uses, so tests can replace it. */
@@ -24,7 +28,7 @@ export interface CopilotSessionLike {
   sessionId: string;
   rpc: { options: { update(params: { continueOnAutoMode: boolean }): Promise<unknown> } };
   on(handler: (event: SessionEvent) => void): () => void;
-  send(options: { prompt: string }): Promise<string>;
+  send(options: { prompt: string; attachments?: { type: "blob"; data: string; mimeType: string }[] }): Promise<string>;
   abort(): Promise<void>;
   disconnect(): Promise<void>;
 }
@@ -39,7 +43,7 @@ export interface CopilotClientLike {
       id: string;
       name: string;
       policy?: { state: string };
-      capabilities?: { supports: { reasoningEffort: boolean } };
+      capabilities?: { supports: { reasoningEffort: boolean; vision?: boolean } };
     }[]
   >;
   createSession(config: SessionConfig): Promise<CopilotSessionLike>;
@@ -88,6 +92,8 @@ type CopilotSdk = typeof import("@github/copilot-sdk");
 /** How long an aborted session gets to report that it is idle. */
 const ABORT_GRACE_MS = 5000;
 const SIGN_IN_TIMEOUT_MS = 20_000;
+/** How long a Step waits to learn whether its model can see. After that it is tried. */
+const VISION_TIMEOUT_MS = 5000;
 
 export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter {
   const importSdk = options.importSdk ?? (() => import("@github/copilot-sdk"));
@@ -108,17 +114,18 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
   let sessions = 0;
   /** Models that refused a reasoning summary: not asked for one again. */
   const refusedSummary = new Set<string>();
+  const files = sessionFiles();
 
   /**
    * Whether to ask the model for a summary of its reasoning. Copilot doesn't say which models can give one, so only
    * those whose reasoning can be configured are asked; one that refuses is then run without.
    */
-  const summarises = async (runtime: CopilotClientLike, model: string) => {
-    if (refusedSummary.has(model)) return false;
-    // The SDK asks for the list once and keeps it.
-    const models = await runtime.listModels().catch(() => []);
-    return models.find((m) => m.id === model)?.capabilities?.supports.reasoningEffort === true;
-  };
+  const summarises = async (runtime: CopilotClientLike, model: string) =>
+    !refusedSummary.has(model) && (await listed(runtime, model))?.capabilities?.supports.reasoningEffort === true;
+
+  /** What Copilot says of a model, if it can be had. The SDK asks for the list once and keeps it. */
+  const listed = async (runtime: CopilotClientLike, model: string) =>
+    (await runtime.listModels().catch(() => [])).find((m) => m.id === model);
 
   const start = async () => {
     const clean = runtimeEnv(env);
@@ -129,6 +136,8 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
       // No ambient features unless opted in.
       mode: "empty",
       baseDirectory,
+      // The runtime writes a session's messages, images included, to its files even if the session isn't kept.
+      sessionFs: SESSION_FILES,
       env: clean,
       logLevel: "error",
       ...(token ? { gitHubToken: token } : { useLoggedInUser: true }),
@@ -155,6 +164,11 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
       });
     }
     return starting;
+  };
+
+  const forget = async (runtime: CopilotClientLike, sessionId: string) => {
+    await runtime.deleteSession(sessionId).catch(() => {});
+    files.drop(sessionId);
   };
 
   /** Why the login can't be used, if it can't. */
@@ -194,6 +208,17 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
       };
     },
 
+    async whyNoImages(model) {
+      let timer: NodeJS.Timeout | undefined;
+      const tooLong = new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), VISION_TIMEOUT_MS);
+      });
+      const about = client().then((runtime) => listed(runtime, model));
+      // Not known is not a no: the model is tried, and what keeps the list from being had is the session's to report.
+      const found = await Promise.race([about.catch(() => undefined), tooLong]).finally(() => clearTimeout(timer));
+      return found?.capabilities?.supports.vision === false ? `${found.name} can't see images` : undefined;
+    },
+
     async startSession(request) {
       if (request.model === "auto")
         throw new Error('Copilot model "auto" would let Copilot choose the model: name one instead');
@@ -218,16 +243,19 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
       let replayed = false;
       let session: CopilotSessionLike | undefined;
       const stopLoop = () => void session?.abort().catch(() => {});
-      /** Ends a session. It is deleted whatever happens: the runtime keeps a session's messages until then. */
+      /** Ends a session. Unless it is kept, nothing of it is left whatever happens. */
       const end = async (ending: CopilotSessionLike, keep = false) => {
         try {
           await ending.disconnect();
         } finally {
-          if (!keep) await runtime.deleteSession(ending.sessionId).catch(() => {});
+          if (!keep) await forget(runtime, ending.sessionId);
         }
       };
       const openSession = async (summary: boolean) => {
-        const config = sessionConfig(request, replyOf, stopLoop, transcript, summary);
+        const config: SessionConfig = {
+          ...sessionConfig(request, replyOf, stopLoop, transcript, summary),
+          createSessionFsProvider: ({ sessionId }) => files.of(sessionId, request.cwd),
+        };
         const opened = await (request.resume
           ? runtime.resumeSession(request.resume, config)
           : runtime.createSession(config));
@@ -277,7 +305,7 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
     },
 
     async discard(handle) {
-      await (await client()).deleteSession(handle).catch(() => {});
+      await forget(await client(), handle);
     },
 
     close: stop,
@@ -321,11 +349,20 @@ function sessionConfig(
         transcript.toolResult(invocation.toolCallId, t.name, result);
         // A terminal tool stops the loop by itself; anything else that ends the Step has to be stopped.
         if (result.endsStep && !t.endsStep) stopLoop();
-        return { textResultForLlm: result.text, resultType: result.isError ? "failure" : "success" };
+        return {
+          textResultForLlm: result.text,
+          resultType: result.isError ? "failure" : "success",
+          ...(result.images?.length ? { binaryResultsForLlm: result.images.map(binaryOf("image")) } : {}),
+        };
       },
     })),
   };
 }
+
+/** An image as the SDK takes it: `image` in a tool's result, `blob` beside a prompt. */
+const binaryOf =
+  <T extends "image" | "blob">(kind: T) =>
+  ({ data, type }: HostImage) => ({ type: kind, data, mimeType: type });
 
 /** The model refused to be asked for a summary of its reasoning, before it said anything. */
 class SummaryRefusedError extends Error {
@@ -359,6 +396,8 @@ function send(
     /** The next Turn to start is one that was counted before. */
     let recounted = turnCounted;
     let started = false;
+    /** A Turn has started that has no reply yet. */
+    let calling = false;
     let replied = false;
     let grace: NodeJS.Timeout | undefined;
     const settle = (error?: unknown) => {
@@ -389,6 +428,7 @@ function send(
         // Copilot has no Turn limit of its own: refusing a Turn aborts the signal, and so the session.
         case "assistant.turn_start":
           started = true;
+          calling = true;
           if (recounted) recounted = false;
           else if (request.turnStarted()) text = "";
           break;
@@ -400,6 +440,7 @@ function send(
           break;
         case "assistant.message": {
           replied = true;
+          calling = false;
           text += event.data.content;
           request.replyEnded();
           // The reply names its tool calls before any of them runs.
@@ -428,11 +469,30 @@ function send(
           });
           break;
         }
+        case "model.call_failure": {
+          // The runtime would summarise the context to make it fit, which loses more than the images do.
+          const { statusCode, requestFingerprint } = event.data;
+          if (statusCode !== 413 || !requestFingerprint?.imagePartCount) break;
+          void session.abort().catch(() => {});
+          settle(new ImageRefusedError(new Error("The request was too large for Copilot"), calling));
+          break;
+        }
+        case "session.warning":
+          // The runtime makes the call again by itself, saying in the image's place that it was left out.
+          if (event.data.warningType === "image_error") request.imageLeftOut();
+          break;
         case "session.error": {
-          const { errorType, message } = event.data;
+          const { errorType, message, statusCode, errorCode, providerErrorCode, providerErrorParam } = event.data;
+          const refusal = {
+            message,
+            status: statusCode,
+            code: providerErrorCode ?? errorCode,
+            param: providerErrorParam,
+          };
           const limited = errorType === "rate_limit" || errorType === "quota";
           if (limited) settle(new LimitReachedError(message));
           else if (!replied && refusesSummary(event.data)) settle(new SummaryRefusedError(message, started));
+          else if (refusesImage(refusal)) settle(new ImageRefusedError(new Error(message), calling));
           else settle(new Error(message));
           break;
         }
@@ -441,6 +501,13 @@ function send(
       }
     });
     request.signal.addEventListener("abort", abort);
-    session.send({ prompt: messages.map((m) => userMessage(m).text).join("\n\n") || BEGIN_MESSAGE }).catch(settle);
+    const given = messages.map(userMessage);
+    const images = given.flatMap((m) => m.images);
+    session
+      .send({
+        prompt: given.map((m) => m.text).join("\n\n") || BEGIN_MESSAGE,
+        ...(images.length > 0 ? { attachments: images.map(binaryOf("blob")) } : {}),
+      })
+      .catch(settle);
   });
 }

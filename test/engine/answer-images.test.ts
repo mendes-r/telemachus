@@ -63,9 +63,9 @@ async function open(host: FakeHost | ReturnType<typeof claudeCodeHost>, more: ob
   return engine;
 }
 
-async function start(yaml: string, script: FakeTurn[], { seesImages = true, more = {} } = {}) {
+async function start(yaml: string, script: FakeTurn[], { seesImages = true, blind = [] as string[], more = {} } = {}) {
   ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": yaml });
-  const host = new FakeHost(script, { seesImages });
+  const host = new FakeHost(script, { seesImages, blind });
   const opened = await open(host, more);
   const handle = await opened.startRun("w", {});
   return { host, engine: opened, id: handle.id, done: handle.done };
@@ -288,5 +288,152 @@ describe("an image that can't be given", () => {
     await expect(engine.answerRun(id, "x", [b64(PNG)])).rejects.toMatchObject({ code: "invalid-image" });
     await engine.answerRun(id, "x");
     expect((await done).status).toBe("succeeded");
+  });
+});
+
+describe("an image the Provider refuses", () => {
+  const leftOut = (events: RunEvent[]) => events.filter((e) => e.type === "image-left-out");
+
+  it("is left out: the Step goes on with the Answer's text and a note, and its Turn counts once", async () => {
+    const { engine, host, id, done } = await start(ONE, [
+      ask,
+      { refusesImage: "counted" },
+      { text: "In words, then." },
+    ]);
+    await asked(engine, id);
+    await engine.answerRun(id, "Like this", [b64(PNG)]);
+    const record = await done;
+    expect(record.status).toBe("succeeded");
+    expect(record.events).toContainEqual({ type: "step-output", step: "a", output: "In words, then." });
+    expect(leftOut(record.events)).toEqual([{ type: "image-left-out", step: "a", why: "the Provider refused it" }]);
+    expect(record.events.filter((e) => e.type === "turn").map((e) => e.turn)).toEqual([1, 2]);
+    // What the Step was asked, asked and was told is all there, but for the image.
+    const again = host.sessions[1];
+    const told = again.request.priorMessages!.find((m) => m.role === "tool")!;
+    expect(told.text).toBe("Like this\n[1 image left out: the Provider refused it]");
+    expect(JSON.stringify([again.request.priorMessages, again.delivered])).not.toContain(b64(PNG));
+    expect(again.sent[0]).toEqual([expect.stringMatching(/image.*left out/)]);
+  });
+
+  it("is left out of what a retried Step is told, which it is still asked to do", async () => {
+    const { engine, host, id, done } = await start(FIELDS, [
+      ask,
+      { calls: [{ name: "extract", args: { title: 42 } }] },
+      { refusesImage: "uncounted" },
+      { calls: [{ name: "extract", args: { title: "ok" } }] },
+    ]);
+    await asked(engine, id);
+    await engine.answerRun(id, "Like this", [b64(PNG)]);
+    const record = await done;
+    expect(record.status).toBe("succeeded");
+    expect(host.sessions[2].request.priorMessages).toBeUndefined();
+    const sent = host.sessions[2].sent[0].join("\n");
+    expect(sent).toContain("[1 image left out: the Provider refused it]");
+    expect(sent).toContain("did not match the Output this Step declares");
+    expect(record.events.filter((e) => e.type === "turn").map((e) => e.turn)).toEqual([1, 2, 1]);
+  });
+
+  it("is left out once more when the next Answer's image is refused too, and all of it is in the shared context", async () => {
+    const { engine, host, id, done } = await start(CHAIN, [
+      ask,
+      { refusesImage: "counted" },
+      ask,
+      { refusesImage: "counted" },
+      { text: "A" },
+      { text: "B" },
+      { text: "C" },
+    ]);
+    await asked(engine, id);
+    await engine.answerRun(id, "First", [b64(PNG)]);
+    await asked(engine, id, 2);
+    await engine.answerRun(id, "Second", [b64(GIF)]);
+    const record = await done;
+    expect(record.status).toBe("succeeded");
+    expect(leftOut(record.events)).toHaveLength(2);
+    const inherited = host.sessions[3].request.priorMessages!;
+    expect(inherited.map((m) => m.text).join("\n")).toMatch(
+      /First\n\[1 image left out[^]*Second\n\[1 image left out[^]*A$/,
+    );
+    expect(inherited.flatMap((m) => m.images ?? [])).toEqual([]);
+  });
+
+  it("is said once when the Provider's own runtime leaves it out, at each Turn", async () => {
+    const { engine, host, id, done } = await start(ONE, [
+      ask,
+      { refusesImage: "handled", calls: [{ name: "nope" }] },
+      { refusesImage: "handled", text: "Done." },
+    ]);
+    await asked(engine, id);
+    await engine.answerRun(id, "Like this", [b64(PNG)]);
+    const record = await done;
+    expect(record.status).toBe("succeeded");
+    expect(host.sessions).toHaveLength(1);
+    expect(leftOut(record.events)).toHaveLength(1);
+  });
+
+  it("leaves nothing of the image in the record", async () => {
+    const { engine, id, done } = await start(ONE, [ask, { refusesImage: "counted" }, { text: "ok" }]);
+    await asked(engine, id);
+    await engine.answerRun(id, "Like this", [b64(PNG)]);
+    await done;
+    expect(filesHolding(ws.dir, PNG)).toEqual([]);
+  });
+
+  it("is not blamed for any other error, which fails the Run as it is", async () => {
+    const { engine, host, id, done } = await start(ONE, [ask, { fails: new Error("500 upstream broke") }]);
+    await asked(engine, id);
+    await engine.answerRun(id, "Like this", [b64(PNG)]);
+    const record = await done;
+    expect(record.status).toBe("failed");
+    expect(record.error).toContain("500 upstream broke");
+    expect(host.sessions).toHaveLength(1);
+    expect(leftOut(record.events)).toEqual([]);
+  });
+
+  it("is not looked for when none was given: the error is the Provider's own", async () => {
+    const { engine, host, id, done } = await start(ONE, [ask, { refusesImage: "counted" }]);
+    await asked(engine, id);
+    await engine.answerRun(id, "In words");
+    const record = await done;
+    expect(record.status).toBe("failed");
+    expect(record.error).toContain("400 Could not process image");
+    expect(host.sessions).toHaveLength(1);
+  });
+});
+
+describe("a Context Bound that goes on to another model", () => {
+  it("gives it the text alone when that model is known not to see images, and says so", async () => {
+    const yaml = CHAIN.replace("instruction: Inside., model: { provider: claude-code, name: m }", (m) =>
+      m.replace("name: m", "name: blind"),
+    );
+    const { engine, host, id, done } = await start(yaml, [ask, { text: "A" }, { text: "B" }, { text: "C" }], {
+      blind: ["blind"],
+    });
+    await asked(engine, id);
+    await engine.answerRun(id, "Like this", [b64(PNG)]);
+    const record = await done;
+    expect(record.status).toBe("succeeded");
+    const told = host.sessions[1].request.priorMessages!.find((m) => m.role === "tool");
+    expect(told).toEqual(expect.objectContaining({ text: "Like this\n[1 image left out: blind can't see images]" }));
+    expect(told).not.toHaveProperty("images");
+    expect(record.events).toContainEqual({ type: "image-left-out", step: "b", why: "blind can't see images" });
+  });
+
+  it("goes on with the text alone when that model refuses the image", async () => {
+    const { engine, host, id, done } = await start(
+      CHAIN.replace(
+        "Inside., model: { provider: claude-code, name: m }",
+        "Inside., model: { provider: claude-code, name: other }",
+      ),
+      [ask, { text: "A" }, { refusesImage: "counted" }, { text: "B" }, { text: "C" }],
+    );
+    await asked(engine, id);
+    await engine.answerRun(id, "Like this", [b64(PNG)]);
+    const record = await done;
+    expect(record.status).toBe("succeeded");
+    expect(record.events).toContainEqual({ type: "image-left-out", step: "b", why: "the Provider refused it" });
+    // The Step's instruction is asked again, not told as history.
+    expect(host.sessions[2].sent[0].join("\n")).toContain("Inside.");
+    expect(host.sessions[2].request.model).toBe("other");
   });
 });

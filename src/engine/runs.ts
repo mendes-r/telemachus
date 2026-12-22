@@ -50,6 +50,11 @@ export type RunEvent =
   | { type: "turn"; step: string; turn: number }
   /** The Provider compacted the Step's context because it outgrew the model: the model may have lost detail. */
   | { type: "compacted"; step: string; tokensBefore?: number; tokensAfter?: number }
+  /**
+   * The model was given an Answer's text without its images, because the Provider refused them or the model is known not
+   * to see any. `why` says which, in words that follow "was not read: ".
+   */
+  | { type: "image-left-out"; step: string; why: string }
   | { type: "skill-loaded"; step: string; skill: string; how: "required" | "on-demand" }
   | { type: "skill-refused"; step: string; skill: string }
   | { type: "activity"; step: string; text: string }

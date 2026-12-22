@@ -50,6 +50,16 @@ describe("runFeed", () => {
     ]);
   });
 
+  it("says in the Step's section that an image of an Answer was not read, and why", () => {
+    const [section] = feed([started("a"), { type: "image-left-out", step: "a", why: "the Provider refused it" }]);
+    expect(section!.items).toEqual([
+      {
+        kind: "note",
+        text: "An image in an answer was not read: the Provider refused it. The model was given the text alone.",
+      },
+    ]);
+  });
+
   it("carries a Step's Output only when the last reply does not already show it", () => {
     const [same, other] = feed([
       started("a"),

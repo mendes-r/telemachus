@@ -147,6 +147,12 @@ export interface SessionRequest {
    * compacts its own context does; one that can't throws `ContextOverflowError` instead.
    */
   compacted(info: { tokensBefore?: number; tokensAfter?: number }): void;
+  /**
+   * The Provider refused a model call because of an image, and the host's runtime made the call again by itself without
+   * it. May be called again each time that happens. A host that is told of the refusal instead throws
+   * `ImageRefusedError`, and the engine does the rest.
+   */
+  imageLeftOut(): void;
 }
 
 export interface HostSession {
@@ -236,6 +242,23 @@ export class ContextOverflowError extends Error {
   constructor(reason: string) {
     super(reason);
     this.name = "ContextOverflowError";
+  }
+}
+
+/**
+ * Thrown by `send` when the Provider refused a model call because of an image it held, and only when it says so: any
+ * other failure is thrown as it is. The engine goes on in a new session without the images. The message is ours, so
+ * nothing the Provider quotes of the request reaches a record or a trace.
+ */
+export class ImageRefusedError extends Error {
+  constructor(
+    /** What the Provider said: thrown instead when the context holds no image to blame. */
+    readonly refusal: unknown,
+    /** The refused call was already reported with `turnStarted`, so it isn't counted again. */
+    readonly turnCounted: boolean,
+  ) {
+    super("The Provider refused an image");
+    this.name = "ImageRefusedError";
   }
 }
 

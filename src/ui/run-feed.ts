@@ -167,6 +167,11 @@ export function runFeed(model: RunModel): FeedSection[] {
           ? ` (${compact(e.tokensBefore)} to ${compact(e.tokensAfter)} tokens)`
           : "";
       items.push({ kind: "note", text: `The Provider compacted the context${sizes}: the model may have lost detail` });
+    } else if (e.type === "image-left-out") {
+      items.push({
+        kind: "note",
+        text: `An image in an answer was not read: ${e.why}. The model was given the text alone.`,
+      });
     } else if (e.type === "tool-call") {
       // An MCP tool is offered to the model as `server__tool`.
       const mcp = e.tool.includes("__");

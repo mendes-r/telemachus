@@ -380,9 +380,9 @@ export async function runStep(
         if (ctx.trace) setTurns(ctx.trace.span, event.turn);
       } else if (event.type === "text") emit({ type: "activity", step: step.id, text: event.delta });
       else if (event.type === "reasoning") emit({ type: "reasoning", step: step.id, text: event.delta });
-      else if (event.type === "compacted") {
-        const { type, ...sizes } = event;
-        emit({ type, step: step.id, ...sizes });
+      else if (event.type === "compacted" || event.type === "image-left-out") {
+        const { type, ...rest } = event;
+        emit({ type, step: step.id, ...rest } as RunEvent);
       } else
         emit({
           type: "tool-call",

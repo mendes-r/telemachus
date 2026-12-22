@@ -1,7 +1,11 @@
 import type { Span } from "@opentelemetry/api";
+import { imageCount } from "./answer-image-rules.js";
 import {
+  ImageRefusedError,
   imageRefs,
   LimitReachedError,
+  NO_IMAGES_HERE,
+  userMessage,
   type HostAdapter,
   type HostSession,
   type HostTool,
@@ -33,7 +37,9 @@ export type TurnEvent =
   /** An empty `delta` says the reasoning is over. */
   | { type: "reasoning"; delta: string }
   | { type: "refused"; tool: string; args: unknown; result: string }
-  | { type: "compacted"; tokensBefore?: number; tokensAfter?: number };
+  | { type: "compacted"; tokensBefore?: number; tokensAfter?: number }
+  /** The model was given a text without the images that belong to it; `why` says what was in the way. */
+  | { type: "image-left-out"; why: string };
 
 export interface TurnsRequest {
   host: HostAdapter;
@@ -82,7 +88,24 @@ export interface TurnsResult {
 }
 
 const SUBMIT_PROMPT = (tool: string) => `Submit your final Output by calling the ${tool} tool.`;
+const REFUSED = "the Provider refused it";
+/** Sent to go on after a refused image. The context marks where each image was. */
+const IMAGE_LEFT_OUT =
+  "An image the Operator gave you was left out, because the Provider refused it. You have the text it came with. Carry on with this Step without it.";
 const OVER: ToolResult = { text: "This Step is over; no more tools can be run.", isError: true, endsStep: true };
+
+const holdImages = (messages: readonly (UserMessage | TranscriptMessage)[]) =>
+  messages.some((m) => typeof m !== "string" && !!m.images?.length);
+
+/** A message without its images, its text saying that they were left out and why. */
+function withoutImages<M extends { text: string; images?: readonly unknown[] }>(message: M, why: string) {
+  const { images, ...rest } = message;
+  return images?.length ? { ...rest, text: `${rest.text}\n[${imageCount(images.length)} left out: ${why}]` } : message;
+}
+const promptWithoutImages = (message: UserMessage, why: string): UserMessage =>
+  typeof message === "string" ? message : withoutImages(userMessage(message), why).text;
+const priorWithoutImages = (messages: readonly TranscriptMessage[], why: string) =>
+  messages.map((m) => withoutImages(m, why) as PriorMessage);
 
 /**
  * The Turn loop of a Step or the Guide, and the only implementer of `SessionRequest`: dispatches tool calls,
@@ -133,6 +156,21 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
     emit?.({ type: "refused", tool: name, args, result: text });
     return { text, isError: true };
   };
+  /** The context as the next session starts from it, and what that session is sent first. */
+  let prior = req.priorMessages ?? [];
+  let opening = req.opening;
+  /** What earlier sessions added to the context, when a refused image made the unit go on in another. */
+  let before: TranscriptMessage[] = [];
+  /** The context holds an image: only then can a call be refused because of one. */
+  let holdsImage = holdImages(prior) || holdImages(opening);
+  /** Already reported for the images the context holds now. */
+  let leftOut = false;
+  const imageLeftOut = (why: string) => {
+    if (!leftOut) emit?.({ type: "image-left-out", why });
+    leftOut = true;
+  };
+  /** The next Turn to start makes a refused call again: it was counted then. */
+  let counted = false;
   const endsStep = (name: string) => known.get(name)?.offered === true && known.get(name)!.tool.endsStep === true;
 
   /** Reasoning was reported and its reply has not ended yet. */
@@ -167,18 +205,27 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
       signal?.throwIfAborted();
       const submit = replyId === undefined ? undefined : submitting.get(replyId);
       if (submit !== undefined && callId !== submit) return NOT_RUN;
-      return (callId === undefined ? undefined : settled.get(callId)) ?? dispatch(name, args, callId);
+      const result = await ((callId === undefined ? undefined : settled.get(callId)) ?? dispatch(name, args, callId));
+      if (result.images?.length) {
+        holdsImage = true;
+        leftOut = false;
+      }
+      return result;
     },
     turnStarted() {
       signal?.throwIfAborted();
-      if (ended !== undefined || turns >= turnLimit) {
+      const again = counted;
+      counted = false;
+      if (ended !== undefined || (!again && turns >= turnLimit)) {
         exhausted ||= ended === undefined;
         stop.abort();
         return false;
       }
       closeChat();
-      turns++;
-      emit?.({ type: "turn", turn: turns });
+      if (!again) {
+        turns++;
+        emit?.({ type: "turn", turn: turns });
+      }
       if (trace)
         chat = { span: trace.telemetry.chatSpan(trace.span, req.model), usage: { inputTokens: 0, outputTokens: 0 } };
       return true;
@@ -205,6 +252,7 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
         ...(tokensAfter !== undefined ? { tokensAfter } : {}),
       });
     },
+    imageLeftOut: () => imageLeftOut(REFUSED),
     usage(spent) {
       usage.estimatedCostUsd += spent.estimatedCostUsd ?? 0;
       usage.credits += spent.credits ?? 0;
@@ -228,18 +276,29 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
     if (handle) await req.host.discard?.(handle).catch(() => {});
   };
   let limited: TurnsResult["limit"];
+  if (holdsImage) {
+    // Another model, or another Provider, may have been given these: what this one can't see is not sent to it.
+    const why = req.host.whyNoImages ? await req.host.whyNoImages(req.model.model) : NO_IMAGES_HERE;
+    if (why) {
+      prior = priorWithoutImages(prior, why);
+      opening = opening.map((m) => promptWithoutImages(m, why));
+      holdsImage = false;
+      imageLeftOut(why);
+    }
+  }
   for (;;) {
     let session: HostSession | undefined;
     let usable = false;
     let handle: string | undefined;
-    let resumeFailed = false;
+    /** Why the unit starts again in another session, if it does. */
+    let again: "resume-failed" | "image-refused" | undefined;
+    let prompts: UserMessage[] = opening;
     delete request.resume;
     delete request.priorMessages;
     if (resuming) request.resume = resuming;
-    else if (req.priorMessages?.length) request.priorMessages = req.priorMessages;
+    else if (prior.length) request.priorMessages = prior;
     try {
       session = await req.host.startSession(request);
-      let prompts: UserMessage[] = req.opening;
       while (output === undefined) {
         const reply = await session.send(prompts);
         signal?.throwIfAborted();
@@ -251,7 +310,8 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
       }
       closeChat();
       // The transcript is stored with the Run: whatever the host reports, an image's bytes never go into it.
-      transcript = session.transcript?.().map((m) => ({ ...m, ...imageRefs(m) }));
+      const added = session.transcript?.().map((m) => ({ ...m, ...imageRefs(m) }));
+      transcript = added && [...before, ...added];
       usable = output !== undefined;
     } catch (e) {
       closeChat(e);
@@ -262,8 +322,26 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
         usable = true;
       } else if (e instanceof LimitReachedError) limited = { reason: e.message, resetsAt: e.resetsAt };
       // Nothing was asked of the model yet, so the failure is the resume's: the transcript is the way back.
-      else if (resuming && turns === 0) resumeFailed = true;
-      else if (!exhausted) throw e;
+      else if (resuming && turns === 0) again = "resume-failed";
+      else if (e instanceof ImageRefusedError) {
+        const added = session?.transcript?.();
+        // Without an image to blame, or a way to say what was done so far, it is an error like any other.
+        if (!holdsImage || !added) throw e.refusal;
+        again = "image-refused";
+        counted = e.turnCounted;
+        if (added.some((m) => m.role !== "user")) {
+          const kept = priorWithoutImages(added, REFUSED);
+          before = [...before, ...kept];
+          prior = [...priorWithoutImages(prior, REFUSED), ...kept];
+          opening = [IMAGE_LEFT_OUT];
+        } else {
+          // Nothing was answered yet, so what was sent is sent again, not told as something already done.
+          prior = priorWithoutImages(prior, REFUSED);
+          opening = [...prompts.map((m) => promptWithoutImages(m, REFUSED)), IMAGE_LEFT_OUT];
+        }
+        imageLeftOut(REFUSED);
+        holdsImage = false;
+      } else if (!exhausted) throw e;
     } finally {
       handle = session?.handle?.();
       await session?.close().catch(() => {});
@@ -272,8 +350,8 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
       // (The session that was resumed is the caller's to delete: it may be kept again.)
       else if ((request.keep || request.resume) && handle !== req.resume) await discard(handle);
     }
-    if (!resumeFailed) break;
-    await discard(resuming);
+    if (!again) break;
+    if (again === "resume-failed") await discard(resuming);
     resuming = undefined;
   }
   if (limited) return { usage, turns, contextTokens, limit: limited };
