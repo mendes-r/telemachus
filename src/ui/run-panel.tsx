@@ -313,6 +313,7 @@ function BranchNote({ text }: { text?: string }) {
 export function RunPanel({
   model,
   picked,
+  heading,
   actions,
   workflow,
   models,
@@ -324,7 +325,9 @@ export function RunPanel({
   /** What each Step ran on, from the Run's record. Absent for Runs recorded before Model Profiles. */
   models?: RunRecord["models"];
   /** The latest click on a Step of the graph: its latest section is opened and scrolled to. */
-  picked: { step: string } | null;
+  picked: { step: string; key?: string } | null;
+  /** PROTOTYPE: what goes under the name of a Visit in its heading, by the key of its section. */
+  heading?: (key: string) => ReactNode;
   actions: RunActions;
   /** Where an image of one of the Run's Answers is served. */
   imageUrl?: (image: string) => string;
@@ -352,7 +355,10 @@ export function RunPanel({
   if (waiting !== seen.waiting || picked !== seen.picked) {
     setSeen({ waiting, picked });
     if (waiting && waiting !== seen.waiting) setHidden(false);
-    const key = picked !== seen.picked ? sections.findLast((x) => x.step === picked?.step)?.key : undefined;
+    const key =
+      picked !== seen.picked
+        ? sections.findLast((x) => (picked?.key ? x.key === picked.key : x.step === picked?.step))?.key
+        : undefined;
     if (key) {
       setHidden(false);
       setFollowing(false);
@@ -430,6 +436,7 @@ export function RunPanel({
               >
                 <span>{s.name}</span>
                 <StatusMark status={s.status} />
+                {heading?.(s.key)}
               </button>
               {isOpen(s) && (
                 <div className="feed-body">

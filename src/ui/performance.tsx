@@ -1,6 +1,7 @@
 import type { Measure, RunRecord } from "../engine/index.js";
 import { compact, cost, duration, modelLabel, num, when } from "./format.js";
 import { CallDetails, Readable } from "./readable.js";
+import { PROTOTYPE } from "./prototype-timeline/variants.js";
 import { runLog, type LogProblem, type RunLog } from "./run-log.js";
 import { runDetails, type RunModel } from "./run-model.js";
 import { usePerformance } from "./use-live-data.js";
@@ -115,9 +116,11 @@ function Steps({
             {models?.[step] && <small className="perf-model">{modelLabel(models[step])}</small>}
             {measured.length > 0 && (
               <>
-                <div className="perf-share" title="Share of the Run's time">
-                  <span style={{ width: `${total.latencyMs ? (100 * m.latencyMs) / total.latencyMs : 0}%` }} />
-                </div>
+                {!PROTOTYPE && (
+                  <div className="perf-share" title="Share of the Run's time">
+                    <span style={{ width: `${total.latencyMs ? (100 * m.latencyMs) / total.latencyMs : 0}%` }} />
+                  </div>
+                )}
                 <Figures figures={[...headline(m), ...detail(m, true)]} />
               </>
             )}

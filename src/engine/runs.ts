@@ -489,6 +489,8 @@ export function keepState(record: RunRecord): RunState {
 
 /** Keeps an event in the Run's record and the record's fields in step with it. */
 function keepEvent(record: RunRecord, event: RunEvent): void {
+  // PROTOTYPE: the timeline needs to know when each event happened, which events don't say.
+  if (process.env.TELEMACHUS_PROTOTYPE_TIMES) Object.assign(event, { at: new Date().toISOString() });
   record.events.push(event);
   keepState(record);
 }

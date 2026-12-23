@@ -39,6 +39,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsup && vite build",
     "dev": "tsx src/cli.ts",
+    "prototype:timeline": "VITE_PROTOTYPE_TIMELINE=1 vite build && TELEMACHUS_PROTOTYPE_TIMES=1 PORT=${PORT:-4391} tsx demo/server.ts",
     "test:e2e": "playwright test",
     "prepare": "husky",
     "lint": "oxlint",

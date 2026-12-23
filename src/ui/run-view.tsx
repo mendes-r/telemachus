@@ -8,6 +8,15 @@ import { when } from "./format.js";
 import { UnusableModelProfiles } from "./model-profile-refusal.js";
 import { ReferenceRunNote } from "./reference-run.js";
 import { RunPanel } from "./run-panel.js";
+import {
+  PROTOTYPE,
+  PrototypeSwitcher,
+  useTimeline,
+  useVariant,
+  VariantA,
+  VariantB,
+  VariantCBar,
+} from "./prototype-timeline/variants.js";
 import { useRun } from "./use-run.js";
 import { VersionBadge } from "./version-badge.js";
 import { Notice } from "./notice.js";
@@ -39,7 +48,12 @@ export function RunView({
   }
   const branchError = discardError ?? branch.error;
   // The latest click on a Step of the graph: a new object each time, so clicking the same Step again jumps again.
-  const [picked, setPicked] = useState<{ step: string } | null>(null);
+  const [picked, setPicked] = useState<{ step: string; key?: string } | null>(null);
+  // PROTOTYPE: see prototype-timeline/variants.tsx.
+  const [variant, setVariant] = useVariant();
+  const timeline = useTimeline(model);
+  const line = PROTOTYPE ? timeline : null;
+  const pickVisit = (step: string, key: string) => setPicked({ step, key });
   const { finished, pause, question } = model;
   const pending = pause?.kind === "approval" ? pause : undefined;
   // A subscription limit or a Step out of attempts is resumed; an approval is decided instead.
@@ -174,10 +188,14 @@ export function RunView({
               </button>
             ))}
         </ActionBar>
+        {line && variant === "A" && <VariantA line={line} workflow={workflow} onPick={pickVisit} />}
       </section>
+      {line && variant === "B" && <VariantB line={line} onPick={pickVisit} />}
+      {PROTOTYPE && <PrototypeSwitcher current={variant} onChange={setVariant} />}
       <RunPanel
         model={model}
         picked={picked}
+        heading={line && variant === "C" ? (key) => <VariantCBar line={line} sectionKey={key} /> : undefined}
         actions={actions}
         workflow={workflow}
         models={run?.models}

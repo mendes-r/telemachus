@@ -1,0 +1,254 @@
+/* PROTOTYPE, throwaway. Only the tokens Run mode already has. */
+.tl-bar,
+.tl-block {
+  background: var(--accent);
+}
+.tl-bar[data-status="running"],
+.tl-block[data-status="running"] {
+  background: var(--neon);
+}
+.tl-bar[data-status="failed"],
+.tl-block[data-status="failed"] {
+  background: var(--status-failed);
+}
+.tl-bar[data-status="stopped"],
+.tl-block[data-status="stopped"] {
+  background: var(--status-not-started);
+}
+.tl-bar[data-kind="wait"],
+.tl-block[data-kind="wait"] {
+  background: repeating-linear-gradient(135deg, var(--status-waiting) 0 2px, transparent 2px 7px);
+  box-shadow: inset 0 0 0 1px var(--status-waiting);
+}
+.tl-track {
+  position: relative;
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+.tl-bar {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  min-width: 3px;
+}
+.tl-time {
+  font-size: var(--text-small);
+  font-weight: 400;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* A: the chart under the graph. The room at its foot is the mode switch's. */
+.tl-chart {
+  --name: 7rem;
+  --figure: 4.5rem;
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  margin: 0;
+  padding: 0.35rem 15px 60px;
+  border-top: 1px solid var(--line);
+  background: var(--frame);
+  font-size: var(--text-body);
+}
+.tl-chart ul {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tl-chart li {
+  display: flex;
+  align-items: center;
+  height: 26px;
+}
+.tl-name {
+  flex: 0 0 var(--name);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.tl-chart li[data-idle] .tl-name {
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.tl-chart .tl-time {
+  flex: 0 0 var(--figure);
+  text-align: right;
+}
+.tl-chart .tl-track {
+  height: 14px;
+}
+/* The button is the whole row's width, but only its bars take the click. */
+.tl-chart .tl-hit {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  pointer-events: none;
+}
+.tl-chart .tl-hit .tl-bar {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.tl-chart-grid {
+  position: absolute;
+  top: 0.35rem;
+  bottom: 60px;
+  left: calc(15px + var(--name));
+  right: calc(15px + var(--figure));
+}
+.tl-chart-grid span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding-left: 4px;
+  border-left: 1px dashed var(--frame-muted);
+  font-size: var(--text-meta);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.tl-chart ul {
+  margin-top: 1.1rem;
+}
+
+/* B: the column beside the graph. */
+.tl-column {
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  flex: 0 0 230px;
+  margin: 0;
+  box-sizing: border-box;
+  height: 100vh;
+  overflow-y: auto;
+  padding: 0 0.75rem 1rem 0.5rem;
+  border-left: 1px solid var(--line);
+  background: var(--frame);
+  font-size: var(--text-body);
+}
+.tl-column header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0.75rem 0 0.75rem 0.5rem;
+}
+.tl-column h3 {
+  margin: 0;
+  font-size: var(--text-body);
+}
+.tl-column ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tl-column li {
+  display: flex;
+  gap: 0.5rem;
+  border-top: 1px dashed var(--line);
+}
+.tl-clock {
+  flex: 0 0 2.4rem;
+  text-align: right;
+  font-size: var(--text-meta);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.tl-end {
+  margin: 0;
+  padding-left: 0.6rem;
+  border-top: 1px dashed var(--line);
+  text-align: left;
+}
+.tl-column li button {
+  flex: 1;
+  min-width: 0;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.tl-block {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  padding: 0.35rem 0.5rem;
+  border-left: 4px solid var(--accent);
+}
+/* A tint of the bar's colour, so the names on it stay readable. */
+.tl-block[data-kind="work"] {
+  background: color-mix(in srgb, var(--accent) 22%, var(--frame));
+}
+.tl-block[data-kind="work"][data-status="running"] {
+  border-color: var(--neon);
+  background: color-mix(in srgb, var(--neon) 18%, var(--frame));
+}
+.tl-block[data-kind="work"][data-status="failed"] {
+  border-color: var(--status-failed);
+  background: color-mix(in srgb, var(--status-failed) 22%, var(--frame));
+}
+.tl-block[data-kind="wait"] {
+  border-color: var(--status-waiting);
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--status-waiting) 22%, var(--frame)) 0 2px,
+    var(--frame) 2px 7px
+  );
+  box-shadow: none;
+}
+.tl-block .tl-time {
+  margin-left: auto;
+  color: var(--text);
+}
+
+/* C: a bar in each heading of the Run panel. */
+.side-panel .feed-step:has(.tl-heading) {
+  flex-wrap: wrap;
+  row-gap: 0.35rem;
+}
+.tl-heading {
+  flex: 0 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.tl-heading .tl-track {
+  height: 8px;
+  background: var(--frame-muted);
+}
+.tl-heading .tl-time {
+  flex: 0 0 3.4rem;
+  text-align: right;
+}
+
+/* Not part of the design: loud on purpose. Bottom left, as the mode switch has the middle. */
+.tl-switcher {
+  position: fixed;
+  bottom: 4px;
+  left: 8px;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 2px 4px;
+  border-radius: 20px;
+  background: #ff2bd6;
+  color: #000;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 4px 16px #000a;
+}
+.tl-switcher button {
+  min-height: 24px;
+  border: 0;
+  border-radius: 12px;
+  background: #000;
+  color: #fff;
+}

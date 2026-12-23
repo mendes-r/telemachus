@@ -12,6 +12,14 @@ const field = (messages: BaseMessage[], key: string) =>
     .match(new RegExp(`^${key}: (.*)$`, "m"))?.[1] ?? "";
 const bullets = (s: string) => s.split("\n").filter((l) => l.startsWith("- "));
 
+const pace = (messages: BaseMessage[]) => {
+  const all = messages.map(text).join("\n");
+  if (all.includes("GATHER the changes")) return 2500;
+  if (all.includes("REVIEW the draft")) return 3000;
+  if (all.includes("DRAFT release notes")) return all.includes('Output of Step "review"') ? 4000 : 7000;
+  return 1500;
+};
+
 export class DemoModel extends BaseChatModel {
   tools: { name: string }[] = [];
   _llmType() {
@@ -24,6 +32,8 @@ export class DemoModel extends BaseChatModel {
   }
   async _generate(messages: BaseMessage[]): Promise<ChatResult> {
     const msg = this.reply(messages);
+    // PROTOTYPE: a pace at which the timeline can be watched.
+    if (process.env.TELEMACHUS_PROTOTYPE_TIMES) await new Promise((done) => setTimeout(done, pace(messages)));
     return { generations: [{ message: msg, text: text(msg) }] };
   }
   private reply(messages: BaseMessage[]): AIMessage {
