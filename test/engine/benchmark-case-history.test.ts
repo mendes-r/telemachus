@@ -20,8 +20,10 @@ afterEach(async () => {
 });
 
 const FILE = ".telemachus/workflows/writer.yaml";
-const measure = async ({ engine }: Awaited<ReturnType<typeof benchmarkWorkspace>>, extra: { commit?: string } = {}) =>
-  (await measureOne(engine, { k: 2, concurrency: 1, ...extra })).done;
+const measure = async (
+  { engine }: Awaited<ReturnType<typeof benchmarkWorkspace>>,
+  extra: { commit?: string; k?: number } = {},
+) => (await measureOne(engine, { k: 1, concurrency: 1, ...extra })).done;
 
 /** A Reference Run frozen with measurements, then two Measurements: the case's history across versions. */
 it("shows one Case with its Reference Run beside every Measurement's Trials on it", async () => {
@@ -35,8 +37,8 @@ it("shows one Case with its Reference Run beside every Measurement's Trials on i
     )
   ).done;
   const { id } = await engine.freezeReferenceRun(reference.id, { label: "pass" });
-  const first = await measure(opened);
-  const second = await measure(opened);
+  const first = await measure(opened, { k: 2 });
+  const second = await measure(opened, { k: 2 });
 
   const view = await engine.benchmarkCase("writer", id);
 
@@ -111,7 +113,7 @@ it("lists a Case whose Run Inputs do not fit the Setup as excluded, and measures
   const view = await engine.benchmarkCase("writer", "extra");
   expect(view.runs.map((r) => [r.id, r.trials.length, r.excluded])).toEqual([
     [run.id, 0, ['Input "extra" is not declared by the Workflow']],
-    [fits.id, 2, undefined],
+    [fits.id, 1, undefined],
   ]);
 });
 

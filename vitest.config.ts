@@ -1,7 +1,26 @@
+import { execFileSync } from "node:child_process";
+import { delimiter, dirname } from "node:path";
 import { defineConfig } from "vitest/config";
 
 const CLEAN_GIT_ENV = "test/setup/clean-git-env.ts";
 const RUN_STATE_INVARIANT = "test/setup/run-state-invariant.ts";
+
+/**
+ * On macOS `/usr/bin/git` is a stub that looks up the real git each time it is started, which takes longer than most git
+ * commands. The tests start thousands, so they find the real one first.
+ */
+function pathWithRealGit(): string | undefined {
+  const path = process.env["PATH"];
+  if (process.platform !== "darwin") return path;
+  try {
+    if (execFileSync("which", ["git"], { encoding: "utf8" }).trim() !== "/usr/bin/git") return path;
+    const git = execFileSync("xcrun", ["-f", "git"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return [dirname(git), path].join(delimiter);
+  } catch {
+    return path;
+  }
+}
+const env = { PATH: pathWithRealGit() };
 
 /** The tests that run Measurements. Each starts hundreds of git processes, so `npm run test:fast` leaves them out. */
 const BENCHMARKS = [
@@ -12,7 +31,7 @@ const BENCHMARKS = [
 ];
 
 const project = (name: string, include: string[], setupFiles: string[], exclude: string[] = []) => ({
-  test: { name, include, exclude, setupFiles, testTimeout: 20000, pool: "forks" as const },
+  test: { name, include, exclude, setupFiles, env, testTimeout: 20000, pool: "forks" as const },
 });
 
 export default defineConfig({

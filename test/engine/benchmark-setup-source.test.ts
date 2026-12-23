@@ -3,6 +3,9 @@ import { join } from "node:path";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { afterEach, expect, it } from "vitest";
 import { benchmarkWorkspace, commit, git, measureOne, toolCall, WRITER } from "../support/benchmark-fixture.js";
+import { createTrialRepository, trialDiff } from "../../src/engine/trial-repository.js";
+import { WorkspaceGit } from "../../src/engine/workspace-git.js";
+import { createFixtureWorkspace } from "../support/fixture-workspace.js";
 
 let open: Awaited<ReturnType<typeof benchmarkWorkspace>> | undefined;
 const workspace = async (...args: Parameters<typeof benchmarkWorkspace>) => (open = await benchmarkWorkspace(...args));
@@ -105,3 +108,19 @@ it("refuses a commit that does not exist, or that has no such Workflow", async (
   opened.ws.write({ [FILE]: STYLED });
   await expect(measure(opened, { commit: without })).rejects.toMatchObject({ code: "unknown-workflow" });
 }, 60_000);
+
+it("makes a Trial repository of a commit that has no file for it", async () => {
+  const ws = createFixtureWorkspace({ ".telemachus/runs/old.json": "{}" });
+  try {
+    const start = { commit: git(ws.dir, "rev-parse", "HEAD") };
+    const made = await createTrialRepository(ws.dir, new WorkspaceGit(ws.dir), { id: "empty", start });
+    ws.write({ [`${made.path}/new.txt`]: "new\n" });
+
+    expect(existsSync(join(ws.dir, made.path, ".telemachus"))).toBe(false);
+    const diff = await trialDiff(ws.dir, made);
+    expect(diff).toContain("+++ b/new.txt");
+    expect(diff).not.toContain("old.json");
+  } finally {
+    ws.cleanup();
+  }
+});

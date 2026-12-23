@@ -207,7 +207,7 @@ it("measures one Setup, lists its stored result, and compares two stored results
   open = await benchmarkWorkspace({ cases: { a: ANSWER_CASE, b: ANSWER_CASE } });
   const app = createApp(open.engine);
   const measure = async () => {
-    const res = await post(app, { workflowId: "writer", k: 2, concurrency: 1 });
+    const res = await post(app, { workflowId: "writer", k: 1, concurrency: 1 });
     expect(res.status).toBe(202);
     await open!.engine.idle();
     return ((await res.json()) as { id: string }).id;

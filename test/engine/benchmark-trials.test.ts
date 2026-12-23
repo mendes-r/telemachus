@@ -92,17 +92,16 @@ function counted() {
 }
 
 it("runs as many Trials at once as the concurrency allows, 2 by default", async () => {
-  const most = async (more: Partial<MeasureOneRequest>) => {
+  const most = async (more: Partial<MeasureOneRequest> & { k: number }) => {
     const { count, options } = counted();
-    const run = await benchmarked(await workspace({ options }), { k: 4, ...more });
+    const run = await benchmarked(await workspace({ options }), more);
     expect(run.trials.every((t) => t.status === "graded")).toBe(true);
     return count.most;
   };
 
-  expect(await most({})).toBe(2);
-  expect(await most({ concurrency: 1 })).toBe(1);
-  expect(await most({ concurrency: 4 })).toBe(4);
-  // 24 Trial repositories: too slow for the default limit when the whole suite is running.
+  expect(await most({ k: 3 })).toBe(2);
+  expect(await most({ k: 2, concurrency: 1 })).toBe(1);
+  expect(await most({ k: 5, concurrency: 4 })).toBe(4);
 }, 60_000);
 
 const checked = (run: string, reference = ""): CaseFiles => ({

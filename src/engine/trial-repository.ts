@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import {
+  appendFile,
   chmod,
   copyFile,
   cp,
@@ -27,7 +28,7 @@ import { makeWritable, type Confinement } from "./confinement.js";
 import { MODEL_PROFILES_FILE } from "./model-profiles-file.js";
 import type { SetupFile } from "./setup.js";
 import { declaredBy, skillFilesByName, skillFolder } from "./workflow-versions.js";
-import { git, runBranch, runWorktree, WORKTREES_DIR, type TreeFile, type WorkspaceGit } from "./workspace-git.js";
+import { runBranch, runWorktree, WORKTREES_DIR, type TreeFile, type WorkspaceGit } from "./workspace-git.js";
 
 /** What a Trial keeps beside its repository, out of its reach: Telemachus's own git directory. */
 export const TRIALS_DIR = ".telemachus/trials";
@@ -211,9 +212,6 @@ export async function createTrialRepository(
     }
     await mkdir(dir);
     const baseTree = await build(workspaceDir, dir, id, content.start, files);
-    await cp(join(dir, ".git"), ownGitDir(dir), { recursive: true });
-    // Its index holds the tree the diff is taken against, with nothing of what the Case commit has and the Trial lacks.
-    await inTrial(dir, ["read-tree", baseTree], undefined, ownGitDir(dir));
     return { path, baseTree };
   } catch (e) {
     await removeTrialRepository(workspaceDir, path);
@@ -223,18 +221,18 @@ export async function createTrialRepository(
 
 /**
  * Makes `dir` a clone of the Workspace's history up to the commit the Case starts at, and nothing else, on the branch of
- * a Run with this id. `files` are laid over it, uncommitted, and
- * their tree is returned. A submodule is left as an empty folder, and no entry of the tree: git looks inside one for
- * changes, and runs what it finds configured there.
+ * a Run with this id. `files` are laid over it, uncommitted, and their tree is returned; Telemachus's own git directory
+ * is made beside it. A submodule is left as an empty folder, and no entry of the tree: git looks inside one for changes,
+ * and runs what it finds configured there.
  */
 async function build(workspaceDir: string, dir: string, id: string, start: CaseStart, files: TrialFile[]) {
-  const format = (await git(workspaceDir, "rev-parse", "--show-object-format")).trim();
-  await inTrial(dir, ["init", "-q", ...(format === "sha1" ? [] : [`--object-format=${format}`])]);
+  // A full commit id is 40 characters long in SHA-1, and 64 in SHA-256.
+  await inTrial(dir, ["init", "-q", ...(start.commit.length === 40 ? [] : ["--object-format=sha256"])]);
   const branch = `refs/heads/${runBranch(id)}`;
-  await inTrial(dir, ["symbolic-ref", "HEAD", branch]);
+  // Nothing but Telemachus has been in this repository yet, so what git would write here is written without a process each.
+  await writeFile(join(dir, ".git", "HEAD"), `ref: ${branch}\n`);
   // A confined Trial has a HOME of its own, so the Operator's name is not there to commit with.
-  await inTrial(dir, ["config", "user.name", "Telemachus"]);
-  await inTrial(dir, ["config", "user.email", "telemachus@localhost"]);
+  await appendFile(join(dir, ".git", "config"), "[user]\n\tname = Telemachus\n\temail = telemachus@localhost\n");
   const held = files.filter((f) => f.mode !== SUBMODULE);
   // A Setup's files come from the kept copy, not from the Workspace's repository.
   const ids = new Map<TrialFile, string>();
@@ -247,7 +245,8 @@ async function build(workspaceDir: string, dir: string, id: string, start: CaseS
   const pack = await gitWithInput(workspaceDir, ["pack-objects", "-q", "--revs", "--stdout"], `${start.commit}\n`);
   await inTrial(dir, ["unpack-objects", "-q"], pack);
   await inTrial(dir, ["update-ref", branch, start.commit]);
-  await inTrial(dir, ["read-tree", "--empty"]);
+  // With no file to add, git would write no index at all.
+  if (held.length === 0) await inTrial(dir, ["read-tree", "--empty"]);
   await inTrial(
     dir,
     ["update-index", "-z", "--index-info"],
@@ -255,6 +254,11 @@ async function build(workspaceDir: string, dir: string, id: string, start: CaseS
   );
   await inTrial(dir, ["checkout-index", "-a", "-f"]);
   const baseTree = (await inTrial(dir, ["write-tree"])).trim();
+  // Telemachus's own index holds the tree the diff is taken against, with nothing of what the Case commit has and the
+  // Trial lacks.
+  await mkdir(trialFolder(dir), { recursive: true });
+  const baseIndex = join(trialFolder(dir), "base-index");
+  await copyFile(join(dir, ".git", "index"), baseIndex);
   // The index is the commit's, so that what was laid over it shows as changes of the working tree.
   await inTrial(dir, ["read-tree", "HEAD"]);
   // What the commit holds of Telemachus's own records, and its submodules, is left out of the files, not reported as removed.
@@ -266,6 +270,8 @@ async function build(workspaceDir: string, dir: string, id: string, start: CaseS
   if (left.length > 0)
     await inTrial(dir, ["update-index", "-z", "--skip-worktree", "--stdin"], left.map((e) => `${e.path}\0`).join(""));
   for (const { path } of files.filter((f) => f.mode === SUBMODULE)) await mkdir(join(dir, path), { recursive: true });
+  await cp(join(dir, ".git"), ownGitDir(dir), { recursive: true });
+  await rename(baseIndex, join(ownGitDir(dir), "index"));
   return baseTree;
 }
 
