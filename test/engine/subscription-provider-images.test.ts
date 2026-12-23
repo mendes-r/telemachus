@@ -330,7 +330,12 @@ describe("Claude Code", () => {
     ]);
     expect(record.error).toBeUndefined();
     expect(record.status).toBe("succeeded");
-    expect(record.events).toContainEqual({ type: "step-output", step: "a", output: "In words." });
+    expect(record.events).toContainEqual({
+      type: "step-output",
+      step: "a",
+      output: "In words.",
+      at: expect.any(String),
+    });
     expect(claude.sessions).toHaveLength(1);
     expect(leftOut(record.events)).toEqual(LEFT_OUT);
     expect(turns(record.events)).toEqual([1, 2]);

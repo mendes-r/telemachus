@@ -7,7 +7,7 @@ import type { Workflow } from "../engine/workflow-schema.js";
 import { when } from "./format.js";
 import { UnusableModelProfiles } from "./model-profile-refusal.js";
 import { ReferenceRunNote } from "./reference-run.js";
-import { RunPanel } from "./run-panel.js";
+import { RunPanel, type PickedStep } from "./run-panel.js";
 import { useRun } from "./use-run.js";
 import { VersionBadge } from "./version-badge.js";
 import { Notice } from "./notice.js";
@@ -23,10 +23,15 @@ export function RunView({
   runId,
   openWorkflowId,
   openLayout,
+  picked,
+  onPick,
 }: {
   runId: string;
   openWorkflowId?: string | null;
   openLayout?: Workflow["layout"];
+  /** The latest Step or visit picked, here or on the timeline: a new object each time, so the same one jumps again. */
+  picked: PickedStep | null;
+  onPick: (picked: PickedStep | null) => void;
 }) {
   const { model, run, workflow, changedSince, branch, discardBranch, actions, actionError } = useRun(runId);
   const [confirming, setConfirming] = useState(false);
@@ -38,8 +43,6 @@ export function RunView({
     await discardBranch().catch((e: unknown) => setDiscardError(errorMessage(e)));
   }
   const branchError = discardError ?? branch.error;
-  // The latest click on a Step of the graph: a new object each time, so clicking the same Step again jumps again.
-  const [picked, setPicked] = useState<{ step: string } | null>(null);
   const { finished, pause, question } = model;
   const pending = pause?.kind === "approval" ? pause : undefined;
   // A subscription limit or a Step out of attempts is resumed; an approval is decided instead.
@@ -121,7 +124,7 @@ export function RunView({
             askingStep={question?.step}
             waitingLabel={pending ? undefined : "Paused"}
             selectedStep={picked?.step}
-            onSelect={(sel) => setPicked(sel?.step ? { step: sel.step } : null)}
+            onSelect={(sel) => onPick(sel?.step ? { step: sel.step } : null)}
           />
         )}
         {/* At the top of the panel, in the page's flow, so that it is in view and never covers the buttons. */}

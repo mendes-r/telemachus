@@ -1801,15 +1801,131 @@ button.icon-only.settings-gear:hover {
   padding: 0.5rem 0;
   border-top: 1px solid var(--line);
 }
-.perf-share {
-  height: 4px;
-  margin-top: 0.35rem;
-  background: var(--frame-muted);
+/* A Run's timeline, down the left of its figures: the band is wider by it, and ends above the mode switch. */
+.dock-band.open:has(.visit-timeline) {
+  width: 530px;
 }
-.perf-share span {
-  display: block;
+.dock-band .dock-panel:has(.visit-timeline) {
+  box-sizing: border-box;
+  flex: none;
+  width: 529px;
+  height: calc(100vh - var(--dock-head) - 60px);
+  padding: 0;
+  overflow: hidden;
+}
+.performance:has(.visit-timeline) {
+  display: flex;
   height: 100%;
-  background: var(--accent);
+}
+.visit-timeline + .perf-run {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 0.5rem 0.75rem 1rem;
+}
+.visit-timeline {
+  /* The height its visits share: the band's, less the title above them and the time below. */
+  --timeline-room: max(300px, calc(100vh - var(--dock-head) - 60px - 76px));
+  flex: 0 0 210px;
+  box-sizing: border-box;
+  margin: 0;
+  overflow-y: auto;
+  padding: 0.5rem 0.75rem 0.5rem 0.25rem;
+  border-right: 1px solid var(--line);
+}
+.visit-timeline header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0 0 0.75rem 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.visit-timeline h3 {
+  margin: 0;
+  font-size: var(--text-body);
+}
+.visit-timeline ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.visit-timeline li {
+  display: flex;
+  gap: 0.5rem;
+  border-top: 1px dashed var(--line);
+}
+.visit-timeline-clock {
+  flex: 0 0 2.4rem;
+  text-align: right;
+  font-size: var(--text-meta);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.visit-timeline > .visit-timeline-clock {
+  margin: 0;
+  padding-left: 0.6rem;
+  border-top: 1px dashed var(--line);
+  text-align: left;
+}
+.visit-timeline li button {
+  flex: 1;
+  min-width: 0;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.visit-timeline li button:focus-visible {
+  outline-offset: -2px;
+}
+/* Never too short for its name. A tint of its colour, so the name stays readable on it. */
+.visit-timeline-part {
+  --part: var(--accent);
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  min-height: 30px;
+  padding: 0.35rem 0.5rem;
+  border-left: 4px solid var(--part);
+  background: color-mix(in srgb, var(--part) 22%, var(--frame));
+}
+.visit-timeline-part[data-status="running"] {
+  --part: var(--neon);
+}
+.visit-timeline-part[data-status="failed"] {
+  --part: var(--status-failed);
+}
+.visit-timeline-part[data-status="stopped"] {
+  --part: var(--status-not-started);
+}
+.visit-timeline li button:hover .visit-timeline-part {
+  background-color: color-mix(in srgb, var(--part) 34%, var(--frame));
+}
+.visit-timeline-part[data-kind="wait"] {
+  --part: var(--status-waiting);
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--part) 22%, var(--frame)) 0 2px,
+    var(--frame) 2px 7px
+  );
+}
+.visit-timeline-part strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.visit-timeline-part small {
+  display: inline;
+  flex-shrink: 0;
+}
+.visit-timeline-length {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
 }
 /* Run Inputs, asked under the Workflow's name when its start button is pressed. */
 .start-popup {

@@ -8,6 +8,7 @@ import { failureOf, OpenSettingsButton, UnusableModelProfiles, type Failure } fr
 import { Notice } from "./notice.js";
 import { PerformanceScreen } from "./performance.js";
 import { WorkflowProblems } from "./workflow-problems.js";
+import type { PickedStep } from "./run-panel.js";
 import { RunView } from "./run-view.js";
 import type { PendingApproval, RunRecord, WorkflowEntry } from "../engine/index.js";
 import { isFinished, isWaitingToBeFrozen } from "../engine/run-state.js";
@@ -294,17 +295,19 @@ export function RunMode({
   // The Workflow open is the one shared by every mode.
   const selected = openWorkflowId;
   // `nth` counts the openings, so a Run opened again is read afresh: a finished one then shows all its details.
-  const [opened, setOpened] = useState<{ id: string; nth: number } | null>(
+  const [opened, setOpened] = useState<{ id: string; nth: number; picked?: PickedStep | null } | null>(
     openRunId ? { id: openRunId, nth: 1 } : null,
   );
   const open = (id: string) => setOpened((o) => ({ id, nth: (o?.nth ?? 0) + 1 }));
+  const pick = (picked: PickedStep | null) => setOpened((o) => o && { ...o, picked });
   const [band, setBand] = useState<RunBand | null>(null);
   const entry = workflows.find((w) => w.id === selected);
   const shown = entry?.workflow && withLayout(entry.workflow, entry.id === openWorkflowId ? openLayout : undefined);
 
   const start = useStartRun(entry?.valid ? entry : undefined, (id) => {
     open(id);
-    setBand(null);
+    // Where its timeline is, to watch it by.
+    setBand("performance");
   });
   const modelProfileProblem = entry?.issues?.some(
     (i) => i.rule === "unusable-model-profile" || i.rule === "unknown-model-profile",
@@ -374,7 +377,7 @@ export function RunMode({
             id: "performance",
             label: "Performance",
             icon: PerformanceIcon,
-            panel: <PerformanceScreen runId={opened?.id ?? null} />,
+            panel: <PerformanceScreen runId={opened?.id ?? null} onPick={pick} />,
           },
         ]}
         openId={band}
@@ -382,7 +385,14 @@ export function RunMode({
       />
       <div className="dock-content">
         {opened ? (
-          <RunView key={opened.nth} runId={opened.id} openWorkflowId={openWorkflowId} openLayout={openLayout} />
+          <RunView
+            key={opened.nth}
+            runId={opened.id}
+            openWorkflowId={openWorkflowId}
+            openLayout={openLayout}
+            picked={opened.picked ?? null}
+            onPick={pick}
+          />
         ) : (
           <section aria-label="Run view">
             {entry && shown && <WorkflowCanvas key={entry.id} workflow={shown} readOnly />}

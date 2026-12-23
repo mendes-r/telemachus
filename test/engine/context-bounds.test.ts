@@ -241,8 +241,8 @@ it("a Step that inherited a context says whose context it continues, and a Step 
   const record = await (await engine.startRun("w", {})).done;
   const started = record.events.filter((e) => e.type === "step-started") as { step: string; continues?: string }[];
   expect(started).toEqual([
-    { type: "step-started", step: "a" },
-    { type: "step-started", step: "b", continues: "a" },
+    { type: "step-started", step: "a", at: expect.any(String) },
+    { type: "step-started", step: "b", continues: "a", at: expect.any(String) },
   ]);
 });
 

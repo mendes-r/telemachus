@@ -850,7 +850,14 @@ test("the start button stays visible on hover, and the Performance band shows on
   await startRun(page, "Panelled");
   await page.getByRole("complementary", { name: "Run panel" }).getByRole("textbox", { name: "Answer" }).fill("Short");
   await page.getByRole("button", { name: "Send answer" }).click();
-  await page.getByRole("button", { name: "Performance", exact: true }).click();
+  // Starting the Run kept the band open, with the Run's timeline beside its figures.
+  const timeline = band.getByRole("region", { name: "Timeline" });
+  await expect(timeline.getByRole("button")).toHaveCount(2);
+  await expect(timeline).toContainText("finished");
+  const outline = page.getByRole("complementary", { name: "Run panel" }).getByRole("button", { name: "outline" });
+  await expect(outline).toHaveAttribute("aria-expanded", "false");
+  await timeline.getByRole("button", { name: /^outline: worked/ }).click();
+  await expect(outline).toHaveAttribute("aria-expanded", "true");
   const steps = band.getByRole("list", { name: "Step figures" });
   await expect(steps).toContainText("outline");
   await expect(steps).toContainText("write");

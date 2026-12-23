@@ -43,6 +43,12 @@ const UNANSWERED: Record<Exclude<QuestionOutcome, "answered">, string> = {
   refused: "Not asked: the Step had already been told no Operator was available",
 };
 
+/** A Step picked on the graph, which means its latest visit, or one visit of it, by the key of its section. */
+export interface PickedStep {
+  step: string;
+  key?: string;
+}
+
 /** Whether a fold of the feed is open, by its key, and what opens and closes it. */
 interface Folds {
   isOpen(key: string): boolean;
@@ -323,8 +329,8 @@ export function RunPanel({
   workflow?: Workflow | null;
   /** What each Step ran on, from the Run's record. Absent for Runs recorded before Model Profiles. */
   models?: RunRecord["models"];
-  /** The latest click on a Step of the graph: its latest section is opened and scrolled to. */
-  picked: { step: string } | null;
+  /** The latest Step or visit picked: its section is opened and scrolled to. */
+  picked: PickedStep | null;
   actions: RunActions;
   /** Where an image of one of the Run's Answers is served. */
   imageUrl?: (image: string) => string;
@@ -341,7 +347,7 @@ export function RunPanel({
   /** The section to scroll to once it has rendered. */
   const [jumpTo, setJumpTo] = useState<string | null>(null);
 
-  // Something new to answer or approve brings a hidden panel back, and a Step newly picked on the graph is opened and
+  // Something new to answer or approve brings a hidden panel back, and a Step or visit newly picked is opened and
   // scrolled to. Both are adjusted while rendering, as React advises for state that follows a changed prop.
   const waiting = question
     ? `question:${question.questionId ?? question.askedAt}`
@@ -352,7 +358,10 @@ export function RunPanel({
   if (waiting !== seen.waiting || picked !== seen.picked) {
     setSeen({ waiting, picked });
     if (waiting && waiting !== seen.waiting) setHidden(false);
-    const key = picked !== seen.picked ? sections.findLast((x) => x.step === picked?.step)?.key : undefined;
+    const key =
+      picked !== seen.picked
+        ? sections.findLast((x) => (picked?.key ? x.key === picked.key : x.step === picked?.step))?.key
+        : undefined;
     if (key) {
       setHidden(false);
       setFollowing(false);

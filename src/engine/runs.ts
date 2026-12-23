@@ -42,10 +42,11 @@ import type { JudgeScale } from "./judge-panel.js";
 export type RunInputValue = string | number | boolean;
 export type RunStatus = "running" | "paused" | "succeeded" | "failed" | "cancelled";
 
+/** What happened in a Run. `at` is when, on the events a Run's timeline is drawn from; absent in Runs saved before it was kept. */
 export type RunEvent =
-  | { type: "run-started" }
+  | { type: "run-started"; at?: string }
   /** `continues` names the Step whose Context Bound context this Step carries on from; absent when it starts fresh. */
-  | { type: "step-started"; step: string; continues?: string }
+  | { type: "step-started"; step: string; continues?: string; at?: string }
   /** A Turn of the Step's current attempt has started; `turn` counts from 1. */
   | { type: "turn"; step: string; turn: number }
   /** The Provider compacted the Step's context because it outgrew the model: the model may have lost detail. */
@@ -69,7 +70,7 @@ export type RunEvent =
       refused?: boolean;
       failed?: boolean;
     }
-  | { type: "step-output"; step: string; output: string }
+  | { type: "step-output"; step: string; output: string; at?: string }
   | { type: "attempt-failed"; step: string; attempt: number; maxAttempts: number; errors: string[]; output: string }
   /**
    * The Run waits on the Operator: to approve `output` at an approval Guard (approving leads `to` a Step), or to resume
@@ -78,6 +79,7 @@ export type RunEvent =
    */
   | {
       type: "run-paused";
+      at?: string;
       step: string;
       reason: string;
       kind?: RunPause["kind"];
@@ -87,7 +89,7 @@ export type RunEvent =
       resumable?: boolean;
     }
   /** The Operator resumed a pause; the Step runs again from its start. */
-  | { type: "run-resumed"; step: string }
+  | { type: "run-resumed"; step: string; at?: string }
   /** Only in Runs saved before `run-paused` had a `kind`: the Output the pause that follows waits on. */
   | { type: "approval-requested"; step: string; output: string }
   /** `at` is absent in Runs saved before it was kept in the event. */
@@ -147,6 +149,7 @@ export type RunEvent =
       error?: string;
       /** Set when a Trial's Run failed through no doing of its Workflow. */
       infrastructureFailure?: true;
+      at?: string;
     };
 
 export type QuestionOutcome = "answered" | "no-operator" | "cancelled" | "refused";
@@ -487,8 +490,22 @@ export function keepState(record: RunRecord): RunState {
   return state;
 }
 
-/** Keeps an event in the Run's record and the record's fields in step with it. */
+/** The events that say when they happened: where a visit starts, stops, waits or goes on. */
+function stamp(event: RunEvent): void {
+  switch (event.type) {
+    case "run-started":
+    case "step-started":
+    case "step-output":
+    case "run-paused":
+    case "run-resumed":
+    case "run-finished":
+      event.at ??= new Date().toISOString();
+  }
+}
+
+/** Keeps an event, with its time, in the Run's record and the record's fields in step with it. */
 function keepEvent(record: RunRecord, event: RunEvent): void {
+  stamp(event);
   record.events.push(event);
   keepState(record);
 }

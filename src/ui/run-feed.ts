@@ -93,7 +93,8 @@ const callItem = (type: CallType, name: string, failed: boolean, ran?: FeedCall[
   ...(ran ? { ran } : {}),
 });
 
-const statusOf = (visit: Visit, model: RunModel): FeedSection["status"] => {
+/** How a visit stands: `stopped` when the Run was cancelled or paused part-way through it. */
+export const visitStatus = (visit: Visit, model: RunModel): FeedSection["status"] => {
   if (visit.state === "done") return "succeeded";
   if (visit.state === "active") return "running";
   return model.finished?.status === "failed" ? "failed" : "stopped";
@@ -131,7 +132,7 @@ export function runFeed(model: RunModel): FeedSection[] {
         key: `${visit.id}:${visit.visit}`,
         step: visit.id,
         name: visitLabel(visit),
-        status: statusOf(visit, model),
+        status: visitStatus(visit, model),
         replying: false,
         open: visit.state !== "done",
         items: [],

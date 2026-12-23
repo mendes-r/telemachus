@@ -1,8 +1,10 @@
+import { useRef } from "react";
 import type { Measure, RunRecord } from "../engine/index.js";
 import { compact, cost, duration, modelLabel, num, when } from "./format.js";
 import { CallDetails, Readable } from "./readable.js";
 import { runLog, type LogProblem, type RunLog } from "./run-log.js";
 import { runDetails, type RunModel } from "./run-model.js";
+import { RunTimeline, type PickedVisit } from "./run-timeline.js";
 import { usePerformance } from "./use-live-data.js";
 import { useRun } from "./use-run.js";
 import { VersionBadge } from "./version-badge.js";
@@ -80,20 +82,17 @@ export function Problems({ problems }: { problems: LogProblem[] }) {
 }
 
 /**
- * Each Step once: a bar for its share of the Run's time, its figures, and what it ran, to see what went wrong or was
- * never done. The figures arrive when the Step finishes.
+ * Each Step once: its figures, and what it ran, to see what went wrong or was never done. The figures arrive when the Step finishes.
  */
 function Steps({
   model,
   steps,
-  total,
   links,
   models,
 }: {
   model: RunModel;
   models?: RunRecord["models"];
   steps: RunLog["steps"];
-  total: Measure;
   links: Record<string, string | undefined>;
 }) {
   return (
@@ -107,7 +106,7 @@ function Steps({
           </details>
         );
         return (
-          <li key={step}>
+          <li key={step} data-step={step}>
             <div className="perf-step-head">
               <strong>{step}</strong>
               <TraceLink href={links[step]} />
@@ -115,9 +114,6 @@ function Steps({
             {models?.[step] && <small className="perf-model">{modelLabel(models[step])}</small>}
             {measured.length > 0 && (
               <>
-                <div className="perf-share" title="Share of the Run's time">
-                  <span style={{ width: `${total.latencyMs ? (100 * m.latencyMs) / total.latencyMs : 0}%` }} />
-                </div>
                 <Figures figures={[...headline(m), ...detail(m, true)]} />
               </>
             )}
@@ -153,53 +149,72 @@ function Steps({
   );
 }
 
-/** The figures of one Run, kept up to date from its own events as each Step finishes. */
-function CurrentRun({ runId }: { runId: string }) {
+/**
+ * One Run: its timeline, and to the right of it its figures, kept up to date from its own events as each Step finishes.
+ * A visit picked on the timeline brings its Step's figures into view.
+ */
+function CurrentRun({ runId, onPick }: { runId: string; onPick: (visit: PickedVisit) => void }) {
   const { model, run } = useRun(runId);
   // Only the Langfuse links come from the Run store's figures; they exist once the Run is saved.
   const stored = usePerformance()?.runs.find((r) => r.runId === runId);
   const { total, measured } = runDetails(model, null);
   const { problems, steps } = runLog(model);
+  const figures = useRef<HTMLDivElement>(null);
+  function pick(visit: PickedVisit) {
+    const step = figures.current?.querySelector(`[data-step="${CSS.escape(visit.step)}"]`);
+    step?.scrollIntoView({ block: "start" });
+    step?.animate([{ background: "var(--frame-muted)" }, { background: "transparent" }], 1200);
+    onPick(visit);
+  }
   return (
     <div className="performance">
-      <div className="perf-head">
-        <strong>{run?.workflowName}</strong>
-        <span className="perf-status run-status" data-status={model.status}>
-          {model.phase === "loading" ? "loading…" : model.status}
-        </span>
+      <RunTimeline model={model} onPick={pick} />
+      <div className="perf-run" ref={figures}>
+        <div className="perf-head">
+          <strong>{run?.workflowName}</strong>
+          <span className="perf-status run-status" data-status={model.status}>
+            {model.phase === "loading" ? "loading…" : model.status}
+          </span>
+        </div>
+        {run && (
+          <small>
+            {when(run.startedAt)} · <VersionBadge run={run} /> <TraceLink href={stored?.traceUrl} />
+          </small>
+        )}
+        {measured.length === 0 ? (
+          <p>Figures appear as each Step finishes.</p>
+        ) : (
+          <>
+            <Figures large figures={headline(total)} />
+            <Figures figures={detail(total)} />
+          </>
+        )}
+        <Problems problems={problems} />
+        {steps.length > 0 && (
+          <>
+            <h3>Steps</h3>
+            <Steps
+              model={model}
+              steps={steps}
+              models={run?.models}
+              links={Object.fromEntries(Object.entries(stored?.steps ?? {}).map(([id, s]) => [id, s.traceUrl]))}
+            />
+          </>
+        )}
       </div>
-      {run && (
-        <small>
-          {when(run.startedAt)} · <VersionBadge run={run} /> <TraceLink href={stored?.traceUrl} />
-        </small>
-      )}
-      {measured.length === 0 ? (
-        <p>Figures appear as each Step finishes.</p>
-      ) : (
-        <>
-          <Figures large figures={headline(total)} />
-          <Figures figures={detail(total)} />
-        </>
-      )}
-      <Problems problems={problems} />
-      {steps.length > 0 && (
-        <>
-          <h3>Steps</h3>
-          <Steps
-            model={model}
-            steps={steps}
-            total={total}
-            models={run?.models}
-            links={Object.fromEntries(Object.entries(stored?.steps ?? {}).map(([id, s]) => [id, s.traceUrl]))}
-          />
-        </>
-      )}
     </div>
   );
 }
 
-/** Run mode's Performance band: the figures of the Run that is open. */
-export function PerformanceScreen({ runId }: { runId: string | null }) {
-  if (!runId) return <p>Start a Run, or open one from Runs, to see its figures.</p>;
-  return <CurrentRun key={runId} runId={runId} />;
+/** Run mode's Performance band: the timeline and the figures of the Run that is open. */
+export function PerformanceScreen({
+  runId,
+  onPick,
+}: {
+  runId: string | null;
+  /** A visit picked on the timeline. */
+  onPick: (visit: PickedVisit) => void;
+}) {
+  if (!runId) return <p>Start a Run, or open one from Runs, to see its timeline and figures.</p>;
+  return <CurrentRun key={runId} runId={runId} onPick={onPick} />;
 }
