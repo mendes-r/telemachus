@@ -1,5 +1,6 @@
 import type { Measure, RunRecord } from "../engine/index.js";
 import { compact, cost, duration, modelLabel, num, when } from "./format.js";
+import { CallDetails, Readable } from "./readable.js";
 import { runLog, type LogProblem, type RunLog } from "./run-log.js";
 import { runDetails, type RunModel } from "./run-model.js";
 import { usePerformance } from "./use-live-data.js";
@@ -102,7 +103,7 @@ function Steps({
         const result = output !== undefined && (
           <details>
             <summary>Output</summary>
-            <pre>{output}</pre>
+            <Readable text={output} />
           </details>
         );
         return (
@@ -137,7 +138,7 @@ function Steps({
                         <summary data-failed={c.failed || undefined}>
                           <code>{c.tool}</code> {c.what}
                         </summary>
-                        <pre>{c.result}</pre>
+                        <CallDetails tool={c.tool} args={c.args} result={c.result} />
                       </details>
                     </li>
                   ))}

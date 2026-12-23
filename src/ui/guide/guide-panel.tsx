@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { ModelProfileSelect } from "../model-profile-select.js";
+import { Composer } from "../composer.js";
+import { Markdown } from "../readable.js";
 import { SidePanel, useFollow } from "../side-panel.js";
 import type { useGuide } from "./use-guide.js";
 import { Notice } from "../notice.js";
@@ -29,6 +31,7 @@ export function GuidePanel({ guide }: { guide: ReturnType<typeof useGuide> }) {
       name="Guide panel"
       title="Guide"
       widthKey="telemachus.guidePanelWidth"
+      defaultWidth={400}
       hidden={!open}
       onHidden={onHidden}
     >
@@ -42,7 +45,11 @@ export function GuidePanel({ guide }: { guide: ReturnType<typeof useGuide> }) {
         {guide.messages.map((message, i) => (
           <div key={i} className={`guide-message ${message.role}`}>
             <span className="visually-hidden">{message.role === "designer" ? "You: " : "Guide: "}</span>
-            <p className={message.role === "designer" ? "feed-answer" : "feed-reply"}>{message.text}</p>
+            {message.role === "designer" ? (
+              <p className="feed-answer">{message.text}</p>
+            ) : (
+              <Markdown text={message.text} />
+            )}
           </div>
         ))}
       </div>
@@ -72,29 +79,22 @@ export function GuidePanel({ guide }: { guide: ReturnType<typeof useGuide> }) {
             {guide.error}
           </Notice>
         )}
-        <textarea
-          aria-label="Your question"
+        <Composer
+          label="Your question"
           placeholder="Your question (Shift+Enter for a new line)"
-          rows={4}
           value={guide.text}
-          onChange={(e) => guide.setText(e.target.value)}
-          onKeyDown={(e) => {
-            // Enter sends, Shift+Enter makes a new line. Not while an input method is composing.
-            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-            e.preventDefault();
-            ask();
-          }}
-        />
-        <div className="side-panel-actions">
+          onChange={guide.setText}
+          onSend={ask}
+        >
           {guide.pending && (
             <button type="button" onClick={guide.stop}>
               Stop
             </button>
           )}
-          <button type="submit" disabled={!guide.canSend}>
+          <button type="submit" className="primary" disabled={!guide.canSend}>
             Send
           </button>
-        </div>
+        </Composer>
       </form>
     </SidePanel>
   );

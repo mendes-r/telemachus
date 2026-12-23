@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RunEvent } from "../../src/engine/index.js";
-import { runFeed } from "../../src/ui/run-feed.js";
+import { WorkflowSchema } from "../../src/engine/workflow-schema.js";
+import { branchTaken, callsLabel, foldCalls, runFeed, type FeedCall } from "../../src/ui/run-feed.js";
 import { reduceRun } from "../../src/ui/run-model.js";
 
 const feed = (events: RunEvent[]) => runFeed(reduceRun(events));
@@ -18,8 +19,10 @@ const call = (step: string, tool: string, extra: { failed?: boolean; refused?: b
   ...extra,
 });
 
+const ran = (tool: string) => ({ tool, what: "", args: {}, result: "r" });
+
 describe("runFeed", () => {
-  it("has one section per visit, closed once the Step has its Output", () => {
+  it("has one section per visit, closed once the Step has its Output and another has started", () => {
     const sections = feed([started("a"), says("a", "A"), output("a"), started("b"), started("a")]);
     expect(sections.map((s) => [s.key, s.name, s.open])).toEqual([
       ["a:1", "a", false],
@@ -92,9 +95,9 @@ describe("runFeed", () => {
     expect(section.items).toEqual([
       { kind: "call", type: "skill", name: "house-style", failed: false },
       { kind: "call", type: "skill", name: "secret", failed: true },
-      { kind: "call", type: "tool", name: "read_file", failed: false },
-      { kind: "call", type: "mcp", name: "github/list_issues", failed: true },
-      { kind: "call", type: "tool", name: "shell", failed: true },
+      { kind: "call", type: "tool", name: "read_file", failed: false, ran: ran("read_file") },
+      { kind: "call", type: "mcp", name: "github/list_issues", failed: true, ran: ran("github__list_issues") },
+      { kind: "call", type: "tool", name: "shell", failed: true, ran: ran("shell") },
     ]);
   });
 
@@ -120,5 +123,121 @@ describe("runFeed", () => {
       { kind: "note", text: "Attempt 1 of 3 failed" },
       { kind: "note", text: "Rejected: Shorter" },
     ]);
+  });
+
+  it("keeps the newest visit open after its Output, to be read", () => {
+    expect(feed([started("a"), output("a")])[0]!.open).toBe(true);
+    expect(feed([started("a"), output("a"), started("b")]).map((s) => s.open)).toEqual([false, true]);
+  });
+
+  it("says how each visit stands", () => {
+    const status = (...events: RunEvent[]) => feed([started("a"), ...events]).map((s) => s.status);
+    expect(status()).toEqual(["running"]);
+    expect(status(output("a"), started("b"))).toEqual(["succeeded", "running"]);
+    expect(status({ type: "run-finished", status: "failed", error: "x" })).toEqual(["failed"]);
+    expect(status({ type: "run-finished", status: "cancelled" })).toEqual(["stopped"]);
+    expect(status({ type: "question-asked", step: "a", attempt: 1, question: "?", askedAt: "t" })).toEqual(["waiting"]);
+    expect(
+      status(output("a"), { type: "run-paused", step: "a", reason: "r", kind: "approval", output: "out", to: "b" }),
+    ).toEqual(["waiting"]);
+  });
+
+  it("shows fields the model also wrote in its reply once, as the Output", () => {
+    const fields = JSON.stringify({ verdict: "no", notes: "one\ntwo" });
+    const [section] = feed([
+      started("a"),
+      says("a", "Here is my verdict."),
+      turn("a", 2),
+      says("a", "```json\n" + JSON.stringify({ notes: "one\ntwo", verdict: "no" }, null, 2) + "\n```"),
+      { type: "step-output", step: "a", output: fields },
+    ]);
+    expect(section!.items).toEqual([{ kind: "reply", text: "Here is my verdict." }]);
+    expect(section!.output).toBe(fields);
+  });
+
+  it("says a reply is being written only while it is", () => {
+    const writing = [started("a"), turn("a", 1), says("a", "Hel")];
+    expect(feed(writing)[0]!.replying).toBe(true);
+    for (const next of [turn("a", 2), call("a", "read_file"), output("a")])
+      expect(feed([...writing, next])[0]!.replying).toBe(false);
+  });
+
+  it("shows an Operator Question once, not also as the tool call that asked it", () => {
+    const asked = { step: "a", attempt: 1, question: "Which?", askedAt: "t", questionId: "q1" };
+    const asks = (question: string): RunEvent => ({
+      type: "tool-call",
+      step: "a",
+      tool: "ask_operator",
+      args: { question },
+      result: "r",
+    });
+    const [section] = feed([
+      started("a"),
+      { type: "question-asked", ...asked },
+      { type: "question-answered", ...asked, answer: "That.", outcome: "answered", waitedMs: 1 },
+      asks("Which?"),
+      { ...asks(""), refused: true } as RunEvent,
+    ]);
+    expect(section!.items.map((i) => i.kind)).toEqual(["question", "call"]);
+  });
+});
+
+describe("foldCalls", () => {
+  const ok = (name: string, type: FeedCall["type"] = "tool"): FeedCall => ({ kind: "call", type, name, failed: false });
+  const failed: FeedCall = { ...ok("shell"), failed: true };
+
+  it("folds three or more calls in a row, and leaves a failed one in view", () => {
+    const [a, b, c] = [ok("a"), ok("b"), ok("c")];
+    expect(foldCalls([a, b, c, failed, a, b])).toEqual([{ kind: "calls", calls: [a, b, c] }, failed, a, b]);
+  });
+
+  it("counts tools and skills apart", () => {
+    expect(callsLabel([ok("a"), ok("b"), ok("s", "skill")])).toBe("Used 2 tools, loaded 1 skill");
+    expect(callsLabel([ok("s", "skill"), ok("t", "skill")])).toBe("Loaded 2 skills");
+  });
+});
+
+describe("branchTaken", () => {
+  const workflow = (handsOn?: string[]) =>
+    WorkflowSchema.parse({
+      name: "W",
+      steps: [
+        {
+          id: "review",
+          instruction: "Review.",
+          model: "m",
+          decidedBy: "pass",
+          output: {
+            fields: [
+              { name: "pass", type: "yes-no", required: true },
+              { name: "draft", type: "text" },
+            ],
+          },
+        },
+        { id: "fix", instruction: "Fix.", model: "m" },
+        { id: "done", instruction: "Done.", model: "m" },
+      ],
+      transitions: [
+        { from: "review", to: "fix", when: ["no"], ...(handsOn ? { handsOn } : {}) },
+        { from: "review", to: "done", when: ["yes"] },
+      ],
+    });
+  const sections = feed([
+    started("review"),
+    { type: "step-output", step: "review", output: JSON.stringify({ pass: false, draft: "D" }) },
+    started("fix"),
+  ]);
+  const said = (w: ReturnType<typeof workflow> | null) => branchTaken(w, sections[0]!, sections[1]);
+
+  it("says where the Run went, the value that took it there and what was handed on", () => {
+    expect(said(workflow())).toBe("Went to fix because pass is no. Its whole Output was handed on.");
+    expect(said(workflow(["draft"]))).toBe("Went to fix because pass is no. Handed on: draft.");
+    expect(said(workflow([]))).toBe("Went to fix because pass is no. None of its Output was handed on.");
+  });
+
+  it("says nothing before the next Step starts, of a Step that does not branch, or without the Workflow", () => {
+    expect(branchTaken(workflow(), sections[0]!, undefined)).toBeUndefined();
+    expect(branchTaken(workflow(), sections[1]!, undefined)).toBeUndefined();
+    expect(said(null)).toBeUndefined();
   });
 });

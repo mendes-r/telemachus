@@ -4,6 +4,7 @@ export interface LogCall {
   tool: string;
   /** The argument that says what the call was about: its command, path or pattern. */
   what: string;
+  args: unknown;
   result: string;
   failed: boolean;
 }
@@ -22,12 +23,15 @@ export interface RunLog {
   steps: { step: string; calls: LogCall[]; output?: string }[];
 }
 
-const what = (args: unknown): string => {
+/** What a call was about, in a few words: its command, path or pattern, or else everything it was given. */
+export const callSubject = (args: unknown): string => {
   const a = (args ?? {}) as Record<string, unknown>;
   const named = a.command ?? a.path ?? a.pattern ?? a.question ?? a.name;
   if (typeof named === "string") return named;
-  const all = JSON.stringify(a);
-  return all === "{}" ? "" : all;
+  // Each text as it is: as JSON, its line breaks would read as \n.
+  return Object.entries(a)
+    .map(([name, v]) => `${name}: ${typeof v === "string" ? v : JSON.stringify(v)}`)
+    .join(", ");
 };
 
 const GRANT = "Grant the Step that tool in Builder mode, or stop its instruction asking for it.";
@@ -48,7 +52,13 @@ export function runLog(model: RunModel): RunLog {
     else if (e.type === "step-output") of(e.step).output = e.output;
     else if (e.type === "skill-loaded" && e.how === "required") required.add(`${e.step}/${e.skill}`);
     else if (e.type === "tool-call") {
-      const call = { tool: e.tool, what: what(e.args), result: e.result, failed: !!(e.failed || e.refused) };
+      const call = {
+        tool: e.tool,
+        what: callSubject(e.args),
+        args: e.args,
+        result: e.result,
+        failed: !!(e.failed || e.refused),
+      };
       of(e.step).calls.push(call);
       if (!call.failed) continue;
       const subject = call.what ? `: ${call.what}` : "";

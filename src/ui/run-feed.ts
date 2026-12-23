@@ -1,14 +1,28 @@
 import type { QuestionOutcome } from "../engine/index.js";
+import { decidingField, decidingValue, handedOn, routeFor } from "../engine/output-fields.js";
+import type { StepStatus, Visit } from "../engine/run-state.js";
+import type { Workflow } from "../engine/workflow-schema.js";
 import { compact } from "./format.js";
+import { callSubject } from "./run-log.js";
 import { visitLabel, type RunModel } from "./run-model.js";
+import { sameData, structured } from "./structured-text.js";
 
 export type CallType = "skill" | "tool" | "mcp";
+
+export interface FeedCall {
+  kind: "call";
+  type: CallType;
+  name: string;
+  failed: boolean;
+  /** What a tool call was about and what came of it. Absent for a skill. */
+  ran?: { tool: string; what: string; args: unknown; result: string };
+}
 
 export type FeedItem =
   /** What the model said in one Turn. */
   | { kind: "reply"; text: string }
   /** A skill load or a tool call; `failed` also covers a refused one. */
-  | { kind: "call"; type: CallType; name: string; failed: boolean }
+  | FeedCall
   /** An Operator Question, with no `outcome` while it waits. */
   | { kind: "question"; id?: string; question: string; answer?: string; outcome?: QuestionOutcome }
   | { kind: "note"; text: string };
@@ -18,7 +32,11 @@ export interface FeedSection {
   key: string;
   step: string;
   name: string;
-  /** Open unless the Operator says otherwise: a visit is closed once it has its Output. */
+  /** `stopped` when the Run was cancelled or paused part-way through it. */
+  status: StepStatus | "stopped";
+  /** Its last item is a reply the model is still writing. */
+  replying: boolean;
+  /** Open unless the Operator says otherwise: a visit is closed once it has its Output and another has started. */
   open: boolean;
   items: FeedItem[];
   /** The Step whose Context Bound context this visit continues: its own part is all the section shows. */
@@ -29,12 +47,22 @@ export interface FeedSection {
   reasoning: string;
 }
 
-const callItem = (type: CallType, name: string, failed: boolean): FeedItem => ({
+const callItem = (type: CallType, name: string, failed: boolean, ran?: FeedCall["ran"]): FeedCall => ({
   kind: "call",
   type,
   name,
   failed,
+  ...(ran ? { ran } : {}),
 });
+
+/** The tool behind an Operator Question. The feed shows the question itself. */
+const ASK_OPERATOR = "ask_operator";
+
+const statusOf = (visit: Visit, model: RunModel): FeedSection["status"] => {
+  if (visit.state === "done") return "succeeded";
+  if (visit.state === "active") return "running";
+  return model.finished?.status === "failed" ? "failed" : "stopped";
+};
 
 /** The Run as a feed: what happened in each visit, in order. Derived from the events alone, like the RunModel. */
 export function runFeed(model: RunModel): FeedSection[] {
@@ -50,6 +78,8 @@ export function runFeed(model: RunModel): FeedSection[] {
         key: `${visit.id}:${visit.visit}`,
         step: visit.id,
         name: visitLabel(visit),
+        status: statusOf(visit, model),
+        replying: false,
         open: visit.state !== "done",
         items: [],
         reasoning: "",
@@ -79,8 +109,15 @@ export function runFeed(model: RunModel): FeedSection[] {
       continue;
     }
     if (e.type === "step-output") {
-      const said = items.findLast((i) => i.kind === "reply")?.text;
-      section.output = said?.trim() === e.output.trim() ? undefined : e.output;
+      if (structured(e.output)) {
+        // The model often writes the fields it hands on in its reply too: they are shown once, as the Output.
+        section.items = items.filter((i) => i.kind !== "reply" || !sameData(i.text, e.output));
+        section.output = e.output;
+      } else {
+        const said = items.findLast((i) => i.kind === "reply")?.text;
+        section.output = said?.trim() === e.output.trim() ? undefined : e.output;
+      }
+      replying.delete(section);
     } else if (e.type === "turn") replying.delete(section);
     else if (e.type === "skill-loaded") items.push(callItem("skill", e.skill, false));
     else if (e.type === "skill-refused") items.push(callItem("skill", e.skill, true));
@@ -93,7 +130,16 @@ export function runFeed(model: RunModel): FeedSection[] {
     } else if (e.type === "tool-call") {
       // An MCP tool is offered to the model as `server__tool`.
       const mcp = e.tool.includes("__");
-      items.push(callItem(mcp ? "mcp" : "tool", e.tool.replace("__", "/"), !!(e.failed || e.refused)));
+      const what = callSubject(e.args);
+      if (e.tool === ASK_OPERATOR && items.some((i) => i.kind === "question" && i.question === what.trim())) continue;
+      items.push(
+        callItem(mcp ? "mcp" : "tool", e.tool.replace("__", "/"), !!(e.failed || e.refused), {
+          tool: e.tool,
+          what,
+          args: e.args,
+          result: e.result,
+        }),
+      );
     } else if (e.type === "question-asked") {
       items.push({ kind: "question", id: e.questionId, question: e.question });
     } else if (e.type === "question-answered") {
@@ -109,5 +155,75 @@ export function runFeed(model: RunModel): FeedSection[] {
       items.push({ kind: "note", text: e.comment ? `${verdict}: ${e.comment}` : verdict });
     }
   }
+  for (const s of sections) s.replying = s.status === "running" && replying.has(s) && s.items.at(-1)?.kind === "reply";
+  const waiting = current.get(model.question?.step ?? model.pause?.step ?? "");
+  if (waiting) waiting.status = "waiting";
+  // The newest visit stays open after its Output, to be read until the next one starts.
+  const newest = sections.at(-1);
+  if (newest) newest.open = true;
   return sections;
+}
+
+/** Calls that worked, one after another, folded into one line. */
+export interface FeedCalls {
+  kind: "calls";
+  calls: FeedCall[];
+}
+
+/** How many calls in a row are worth folding: fewer are as quick to read as the line that would replace them. */
+const FOLD_FROM = 3;
+
+/** The items with each stretch of calls that worked folded. One that failed always stands on its own. */
+export function foldCalls(items: FeedItem[]): (FeedItem | FeedCalls)[] {
+  const folded: (FeedItem | FeedCalls)[] = [];
+  let run: FeedCall[] = [];
+  const flush = () => {
+    if (run.length >= FOLD_FROM) folded.push({ kind: "calls", calls: run });
+    else folded.push(...run);
+    run = [];
+  };
+  for (const item of items) {
+    if (item.kind === "call" && !item.failed) run.push(item);
+    else {
+      flush();
+      folded.push(item);
+    }
+  }
+  flush();
+  return folded;
+}
+
+/** What a stretch of calls did, in one line: "Used 4 tools, loaded 1 skill". */
+export function callsLabel(calls: FeedCall[]): string {
+  const skills = calls.filter((c) => c.type === "skill").length;
+  const tools = calls.length - skills;
+  const parts = [
+    tools > 0 && `used ${tools} ${tools === 1 ? "tool" : "tools"}`,
+    skills > 0 && `loaded ${skills} ${skills === 1 ? "skill" : "skills"}`,
+  ].filter((p) => p !== false);
+  const label = parts.join(", ");
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+/**
+ * Which way a branching Step went once the next visit has started: the Step, the value that decided it, and what was
+ * handed on. Nothing for a Step with one way out, whose next Step is no choice.
+ */
+export function branchTaken(
+  workflow: Workflow | null | undefined,
+  section: FeedSection,
+  next: FeedSection | undefined,
+): string | undefined {
+  const step = workflow?.steps.find((s) => s.id === section.step);
+  if (!workflow || !step || !next || section.output === undefined) return undefined;
+  const field = decidingField(step);
+  const to = field && routeFor(workflow, step, section.output);
+  if (!field || to !== next.step || workflow.transitions.filter((t) => t.from === step.id).length < 2) return undefined;
+  const fields = handedOn(workflow, step.id, to);
+  const given = !fields
+    ? "Its whole Output was handed on."
+    : fields.length === 0
+      ? "None of its Output was handed on."
+      : `Handed on: ${fields.join(", ")}.`;
+  return `Went to ${to} because ${field.name} is ${decidingValue(step, section.output)}. ${given}`;
 }

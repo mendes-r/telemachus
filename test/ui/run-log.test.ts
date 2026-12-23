@@ -26,13 +26,24 @@ describe("runLog", () => {
       {
         step: "pr",
         calls: [
-          { tool: "run_command", what: "git log", result: "abc\nExit code: 0", failed: false },
-          { tool: "read_file", what: "a.md", result: "text", failed: false },
+          {
+            tool: "run_command",
+            what: "git log",
+            args: { command: "git log" },
+            result: "abc\nExit code: 0",
+            failed: false,
+          },
+          { tool: "read_file", what: "a.md", args: { path: "a.md" }, result: "text", failed: false },
         ],
         output: "Here is the body.",
       },
     ]);
     expect(problems).toEqual([]);
+  });
+
+  it("says what a call with no command, path or pattern was given, with its line breaks as they are", () => {
+    const { steps } = log([started, call("docs__save", { title: "Notes", body: "one\ntwo", draft: true }, "ok")]);
+    expect(steps[0]!.calls[0]!.what).toBe("title: Notes, body: one\ntwo, draft: true");
   });
 
   it("explains each problem and how the Workflow could avoid it", () => {

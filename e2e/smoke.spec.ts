@@ -342,7 +342,6 @@ test("a Run pauses at an approval Guard and completes after approval", async ({ 
   const runView = page.getByRole("region", { name: "Run view" });
   await expect(runView.locator("strong").first()).toHaveText("succeeded");
   const feed = page.getByRole("complementary", { name: "Run panel" });
-  await feed.getByRole("button", { name: "publish" }).click();
   await expect(feed.getByText("published")).toBeVisible();
   await expect(page.getByRole("region", { name: "Pending approval" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Run", exact: true })).toBeVisible();
@@ -476,7 +475,6 @@ test("a Run draws the Context Bound's box on its graph, and the Run panel says w
   await expect(runView.getByTestId("context-bound-hull-shared")).toBeVisible();
 
   const feed = page.getByRole("complementary", { name: "Run panel" });
-  await feed.getByRole("button", { name: "build" }).click();
   await expect(feed.getByText("Continues the context of Step plan")).toBeVisible();
   await expect(feed.getByText("The build.")).toBeVisible();
   // Each section shows its own part only: the plan is not repeated under the Step that continues it.
@@ -600,7 +598,6 @@ test("a Run paused by a subscription limit can be resumed", async ({ page }) => 
 
   await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
   const feed = page.getByRole("complementary", { name: "Run panel" });
-  await feed.getByRole("button", { name: "only" }).click();
   await expect(feed.getByText("Done after the reset.")).toBeVisible();
   await expect(page.getByText(/Paused at only/)).toHaveCount(0);
 });
@@ -624,7 +621,6 @@ test("the Operator answers a Step's question from the Run view and the Run finis
 
   await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
   const feed = page.getByRole("complementary", { name: "Run panel" });
-  await feed.getByRole("button", { name: "only" }).click();
   await expect(feed.getByText("Notes name the answer.")).toBeVisible();
   await expect(waiting).toHaveCount(0);
   // Opened again from history, the Run is read in the same panel.
@@ -634,7 +630,6 @@ test("the Operator answers a Step's question from the Run view and the Run finis
     .getByRole("button", { name: /^Asking / })
     .first()
     .click();
-  await feed.getByRole("button", { name: "only" }).click();
   await expect(feed.getByText("2.4.0")).toBeVisible();
 });
 
@@ -673,16 +668,16 @@ test("the Run panel follows a Run, collapses finished Steps, hides until needed,
 
   const panel = page.getByRole("complementary", { name: "Run panel" });
   await expect(panel.getByText("Which tone?")).toBeVisible();
-  expect((await panel.boundingBox())?.width).toBe(240);
+  expect((await panel.boundingBox())?.width).toBe(400);
   const edge = panel.getByRole("separator", { name: "Resize Run panel" });
   const box = (await edge.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, 300);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 - 100, 300);
+  await page.mouse.move(box.x + box.width / 2 + 100, 300);
   await page.mouse.up();
-  await expect.poll(async () => (await panel.boundingBox())?.width).toBeGreaterThan(330);
-  await edge.press("ArrowRight");
-  await expect.poll(async () => (await panel.boundingBox())?.width).toBeLessThan(330);
+  await expect.poll(async () => (await panel.boundingBox())?.width).toBeLessThan(310);
+  await edge.press("ArrowLeft");
+  await expect.poll(async () => (await panel.boundingBox())?.width).toBeGreaterThan(310);
   // The finished Step is closed to its name; the one at work is open.
   const first = panel.getByRole("button", { name: "outline" });
   await expect(first).toHaveAttribute("aria-expanded", "false");
@@ -702,10 +697,12 @@ test("the Run panel follows a Run, collapses finished Steps, hides until needed,
   await panel.getByRole("textbox", { name: "Answer" }).press("Enter");
 
   await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
-  // The panel stays for the Run that was watched.
-  await expect(panel.getByRole("button", { name: "write" })).toHaveAttribute("aria-expanded", "false");
+  // The panel stays for the Run that was watched, with its newest Step still open to read.
+  await expect(panel.getByRole("button", { name: "write" })).toHaveAttribute("aria-expanded", "true");
 
   // Picking a Step on the graph opens its section.
+  await panel.getByRole("button", { name: "write" }).click();
+  await expect(panel.getByRole("button", { name: "write" })).toHaveAttribute("aria-expanded", "false");
   await page.getByLabel("Workflow canvas").getByText("write", { exact: true }).click();
   await expect(panel.getByRole("button", { name: "write" })).toHaveAttribute("aria-expanded", "true");
 
