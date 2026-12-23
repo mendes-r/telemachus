@@ -1,6 +1,7 @@
 import { AIMessage } from "@langchain/core/messages";
 import { afterEach, describe, expect, it } from "vitest";
 import { openEngine, type Engine, type RunRecord, type WorkflowEntry } from "../../src/engine/index.js";
+import "../setup/run-state-invariant.js";
 import type { Api } from "../../src/ui/api.js";
 import { createLiveData } from "../../src/ui/live-data.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";

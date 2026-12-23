@@ -135,26 +135,28 @@ const refusal = async (judges: Record<string, string>, named = Object.keys(judge
   return error!.problems;
 };
 
-it("refuses a panel of two", async () => {
-  expect(await refusal({ Ann: "anthropic", Otto: "openai" })).toEqual([
+it.each<[string, Record<string, string>, string[] | undefined, string]>([
+  [
+    "of two",
+    { Ann: "anthropic", Otto: "openai" },
+    undefined,
     "its Benchmark names 2 judges: name one, or a Judge Panel of 3 to 5",
-  ]);
-});
-
-it("refuses a panel of six", async () => {
-  const six = { ...FOUR, Olga: "openai", Zed: "azure-openai" };
-
-  expect(await refusal(six)).toEqual(["its Benchmark names 6 judges: name one, or a Judge Panel of 3 to 5"]);
-});
-
-it("refuses a panel from fewer than 3 Providers", async () => {
-  expect(await refusal({ Ann: "anthropic", Cleo: "anthropic", Otto: "openai" })).toEqual([
+  ],
+  [
+    "of six",
+    { ...FOUR, Olga: "openai", Zed: "azure-openai" },
+    undefined,
+    "its Benchmark names 6 judges: name one, or a Judge Panel of 3 to 5",
+  ],
+  [
+    "from fewer than 3 Providers",
+    { Ann: "anthropic", Cleo: "anthropic", Otto: "openai" },
+    undefined,
     "its Judge Panel has judges from 2 Providers (anthropic, openai): name judges from at least 3",
-  ]);
-});
-
-it("refuses a panel that names a judge twice", async () => {
-  expect(await refusal(THREE, ["Ann", "Otto", "Zoe", "ann"])).toEqual(['its Judge Panel names "Ann" twice']);
+  ],
+  ["that names a judge twice", THREE, ["Ann", "Otto", "Zoe", "ann"], 'its Judge Panel names "Ann" twice'],
+])("refuses a panel %s", async (_, judges, named, problem) => {
+  expect(await refusal(judges, named)).toEqual([problem]);
 });
 
 it("refuses a panel with two members that are the same model", async () => {

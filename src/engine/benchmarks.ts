@@ -430,9 +430,9 @@ export async function readBenchmark(source: BenchmarkSource, id: string): Promis
   const judged = cases.some((c) => c.grader.type === "judge");
   const head = (await git.resolveCommit("HEAD")) ?? "HEAD";
   const judges = judged ? await readJudges(workspaceDir, git, head, named) : [];
-  const labels: CalibrationLabelFile[] = [];
-  for (const path of judged ? [...files.keys()].filter((p) => LABEL_FILE.test(p)).sort() : [])
-    labels.push(parseAs(LabelSchema, await text(path), `${root}/${path}`));
+  const labelPaths = judged ? [...files.keys()].filter((p) => LABEL_FILE.test(p)).sort() : [];
+  const labelTexts = await branch.texts(labelPaths.map((path) => files.get(path)!.id));
+  const labels = labelPaths.map((path, i) => parseAs(LabelSchema, labelTexts[i]!, `${root}/${path}`));
   const simulatedOperator = operatorName
     ? await readSimulatedOperator(workspaceDir, git, head, operatorName)
     : undefined;

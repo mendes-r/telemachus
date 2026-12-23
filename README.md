@@ -150,6 +150,7 @@ Telemachus is early. These parts have been checked only against fakes or scripte
 
 ```sh
 npm run check         # lint, typecheck, tests and build
+npm run test:fast     # tests without the slow Benchmark ones; runs before each push
 npm run test:e2e      # browser smoke tests
 npm run smoke:packed  # install the packed tarball in an empty folder and start it
 ```

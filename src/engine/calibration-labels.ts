@@ -24,11 +24,9 @@ import { EngineError } from "./runs.js";
 async function labelsIn({ branch }: BenchmarkSource, id: string): Promise<CalibrationLabelFile[]> {
   const root = benchmarkFolder(id);
   const files = (await branch.files(`${root}/labels/`)).filter((f) => LABEL_FILE.test(f.path.slice(root.length + 1)));
-  return Promise.all(
-    files
-      .sort((a, b) => a.path.localeCompare(b.path))
-      .map(async (f) => parseAs(LabelSchema, await branch.text(f.id), f.path)),
-  );
+  files.sort((a, b) => a.path.localeCompare(b.path));
+  const texts = await branch.texts(files.map((f) => f.id));
+  return files.map((f, i) => parseAs(LabelSchema, texts[i]!, f.path));
 }
 
 /** How far a Benchmark's judges can be trusted. It has no judges while no Case has a Judge Grader. */

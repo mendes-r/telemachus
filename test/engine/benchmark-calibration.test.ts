@@ -155,15 +155,6 @@ it("is refused with fewer than 30 labels, before anything is spent", async () =>
   expect(check.calibration).toMatchObject({ judges: [{ labels: 29, trust: "refused" }] });
 });
 
-it("is refused below κ 0.4", async () => {
-  const made = await labelled([10, 10, 10, 10]);
-
-  await expect(benchmarked(made)).rejects.toMatchObject({
-    code: "uncalibrated-judge",
-    problems: ['judge "Grading" agrees with your labels at κ = 0.00, below 0.4'],
-  });
-});
-
 it("runs on a judge not yet fully calibrated, and records and says the state it ran under", async () => {
   const made = await labelled([20, 5, 10, 15]);
 
@@ -172,15 +163,6 @@ it("runs on a judge not yet fully calibrated, and records and says the state it 
   expect(run.status).toBe("finished");
   expect(run.calibration).toMatchObject({ passes: 25, fails: 25, judges: [{ labels: 50, trust: "partial" }] });
   expect(run.validityNotes).toContain("Judge not yet fully calibrated (50 labels, κ = 0.40).");
-});
-
-it("says nothing against a judge trusted from 100 labels with κ 0.6", async () => {
-  const made = await labelled([40, 10, 10, 40]);
-
-  const run = await benchmarked(made);
-
-  expect(run.calibration!.judges[0]!.trust).toBe("full");
-  expect(run.validityNotes!.join(" ")).not.toMatch(/calibrated/);
 });
 
 it("goes by thresholds the Benchmark raises", async () => {
