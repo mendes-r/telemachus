@@ -20,8 +20,7 @@ import {
   type FeedSection,
 } from "./run-feed.js";
 import type { RunModel } from "./run-model.js";
-import { StepsShell, useLetter } from "./prototype-panels/variants.js";
-import { useFollow } from "./side-panel.js";
+import { SidePanel, useFollow } from "./side-panel.js";
 import { STEP_STATUS } from "./step-status.js";
 import { startsStructured, structured } from "./structured-text.js";
 import { useAttachments } from "./use-attachments.js";
@@ -339,12 +338,6 @@ export function RunPanel({
   children?: ReactNode;
 }) {
   const sections = runFeed(model);
-  // PROTOTYPE: B shows one visit, the one picked or else the newest; C shows every visit open, side by side.
-  const at = useLetter("steps");
-  const focus =
-    (picked && sections.findLast((x) => (picked.key ? x.key === picked.key : x.step === picked.step))) ??
-    sections.at(-1);
-  const elsewhere = at === "B" && focus?.status !== "waiting";
   const { question } = model;
   const pending = model.pause?.kind === "approval" ? model.pause : undefined;
   const [hidden, setHidden] = useState(false);
@@ -384,8 +377,7 @@ export function RunPanel({
   // While the Operator reads back, a Step or reasoning that finishes stays open: closing it would move the text under
   // their eyes.
   const [held, setHeld] = useState<string[]>([]);
-  const isOpen = ({ key, open }: { key: string; open: boolean }) =>
-    chosen[key] ?? (open || ((at === "B" || at === "C") && sections.some((s) => s.key === key)) || held.includes(key));
+  const isOpen = ({ key, open }: { key: string; open: boolean }) => chosen[key] ?? (open || held.includes(key));
   const itemKey = (s: FeedSection, { n }: { n: number }) => `${s.key}:item:${n}`;
   const callsKey = (s: FeedSection, first: FeedCall) => `${s.key}:calls:${first.n}`;
   const block = (s: FeedSection, item: FeedReasoning) => ({ key: itemKey(s, item), open: item.streaming });
@@ -425,11 +417,8 @@ export function RunPanel({
     },
     onToggled: onScroll,
   };
-  const shownAlone = at === "B";
   return (
-    <StepsShell
-      step={focus?.step}
-      count={sections.length + (pending || question ? 0.5 : 0)}
+    <SidePanel
       name="Run panel"
       title="Steps"
       widthKey="telemachus.runPanelWidth"
@@ -440,47 +429,45 @@ export function RunPanel({
       {/* `nokey`: the canvas pans on Space, and would take that key from the folds. */}
       <div className="side-panel-feed nokey" ref={feed} onScroll={onScroll}>
         <ol aria-label="Steps">
-          {sections.map((s, at) =>
-            shownAlone && s !== focus ? null : (
-              <li key={s.key} data-key={s.key}>
-                <button
-                  type="button"
-                  className="feed-step"
-                  aria-expanded={isOpen(s)}
-                  onClick={() => setChosen({ ...chosen, [s.key]: !isOpen(s) })}
-                >
-                  <span>{s.name}</span>
-                  <StatusMark status={s.status} />
-                </button>
-                {isOpen(s) && (
-                  <div className="feed-body">
-                    {models?.[s.step] && <p className="feed-model">{modelLabel(models[s.step]!)}</p>}
-                    {s.continues && <p className="feed-continues">Continues the context of Step {s.continues}</p>}
-                    {laidOut[at]!.map(({ item, key }, i, all) => (
-                      <Item
-                        key={key}
-                        id={key}
-                        item={item}
-                        folds={folds}
-                        writing={s.replying && i === all.length - 1}
-                        over={!!model.finished}
-                        imageUrl={imageUrl}
-                      />
-                    ))}
-                    {s.output !== undefined && (
-                      <details className="feed-output" open>
-                        <summary>Output</summary>
-                        <div role="group" aria-label={`Output of ${s.name}`}>
-                          <Readable text={s.output} />
-                        </div>
-                      </details>
-                    )}
-                    <BranchNote text={branchTaken(workflow, s, sections[at + 1])} />
-                  </div>
-                )}
-              </li>
-            ),
-          )}
+          {sections.map((s, at) => (
+            <li key={s.key} data-key={s.key}>
+              <button
+                type="button"
+                className="feed-step"
+                aria-expanded={isOpen(s)}
+                onClick={() => setChosen({ ...chosen, [s.key]: !isOpen(s) })}
+              >
+                <span>{s.name}</span>
+                <StatusMark status={s.status} />
+              </button>
+              {isOpen(s) && (
+                <div className="feed-body">
+                  {models?.[s.step] && <p className="feed-model">{modelLabel(models[s.step]!)}</p>}
+                  {s.continues && <p className="feed-continues">Continues the context of Step {s.continues}</p>}
+                  {laidOut[at]!.map(({ item, key }, i, all) => (
+                    <Item
+                      key={key}
+                      id={key}
+                      item={item}
+                      folds={folds}
+                      writing={s.replying && i === all.length - 1}
+                      over={!!model.finished}
+                      imageUrl={imageUrl}
+                    />
+                  ))}
+                  {s.output !== undefined && (
+                    <details className="feed-output" open>
+                      <summary>Output</summary>
+                      <div role="group" aria-label={`Output of ${s.name}`}>
+                        <Readable text={s.output} />
+                      </div>
+                    </details>
+                  )}
+                  <BranchNote text={branchTaken(workflow, s, sections[at + 1])} />
+                </div>
+              )}
+            </li>
+          ))}
         </ol>
         <div className="run-panel-notices">{children}</div>
       </div>
@@ -489,11 +476,11 @@ export function RunPanel({
           Jump to latest
         </button>
       )}
-      {elsewhere ? null : pending ? (
+      {pending ? (
         <Approval pause={pending} workflow={workflow} actions={actions} />
       ) : (
         question && <Question key={question.questionId ?? question.askedAt} asked={question} actions={actions} />
       )}
-    </StepsShell>
+    </SidePanel>
   );
 }

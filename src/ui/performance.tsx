@@ -4,7 +4,6 @@ import { compact, cost, duration, modelLabel, num, when } from "./format.js";
 import { CallDetails, Readable } from "./readable.js";
 import { runLog, type LogProblem, type RunLog } from "./run-log.js";
 import { runDetails, type RunModel } from "./run-model.js";
-import { setSlot, useLetter, useTab } from "./prototype-panels/variants.js";
 import { RunTimeline, type PickedVisit } from "./run-timeline.js";
 import { usePerformance } from "./use-live-data.js";
 import { useRun } from "./use-run.js";
@@ -167,61 +166,42 @@ function CurrentRun({ runId, onPick }: { runId: string; onPick: (visit: PickedVi
     step?.animate([{ background: "var(--frame-muted)" }, { background: "transparent" }], 1200);
     onPick(visit);
   }
-  const at = useLetter("steps");
-  const [tab, setTab] = useTab();
-  const ran = (
-    <div className="perf-run" ref={figures} hidden={at === "A" && tab !== "figures"}>
-      <div className="perf-head">
-        <strong>{run?.workflowName}</strong>
-        <span className="perf-status run-status" data-status={model.status}>
-          {model.phase === "loading" ? "loading…" : model.status}
-        </span>
-      </div>
-      {run && (
-        <small>
-          {when(run.startedAt)} · <VersionBadge run={run} /> <TraceLink href={stored?.traceUrl} />
-        </small>
-      )}
-      {measured.length === 0 ? (
-        <p>Figures appear as each Step finishes.</p>
-      ) : (
-        <>
-          <Figures large figures={headline(total)} />
-          <Figures figures={detail(total)} />
-        </>
-      )}
-      <Problems problems={problems} />
-      {steps.length > 0 && (
-        <>
-          <h3>Steps</h3>
-          <Steps
-            model={model}
-            steps={steps}
-            models={run?.models}
-            links={Object.fromEntries(Object.entries(stored?.steps ?? {}).map(([id, s]) => [id, s.traceUrl]))}
-          />
-        </>
-      )}
-    </div>
-  );
   return (
     <div className="performance">
       <RunTimeline model={model} onPick={pick} />
-      {at === "A" ? (
-        <div className="pp-side">
-          <div className="pp-tabs" role="tablist">
-            {(["steps", "figures"] as const).map((t) => (
-              <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
-                {t === "steps" ? "Steps" : "Figures"}
-              </button>
-            ))}
-          </div>
-          <div className="pp-slot" ref={setSlot} hidden={tab !== "steps"} />
-          {ran}
+      <div className="perf-run" ref={figures}>
+        <div className="perf-head">
+          <strong>{run?.workflowName}</strong>
+          <span className="perf-status run-status" data-status={model.status}>
+            {model.phase === "loading" ? "loading…" : model.status}
+          </span>
         </div>
-      ) : (
-        ran
-      )}
+        {run && (
+          <small>
+            {when(run.startedAt)} · <VersionBadge run={run} /> <TraceLink href={stored?.traceUrl} />
+          </small>
+        )}
+        {measured.length === 0 ? (
+          <p>Figures appear as each Step finishes.</p>
+        ) : (
+          <>
+            <Figures large figures={headline(total)} />
+            <Figures figures={detail(total)} />
+          </>
+        )}
+        <Problems problems={problems} />
+        {steps.length > 0 && (
+          <>
+            <h3>Steps</h3>
+            <Steps
+              model={model}
+              steps={steps}
+              models={run?.models}
+              links={Object.fromEntries(Object.entries(stored?.steps ?? {}).map(([id, s]) => [id, s.traceUrl]))}
+            />
+          </>
+        )}
+      </div>
     </div>
   );
 }
