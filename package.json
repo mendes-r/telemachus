@@ -39,6 +39,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsup && vite build",
     "dev": "tsx src/cli.ts",
+    "prototype:panels": "VITE_PROTOTYPE_PANELS=1 vite build && PORT=${PORT:-4391} tsx demo/prototype-slow.mts",
     "test:e2e": "playwright test",
     "prepare": "husky",
     "lint": "oxlint",

@@ -22,6 +22,7 @@ import { useSkillDocument } from "./use-skill-document.js";
 import type { useWorkflowDocument } from "./use-workflow-document.js";
 import { DeleteConfirm } from "./delete-confirm.js";
 import { Notice } from "../notice.js";
+import { PrototypeSwitcher, useLetter } from "../prototype-panels/variants.js";
 
 const InventoryIcon = (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
@@ -35,6 +36,7 @@ const icon = (d: string) => (
 );
 const SaveIcon = icon("M5 3h11l3 3v15H5zM8 3v6h7V3M8 21v-7h8v7");
 const DeleteIcon = icon("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13");
+const GuideIcon = <strong>?</strong>;
 const OutlineIcon = (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
     <path d="M4 6h16M4 12h16M4 18h10" />
@@ -71,6 +73,7 @@ export function WorkflowEditor({
     if (skillDoc.path && skillDoc.dirty) setConfirmDiscard(() => action);
     else action();
   };
+  const guideAt = useLetter("guide");
   const [band, setBand] = useState<string | null>(null);
   // Another Workflow opened from the switcher: a skill left open closes with the old one, unless it has unsaved edits.
   const shownWorkflow = useRef(doc.id);
@@ -251,6 +254,9 @@ export function WorkflowEditor({
                 <div className="details-form">{settings}</div>
               ),
           },
+          ...(guideAt === "C"
+            ? [{ id: "guide" as const, label: "Guide", icon: GuideIcon, panel: <GuidePanel guide={guide} /> }]
+            : []),
         ]}
         openId={band}
         onChange={setBand}
@@ -346,7 +352,8 @@ export function WorkflowEditor({
           </Notice>
         )}
       </section>
-      <GuidePanel guide={guide} />
+      {guideAt !== "C" && <GuidePanel guide={guide} />}
+      <PrototypeSwitcher kind="guide" />
     </div>
   );
 }

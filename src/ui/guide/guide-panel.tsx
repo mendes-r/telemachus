@@ -2,7 +2,8 @@ import { useState } from "react";
 import { ModelProfileSelect } from "../model-profile-select.js";
 import { Composer } from "../composer.js";
 import { Markdown } from "../readable.js";
-import { SidePanel, useFollow } from "../side-panel.js";
+import { GuideShell } from "../prototype-panels/variants.js";
+import { useFollow } from "../side-panel.js";
 import type { useGuide } from "./use-guide.js";
 import { Notice } from "../notice.js";
 
@@ -27,7 +28,7 @@ export function GuidePanel({ guide }: { guide: ReturnType<typeof useGuide> }) {
   };
 
   return (
-    <SidePanel
+    <GuideShell
       name="Guide panel"
       title="Guide"
       widthKey="telemachus.guidePanelWidth"
@@ -96,6 +97,6 @@ export function GuidePanel({ guide }: { guide: ReturnType<typeof useGuide> }) {
           </button>
         </Composer>
       </form>
-    </SidePanel>
+    </GuideShell>
   );
 }

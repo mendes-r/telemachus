@@ -9,6 +9,7 @@ import { Notice } from "./notice.js";
 import { PerformanceScreen } from "./performance.js";
 import { WorkflowProblems } from "./workflow-problems.js";
 import type { PickedStep } from "./run-panel.js";
+import { PrototypeSwitcher, useLetter } from "./prototype-panels/variants.js";
 import { RunView } from "./run-view.js";
 import type { PendingApproval, RunRecord, WorkflowEntry } from "../engine/index.js";
 import { isFinished, isWaitingToBeFrozen } from "../engine/run-state.js";
@@ -301,6 +302,14 @@ export function RunMode({
   const open = (id: string) => setOpened((o) => ({ id, nth: (o?.nth ?? 0) + 1 }));
   const pick = (picked: PickedStep | null) => setOpened((o) => o && { ...o, picked });
   const [band, setBand] = useState<RunBand | null>(null);
+  // PROTOTYPE
+  const stepsAt = useLetter("steps");
+  const waitingHere = approvals.some((a) => a.runId === opened?.id);
+  useEffect(() => {
+    if (!waitingHere || !stepsAt) return;
+    pick(null);
+    if (stepsAt === "A") setBand("performance");
+  }, [waitingHere, stepsAt]);
   const entry = workflows.find((w) => w.id === selected);
   const shown = entry?.workflow && withLayout(entry.workflow, entry.id === openWorkflowId ? openLayout : undefined);
 
@@ -355,7 +364,10 @@ export function RunMode({
       <History
         runs={history}
         openId={opened?.id ?? null}
-        onOpen={open}
+        onOpen={(id) => {
+          open(id);
+          if (stepsAt === "A") setBand("performance");
+        }}
         onDeleted={(id) => setOpened((o) => (o?.id === id ? null : o))}
       />
     </>
@@ -375,7 +387,8 @@ export function RunMode({
           },
           {
             id: "performance",
-            label: "Performance",
+            label: stepsAt === "A" ? "Run details" : "Performance",
+            badge: stepsAt === "A" && waitingHere ? 1 : 0,
             icon: PerformanceIcon,
             panel: <PerformanceScreen runId={opened?.id ?? null} onPick={pick} />,
           },
@@ -431,7 +444,8 @@ export function RunMode({
         )}
       </div>
       {/* Builder mode has the Guide's tab here. Keeping its width means the graph does not move on a mode switch. */}
-      {!opened && <div className="side-panel hidden" aria-hidden="true" />}
+      {!opened && !stepsAt && <div className="side-panel hidden" aria-hidden="true" />}
+      <PrototypeSwitcher kind="steps" />
     </div>
   );
 }

@@ -1,0 +1,278 @@
+/* PROTOTYPE, throwaway. Everything starts from .side-panel and undoes that it is a bar. */
+.side-panel.pp-band {
+  position: static;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+/* Guide A */
+.pp-help {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 10;
+  height: 32px;
+  font-weight: 700;
+  background: var(--frame);
+  border: 1px solid var(--line);
+}
+.side-panel.pp-guide-card {
+  position: fixed;
+  top: auto;
+  right: 16px;
+  bottom: 16px;
+  z-index: 11;
+  width: 380px;
+  height: min(560px, calc(100vh - 80px));
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 30px #0004;
+}
+/* Guide B */
+.pp-ask,
+.side-panel.pp-guide-foot {
+  position: fixed;
+  left: calc(50% + 54px);
+  translate: -50% 0;
+  bottom: 60px;
+  z-index: 11;
+  width: min(600px, calc(100vw - 260px));
+  border: 1px solid var(--line);
+  background: var(--frame);
+}
+.pp-ask {
+  height: 36px;
+  text-align: left;
+  font-weight: 400;
+  color: var(--text-secondary);
+  cursor: text;
+}
+.side-panel.pp-guide-foot {
+  top: auto;
+  height: auto;
+  max-height: min(60vh, 560px);
+  box-shadow: 0 8px 30px #0004;
+}
+/* Guide C: as wide as the band, and above the mode switch's row. */
+.dock-band .dock-panel:has(> .pp-band) {
+  box-sizing: border-box;
+  flex: none;
+  height: calc(100vh - var(--dock-head) - 60px);
+  padding: 0;
+  overflow: hidden;
+}
+.dock-band.open:has(.dock-panel > .pp-band) {
+  width: 400px;
+}
+.dock-band .dock-panel:has(> .pp-band) {
+  width: 399px;
+}
+/* Steps A */
+.dock-band.open:has(.pp-tabs) {
+  width: 640px;
+}
+.dock-band .dock-panel:has(.pp-tabs) {
+  box-sizing: border-box;
+  flex: none;
+  width: 639px;
+  height: calc(100vh - var(--dock-head) - 60px);
+  padding: 0;
+  overflow: hidden;
+}
+.performance:has(.pp-tabs) {
+  display: flex;
+  height: 100%;
+}
+.pp-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pp-tabs {
+  display: flex;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--line);
+}
+.pp-tabs button {
+  flex: 1;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-secondary);
+}
+.pp-tabs button[aria-selected="true"] {
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 700;
+}
+.pp-slot,
+.pp-side > .perf-run {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.pp-side > .perf-run {
+  padding: 0.5rem 0.75rem 1rem;
+}
+.pp-side > [hidden] {
+  display: none;
+}
+/* Steps B */
+.side-panel.pp-step-card {
+  position: fixed;
+  top: auto;
+  z-index: 6;
+  width: 420px;
+  height: auto;
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 30px #000a;
+}
+.pp-step-card::before {
+  content: "";
+  position: absolute;
+  left: var(--tip);
+  width: 12px;
+  height: 12px;
+  rotate: 45deg;
+  translate: -50% 0;
+  background: var(--frame);
+  border: 1px solid var(--line);
+}
+.pp-step-card[data-side="below"]::before {
+  top: -7px;
+  border-right: 0;
+  border-bottom: 0;
+}
+.pp-step-card[data-side="above"]::before {
+  bottom: -7px;
+  border-top: 0;
+  border-left: 0;
+}
+.pp-step-card .feed-step {
+  padding-right: 3rem;
+}
+.pp-step-card .pp-close {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  z-index: 2;
+  border: 0;
+  background: none;
+}
+/* Steps C */
+.run-with-panel:has(> .pp-drawer) {
+  flex-direction: column;
+}
+.run-with-panel:has(> .pp-drawer) > .run-view {
+  min-height: 0;
+}
+.run-with-panel:has(> .pp-drawer) .canvas {
+  min-height: 200px;
+}
+.side-panel.pp-drawer {
+  position: sticky;
+  top: auto;
+  bottom: 0;
+  align-self: stretch;
+  width: auto;
+  height: 400px;
+  padding-bottom: 60px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  z-index: 6;
+}
+.side-panel.pp-drawer[data-hidden] {
+  height: auto;
+}
+.dock-content:has(.pp-drawer) {
+  height: 100vh;
+}
+.pp-row {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.pp-row > .side-panel-feed {
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.pp-row > .side-panel-feed > ol {
+  display: flex;
+}
+.pp-row > .side-panel-feed > ol > li {
+  flex: 0 0 320px;
+  overflow-y: auto;
+  border-right: 1px solid var(--frame-muted);
+}
+.pp-row > .side-panel-feed > .run-panel-notices {
+  flex: 0 0 300px;
+  overflow-y: auto;
+}
+.pp-row > .side-panel-feed > .run-panel-notices:empty {
+  display: none;
+}
+.pp-row > .side-panel-pinned {
+  flex: 0 0 380px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  border-top: 0;
+  border-left: 2px solid var(--status-waiting);
+}
+.pp-row > .side-panel-latest {
+  display: none;
+}
+/* Not part of the design. */
+.pp-switcher {
+  position: fixed;
+  bottom: 4px;
+  left: 8px;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 2px 4px;
+  border-radius: 20px;
+  background: #ff2bd6;
+  color: #000;
+  font-size: 12px;
+  font-weight: 700;
+}
+.pp-switcher button {
+  min-height: 24px;
+  border: 0;
+  border-radius: 12px;
+  background: #000;
+  color: #fff;
+}
+.pp-switcher.guide {
+  top: 6px;
+  bottom: auto;
+  left: 50%;
+}
+/* Steps B and C: what waits takes the room there is, its Output scrolls, and its buttons stay in view. */
+.pp-step-card:has(.run-panel-waiting) .side-panel-feed {
+  display: none;
+}
+:is(.pp-step-card, .pp-row) > .run-panel-waiting {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: none;
+  overflow: hidden;
+}
+.pp-step-card > .run-panel-waiting {
+  flex: 1 1 auto;
+}
+:is(.pp-step-card, .pp-row) > .run-panel-waiting > * {
+  flex-shrink: 0;
+}
+:is(.pp-step-card, .pp-row) > .run-panel-waiting > .side-panel-reading {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+}
+.pp-row > .run-panel-waiting > .side-panel-reading {
+  flex-grow: 1;
+}
