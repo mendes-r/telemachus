@@ -31,7 +31,7 @@ export interface RunFollower {
   resume(): Promise<void>;
   cancel(): Promise<void>;
   /** Answers the Operator Question a Step is waiting on. */
-  answer(text: string): Promise<void>;
+  answer(text: string, images?: string[]): Promise<void>;
   discardBranch(): Promise<void>;
 }
 
@@ -169,7 +169,7 @@ export function createRunFollowers(
       resume: () => act(api.runs.resume(runId)),
       cancel: () => act(api.runs.cancel(runId)),
       // Answering needs no new stream: the Run's own is still open and carries what follows.
-      answer: (text) => api.runs.answer(runId, text),
+      answer: (text, images) => api.runs.answer(runId, text, images),
       async discardBranch() {
         await api.runs.discard(runId);
         diff.drop();

@@ -3,6 +3,7 @@ import { DynamicStructuredTool } from "@langchain/core/tools";
 import type { Confinement } from "./confinement.js";
 import { canonical, createTransport, readConfigs, resolveSecrets, START_TIMEOUT_MS, type Definition } from "./mcp.js";
 import type { Env } from "./providers.js";
+import { offeredToolName } from "./tool-names.js";
 import type { Step } from "./workflow-schema.js";
 
 export type McpUsageErrorCode =
@@ -23,9 +24,6 @@ export class McpUsageError extends Error {
     super(message);
   }
 }
-
-/** A tool as offered to a Step's model: namespaced by server so names never collide. */
-export const offeredToolName = (server: string, tool: string) => `${server}__${tool}`;
 
 export interface McpHost {
   /** Exactly the tools the Step declared, as LangChain tools. */

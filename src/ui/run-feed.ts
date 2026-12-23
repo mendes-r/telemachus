@@ -1,6 +1,7 @@
-import type { QuestionOutcome } from "../engine/index.js";
+import type { ImageRef, QuestionOutcome } from "../engine/index.js";
 import { decidingField, decidingValue, handedOn, routeFor } from "../engine/output-fields.js";
 import type { StepStatus, Visit } from "../engine/run-state.js";
+import { ASK_OPERATOR_TOOL, isMcpTool } from "../engine/tool-names.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { compact } from "./format.js";
 import { callSubject } from "./run-log.js";
@@ -9,7 +10,16 @@ import { sameData, structured } from "./structured-text.js";
 
 export type CallType = "skill" | "tool" | "mcp";
 
-export interface FeedCall {
+/** What every item of a visit has. */
+interface FeedPlace {
+  /**
+   * Its place among everything the visit did, counted from 1: what tells it apart when the items around it change. A
+   * gap is a reply that is shown as the Output instead.
+   */
+  n: number;
+}
+
+export interface FeedCall extends FeedPlace {
   kind: "call";
   type: CallType;
   name: string;
@@ -18,14 +28,42 @@ export interface FeedCall {
   ran?: { tool: string; what: string; args: unknown; result: string };
 }
 
+interface FeedReply extends FeedPlace {
+  kind: "reply";
+  text: string;
+}
+
+export interface FeedReasoning extends FeedPlace {
+  kind: "reasoning";
+  text: string;
+  /** The model is still at it: nothing else has happened since. */
+  streaming: boolean;
+}
+
 export type FeedItem =
-  /** What the model said in one Turn. */
-  | { kind: "reply"; text: string }
+  /** What the model said in one Turn, or a part of it when reasoning came in between. */
+  | FeedReply
+  /** One stretch of the model's reasoning. Only the page has it: it is never saved. */
+  | FeedReasoning
   /** A skill load or a tool call; `failed` also covers a refused one. */
   | FeedCall
   /** An Operator Question, with no `outcome` while it waits. */
-  | { kind: "question"; id?: string; question: string; answer?: string; outcome?: QuestionOutcome }
-  | { kind: "note"; text: string };
+  | FeedQuestion
+  | FeedNote;
+
+interface FeedQuestion extends FeedPlace {
+  kind: "question";
+  id?: string;
+  question: string;
+  answer?: string;
+  images?: ImageRef[];
+  outcome?: QuestionOutcome;
+}
+
+interface FeedNote extends FeedPlace {
+  kind: "note";
+  text: string;
+}
 
 /** One visit to a Step, as the Run panel shows it. */
 export interface FeedSection {
@@ -43,20 +81,17 @@ export interface FeedSection {
   continues?: string;
   /** The Step's Output, when the last reply doesn't already show it. */
   output?: string;
-  /** What the model is reasoning right now; empty as soon as it does anything else. */
-  reasoning: string;
 }
 
-const callItem = (type: CallType, name: string, failed: boolean, ran?: FeedCall["ran"]): FeedCall => ({
+const textOf = (reply: FeedReply[] = []) => reply.map((part) => part.text).join("");
+
+const callItem = (type: CallType, name: string, failed: boolean, ran?: FeedCall["ran"]): Omit<FeedCall, "n"> => ({
   kind: "call",
   type,
   name,
   failed,
   ...(ran ? { ran } : {}),
 });
-
-/** The tool behind an Operator Question. The feed shows the question itself. */
-const ASK_OPERATOR = "ask_operator";
 
 const statusOf = (visit: Visit, model: RunModel): FeedSection["status"] => {
   if (visit.state === "done") return "succeeded";
@@ -71,10 +106,28 @@ export function runFeed(model: RunModel): FeedSection[] {
   const current = new Map<string, FeedSection>();
   /** Sections whose last reply is still being streamed. */
   const replying = new Set<FeedSection>();
+  /** The replies of each section, each in the parts reasoning cut it into. */
+  const replies = new Map<FeedSection, FeedReply[][]>();
+  /** The block of reasoning each section is streaming. */
+  const reasoning = new Map<FeedSection, FeedReasoning>();
+  /** How many items each section has been given. */
+  const given = new Map<FeedSection, number>();
+  const add = <T extends FeedItem>(section: FeedSection, item: Omit<T, "n">): T => {
+    const n = (given.get(section) ?? 0) + 1;
+    given.set(section, n);
+    const placed = { ...item, n } as T;
+    section.items.push(placed);
+    return placed;
+  };
+  const endReasoning = (section: FeedSection) => {
+    const block = reasoning.get(section);
+    if (block) block.streaming = false;
+    reasoning.delete(section);
+  };
   for (const e of model.events) {
     if (e.type === "step-started") {
       const visit = model.visits[sections.length];
-      const section = {
+      const section: FeedSection = {
         key: `${visit.id}:${visit.visit}`,
         step: visit.id,
         name: visitLabel(visit),
@@ -82,7 +135,6 @@ export function runFeed(model: RunModel): FeedSection[] {
         replying: false,
         open: visit.state !== "done",
         items: [],
-        reasoning: "",
         ...(e.continues ? { continues: e.continues } : {}),
       };
       sections.push(section);
@@ -90,50 +142,70 @@ export function runFeed(model: RunModel): FeedSection[] {
       continue;
     }
     if (e.type === "run-paused" || e.type === "run-finished") {
-      for (const s of sections) s.reasoning = "";
+      sections.forEach(endReasoning);
       continue;
     }
     const section = "step" in e ? current.get(e.step) : undefined;
     if (!section) continue;
+    const { items } = section;
     if (e.type === "reasoning") {
-      section.reasoning = e.text ? section.reasoning + e.text : "";
+      const block = reasoning.get(section);
+      if (!e.text) endReasoning(section);
+      else if (block) block.text += e.text;
+      else if (e.text.trim())
+        reasoning.set(section, add<FeedReasoning>(section, { kind: "reasoning", text: e.text, streaming: true }));
       continue;
     }
-    section.reasoning = "";
-    const { items } = section;
+    endReasoning(section);
     if (e.type === "activity") {
       const last = items.at(-1);
       if (last?.kind === "reply" && replying.has(section)) last.text += e.text;
-      else items.push({ kind: "reply", text: e.text });
+      else {
+        const cut = last?.kind === "reasoning" && replying.has(section);
+        const part = add<FeedReply>(section, { kind: "reply", text: e.text });
+        const said = replies.get(section) ?? [];
+        if (cut) said.at(-1)!.push(part);
+        else said.push([part]);
+        replies.set(section, said);
+      }
       replying.add(section);
       continue;
     }
     if (e.type === "step-output") {
+      const said = replies.get(section) ?? [];
       if (structured(e.output)) {
         // The model often writes the fields it hands on in its reply too: they are shown once, as the Output.
-        section.items = items.filter((i) => i.kind !== "reply" || !sameData(i.text, e.output));
+        const repeated = new Set<FeedItem>(said.filter((reply) => sameData(textOf(reply), e.output)).flat());
+        section.items = items.filter((i) => !repeated.has(i));
         section.output = e.output;
       } else {
-        const said = items.findLast((i) => i.kind === "reply")?.text;
-        section.output = said?.trim() === e.output.trim() ? undefined : e.output;
+        section.output = said.length > 0 && textOf(said.at(-1)).trim() === e.output.trim() ? undefined : e.output;
       }
       replying.delete(section);
     } else if (e.type === "turn") replying.delete(section);
-    else if (e.type === "skill-loaded") items.push(callItem("skill", e.skill, false));
-    else if (e.type === "skill-refused") items.push(callItem("skill", e.skill, true));
+    else if (e.type === "skill-loaded") add<FeedCall>(section, callItem("skill", e.skill, false));
+    else if (e.type === "skill-refused") add<FeedCall>(section, callItem("skill", e.skill, true));
     else if (e.type === "compacted") {
       const sizes =
         e.tokensBefore !== undefined && e.tokensAfter !== undefined
           ? ` (${compact(e.tokensBefore)} to ${compact(e.tokensAfter)} tokens)`
           : "";
-      items.push({ kind: "note", text: `The Provider compacted the context${sizes}: the model may have lost detail` });
+      add<FeedNote>(section, {
+        kind: "note",
+        text: `The Provider compacted the context${sizes}: the model may have lost detail`,
+      });
+    } else if (e.type === "image-left-out") {
+      add<FeedNote>(section, {
+        kind: "note",
+        text: `An image in an answer was not read: ${e.why}. The model was given the text alone.`,
+      });
     } else if (e.type === "tool-call") {
-      // An MCP tool is offered to the model as `server__tool`.
-      const mcp = e.tool.includes("__");
       const what = callSubject(e.args);
-      if (e.tool === ASK_OPERATOR && items.some((i) => i.kind === "question" && i.question === what.trim())) continue;
-      items.push(
-        callItem(mcp ? "mcp" : "tool", e.tool.replace("__", "/"), !!(e.failed || e.refused), {
+      if (e.tool === ASK_OPERATOR_TOOL && items.some((i) => i.kind === "question" && i.question === what.trim()))
+        continue;
+      add<FeedCall>(
+        section,
+        callItem(isMcpTool(e.tool) ? "mcp" : "tool", e.tool.replace("__", "/"), !!(e.failed || e.refused), {
           tool: e.tool,
           what,
           args: e.args,
@@ -141,18 +213,18 @@ export function runFeed(model: RunModel): FeedSection[] {
         }),
       );
     } else if (e.type === "question-asked") {
-      items.push({ kind: "question", id: e.questionId, question: e.question });
+      add<FeedQuestion>(section, { kind: "question", id: e.questionId, question: e.question });
     } else if (e.type === "question-answered") {
       const asked = items.find((i) => i.kind === "question" && !i.outcome && i.id === e.questionId);
-      const closed = { answer: e.answer, outcome: e.outcome };
+      const closed = { answer: e.answer, outcome: e.outcome, ...(e.images ? { images: e.images } : {}) };
       if (asked) Object.assign(asked, closed);
-      else items.push({ kind: "question", id: e.questionId, question: e.question, ...closed });
+      else add<FeedQuestion>(section, { kind: "question", id: e.questionId, question: e.question, ...closed });
     } else if (e.type === "attempt-failed") {
-      items.push({ kind: "note", text: `Attempt ${e.attempt} of ${e.maxAttempts} failed` });
+      add<FeedNote>(section, { kind: "note", text: `Attempt ${e.attempt} of ${e.maxAttempts} failed` });
     } else if (e.type === "approval-decided") {
       const decided = e.decision === "approved" ? "Approved" : "Rejected";
       const verdict = e.by === "benchmark-run" ? `${decided} by the Measurement` : decided;
-      items.push({ kind: "note", text: e.comment ? `${verdict}: ${e.comment}` : verdict });
+      add<FeedNote>(section, { kind: "note", text: e.comment ? `${verdict}: ${e.comment}` : verdict });
     }
   }
   for (const s of sections) s.replying = s.status === "running" && replying.has(s) && s.items.at(-1)?.kind === "reply";
@@ -173,18 +245,28 @@ export interface FeedCalls {
 /** How many calls in a row are worth folding: fewer are as quick to read as the line that would replace them. */
 const FOLD_FROM = 3;
 
-/** The items with each stretch of calls that worked folded. One that failed always stands on its own. */
-export function foldCalls(items: FeedItem[]): (FeedItem | FeedCalls)[] {
+/**
+ * The items with each stretch of calls that worked folded. One that failed always stands on its own, and so does one
+ * that `alone` names. A stretch is folded only if `mayFold`, which is asked about its first call.
+ */
+export function foldCalls(
+  items: FeedItem[],
+  alone: (call: FeedCall) => boolean = () => false,
+  mayFold: (first: FeedCall) => boolean = () => true,
+): (FeedItem | FeedCalls)[] {
   const folded: (FeedItem | FeedCalls)[] = [];
-  let run: FeedCall[] = [];
+  let stretch: FeedCall[] = [];
   const flush = () => {
-    if (run.length >= FOLD_FROM) folded.push({ kind: "calls", calls: run });
-    else folded.push(...run);
-    run = [];
+    if (stretch.length >= FOLD_FROM && mayFold(stretch[0]!)) folded.push({ kind: "calls", calls: stretch });
+    else folded.push(...stretch);
+    stretch = [];
   };
   for (const item of items) {
-    if (item.kind === "call" && !item.failed) run.push(item);
-    else {
+    if (item.kind === "call" && !item.failed && !alone(item)) {
+      // A reply that went from between two calls still keeps them apart, as they were on screen.
+      if (stretch.length > 0 && stretch.at(-1)!.n + 1 !== item.n) flush();
+      stretch.push(item);
+    } else {
       flush();
       folded.push(item);
     }

@@ -281,4 +281,16 @@ describe("runTurns", () => {
     await expect(loop(host, { tools: [counting], signal: stop.signal }).promise).rejects.toThrow();
     expect(host.turns).toBeLessThanOrEqual(3);
   });
+
+  it("makes a refused call again on the last Turn, which has been counted already", async () => {
+    const show: TurnTool = {
+      ...work().tool,
+      run: async () => ({ text: "Look", images: [{ id: "i", type: "image/png", size: 1, data: "AA==" }] }),
+    };
+    const host = new FakeHost([{ calls: [{ name: "work" }] }, { refusesImage: "counted" }, { text: "Done." }], {
+      seesImages: true,
+    });
+    const { promise } = loop(host, { tools: [show], turnLimit: 2 });
+    expect(await promise).toMatchObject({ output: "Done.", turns: 2 });
+  });
 });

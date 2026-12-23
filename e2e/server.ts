@@ -1,7 +1,7 @@
 // Test-only entry: serves the built UI over a fixture Workspace, with the scripted fake model (no API keys).
 import { AIMessage, AIMessageChunk, type BaseMessage } from "@langchain/core/messages";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
@@ -71,6 +71,15 @@ steps:
 transitions:
   - { from: draft, to: publish, guard: { type: operator-approval } }
 `,
+  // Its first model reasons until the test has seen enough, and an approval follows.
+  ".telemachus/workflows/reasoned.yaml": `
+name: Reasoned
+steps:
+  - { id: draft, instruction: Think first., model: { name: m-reasons } }
+  - { id: publish, instruction: Publish., model: { name: m-reasons } }
+transitions:
+  - { from: draft, to: publish, guard: { type: operator-approval } }
+`,
   // Its model answers with an Output that does not match its fields, and the Step pauses the Run when it runs out of attempts.
   ".telemachus/workflows/stuck.yaml": `
 name: Stuck
@@ -89,6 +98,15 @@ transitions:
 name: Asking
 steps:
   - { id: only, instruction: Ask first., questions: true, model: { provider: claude-code, name: m } }
+`,
+  // Its Step asks for a screenshot, then waits for approval, so that the Run is unfinished once it is answered.
+  ".telemachus/workflows/shown.yaml": `
+name: Shown
+steps:
+  - { id: look, instruction: Look first., questions: true, model: { provider: claude-code, name: m } }
+  - { id: fix, instruction: Fix it., model: { name: m-shown } }
+transitions:
+  - { from: look, to: fix, guard: { type: operator-approval } }
 `,
   // Two Steps: the first loads a skill and finishes, the second asks a question, for the Run panel.
   ".telemachus/workflows/panelled.yaml": `
@@ -180,18 +198,27 @@ git("remote", "add", "origin", remote);
 writeFileSync(join(tmpdir(), "telemachus-e2e-remote.txt"), remote);
 
 const model = new ScriptedChatModel([new AIMessage("Draft v1"), new AIMessage("published")]);
+const fixed = new ScriptedChatModel([new AIMessage("Fixed.")]);
 const plain = new ScriptedChatModel([new AIMessage("Done.")]);
 const bounded = new ScriptedChatModel([new AIMessage("The plan."), new AIMessage("The build.")]);
 const stuck = new ScriptedChatModel([
   new AIMessageChunk({ content: "", tool_calls: [{ name: "extract", args: { title: 42 }, id: "t" }] }),
 ]);
-const limited = new FakeHost([
-  { limit: { reason: "Five-hour limit reached", resetsAt: "2030-01-01T10:00:00.000Z" } },
-  { text: "Done after the reset." },
-]);
+const limited = new FakeHost(
+  [
+    { limit: { reason: "Five-hour limit reached", resetsAt: "2030-01-01T10:00:00.000Z" } },
+    { text: "Done after the reset." },
+  ],
+  // Asked of the claude-code host as a whole, which this one stands for.
+  { seesImages: true },
+);
 const asking = new FakeHost([
   { calls: [{ name: "ask_operator", args: { question: "Which version should the notes name?" } }] },
   { text: "Notes name the answer." },
+]);
+const shown = new FakeHost([
+  { calls: [{ name: "ask_operator", args: { question: "What does the page look like?" } }] },
+  { text: "The page is **red**." },
 ]);
 // One script per Run of the Panelled Workflow, and two tests run it.
 const panelled = new FakeHost(
@@ -226,6 +253,21 @@ const slowGuide = new StreamingChatModel(async function* (messages, signal) {
   await untilAborted(signal);
   cutOff++;
 });
+// Reasons, a paragraph at a time, until the test writes the file that says it has seen enough.
+const enough = join(tmpdir(), "telemachus-e2e-enough.txt");
+rmSync(enough, { force: true });
+const reasons = new StreamingChatModel(async function* (messages, signal) {
+  if (!JSON.stringify(messages).includes("Think first.")) {
+    yield { reasoning: "Ready to publish." };
+    return yield "Published it.";
+  }
+  for (let n = 1; !existsSync(enough) && !signal.aborted; n++) {
+    yield { reasoning: `Thought ${n}, at some length.\n\n` };
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  yield { reasoning: "The last thought." };
+  yield "The draft.";
+});
 const startLimited = limited.startSession.bind(limited);
 const claudeCode = Object.assign(limited, {
   // The Asking Workflow gets its own script; every other Workflow runs on the limit script.
@@ -234,11 +276,13 @@ const claudeCode = Object.assign(limited, {
       ? guideOnClaude.startSession(request)
       : request.systemPrompt.includes("Ask first.")
         ? asking.startSession(request)
-        : request.systemPrompt.includes("Release it.")
-          ? inputs.startSession(request)
-          : request.systemPrompt.includes("Panel ")
-            ? panelled.startSession(request)
-            : startLimited(request),
+        : request.systemPrompt.includes("Look first.")
+          ? shown.startSession(request)
+          : request.systemPrompt.includes("Release it.")
+            ? inputs.startSession(request)
+            : request.systemPrompt.includes("Panel ")
+              ? panelled.startSession(request)
+              : startLimited(request),
   status: async () => ({
     models: [
       { id: "fake-opus", name: "Fake Opus" },
@@ -299,6 +343,8 @@ const engine = await openEngine({
       "m-stuck": stuck,
       "m-bounded": bounded,
       "m-plain": plain,
+      "m-shown": fixed,
+      "m-reasons": reasons,
       "fake-haiku": guideModel,
       "fake-claude": slowGuide,
     })[spec.model] ?? model,

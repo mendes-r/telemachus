@@ -633,6 +633,59 @@ test("the Operator answers a Step's question from the Run view and the Run finis
   await expect(feed.getByText("2.4.0")).toBeVisible();
 });
 
+test("the Operator drops an image to answer with, sees it in the feed until the Run is over, and dropping it elsewhere does nothing", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Approved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await startRun(page, "Shown");
+  const waiting = page.getByRole("region", { name: "Waiting for your answer" });
+  await expect(waiting).toContainText("What does the page look like?");
+
+  // One red pixel.
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
+  const files = await page.evaluateHandle((data) => {
+    const transfer = new DataTransfer();
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    transfer.items.add(new File([bytes], "red.png", { type: "image/png" }));
+    return transfer;
+  }, png);
+  // Dropped beside the box, the file is refused by the page itself, which would otherwise be replaced by it.
+  expect(
+    await page.evaluate(
+      (dataTransfer) =>
+        document.body.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true })),
+      files,
+    ),
+  ).toBe(false);
+  await expect(waiting.getByRole("img")).toHaveCount(0);
+
+  await waiting.getByRole("textbox", { name: "Answer" }).dispatchEvent("drop", { dataTransfer: files });
+  await expect(waiting.getByRole("img", { name: "red.png" })).toBeVisible();
+  // Removed and picked again, with the keyboard.
+  await waiting.getByRole("button", { name: "Remove red.png" }).press("Enter");
+  await expect(waiting.getByRole("img")).toHaveCount(0);
+  const picking = page.waitForEvent("filechooser");
+  await waiting.getByRole("button", { name: "Attach images" }).press("Enter");
+  await (await picking).setFiles({ name: "again.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  await expect(waiting.getByRole("img", { name: "again.png" })).toBeVisible();
+  await waiting.getByRole("button", { name: "Send answer" }).click();
+
+  const feed = page.getByRole("complementary", { name: "Run panel" });
+  await expect(feed.getByRole("list", { name: "Steps" }).getByText("The page is red.")).toBeVisible();
+  await feed.getByRole("button", { name: "Image in the answer" }).press("Enter");
+  const larger = page.getByRole("dialog", { name: "Image in the answer" });
+  await expect(larger.getByRole("img")).toHaveJSProperty("naturalWidth", 1);
+  await page.keyboard.press("Escape");
+  await expect(larger).toHaveCount(0);
+
+  await feed.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
+  await feed.getByRole("button", { name: "look" }).click();
+  await expect(feed.getByText("1 image, no longer kept")).toBeVisible();
+});
+
 test("Operator Questions are turned on and off in a Step's details and saved to the file", async ({ page }) => {
   await page.goto("/");
   await createWorkflow(page, "Questioner");
@@ -723,6 +776,61 @@ test("the Run panel follows a Run, collapses finished Steps, hides until needed,
     .click();
   await panel.getByRole("button", { name: "outline" }).click();
   await expect(panel.getByText("The outline.")).toBeVisible();
+});
+
+test("the Operator follows the model's reasoning as it streams, and can open it again after an approval", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Approved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await startRun(page, "Reasoned");
+
+  const panel = page.getByRole("complementary", { name: "Run panel" });
+  const fold = panel.locator("summary", { hasText: /^Reasoning$/ }).first();
+  const thoughts = panel.getByText(/^Thought \d+, at some length\.$/);
+  // All of it is there and more than fits, and the panel follows the newest.
+  await expect.poll(() => thoughts.count()).toBeGreaterThan(40);
+  await expect(thoughts.last()).toBeInViewport();
+  await expect(fold).not.toBeInViewport();
+
+  // Scrolled away, the Operator reads on undisturbed, also when the model moves on.
+  await panel.getByRole("list", { name: "Steps" }).hover();
+  await page.mouse.wheel(0, -20000);
+  await expect(fold).toBeInViewport();
+  const latest = panel.getByRole("button", { name: "Jump to latest" });
+  await expect(latest).toBeVisible();
+  writeFileSync(join(tmpdir(), "telemachus-e2e-enough.txt"), "");
+  await expect(page.getByRole("region", { name: "Pending approval" })).toBeVisible();
+  await expect(thoughts.first()).toBeInViewport();
+  await latest.click();
+  await expect(thoughts).toHaveCount(0);
+
+  // One line now, opened from the keyboard, and read from its top.
+  await fold.focus();
+  await page.keyboard.press("Enter");
+  await expect(thoughts.first()).toBeInViewport();
+  await expect(panel.getByText("The last thought.")).toBeAttached();
+
+  // Approving opens the stream again: what was read stays, as it was left.
+  await panel.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
+  await expect(panel.getByText("Published it.")).toBeAttached();
+  await expect(panel.getByText("The last thought.")).toBeAttached();
+  await fold.press("Space");
+  await expect(thoughts).toHaveCount(0);
+
+  // Nothing kept it: opened again, the Run has none.
+  await page.reload();
+  await openWorkflow(page, "Reasoned");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Runs", exact: true }).click();
+  await page
+    .getByRole("region", { name: "Run history" })
+    .getByRole("button", { name: /^Reasoned / })
+    .click();
+  await expect(panel.getByText("Published it.")).toBeVisible();
+  await expect(fold).toHaveCount(0);
 });
 
 test("the start button stays visible on hover, and the Performance band shows only the open Run", async ({ page }) => {

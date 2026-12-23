@@ -32,6 +32,8 @@ function setup(record: Partial<RunRecord> = {}) {
     workflow: async () => (calls.push("workflow"), { workflow: null, changedSince: calls.length > 2 }),
     diff: () => (calls.push("diff"), server.diff()),
     approve: () => server.approve(),
+    reject: async () => {},
+    resume: async () => {},
     answer: async () => {},
     discard: async () => {},
   };
@@ -104,6 +106,22 @@ describe("following a Run", () => {
     streams[0]!.send(finished);
     expect(run.get().model.phase).toBe("live");
   });
+
+  it.each(["approve", "reject", "resume", "answer"] as const)(
+    "still holds the reasoning shown after: %s",
+    async (action) => {
+      const { followers, streams } = setup();
+      const run = followers.of("r1");
+      run.subscribe(() => {});
+      const thinks: RunEvent = { type: "reasoning", step: "a", text: "Hmm." };
+      for (const e of [started, step, thinks, paused]) streams[0]!.send(e);
+      await run[action]("text");
+      const [again] = streams.slice(1);
+      for (const e of [started, step, paused]) again?.send(e);
+      streams.at(-1)!.send(approved);
+      expect(run.get().model.events).toEqual([started, step, thinks, paused, approved]);
+    },
+  );
 
   it("does not take a replayed pause for the end of the stream", () => {
     const { followers, streams } = setup();

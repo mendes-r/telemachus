@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { MISSING_SHELL_MESSAGE } from "./shell-tool.js";
-import { WorkflowFailure } from "./host.js";
+import { imageRefs, NO_IMAGES_HERE, WorkflowFailure, type HostImage, type ImageRef } from "./host.js";
+import { HeldImages, readImages } from "./held-images.js";
 import { emptyMeasurements, type Measure, type Measurements } from "./measurements.js";
 import { isSpanContextValid } from "@opentelemetry/api";
 import { Command, GraphRecursionError } from "@langchain/langgraph";
@@ -49,6 +50,11 @@ export type RunEvent =
   | { type: "turn"; step: string; turn: number }
   /** The Provider compacted the Step's context because it outgrew the model: the model may have lost detail. */
   | { type: "compacted"; step: string; tokensBefore?: number; tokensAfter?: number }
+  /**
+   * The model was given an Answer's text without its images, because the Provider refused them or the model is known not
+   * to see any. `why` says which, in words that follow "was not read: ".
+   */
+  | { type: "image-left-out"; step: string; why: string }
   | { type: "skill-loaded"; step: string; skill: string; how: "required" | "on-demand" }
   | { type: "skill-refused"; step: string; skill: string }
   | { type: "activity"; step: string; text: string }
@@ -106,6 +112,8 @@ export type RunEvent =
       askedAt: string;
       /** Absent in Run records saved before questions had ids. */
       questionId?: string;
+      /** Why its Answer can't hold images, in words that follow "Images can't be attached: ". Absent when it can. */
+      noImages?: string;
     }
   /** The question is closed: answered, left unanswered because the Operator is not answering, refused, or cancelled with the Run. */
   | {
@@ -113,7 +121,10 @@ export type RunEvent =
       step: string;
       attempt: number;
       question: string;
+      /** Empty when the Operator answered with images alone. */
       answer?: string;
+      /** The Answer's images, by name only: they are held in memory until the Run finishes, and never saved. */
+      images?: ImageRef[];
       outcome: QuestionOutcome;
       askedAt: string;
       waitedMs: number;
@@ -146,6 +157,8 @@ export interface OperatorQuestion {
   attempt: number;
   question: string;
   answer?: string;
+  /** What is left of the Answer's images: their kind and size. */
+  images?: ImageRef[];
   outcome: QuestionOutcome;
   askedAt: string;
   /** How long the Step waited, in milliseconds. */
@@ -344,6 +357,7 @@ export type EngineErrorCode =
   | "not-awaiting-approval"
   | "not-awaiting-answer"
   | "answer-required"
+  | "invalid-image"
   | "answering-required"
   | "not-resumable"
   | "run-not-active"
@@ -518,6 +532,8 @@ export class Runs {
   private live = new Map<string, LiveRun>();
   /** Runs a change is being applied to, so a second one is refused rather than lost. */
   private changing = new Set<string>();
+  /** By Run id, the images its Answers held, until it finishes. Kept across its pauses, and only in memory. */
+  private images = new Map<string, HeldImages>();
   private saver?: Checkpointer;
 
   constructor(
@@ -678,11 +694,15 @@ export class Runs {
   ): RunHandle {
     const listeners = new Set<Listener>();
     const abort = new AbortController();
+    // A Trial is answered by a Simulated Operator, in text, or by nobody.
+    const images = record.trial ? undefined : (this.images.get(record.id) ?? new HeldImages());
+    if (images) this.images.set(record.id, images);
     const questions = new OperatorQuestions({
       emit: (event) => emit(event),
       // A new Run's setting is in the record it starts from; a resumed Run's is the fold of its events, kept there too.
       answering: record.answering ?? ANSWERING_BY_DEFAULT,
       signal: abort.signal,
+      ...(images ? { images } : {}),
       ...(answerer ? { answerer } : {}),
     });
     const entry: LiveRun = { record, questions, listeners, abort, emit: (event) => emit(event) };
@@ -745,6 +765,7 @@ export class Runs {
           signal: abort.signal,
           emit,
           questions,
+          ...(images ? { images } : {}),
           kept,
         });
         const cancelled = new Promise<never>((_, reject) =>
@@ -790,6 +811,7 @@ export class Runs {
         this.deps.changed?.();
         return record;
       }
+      this.images.delete(record.id);
       // A Run cancelled in the instant between pausing and being saved is cancelled, not paused.
       ending ??= paused ? { status: "cancelled" } : undefined;
       record.finishedAt = new Date().toISOString();
@@ -858,16 +880,32 @@ export class Runs {
   }
 
   /** Gives the Operator's answer to the question a Step is waiting on, the oldest first. */
-  async answer(id: string, text: string): Promise<void> {
+  async answer(id: string, text: string, given: readonly string[] = []): Promise<void> {
     const live = this.live.get(id);
     if (!live) {
       if (!(await this.deps.store.get(id))) throw new EngineError("unknown-run", `No Run "${id}"`);
       throw new EngineError("run-not-active", `Run "${id}" is not running`);
     }
     const answer = text.trim();
-    if (!answer) throw new EngineError("answer-required", "An answer can't be empty");
-    if (!live.questions.answer(answer))
-      throw new EngineError("not-awaiting-answer", `Run "${id}" is not waiting for an answer`);
+    if (!answer && given.length === 0) throw new EngineError("answer-required", "An answer can't be empty");
+    const { waiting } = live.questions;
+    if (!waiting) throw new EngineError("not-awaiting-answer", `Run "${id}" is not waiting for an answer`);
+    const held = this.images.get(id);
+    let refs: ImageRef[] = [];
+    if (given.length > 0) {
+      const refused = waiting.noImages ?? (held ? undefined : NO_IMAGES_HERE);
+      if (refused) throw new EngineError("invalid-image", `Images can't be attached: ${refused}`);
+      const read = readImages(given);
+      if ("problem" in read) throw new EngineError("invalid-image", read.problem);
+      held!.add(read.images);
+      refs = imageRefs({ text: answer, images: read.images }).images ?? [];
+    }
+    live.questions.answer(answer, refs);
+  }
+
+  /** An image of one of the Run's Answers, while the Run is unfinished and Telemachus has not been restarted since. */
+  image(id: string, image: string): HostImage | undefined {
+    return this.images.get(id)?.get(image);
   }
 
   /**
@@ -970,6 +1008,7 @@ export class Runs {
     const record = await this.deps.store.get(id);
     if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
     if (record.status !== "paused") throw new EngineError("run-not-active", `Run "${id}" is not running or paused`);
+    this.images.delete(id);
     record.finishedAt = new Date().toISOString();
     keepEvent(record, { type: "run-finished", status: "cancelled" });
     await this.deps.store.save(record);

@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { stream, streamSSE } from "hono/streaming";
 import {
   EngineError,
@@ -12,6 +13,7 @@ import {
   findTrial,
   type RunEvent,
 } from "../engine/index.js";
+import { MAX_IMAGES, MAX_IMAGE_MB } from "../engine/answer-image-rules.js";
 import { streamIsOver } from "../engine/run-state.js";
 import { storedWorkflow } from "../engine/setup.js";
 
@@ -41,6 +43,7 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "confinement-unavailable": 409,
   "comment-required": 400,
   "answer-required": 400,
+  "invalid-image": 400,
   "answering-required": 400,
   "unknown-mcp-server": 400,
   "mcp-server-conflict": 400,
@@ -84,6 +87,9 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "benchmark-conflicts": 409,
   "benchmark-share-failed": 502,
 };
+
+/** Room for as many images as an Answer may hold, each a third larger as base64, and its text. */
+const MAX_ANSWER_BYTES = Math.ceil(MAX_IMAGES * MAX_IMAGE_MB * 1.4 + 1) * 1024 * 1024;
 
 /** One line of the Guide's streamed answer, as JSON: pieces of its text, then the whole answer or why there is none. */
 export type GuideLine =
@@ -527,12 +533,29 @@ export function createApp(engine: Engine): Hono {
     const comment = typeof body.comment === "string" ? body.comment : "";
     return guarded(c, async () => c.json({ id: (await engine.rejectRun(c.req.param("id"), comment)).id }, 202));
   });
-  app.post("/api/runs/:id/answer", async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { answer?: unknown };
+  // `{ answer, images }`: text, images (each its file as base64), or both. It is held in memory whole, so it is bounded.
+  const answerLimit = bodyLimit({
+    maxSize: MAX_ANSWER_BYTES,
+    onError: (c) => c.json({ code: "invalid-image", error: "These images are too large to send." }, 413),
+  });
+  app.post("/api/runs/:id/answer", answerLimit, async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { answer?: unknown; images?: unknown };
     const answer = typeof body.answer === "string" ? body.answer : "";
+    const images = Array.isArray(body.images) ? body.images.map(String) : [];
     return guarded(c, async () => {
-      await engine.answerRun(c.req.param("id"), answer);
+      await engine.answerRun(c.req.param("id"), answer, images);
       return c.json({ ok: true }, 202);
+    });
+  });
+  // An image of an Answer, while its Run is unfinished. It is never written to disk, so the browser must not keep it.
+  app.get("/api/runs/:id/images/:image", (c) => {
+    const image = engine.answerImage(c.req.param("id"), c.req.param("image"));
+    if (!image) return c.json({ error: "This image is no longer available" }, 404);
+    return c.body(Buffer.from(image.data, "base64"), 200, {
+      "Content-Type": image.type,
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Cross-Origin-Resource-Policy": "same-origin",
     });
   });
   app.post("/api/runs/:id/answering", async (c) => {

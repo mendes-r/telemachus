@@ -31,24 +31,38 @@ export function fakeCopilot(
     sessions: [] as {
       config: Record<string, any>;
       prompts: string[];
+      /** What each prompt had attached. */
+      attachments: unknown[];
       updates: unknown[];
       results: unknown[];
       aborts: number;
       disconnected: boolean;
+      /** The files the session had when it was opened. Each session leaves one, as the runtime does. */
+      foundFiles: string[];
     }[],
     deleted: [] as string[],
     /** The ids of the sessions that were resumed. */
     resumed: [] as string[],
     authChecks: 0,
     stopped: 0,
-    models: [] as { id: string; name: string; policy?: { state: string } }[],
+    models: [] as {
+      id: string;
+      name: string;
+      policy?: { state: string };
+      capabilities?: { supports: { reasoningEffort: boolean; vision?: boolean } };
+    }[],
+    /** Whether the runtime fails to say which models there are. */
+    modelsFail: false,
     createClient(options: object): CopilotClientLike {
       fake.options.push(options as Record<string, any>);
       return {
         start: async () => {},
         stop: async () => (fake.stopped++, []),
         getAuthStatus: async () => (fake.authChecks++, { isAuthenticated: authenticated }),
-        listModels: async () => fake.models,
+        listModels: async () => {
+          if (fake.modelsFail) throw new Error("the model list can't be had");
+          return fake.models;
+        },
         deleteSession: async (id) => void fake.deleted.push(id),
         resumeSession: async (id, config) => {
           if (resumeFails) throw new Error(`Session not found: ${id}`);
@@ -62,24 +76,33 @@ export function fakeCopilot(
           const record = {
             config: config as unknown as Record<string, any>,
             prompts: [] as string[],
+            attachments: [] as unknown[],
             updates: [] as unknown[],
             results: [] as unknown[],
             aborts: 0,
             disconnected: false,
+            foundFiles: [] as string[],
           };
           fake.sessions.push(record);
+          const sessionId = resumeId ?? `s${fake.sessions.length}`;
+          const files = record.config.createSessionFsProvider?.({ sessionId });
+          if (files) {
+            if (await files.exists("/session-state")) record.foundFiles = await files.readdir("/session-state");
+            await files.appendFile("/session-state/events.jsonl", "{}\n");
+          }
           const handlers: ((event: any) => void)[] = [];
           const emit: Emit = (type, data = {}, extra = {}) => [...handlers].forEach((h) => h({ type, data, ...extra }));
           let aborted = false;
           return {
-            sessionId: resumeId ?? `s${fake.sessions.length}`,
+            sessionId,
             rpc: { options: { update: async (u) => void record.updates.push(u) } },
             on(handler) {
               handlers.push(handler);
               return () => void handlers.splice(handlers.indexOf(handler), 1);
             },
-            async send({ prompt }) {
+            async send({ prompt, attachments }) {
               record.prompts.push(prompt);
+              record.attachments.push(attachments);
               const script = scripts.shift();
               if (!script) throw new Error("fakeCopilot: script exhausted");
               const call = async (name: string, args: unknown = {}) => {
