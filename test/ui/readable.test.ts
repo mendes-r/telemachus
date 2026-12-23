@@ -88,6 +88,26 @@ describe("Markdown", () => {
     expect([...el.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["https://example.com"]);
   });
 
+  it("shows every backslash, and draws nothing from the character after it", () => {
+    const text = "In C:\\_build\\.cache\\out match \\.ts$, not \\*this\\*, on \\\\server.";
+    const el = show(createElement(Markdown, { text }));
+    expect(el.textContent.trim()).toBe(text);
+    expect(el.querySelector("em")).toBeNull();
+  });
+
+  it("keeps backslashes out of the names and links around them", () => {
+    const el = show(createElement(Markdown, { text: "![a\\_b](x.png) [the\\_docs](https://example.com/a\\_b)" }));
+    expect(el.textContent.trim()).toBe("[image: a\\_b] the\\_docs");
+    expect(el.querySelector("a")!.getAttribute("href")).toBe("https://example.com/a_b");
+  });
+
+  it("leaves code as it is, and ends a line at a backslash that ends one", () => {
+    const el = show(createElement(Markdown, { text: "`\\_a\\.b`\\\nnext\n\n```\n\\_c\\.d\\\\e\n```" }));
+    expect([...el.querySelectorAll("code")].map((c) => c.textContent)).toEqual(["\\_a\\.b", "\\_c\\.d\\\\e\n"]);
+    expect(el.querySelector("br")).not.toBeNull();
+    expect(el.querySelector("p")!.textContent).toBe("\\_a\\.b\nnext");
+  });
+
   it("offers to copy a block of code", () => {
     const el = show(createElement(Markdown, { text: "```sh\nnpm test\n```" }));
     expect(el.querySelector(".code-block pre")!.textContent).toBe("npm test\n");

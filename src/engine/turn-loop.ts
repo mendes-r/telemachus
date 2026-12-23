@@ -284,6 +284,9 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
       opening = opening.map((m) => promptWithoutImages(m, why));
       holdsImage = false;
       imageLeftOut(why);
+      // A session that was kept holds them too, so it is given up for the transcript without them.
+      await discard(resuming);
+      resuming = undefined;
     }
   }
   for (;;) {
@@ -321,8 +324,9 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
         output = ended;
         usable = true;
       } else if (e instanceof LimitReachedError) limited = { reason: e.message, resetsAt: e.resetsAt };
-      // Nothing was asked of the model yet, so the failure is the resume's: the transcript is the way back.
-      else if (resuming && turns === 0) again = "resume-failed";
+      // Nothing was asked of the model yet, so the failure is the resume's: the transcript is the way back. A refused
+      // image is not: the transcript holds it too.
+      else if (resuming && turns === 0 && !(e instanceof ImageRefusedError && holdsImage)) again = "resume-failed";
       else if (e instanceof ImageRefusedError) {
         const added = session?.transcript?.();
         // Without an image to blame, or a way to say what was done so far, it is an error like any other.
@@ -351,7 +355,8 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
       else if ((request.keep || request.resume) && handle !== req.resume) await discard(handle);
     }
     if (!again) break;
-    if (again === "resume-failed") await discard(resuming);
+    // It could not be continued, or holds an image that was refused.
+    await discard(resuming);
     resuming = undefined;
   }
   if (limited) return { usage, turns, contextTokens, limit: limited };

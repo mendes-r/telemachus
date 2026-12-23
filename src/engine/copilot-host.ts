@@ -196,6 +196,9 @@ export function createCopilotHost(options: CopilotHostOptions = {}): HostAdapter
   };
 
   return {
+    // See `sessionFs`.
+    keepsInMemory: true,
+
     async status() {
       const problem = await signInProblem();
       if (problem) return { ...problem, models: [] };

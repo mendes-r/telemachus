@@ -92,13 +92,91 @@ describe("Copilot", () => {
     });
   });
 
-  it("is given them with the context a later Step of the Context Bound replays, in a session that isn't kept", async () => {
+  it("resumes the session that holds them in a later Step of the Context Bound, whose files are in memory", async () => {
     const copilot = fakeCopilot([asksThen(reply("Seen.")), reply("Too.")]);
     expect((await answered(bound("copilot"), { copilot: host(copilot) })).status).toBe("succeeded");
-    expect(copilot.resumed).toEqual([]);
+    expect(copilot.resumed).toEqual(["s1"]);
+    // The session has the context already, the image included, so neither is sent again.
+    expect(copilot.sessions[1].prompts[0]).not.toContain("Earlier context");
+    expect(copilot.sessions[1].attachments[0]).toBeUndefined();
+    // Nothing is left of it once the bound is done.
+    expect([...new Set(copilot.deleted)]).toEqual(["s1"]);
+    const files = copilot.sessions[1].config.createSessionFsProvider({ sessionId: "s1" });
+    await expect(files.readFile("/session-state/events.jsonl")).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("is given them again with the context when the session can't be resumed", async () => {
+    const copilot = fakeCopilot([asksThen(reply("Seen.")), reply("Too.")], { resumeFails: true });
+    expect((await answered(bound("copilot"), { copilot: host(copilot) })).status).toBe("succeeded");
     expect(copilot.sessions[1].prompts[0]).toContain("[image 1 of those that follow this context]");
     expect(copilot.sessions[1].attachments[0]).toEqual([{ type: "blob", data: image, mimeType: "image/png" }]);
-    expect(copilot.deleted).toEqual(["s1", "s2"]);
+  });
+
+  const REFUSED_IMAGE = { errorType: "query", statusCode: 400, message: "400 Could not process image" };
+  it.each<[string, Script, number[]]>([
+    ["as a Turn", fails(REFUSED_IMAGE), [1]],
+    ["before its Turn starts", ({ emit }) => emit("session.error", REFUSED_IMAGE), [1]],
+  ])(
+    "leaves the session it resumed when an image in it is refused %s, and goes on with the text alone",
+    async (_, refuses, counted) => {
+      const copilot = fakeCopilot([asksThen(reply("Seen.")), refuses, reply("In words.")]);
+      const record = await answered(bound("copilot"), { copilot: host(copilot) });
+      expect(record.error).toBeUndefined();
+      expect(record.outputs.b).toBe("In words.");
+      expect(copilot.resumed).toEqual(["s1"]);
+      expect(leftOut(record.events)).toEqual([{ ...LEFT_OUT[0], step: "b" }]);
+      expect(turns(record.events.slice(record.events.findIndex((e) => e.type === "step-output")))).toEqual(counted);
+      // One new session, which is told the context without the image and is still asked to do the Step.
+      expect(copilot.sessions).toHaveLength(3);
+      expect(copilot.sessions[2].prompts[0]).toContain("Like this\n[1 image left out: the Provider refused it]");
+      expect(copilot.sessions[2].prompts[0]).toContain("Go on.");
+      expect(copilot.sessions[2].attachments[0]).toBeUndefined();
+      expect(copilot.deleted).toEqual(expect.arrayContaining(["s1", "s3"]));
+    },
+  );
+
+  it("hands on the session it went on in without a refused image, not the one that holds it", async () => {
+    const copilot = fakeCopilot([asksThen(fails(REFUSED_IMAGE)), reply("In words."), reply("Too.")]);
+    const record = await answered(bound("copilot"), { copilot: host(copilot) });
+    expect(record.status).toBe("succeeded");
+    expect(copilot.resumed).toEqual(["s2"]);
+    expect(copilot.deleted).toContain("s1");
+    expect(leftOut(record.events)).toEqual(LEFT_OUT);
+  });
+
+  it("says so again when its runtime leaves an image of the session it resumed out", async () => {
+    const recovers: Script = ({ emit }) => {
+      emit("assistant.turn_start", { turnId: "1" });
+      emit("session.warning", { warningType: "image_error", message: "Retrying without images" });
+      emit("assistant.message", { content: "In words.", messageId: "m1" });
+      emit("session.idle");
+    };
+    const copilot = fakeCopilot([asksThen(recovers), recovers]);
+    const record = await answered(bound("copilot"), { copilot: host(copilot) });
+    expect(record.status).toBe("succeeded");
+    expect(copilot.resumed).toEqual(["s1"]);
+    expect(leftOut(record.events)).toEqual([LEFT_OUT[0], { ...LEFT_OUT[0], step: "b" }]);
+  });
+
+  it("doesn't resume a session that holds one once its model turns out not to see", async () => {
+    const copilot = fakeCopilot([
+      asksThen(async (run) => {
+        // What the model can do couldn't be had when the question was asked.
+        copilot.modelsFail = false;
+        await reply("Seen.")(run);
+      }),
+      reply("In words."),
+    ]);
+    copilot.modelsFail = true;
+    copilot.models = [
+      { id: "m", name: "GPT Blind", capabilities: { supports: { vision: false, reasoningEffort: false } } },
+    ];
+    const record = await answered(bound("copilot"), { copilot: host(copilot) });
+    expect(record.status).toBe("succeeded");
+    expect(copilot.resumed).toEqual([]);
+    expect(copilot.sessions[1].prompts[0]).toContain("Like this\n[1 image left out: GPT Blind can't see images]");
+    expect(copilot.sessions[1].attachments[0]).toBeUndefined();
+    expect(copilot.deleted).toContain("s1");
   });
 
   it("keeps the files of its sessions in memory, for as long as the session is wanted", async () => {

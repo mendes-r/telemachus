@@ -184,7 +184,7 @@ _Avoid_: Sandbox, container, jail
 ### Messages
 
 **Notice**:
-A message to the **Designer** or **Operator** about an error, a warning or something worth knowing. It has one level: info, warning or error. Every mode puts it in the same place, the messages sign at the top right of the window, with the open **Workflow**'s problems, so it never covers a control.
+A message to the **Designer** or **Operator** about an error, a warning or something worth knowing. It has one level: info, warning or error. Every mode puts it in the same place, the messages sign at the top right of the window, with the open **Workflow**'s problems, so it never covers a control. What is wrong with one field is not a **Notice**: it is said beside that field.
 _Avoid_: Alert, toast, banner, flash, message box
 
 ### People

@@ -7,11 +7,10 @@ import { imageCount } from "./answer-image-rules.js";
 import type { HeldImages } from "./held-images.js";
 import type { ImageRef } from "./host.js";
 import type { QuestionOutcome, RunEvent } from "./runs.js";
+import { ASK_OPERATOR_TOOL } from "./tool-names.js";
 import type { Trace, TurnTool } from "./turn-loop.js";
 
 /** Operator Questions (ADR 0007): a blocking tool with no authority. Everything about them lives here. */
-
-export const ASK_OPERATOR_TOOL = "ask_operator";
 
 /** Told to every Step that cannot ask an Operator Question (ADR 0007), so an instruction to ask someone yields stated assumptions. */
 export const NO_OPERATOR_LINE =

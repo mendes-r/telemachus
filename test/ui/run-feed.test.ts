@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RunEvent } from "../../src/engine/index.js";
 import { WorkflowSchema } from "../../src/engine/workflow-schema.js";
-import { branchTaken, callsLabel, foldCalls, runFeed, type FeedCall } from "../../src/ui/run-feed.js";
+import { branchTaken, callsLabel, foldCalls, runFeed, type FeedCall, type FeedSection } from "../../src/ui/run-feed.js";
 import { reduceRun } from "../../src/ui/run-model.js";
 
 const feed = (events: RunEvent[]) => runFeed(reduceRun(events));
@@ -19,6 +19,8 @@ const call = (step: string, tool: string, extra: { failed?: boolean; refused?: b
   ...extra,
 });
 
+/** What a section's items say, without the numbers that only tell them apart. */
+const content = (section: FeedSection) => section.items.map((item) => ({ ...item, n: undefined }));
 const ran = (tool: string) => ({ tool, what: "", args: {}, result: "r" });
 
 describe("runFeed", () => {
@@ -40,19 +42,19 @@ describe("runFeed", () => {
       says("b", "B-TEXT"),
     ]);
     expect(sections.map((s) => s.continues)).toEqual([undefined, "a"]);
-    expect(sections[1]!.items).toEqual([{ kind: "reply", text: "B-TEXT" }]);
+    expect(content(sections[1]!)).toEqual([{ kind: "reply", text: "B-TEXT" }]);
   });
 
   it("shows each compaction in the Step's section", () => {
     const [section] = feed([started("a"), { type: "compacted", step: "a", tokensBefore: 190000, tokensAfter: 12000 }]);
-    expect(section!.items).toEqual([
+    expect(content(section!)).toEqual([
       { kind: "note", text: "The Provider compacted the context (190k to 12k tokens): the model may have lost detail" },
     ]);
   });
 
   it("says in the Step's section that an image of an Answer was not read, and why", () => {
     const [section] = feed([started("a"), { type: "image-left-out", step: "a", why: "the Provider refused it" }]);
-    expect(section!.items).toEqual([
+    expect(content(section!)).toEqual([
       {
         kind: "note",
         text: "An image in an answer was not read: the Provider refused it. The model was given the text alone.",
@@ -87,7 +89,7 @@ describe("runFeed", () => {
       turn("a", 2),
       says("a", "Bye"),
     ]);
-    expect(section.items).toEqual([
+    expect(content(section)).toEqual([
       { kind: "reply", text: "Hello" },
       { kind: "reply", text: "Bye" },
     ]);
@@ -102,7 +104,7 @@ describe("runFeed", () => {
       call("a", "github__list_issues", { failed: true }),
       call("a", "shell", { refused: true }),
     ]);
-    expect(section.items).toEqual([
+    expect(content(section)).toEqual([
       { kind: "call", type: "skill", name: "house-style", failed: false },
       { kind: "call", type: "skill", name: "secret", failed: true },
       { kind: "call", type: "tool", name: "read_file", failed: false, ran: ran("read_file") },
@@ -111,17 +113,17 @@ describe("runFeed", () => {
     ]);
   });
 
-  const block = (n: number, text: string, streaming = false) => ({ kind: "reasoning", n, text, streaming });
+  const block = (text: string, streaming = false) => ({ kind: "reasoning", text, streaming });
 
   it("shows reasoning at its place, streaming until anything else happens", () => {
     const so_far: RunEvent[] = [started("a"), turn("a", 1), thinks("a", "Let me "), thinks("a", "see.")];
-    expect(feed(so_far)[0]!.items).toEqual([block(1, "Let me see.", true)]);
+    expect(content(feed(so_far)[0]!)).toEqual([block("Let me see.", true)]);
     for (const next of [says("a", "Right."), call("a", "read_file"), thinks("a", ""), turn("a", 2), output("a")])
-      expect(feed([...so_far, next])[0]!.items[0]).toEqual(block(1, "Let me see."));
-    expect(feed([...so_far, { type: "run-finished", status: "failed" }])[0]!.items).toEqual([block(1, "Let me see.")]);
+      expect(content(feed([...so_far, next])[0]!)[0]).toEqual(block("Let me see."));
+    expect(content(feed([...so_far, { type: "run-finished", status: "failed" }])[0]!)).toEqual([block("Let me see.")]);
     // The Operator's own switch is not the model moving on.
     const switched: RunEvent = { type: "answering-changed", answering: false };
-    expect(feed([...so_far, switched, thinks("a", " Yes.")])[0]!.items).toEqual([block(1, "Let me see. Yes.", true)]);
+    expect(content(feed([...so_far, switched, thinks("a", " Yes.")])[0]!)).toEqual([block("Let me see. Yes.", true)]);
   });
 
   it("keeps several blocks of reasoning in one Step each at its place", () => {
@@ -138,12 +140,12 @@ describe("runFeed", () => {
       thinks("a", "\n"),
       thinks("a", "Three."),
     ]);
-    expect(section!.items).toEqual([
-      block(1, "One."),
+    expect(content(section!)).toEqual([
+      block("One."),
       { kind: "reply", text: "Right." },
-      block(2, "Two."),
+      block("Two."),
       { kind: "call", type: "tool", name: "read_file", failed: false, ran: ran("read_file") },
-      block(3, "Three.", true),
+      block("Three.", true),
     ]);
   });
 
@@ -162,7 +164,7 @@ describe("runFeed", () => {
     expect(plain.items.map((i) => i.kind)).toEqual(["reply", "reasoning", "reply"]);
     const fields = parts('{"a":', "1}", '{ "a": 1 }');
     expect(fields.output).toBe('{ "a": 1 }');
-    expect(fields.items).toEqual([block(1, "Hm.")]);
+    expect(content(fields)).toEqual([block("Hm.")]);
   });
 
   it("does not fold calls together across a block of reasoning", () => {
@@ -180,7 +182,7 @@ describe("runFeed", () => {
       { type: "attempt-failed", step: "a", attempt: 1, maxAttempts: 3, errors: ["bad"], output: "x" },
       { type: "approval-decided", step: "a", decision: "rejected", comment: "Shorter" },
     ]);
-    expect(section.items).toEqual([
+    expect(content(section)).toEqual([
       { kind: "question", id: "q1", question: "Which?", answer: "That.", outcome: "answered" },
       { kind: "note", text: "Attempt 1 of 3 failed" },
       { kind: "note", text: "Rejected: Shorter" },
@@ -213,7 +215,7 @@ describe("runFeed", () => {
       says("a", "```json\n" + JSON.stringify({ notes: "one\ntwo", verdict: "no" }, null, 2) + "\n```"),
       { type: "step-output", step: "a", output: fields },
     ]);
-    expect(section!.items).toEqual([{ kind: "reply", text: "Here is my verdict." }]);
+    expect(content(section!)).toEqual([{ kind: "reply", text: "Here is my verdict." }]);
     expect(section!.output).toBe(fields);
   });
 
@@ -245,12 +247,25 @@ describe("runFeed", () => {
 });
 
 describe("foldCalls", () => {
-  const ok = (name: string, type: FeedCall["type"] = "tool"): FeedCall => ({ kind: "call", type, name, failed: false });
-  const failed: FeedCall = { ...ok("shell"), failed: true };
+  const ok = (name: string, type: FeedCall["type"] = "tool"): FeedCall => ({
+    kind: "call",
+    n: 1,
+    type,
+    name,
+    failed: false,
+  });
+  const row = (...names: string[]) =>
+    names.map((name, i): FeedCall => ({ ...ok(name), n: i + 1, failed: name === "failed" }));
+  const names = (folded: ReturnType<typeof foldCalls>) =>
+    folded.map((i) => (i.kind === "calls" ? i.calls.map((c) => c.name) : (i as FeedCall).name));
 
   it("folds three or more calls in a row, and leaves a failed one in view", () => {
-    const [a, b, c] = [ok("a"), ok("b"), ok("c")];
-    expect(foldCalls([a, b, c, failed, a, b])).toEqual([{ kind: "calls", calls: [a, b, c] }, failed, a, b]);
+    expect(names(foldCalls(row("a", "b", "c", "failed", "d", "e")))).toEqual([["a", "b", "c"], "failed", "d", "e"]);
+  });
+
+  it("does not fold calls together across a reply that is shown as the Output instead", () => {
+    const [a, b, , c, d, e] = row("a", "b", "gone", "c", "d", "e");
+    expect(names(foldCalls([a!, b!, c!, d!, e!]))).toEqual(["a", "b", ["c", "d", "e"]]);
   });
 
   it("counts tools and skills apart", () => {

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import type { QuestionOutcome, RunPause, RunRecord } from "../engine/index.js";
 import { handedOn } from "../engine/output-fields.js";
+import type { StepStatus } from "../engine/run-state.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { AnswerImages } from "./answer-images.js";
 import { Composer } from "./composer.js";
@@ -42,8 +43,48 @@ const UNANSWERED: Record<Exclude<QuestionOutcome, "answered">, string> = {
   refused: "Not asked: the Step had already been told no Operator was available",
 };
 
+/** Whether a fold of the feed is open, by its key, and what opens and closes it. */
+interface Folds {
+  isOpen(key: string): boolean;
+  onToggle(key: string): void;
+  /** One has opened or closed, and the feed has its new height. */
+  onToggled(): void;
+}
+
+/** One line of the feed that opens to more. The panel says whether it is open, so that it stays so wherever it goes. */
+function Fold({
+  id,
+  folds,
+  summary,
+  failed,
+  children,
+}: {
+  id: string;
+  folds: Folds;
+  summary: ReactNode;
+  failed?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <details className="feed-fold" open={folds.isOpen(id)} onToggle={folds.onToggled}>
+      <summary
+        className="feed-call"
+        data-failed={failed || undefined}
+        onClick={(e) => {
+          // The panel says whether it is open, or the browser would change it a second time.
+          e.preventDefault();
+          folds.onToggle(id);
+        }}
+      >
+        {summary}
+      </summary>
+      {children}
+    </details>
+  );
+}
+
 /** One skill load or tool call. A tool call opens to what it was given and what it answered. */
-function Call({ call: { type, name, failed, ran } }: { call: FeedCall }) {
+function Call({ call: { type, name, failed, ran }, id, folds }: { call: FeedCall; id: string; folds: Folds }) {
   const line = (
     <>
       <svg
@@ -69,25 +110,21 @@ function Call({ call: { type, name, failed, ran } }: { call: FeedCall }) {
       </p>
     );
   return (
-    <details className="feed-fold">
-      <summary className="feed-call" data-failed={failed || undefined}>
-        {line}
-      </summary>
+    <Fold id={id} folds={folds} summary={line} failed={failed}>
       <CallDetails tool={ran.tool} args={ran.args} result={ran.result} />
-    </details>
+    </Fold>
   );
 }
 
-function Calls({ calls }: { calls: FeedCall[] }) {
+function Calls({ calls, id, folds }: { calls: FeedCall[]; id: string; folds: Folds }) {
   return (
-    <details className="feed-fold">
-      <summary className="feed-call">{callsLabel(calls)}</summary>
+    <Fold id={id} folds={folds} summary={callsLabel(calls)}>
       <div className="feed-calls">
-        {calls.map((call, i) => (
-          <Call key={i} call={call} />
+        {calls.map((call) => (
+          <Call key={call.n} call={call} id={`${id}:${call.n}`} folds={folds} />
         ))}
       </div>
-    </details>
+    </Fold>
   );
 }
 
@@ -95,53 +132,38 @@ function Calls({ calls }: { calls: FeedCall[] }) {
  * One block of the model's reasoning, folded to its name or open in full. A screen reader is not told of the text as it
  * streams: it is there to be read, like the rest of the feed.
  */
-function Reasoning({
-  text,
-  open,
-  onToggle,
-  onToggled,
-}: {
-  text: string;
-  open: boolean;
-  onToggle: () => void;
-  /** The block has opened or closed, and the feed has its new height. */
-  onToggled: () => void;
-}) {
+function Reasoning({ text, id, folds }: { text: string; id: string; folds: Folds }) {
   return (
-    <details className="feed-fold" open={open} onToggle={onToggled}>
-      <summary
-        className="feed-call"
-        onClick={(e) => {
-          // The panel says whether it is open, or the browser would change it a second time.
-          e.preventDefault();
-          onToggle();
-        }}
-      >
-        Reasoning
-      </summary>
-      {open && (
+    <Fold id={id} folds={folds} summary="Reasoning">
+      {folds.isOpen(id) && (
         <div className="feed-reasoning" aria-live="off">
           <Markdown text={text} />
         </div>
       )}
-    </details>
+    </Fold>
   );
 }
 
 function Item({
   item,
+  id,
+  folds,
   writing,
   over,
   imageUrl,
 }: {
-  item: Exclude<FeedItem, FeedReasoning> | FeedCalls;
+  item: FeedItem | FeedCalls;
+  /** What tells it apart in the whole feed. */
+  id: string;
+  folds: Folds;
   writing: boolean;
   /** The Run has finished. */
   over: boolean;
   imageUrl: (image: string) => string;
 }) {
-  if (item.kind === "calls") return <Calls calls={item.calls} />;
-  if (item.kind === "call") return <Call call={item} />;
+  if (item.kind === "calls") return <Calls calls={item.calls} id={id} folds={folds} />;
+  if (item.kind === "call") return <Call call={item} id={id} folds={folds} />;
+  if (item.kind === "reasoning") return <Reasoning text={item.text} id={id} folds={folds} />;
   if (item.kind === "reply") {
     // Fields can be read only once they are all there; until then they would show as raw JSON.
     if (writing && startsStructured(item.text) && !structured(item.text))
@@ -161,17 +183,22 @@ function Item({
   ) : null;
 }
 
-/** What a visit's status is called. A Step that waits says for what in the box at the foot of the panel. */
-const statusLabel = (status: FeedSection["status"]) =>
-  status === "stopped" ? "Stopped" : status === "waiting" ? "Waiting" : STEP_STATUS[status].label;
+/** How a visit's status is named and drawn: as on the graph, but for two. `look` is the status it takes its colour from. */
+const VISIT_STATUS: Record<FeedSection["status"], { label: string; icon: string; look?: StepStatus }> = {
+  ...STEP_STATUS,
+  // The box at the foot of the panel says what for.
+  waiting: { ...STEP_STATUS.waiting, label: "Waiting" },
+  stopped: { ...STEP_STATUS["not-started"], label: "Stopped", look: "not-started" },
+};
 
 function StatusMark({ status }: { status: FeedSection["status"] }) {
+  const { label, icon, look = status } = VISIT_STATUS[status];
   return (
-    <span className={`feed-status status-${status === "stopped" ? "not-started" : status}`}>
+    <span className={`feed-status status-${look}`}>
       <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
-        <path d={STEP_STATUS[status === "stopped" ? "not-started" : status].icon} />
+        <path d={icon} />
       </svg>
-      {statusLabel(status)}
+      {label}
     </span>
   );
 }
@@ -308,7 +335,7 @@ export function RunPanel({
   const { question } = model;
   const pending = model.pause?.kind === "approval" ? model.pause : undefined;
   const [hidden, setHidden] = useState(false);
-  /** The sections and blocks of reasoning the Operator opened or closed, against their own default. */
+  /** The sections, calls and blocks of reasoning the Operator opened or closed, against their own default. */
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
   const { ref: feed, following, setFollowing, onScroll } = useFollow();
   /** The section to scroll to once it has rendered. */
@@ -342,10 +369,9 @@ export function RunPanel({
   // their eyes.
   const [held, setHeld] = useState<string[]>([]);
   const isOpen = ({ key, open }: { key: string; open: boolean }) => chosen[key] ?? (open || held.includes(key));
-  const block = (s: FeedSection, { n, streaming }: FeedReasoning) => ({
-    key: `${s.key}:reasoning:${n}`,
-    open: streaming,
-  });
+  const itemKey = (s: FeedSection, { n }: { n: number }) => `${s.key}:item:${n}`;
+  const callsKey = (s: FeedSection, first: FeedCall) => `${s.key}:calls:${first.n}`;
+  const block = (s: FeedSection, item: FeedReasoning) => ({ key: itemKey(s, item), open: item.streaming });
   if (following && held.length > 0) setHeld([]);
   const unheld = following
     ? []
@@ -354,10 +380,33 @@ export function RunPanel({
         .filter(({ key, open }) => open && !held.includes(key));
   if (unheld.length > 0) setHeld([...held, ...unheld.map(({ key }) => key)]);
 
-  const toggleReasoning = (key: string, open: boolean) => {
-    // Opened to be read from its top, so the feed doesn't jump to its end; `onScroll` then says where the feed stands.
-    if (open) setFollowing(false);
-    setChosen({ ...chosen, [key]: open });
+  // Calls are not folded then either: only the folds that were there when they turned back are. A call they opened, or
+  // opened and closed, stands on its own from then on.
+  const [folded, setFolded] = useState<string[]>([]);
+  const layout = (s: FeedSection) =>
+    foldCalls(
+      s.items,
+      (call) => itemKey(s, call) in chosen,
+      (first) => following || folded.includes(callsKey(s, first)),
+    ).map((item) => ({ item, key: item.kind === "calls" ? callsKey(s, item.calls[0]!) : itemKey(s, item) }));
+  const laidOut = sections.map(layout);
+  if (following) {
+    const now = laidOut.flatMap((items) => items.filter(({ item }) => item.kind === "calls").map(({ key }) => key));
+    if (now.join() !== folded.join()) setFolded(now);
+  }
+
+  const streaming = new Set(
+    sections.flatMap((s) => s.items.flatMap((i) => (i.kind === "reasoning" && i.streaming ? [itemKey(s, i)] : []))),
+  );
+  const folds: Folds = {
+    isOpen: (key) => isOpen({ key, open: streaming.has(key) }),
+    onToggle(key) {
+      const open = !folds.isOpen(key);
+      // Opened to be read from its top, so the feed doesn't jump to its end; `onScroll` then says where the feed stands.
+      if (open) setFollowing(false);
+      setChosen({ ...chosen, [key]: open });
+    },
+    onToggled: onScroll,
   };
   return (
     <SidePanel
@@ -386,29 +435,17 @@ export function RunPanel({
                 <div className="feed-body">
                   {models?.[s.step] && <p className="feed-model">{modelLabel(models[s.step]!)}</p>}
                   {s.continues && <p className="feed-continues">Continues the context of Step {s.continues}</p>}
-                  {foldCalls(s.items).map((item, i, all) => {
-                    if (item.kind !== "reasoning")
-                      return (
-                        <Item
-                          key={i}
-                          item={item}
-                          writing={s.replying && i === all.length - 1}
-                          over={!!model.finished}
-                          imageUrl={imageUrl}
-                        />
-                      );
-                    const { key, open } = block(s, item);
-                    const shown = isOpen({ key, open });
-                    return (
-                      <Reasoning
-                        key={key}
-                        text={item.text}
-                        open={shown}
-                        onToggle={() => toggleReasoning(key, !shown)}
-                        onToggled={onScroll}
-                      />
-                    );
-                  })}
+                  {laidOut[at]!.map(({ item, key }, i, all) => (
+                    <Item
+                      key={key}
+                      id={key}
+                      item={item}
+                      folds={folds}
+                      writing={s.replying && i === all.length - 1}
+                      over={!!model.finished}
+                      imageUrl={imageUrl}
+                    />
+                  ))}
                   {s.output !== undefined && (
                     <details className="feed-output" open>
                       <summary>Output</summary>

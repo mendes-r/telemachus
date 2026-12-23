@@ -23,8 +23,8 @@ export interface ImageRef {
 
 /**
  * An image as a model is given it. It is never written to disk: a host must not keep it in a file, a log or a session
- * that outlives `close`, and names it in its transcript by its `ImageRef`. The engine never sets `keep` or `resume`
- * for a session that may hold one.
+ * that outlives `close`, and names it in its transcript by its `ImageRef`. The engine sets `keep` or `resume` for a
+ * session that may hold one only for a host that says `keepsInMemory`.
  */
 export interface HostImage extends ImageRef {
   /** Its bytes, as base64. */
@@ -209,6 +209,11 @@ export interface HostAdapter {
    * A host without it is given none.
    */
   whyNoImages?(model: string): Promise<string | undefined>;
+  /**
+   * The sessions it keeps never reach the disk, so one that may hold an image can be kept and resumed (ADR 0010).
+   * Absent when they do, or may.
+   */
+  keepsInMemory?: true;
   startSession(request: SessionRequest): Promise<HostSession>;
   /** Deletes a session that was kept (or resumed) and is not wanted any more. Never rejects for a session that is gone. */
   discard?(handle: string): Promise<void>;

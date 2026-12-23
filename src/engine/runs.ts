@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { MISSING_SHELL_MESSAGE } from "./shell-tool.js";
-import { NO_IMAGES_HERE, WorkflowFailure, type HostImage, type ImageRef } from "./host.js";
+import { imageRefs, NO_IMAGES_HERE, WorkflowFailure, type HostImage, type ImageRef } from "./host.js";
 import { HeldImages, readImages } from "./held-images.js";
 import { emptyMeasurements, type Measure, type Measurements } from "./measurements.js";
 import { isSpanContextValid } from "@opentelemetry/api";
@@ -898,7 +898,7 @@ export class Runs {
       const read = readImages(given);
       if ("problem" in read) throw new EngineError("invalid-image", read.problem);
       held!.add(read.images);
-      refs = read.images.map(({ id, type, size }) => ({ id, type, size }));
+      refs = imageRefs({ text: answer, images: read.images }).images ?? [];
     }
     live.questions.answer(answer, refs);
   }

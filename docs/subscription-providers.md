@@ -58,7 +58,7 @@ Record what you find in the ticket for the adapter, and tick its smoke-test crit
 
 ## Reasoning summaries on Copilot
 
-A session asks for a concise summary of the model's reasoning (`reasoningSummary: "concise"`), so the **Run panel** can show it. It never sets the reasoning effort.
+A session asks for a concise summary of the model's reasoning (`reasoningSummary: "concise"`), so the **Run panel** can show it. It never sets the reasoning effort. Showing reasoning must not change how much a model thinks or costs, so an API Provider is asked for nothing: what it streams unasked is shown. Reasoning is read and then gone: it is never written to the Run's record, a checkpoint or a trace, and the page holds what it received until it is reloaded or the **Operator** leaves the **Run**.
 
 The SDK doesn't say which models can summarise. So only a model that Copilot lists as having configurable reasoning (`capabilities.supports.reasoningEffort`) is asked. If it refuses the option before its first reply, the same Turn runs again in a new session without it, and that model isn't asked again until Telemachus restarts.
 
@@ -98,7 +98,7 @@ Inside a **Context Bound**, when a Step uses the same Provider and model as the 
 - The engine decides; a host only reports a session handle and deletes on request ([ADR 0008](adr/0008-host-adapters-map-sdk-events-the-engine-decides.md)).
 - Only a Step that a later Step of its bound may continue asks its host to keep the session (Claude Code: `persistSession`, then `resume`; Copilot: its files stay in Telemachus's memory after close, then `resumeSession`). Every other Step, and the bound's last Step, still uses a session that isn't persisted and is deleted on close (ADR 0006).
 - A kept session is deleted when the bound's last Step closes, when a Step can't continue it (model change, a rejected Output, a Step entered from outside the bound), and when the Run finishes, fails, is cancelled or pauses. A Run resumed after a pause replays, because the sessions went with the pause. A session left by a crash or a closed engine is not tracked.
-- A session that may hold an image of an **Answer** is neither kept nor resumed: see [Images in Answers](#images-in-answers).
+- On Claude Code, a session that may hold an image of an **Answer** is neither kept nor resumed: see [Images in Answers](#images-in-answers).
 - A model change has the same effect as before: it replays and re-reads the whole context.
 - A long bound can outgrow the model's context window. Claude Code (`compact_boundary`) and Copilot (`session.compaction_complete`, when it succeeds) compact their own context and report it through `SessionRequest.compacted`; the engine records a `compacted` event against the Step, the Run panel shows it, and the context size stored for the bound's next Step is the size after compaction. An API Provider can't compact: its host throws `ContextOverflowError` when the API says the request is too large, and the Run fails with a reason naming the bound and the Step.
 
@@ -126,8 +126,8 @@ The call is made again without the images, with a note in place of each, and the
 
 - **What counts as a refusal** is in `src/engine/refused-image.ts`: a message, error code or place in the request that names an image, or a request that is too large (HTTP 413) while the context holds one. A login, limit or load error never counts, whatever its text says. A refusal in words not listed there fails the Run with the Provider's own error. Add the words when you meet one.
 - **Claude Code** takes the image out and calls again by itself for some refusals (`api_error: "media_removed"`). The SDK's type definitions don't mention that field.
-- **Copilot** does so too (`session.warning` with `warningType: "image_error"`), but sends the image again on the next Turn, where it is refused again. So each later Turn of that session makes one refused call more. We found no statement of whether refused calls are billed.
-- For every other refusal the engine starts a new session from the transcript, which reads the context again.
+- **Copilot** does so too (`session.warning` with `warningType: "image_error"`), but sends the image again on the next Turn, where it is refused again. So each later Turn of that session makes one refused call more, those of a later **Step** that resumes it included, and the feed says so for each **Step**. We found no statement of whether refused calls are billed.
+- For every other refusal the engine starts a new session from the transcript, which reads the context again. A resumed session is given up in the same way, and later **Steps** of the **Context Bound** continue the new one.
 
 ### What reaches the disk
 
@@ -138,7 +138,7 @@ Claude Code and Copilot are programs of their own, so what they write matters. O
 
 Five images of 5 MB in one **Answer** reached the stand-in model on both. Both programs made them smaller first.
 
-The engine never sets `keep` or `resume` for a session that may hold an image, on either. In a **Context Bound**, a **Step** that may ask, the one after it, and every later one for which the context holds an image, replay the transcript instead of resuming, which reads the context again. A **Step** whose model is known not to see images is not affected.
+The host says whether the sessions it keeps stay off the disk (`keepsInMemory` in `src/engine/host.ts`). Copilot does, so a **Step** of a **Context Bound** resumes a session that holds an image like any other. Claude Code does not, so the engine never sets `keep` or `resume` there for a session that may hold one: a **Step** that may ask, the one after it, and every later one for which the context holds an image, replay the transcript instead, which reads the context again. That is so even if no image is given, because a session can't stop being kept part-way. A **Step** whose model is known not to see images is not affected.
 
 **LangSmith:** if your shell turns LangChain's tracing on (`LANGSMITH_TRACING`), every call of an API Provider is sent there. A call whose context holds an image is left out, text included. The calls before it are traced as before.
 
@@ -154,6 +154,7 @@ What Telemachus can't prevent:
 - Whether a signed-in Copilot session writes anything more than the runs above did: they used a custom model provider, with no login.
 - Copilot models have limits of their own on the number and size of images (`capabilities.limits.vision`). What the runtime does above them was not tested.
 - `sessionFs` on Windows and Linux.
+- That a real Copilot session resumed after an image was given still holds that image. The run with the stand-in resumed a kept session; the rest was tested against a fake.
 
 To confirm with the smoke tests' setup: that a **Step** describes an image it was given both in a tool result and in a replayed context, that five images of 5 MB get through, and that nothing new appears under `~/.claude/projects`, `~/.telemachus/copilot` or the temporary directory afterwards. After an update of either SDK, check what reaches the disk again.
 

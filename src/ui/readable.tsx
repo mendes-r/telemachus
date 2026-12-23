@@ -1,6 +1,8 @@
 import { memo, useState, type ComponentProps } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { isMcpTool } from "../engine/tool-names.js";
+import { shownBackslashes } from "./shown-backslashes.js";
 import { isMarkdown, structured } from "./structured-text.js";
 
 /** A block of code, with a button that copies it. */
@@ -55,7 +57,7 @@ const COMPONENTS: Components = {
     </div>
   ),
 };
-const PLUGINS = [remarkGfm];
+const PLUGINS = [remarkGfm, shownBackslashes];
 
 /** A model's text as Markdown. HTML in it is shown as text, never run. Drawn again only when the text changes. */
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
@@ -122,7 +124,7 @@ export const Readable = memo(function Readable({ text, handedOn }: { text: strin
 export function CallDetails({ tool, args, result }: { tool: string; args: unknown; result: string }) {
   const given = Object.entries((args ?? {}) as Record<string, unknown>);
   // Only an MCP tool answers in data. A file or a command's output is shown exactly as it is, JSON or not.
-  const data = tool.includes("__") ? structured(result) : undefined;
+  const data = isMcpTool(tool) ? structured(result) : undefined;
   return (
     <div className="call-details">
       {given.map(([name, value]) => (

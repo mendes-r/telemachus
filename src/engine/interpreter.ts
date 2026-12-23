@@ -42,6 +42,7 @@ import {
 } from "./operator-questions.js";
 import type { RunEvent } from "./runs.js";
 import { fail, setTurns, setUsage, type Telemetry } from "./telemetry.js";
+import { isMcpTool } from "./tool-names.js";
 import { type Step, type Workflow } from "./workflow-schema.js";
 
 export interface SkillDef {
@@ -418,7 +419,7 @@ export async function runStep(
 
 /** Whether the answer of a built-in file or shell tool says the call did not work. MCP tools throw instead. */
 const saysItFailed = (tool: string, text: string) =>
-  tool === "run_command" ? !/(^|\n)Exit code: 0$/.test(text) : !tool.includes("__") && /^(Refused|Error): /.test(text);
+  tool === "run_command" ? !/(^|\n)Exit code: 0$/.test(text) : !isMcpTool(tool) && /^(Refused|Error): /.test(text);
 
 /** What the Operator decides at an approval Guard; it is the value the paused Run resumes with. */
 export interface ApprovalDecision {
@@ -561,15 +562,16 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           : undefined;
       // The Provider and model decide whether the session the bound kept can be continued (ADR 0010). A Step that
       // starts the bound afresh ends whatever it still kept. The bound's last Step keeps nothing for a later one.
-      // A host writes the sessions it keeps to disk, and images are never written: a Step that holds some, or may be
-      // answered with some, has a session of its own that is not kept, and replays.
+      // Images are never written to disk. So where the host may write the sessions it keeps there, a Step that holds
+      // some, or may be answered with some, has a session of its own that is not kept, and replays.
       const mayHoldImages =
         (!!step.questions && !!deps.images && !noImages) || prior.some((m) => (m.images ?? []).length > 0);
+      const mayKeep = !!host.keepsInMemory || !mayHoldImages;
       const kept = bound ? deps.kept : undefined;
       const taken =
         !bound || !kept
           ? undefined
-          : continuing && !mayHoldImages
+          : continuing && mayKeep
             ? await kept.take(bound.id, spec.provider, spec.model)
             : (await kept.end(bound.id), undefined);
       const lastOfBound = !!bound && bound.steps[bound.steps.length - 1] === step.id;
@@ -610,7 +612,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
                     loaded: Object.assign({}, ...inherited.map((p) => p.skills ?? {})),
                     ...(taken ? { resume: taken } : {}),
                     // A retry's session holds the feedback on a rejected attempt, which the transcript leaves out.
-                    ...(kept && !lastOfBound && !mayHoldImages && !state.feedback[step.id] ? { keep: true } : {}),
+                    ...(kept && !lastOfBound && mayKeep && !state.feedback[step.id] ? { keep: true } : {}),
                   },
                 }
               : {}),

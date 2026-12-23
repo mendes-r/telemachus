@@ -194,7 +194,7 @@ function startSession(sdk: Sdk, env: Env, request: SessionRequest): HostSession 
   const options: Options = {
     ...lockdown(env),
     // Only a session a Context Bound will continue is kept: every other one leaves nothing behind (ADR 0006). Claude
-    // Code writes the images of a session it keeps to files of its own, so the engine never keeps one that may have any.
+    // Code writes the images of a session it keeps to files of its own, so it isn't `keepsInMemory`.
     persistSession: !!request.keep || !!request.resume,
     ...(request.resume ? { resume: request.resume } : {}),
     model: request.model,
