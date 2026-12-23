@@ -2301,8 +2301,14 @@ button.primary:disabled:hover {
   color: var(--status-failed);
   border-color: var(--status-failed);
 }
-/* Where the mode switch would reach the zoom controls, they move above its line. */
-@media (max-width: 1000px) {
+/*
+ * Where the mode switch would reach the zoom controls, they move above its line. The test is the canvas's own width,
+ * not the window's, so a band that narrows the canvas lifts them too.
+ */
+.canvas {
+  container-type: inline-size;
+}
+@container (max-width: 1000px) {
   .react-flow__controls {
     bottom: 48px;
   }
