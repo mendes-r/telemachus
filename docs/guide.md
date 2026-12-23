@@ -29,7 +29,7 @@ Telemachus keeps no record of a conversation. It is not a Run, it is left out of
 
 It is held in the browser and ends, along with any answer still being written, when you switch to another Workflow or reload the page. A Workflow created under the name of one you deleted is another Workflow. Hiding the panel, visiting Run mode, opening the first Workflow and deleting the open one keep it.
 
-On `claude-code`, Telemachus turns the SDK's session saving off. On `copilot`, the runtime holds the session under `~/.telemachus/copilot` while it answers, and Telemachus deletes it afterwards; if Telemachus is killed during an answer, it may stay there.
+On `claude-code`, Telemachus turns the SDK's session saving off. On `copilot`, the session's files are held in Telemachus's memory while it answers, and let go afterwards.
 
 ## In the demo
 

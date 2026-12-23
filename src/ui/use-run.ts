@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useReducer, useState } from "react";
-import { api } from "./api.js";
+import { api, ApiError } from "./api.js";
 import { failureOf, type Failure } from "./model-profile-refusal.js";
 import { createRunFollowers } from "./run-follower.js";
 import { live } from "./use-live-data.js";
@@ -9,8 +9,11 @@ export interface RunActions {
   approve(): Promise<boolean>;
   reject(comment: string): Promise<boolean>;
   resume(): Promise<boolean>;
-  /** Answers the Operator Question a Step is waiting on. */
-  answer(text: string): Promise<boolean>;
+  /**
+   * Answers the Operator Question a Step is waiting on, with text, images (as base64) or both. `refused` is why its
+   * images were, which is shown beside them and not as `actionError`.
+   */
+  answer(text: string, images: string[]): Promise<{ sent: boolean; refused?: string }>;
   cancel(): Promise<boolean>;
 }
 
@@ -45,7 +48,16 @@ export function useRun(runId: string) {
     }
   }
   const actions: RunActions = {
-    answer: (text) => act(follower.answer(text)),
+    async answer(text, images) {
+      let refused: string | undefined;
+      const sent = await act(
+        follower.answer(text, images).catch((e: unknown) => {
+          if (!(e instanceof ApiError) || e.code !== "invalid-image") throw e;
+          refused = e.message;
+        }),
+      );
+      return refused === undefined ? { sent } : { sent: false, refused };
+    },
     approve: () => act(follower.approve()),
     reject: (comment) => act(follower.reject(comment)),
     resume: () => act(follower.resume()),

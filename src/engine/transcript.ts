@@ -1,4 +1,12 @@
-import { BEGIN_MESSAGE, type TranscriptMessage } from "./host.js";
+import {
+  BEGIN_MESSAGE,
+  imageRefs,
+  userMessage,
+  type HostImage,
+  type PriorMessage,
+  type TranscriptMessage,
+  type UserMessage,
+} from "./host.js";
 
 /**
  * What a subscription host's session said and did, kept in the form that belongs to no host, so a Context Bound can
@@ -9,8 +17,9 @@ export function transcriptRecorder() {
   const replies = new Map<string, TranscriptMessage>();
   return {
     /** The user messages a `send` delivered, as the Step gave them. */
-    prompts(texts: string[]) {
-      for (const text of texts.length > 0 ? texts : [BEGIN_MESSAGE]) messages.push({ role: "user", text });
+    prompts(prompts: UserMessage[]) {
+      for (const prompt of prompts.length > 0 ? prompts : [BEGIN_MESSAGE])
+        messages.push({ role: "user", ...imageRefs(userMessage(prompt)) });
     },
     /** A reply, or part of one: a host may report one reply block by block under the same `id`. */
     reply(id: string, text: string, calls: { id: string; name: string; args: unknown }[] = []) {
@@ -23,8 +32,8 @@ export function transcriptRecorder() {
       m.text += text;
       if (calls.length > 0) m.toolCalls = [...(m.toolCalls ?? []), ...calls];
     },
-    toolResult(callId: string, name: string, text: string) {
-      messages.push({ role: "tool", text, toolCallId: callId, name });
+    toolResult(callId: string, name: string, result: { text: string; images?: HostImage[] }) {
+      messages.push({ role: "tool", ...imageRefs(result), toolCallId: callId, name });
     },
     messages: (): TranscriptMessage[] => messages.map((m) => ({ ...m })),
   };
@@ -32,19 +41,24 @@ export function transcriptRecorder() {
 
 /**
  * The earlier messages of a Context Bound as text, for a host whose session can only be started with a prompt. It is
- * put ahead of the first message the session is sent, and says it is history, not a request.
+ * put ahead of the first message the session is sent, and says it is history, not a request. The images of the
+ * messages go with it, numbered in the text in the order `images` holds them.
  */
-export function replayText(prior: TranscriptMessage[]): string {
+export function replay(prior: PriorMessage[]): { text: string; images: HostImage[] } {
+  const images: HostImage[] = [];
+  const attached = (m: PriorMessage) =>
+    (m.images ?? []).map((image) => `\n[image ${images.push(image)} of those that follow this context]`).join("");
   const body = prior.map((m) => {
-    if (m.role === "user") return `[user]\n${m.text}`;
-    if (m.role === "tool") return `[result of ${m.name ?? "a tool"}]\n${m.text}`;
+    if (m.role === "user") return `[user]\n${m.text}${attached(m)}`;
+    if (m.role === "tool") return `[result of ${m.name ?? "a tool"}]\n${m.text}${attached(m)}`;
     const calls = (m.toolCalls ?? []).map((c) => `[called ${c.name} ${JSON.stringify(c.args)}]`);
     return ["[you]", m.text, ...calls].filter(Boolean).join("\n");
   });
-  return [
+  const text = [
     "# Earlier context",
     "You already did what follows, in this order. It is history, not a request: carry on from it.",
     ...body,
     "# End of the earlier context",
   ].join("\n\n");
+  return { text, images };
 }

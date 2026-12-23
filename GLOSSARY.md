@@ -96,7 +96,7 @@ What an active **Step** asks the **Operator**, waiting until the Operator answer
 _Avoid_: Chat, conversation, message, prompt, interjection
 
 **Answer**:
-What the **Operator** replies to an **Operator Question**, given back to the **Step** as the result of its question. An **Answer** has no authority: it grants no tool, path or approval. Not an **Output**.
+What the **Operator** replies to an **Operator Question**, given back to the **Step** as the result of its question: text, images or both. An **Answer** has no authority: it grants no tool, path or approval, and neither does an image in it. Its images are never saved: they are held in memory until the **Run** finishes. Not an **Output**.
 _Avoid_: Response, reply, Output
 
 **Run**:
@@ -184,7 +184,7 @@ _Avoid_: Sandbox, container, jail
 ### Messages
 
 **Notice**:
-A message to the **Designer** or **Operator** about an error, a warning or something worth knowing. It has one level: info, warning or error. Every mode puts it in the same place, the messages sign at the top right of the window, with the open **Workflow**'s problems, so it never covers a control.
+A message to the **Designer** or **Operator** about an error, a warning or something worth knowing. It has one level: info, warning or error. Every mode puts it in the same place, the messages sign at the top right of the window, with the open **Workflow**'s problems, so it never covers a control. What is wrong with one field is not a **Notice**: it is said beside that field.
 _Avoid_: Alert, toast, banner, flash, message box
 
 ### People

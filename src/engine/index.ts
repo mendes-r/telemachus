@@ -82,7 +82,7 @@ import {
   type NewModelProfile,
 } from "./model-profiles-edit.js";
 import { type SubscriptionProvider, type Workflow } from "./workflow-schema.js";
-import type { HostAdapter } from "./host.js";
+import type { HostAdapter, HostImage } from "./host.js";
 import { askGuide, type GuideAnswer, type GuideListening, type GuideQuestion } from "./guide.js";
 import { createSkill, saveSkill, skillSiblingFiles } from "./skills-write.js";
 
@@ -99,11 +99,13 @@ export { claudeCodeHost } from "./claude-code-host.js";
 export { createCopilotHost, type CopilotHostOptions } from "./copilot-host.js";
 export type {
   HostAdapter,
+  HostImage,
   HostModel,
   HostSession,
   HostStatus,
   HostTool,
   HostUsage,
+  ImageRef,
   SessionRequest,
   ToolResult,
 } from "./host.js";
@@ -344,8 +346,13 @@ export interface Engine {
   approveRun(id: string): Promise<RunHandle>;
   /** Rejects the Output with a comment; the Run goes back into the Step with the comment as feedback. */
   rejectRun(id: string, comment: string): Promise<RunHandle>;
-  /** Answers the Operator Question a running Run's Step is waiting on. Throws EngineError if it is not waiting for one. */
-  answerRun(id: string, answer: string): Promise<void>;
+  /**
+   * Answers the Operator Question a running Run's Step is waiting on, with text, images (each its file as base64) or
+   * both. Throws EngineError if it is not waiting for one, or an image can't be given; the question then goes on waiting.
+   */
+  answerRun(id: string, answer: string, images?: string[]): Promise<void>;
+  /** An image of an Answer of an unfinished Run. Undefined once the Run has finished, or Telemachus restarted. */
+  answerImage(id: string, image: string): HostImage | undefined;
   /** Says whether the Operator is answering the Run's Operator Questions; off answers waiting ones at once. Throws EngineError if the Run is not running or paused. */
   setRunAnswering(id: string, answering: boolean): Promise<void>;
   /** Re-runs the Step a subscription limit interrupted. Throws EngineError for any other pause or status. */
@@ -940,7 +947,8 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     pendingApprovals: async () => pendingApprovals(await runs.list()),
     approveRun: (id) => runs.approve(id),
     resumeRun: (id) => runs.resume(id),
-    answerRun: (id, answer) => runs.answer(id, answer),
+    answerRun: (id, answer, images) => runs.answer(id, answer, images),
+    answerImage: (id, image) => runs.image(id, image),
     setRunAnswering: (id, answering) => runs.setAnswering(id, answering),
     rejectRun: (id, comment) => runs.reject(id, comment),
     performance: async () => aggregatePerformance(await runs.list(), { langfuseBaseUrl: env.LANGFUSE_BASE_URL }),

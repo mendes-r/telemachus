@@ -121,6 +121,64 @@ describe("a Copilot session", () => {
   });
 });
 
+/** A model as Copilot lists it, with whether it says it can be told how to reason. */
+const listed = (id: string, reasoningEffort: boolean) => ({
+  id,
+  name: id,
+  capabilities: { supports: { reasoningEffort } },
+});
+const summaryRefused: Script = ({ emit }) => {
+  emit("assistant.turn_start", { turnId: "1" });
+  emit("session.error", {
+    errorType: "query",
+    message: "Unsupported value: 'concise' is not supported with the 'gpt-5' model.",
+    providerErrorParam: "reasoning.summary",
+    statusCode: 400,
+  });
+  emit("session.idle");
+};
+
+describe("reasoning summaries on Copilot", () => {
+  it("are asked for, concise, of a model that can be told how to reason, and its effort is not set", async () => {
+    const { engine, copilot } = await open(step(), [reply("Done.")]);
+    copilot.models = [listed("gpt-5", true)];
+    await (
+      await engine.startRun("w", {})
+    ).done;
+    expect(copilot.sessions[0].config.reasoningSummary).toBe("concise");
+    expect(copilot.sessions[0].config).not.toHaveProperty("reasoningEffort");
+  });
+
+  it.each([
+    ["a model that can't be", [listed("gpt-5", false)], false],
+    ["any model when the list can't be had", [], true],
+  ])("are not asked of %s, which runs as before", async (_, models, modelsFail) => {
+    const { engine, copilot } = await open(step(), [reply("Done.")]);
+    Object.assign(copilot, { models, modelsFail });
+    const record = await (await engine.startRun("w", {})).done;
+    expect(record.outputs.a).toBe("Done.");
+    expect(copilot.sessions[0].config).not.toHaveProperty("reasoningSummary");
+  });
+
+  it("are done without when the model refuses them: the same Turn runs again, and later Steps don't ask", async () => {
+    const yaml = `${step("    maxTurns: 1\n")}  - id: b
+    instruction: Go on.
+    model: ${model}
+transitions:
+  - { from: a, to: b }
+`;
+    const { engine, copilot } = await open(yaml, [summaryRefused, reply("Done."), reply("Also done.")]);
+    copilot.models = [listed("gpt-5", true)];
+    const record = await (await engine.startRun("w", {})).done;
+    expect(record.error).toBeUndefined();
+    expect(record.outputs).toMatchObject({ a: "Done.", b: "Also done." });
+    expect(copilot.sessions.map((s) => s.config.reasoningSummary)).toEqual(["concise", undefined, undefined]);
+    expect(copilot.sessions[1].prompts).toEqual(copilot.sessions[0].prompts);
+    expect(copilot.sessions[0].disconnected).toBe(true);
+    expect(copilot.deleted).toEqual(["s1", "s2", "s3"]);
+  });
+});
+
 const toolRequests = (...names: string[]) => ({
   content: "",
   messageId: "m",

@@ -180,6 +180,7 @@ async function copilotEngine(copilot: ReturnType<typeof fakeCopilot>) {
 it("Copilot: the same model resumes the kept session and sends no transcript again", async () => {
   ws = workflow(flow("copilot/m", "copilot/m"));
   const copilot = fakeCopilot(copilotScripts());
+  copilot.models = [{ id: "m", name: "M", capabilities: { supports: { reasoningEffort: true } } }];
   await copilotEngine(copilot);
   const record = await (await engine!.startRun("w", {})).done;
   expect(record.error).toBeUndefined();
@@ -187,6 +188,7 @@ it("Copilot: the same model resumes the kept session and sends no transcript aga
   // The first session was kept when its Step closed; the second one is the first, resumed.
   expect(copilot.resumed).toEqual(["s1"]);
   expect(copilot.sessions).toHaveLength(2);
+  expect(copilot.sessions.map((s) => s.config.reasoningSummary)).toEqual(["concise", "concise"]);
   expect(copilot.sessions[1]!.prompts[0]).not.toContain("Earlier context");
   expect(copilot.sessions[1]!.prompts[0]).toContain("Build it.");
   // Deleted when the bound's last Step closed, and not before (it may be asked twice: the host and the engine).

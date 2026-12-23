@@ -12,22 +12,28 @@ import {
 } from "@langchain/langgraph";
 import { isSpanContextValid, type Span } from "@opentelemetry/api";
 import type { Cost, Usage } from "./provider-catalog.js";
+import { imageCount } from "./answer-image-rules.js";
 import { createFileTools } from "./file-tools.js";
 import { createShellTool } from "./shell-tool.js";
 import type { Confinement } from "./confinement.js";
 import { missingHandedOn, neededFields, objectSchema, outputHandedOn, routeFor } from "./output-fields.js";
 import type { KeptSessions } from "./kept-sessions.js";
+import { HeldImages } from "./held-images.js";
 import {
   ContextOverflowError,
+  NO_IMAGES_HERE,
   WorkflowFailure,
   type HostAdapter,
   type HostUsage,
+  type PriorMessage,
   type ToolResult,
   type TranscriptMessage,
+  type UserMessage,
 } from "./host.js";
 import type { ModelSpec } from "./providers.js";
 import { runTurns, type TurnTool } from "./turn-loop.js";
 import {
+  answerText,
   ASKING_PARAGRAPH,
   NO_OPERATOR_LINE,
   type AttemptQuestions,
@@ -36,6 +42,7 @@ import {
 } from "./operator-questions.js";
 import type { RunEvent } from "./runs.js";
 import { fail, setTurns, setUsage, type Telemetry } from "./telemetry.js";
+import { isMcpTool } from "./tool-names.js";
 import { type Step, type Workflow } from "./workflow-schema.js";
 
 export interface SkillDef {
@@ -70,7 +77,7 @@ export interface StepContext {
    * Its instruction and skills then arrive as a message that marks the start of the Step, not in the system prompt.
    */
   contextBound?: {
-    prior: TranscriptMessage[];
+    prior: PriorMessage[];
     inside: string[];
     loaded?: Record<string, string>;
     /** A session an earlier Step kept, which this Step continues instead of replaying `prior`. */
@@ -80,6 +87,8 @@ export interface StepContext {
   };
   /** Questions the Operator already answered in earlier attempts of this visit; told to the Step so it need not ask again. */
   answers?: OperatorAnswer[];
+  /** The images of the Run's Answers. */
+  images?: HeldImages;
   /** Span for the Step; model calls and tool calls become children of it. */
   trace?: { telemetry: Telemetry; span: Span };
   /** Built-in file tools the Step is granted; the only built-in tools it is offered. */
@@ -124,6 +133,8 @@ export interface InterpreterDeps {
   signal?: AbortSignal;
   /** The Run's Operator Questions. Without it no Step can ask. */
   questions?: OperatorQuestions;
+  /** The images of the Run's Answers, which may be added to while it runs. Without it no Answer can hold any. */
+  images?: HeldImages;
   /** Where a Context Bound's kept sessions are tracked; without it every Step in a bound replays the transcript. */
   kept?: KeptSessions;
 }
@@ -228,7 +239,7 @@ export async function runStep(
     .join("\n\n");
   for (const k of toLoad) emit({ type: "skill-loaded", step: step.id, skill: k.name, how: "required" });
 
-  const opening: string[] = [];
+  const opening: UserMessage[] = [];
   if (bound)
     opening.push(
       [`# Start of Step "${step.id}"`, requiredSection, availableSection, instructionSection, upstreamText]
@@ -243,10 +254,16 @@ export async function runStep(
     );
   }
   if (!bound && upstreamText) opening.push(upstreamText);
-  if (ctx.answers && ctx.answers.length > 0)
-    opening.push(
-      `Earlier in this Step, you asked the Operator and were told:\n${ctx.answers.map((a) => `Question: ${a.question}\nAnswer: ${a.answer}`).join("\n\n")}`,
-    );
+  if (ctx.answers && ctx.answers.length > 0) {
+    const told = ctx.answers.map((a) => {
+      const text = `Question: ${a.question}\nAnswer: ${answerText(a)}`;
+      return ctx.images?.give(text, a.images) ?? { text, images: [] };
+    });
+    const images = told.flatMap((t) => t.images);
+    const texts = told.map((t) => (t.images.length > 0 ? `${t.text}\n[${imageCount(t.images.length)} below]` : t.text));
+    const text = `Earlier in this Step, you asked the Operator and were told:\n${texts.join("\n\n")}`;
+    opening.push(images.length > 0 ? { text, images } : text);
+  }
   let feedbackMessage: string | undefined;
   if (ctx.feedback?.operatorComment !== undefined)
     opening.push(
@@ -364,9 +381,9 @@ export async function runStep(
         if (ctx.trace) setTurns(ctx.trace.span, event.turn);
       } else if (event.type === "text") emit({ type: "activity", step: step.id, text: event.delta });
       else if (event.type === "reasoning") emit({ type: "reasoning", step: step.id, text: event.delta });
-      else if (event.type === "compacted") {
-        const { type, ...sizes } = event;
-        emit({ type, step: step.id, ...sizes });
+      else if (event.type === "compacted" || event.type === "image-left-out") {
+        const { type, ...rest } = event;
+        emit({ type, step: step.id, ...rest } as RunEvent);
       } else
         emit({
           type: "tool-call",
@@ -402,7 +419,7 @@ export async function runStep(
 
 /** Whether the answer of a built-in file or shell tool says the call did not work. MCP tools throw instead. */
 const saysItFailed = (tool: string, text: string) =>
-  tool === "run_command" ? !/(^|\n)Exit code: 0$/.test(text) : !tool.includes("__") && /^(Refused|Error): /.test(text);
+  tool === "run_command" ? !/(^|\n)Exit code: 0$/.test(text) : !isMcpTool(tool) && /^(Refused|Error): /.test(text);
 
 /** What the Operator decides at an approval Guard; it is the value the paused Run resumes with. */
 export interface ApprovalDecision {
@@ -530,22 +547,31 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       // The answers kept in state from earlier attempts of this visit. Those of this attempt join them when it ends,
       // and are kept in state only when the attempt ends in a way that runs the Step again.
       const earlier = state.answers?.[step.id] ?? [];
+      const prior = (deps.images ?? new HeldImages()).restore(inherited.flatMap((p) => p.messages));
+      const noImages =
+        step.questions && deps.images && (host.whyNoImages ? await host.whyNoImages(model) : NO_IMAGES_HERE);
       const asking =
         step.questions && deps.questions
           ? deps.questions.forAttempt({
               step: step.id,
               attempt,
               earlier,
+              ...(noImages ? { noImages } : {}),
               trace: { telemetry: deps.telemetry, span },
             })
           : undefined;
       // The Provider and model decide whether the session the bound kept can be continued (ADR 0010). A Step that
       // starts the bound afresh ends whatever it still kept. The bound's last Step keeps nothing for a later one.
+      // Images are never written to disk. So where the host may write the sessions it keeps there, a Step that holds
+      // some, or may be answered with some, has a session of its own that is not kept, and replays.
+      const mayHoldImages =
+        (!!step.questions && !!deps.images && !noImages) || prior.some((m) => (m.images ?? []).length > 0);
+      const mayKeep = !!host.keepsInMemory || !mayHoldImages;
       const kept = bound ? deps.kept : undefined;
       const taken =
         !bound || !kept
           ? undefined
-          : continuing
+          : continuing && mayKeep
             ? await kept.take(bound.id, spec.provider, spec.model)
             : (await kept.end(bound.id), undefined);
       const lastOfBound = !!bound && bound.steps[bound.steps.length - 1] === step.id;
@@ -567,6 +593,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             // A Step that continues its bound's context already holds the Run Inputs, which its first Step was given.
             ...(i === 0 && !continuing ? { runInputs: deps.runInputs } : {}),
             ...(earlier.length > 0 ? { answers: [...earlier] } : {}),
+            ...(deps.images ? { images: deps.images } : {}),
             needed: neededFields(workflow, step),
             upstream: upstreamIds.flatMap((id) => {
               const output = outputHandedOn(workflow, id, step.id, state.outputs[id]!);
@@ -580,12 +607,12 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             ...(bound
               ? {
                   contextBound: {
-                    prior: inherited.flatMap((p) => p.messages),
+                    prior,
                     inside: inherited.map((p) => p.step),
                     loaded: Object.assign({}, ...inherited.map((p) => p.skills ?? {})),
                     ...(taken ? { resume: taken } : {}),
                     // A retry's session holds the feedback on a rejected attempt, which the transcript leaves out.
-                    ...(kept && !lastOfBound && !state.feedback[step.id] ? { keep: true } : {}),
+                    ...(kept && !lastOfBound && mayKeep && !state.feedback[step.id] ? { keep: true } : {}),
                   },
                 }
               : {}),

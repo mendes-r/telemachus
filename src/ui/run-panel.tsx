@@ -1,12 +1,33 @@
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import type { QuestionOutcome, RunPause, RunRecord } from "../engine/index.js";
 import { handedOn } from "../engine/output-fields.js";
+import type { StepStatus } from "../engine/run-state.js";
 import type { Workflow } from "../engine/workflow-schema.js";
-import { modelLabel, readableOutput } from "./format.js";
-import { runFeed, type CallType, type FeedItem, type FeedSection } from "./run-feed.js";
+import { AnswerImages } from "./answer-images.js";
+import { Composer } from "./composer.js";
+import { modelLabel } from "./format.js";
+import { CallDetails, Markdown, Readable } from "./readable.js";
+import {
+  branchTaken,
+  callsLabel,
+  foldCalls,
+  runFeed,
+  type CallType,
+  type FeedCall,
+  type FeedCalls,
+  type FeedItem,
+  type FeedReasoning,
+  type FeedSection,
+} from "./run-feed.js";
 import type { RunModel } from "./run-model.js";
 import { SidePanel, useFollow } from "./side-panel.js";
+import { STEP_STATUS } from "./step-status.js";
+import { startsStructured, structured } from "./structured-text.js";
+import { useAttachments } from "./use-attachments.js";
 import type { RunActions } from "./use-run.js";
+
+/** Wide enough for a line of prose and a command, and still room for the graph. */
+const DEFAULT_WIDTH = 400;
 
 const ICONS = {
   skill: "M4 5a2 2 0 012-2h14v15H6a2 2 0 00-2 2zM4 20a2 2 0 002 2h14",
@@ -22,19 +43,50 @@ const UNANSWERED: Record<Exclude<QuestionOutcome, "answered">, string> = {
   refused: "Not asked: the Step had already been told no Operator was available",
 };
 
-function Item({ item }: { item: FeedItem }) {
-  if (item.kind === "reply") return <p className="feed-reply">{item.text}</p>;
-  if (item.kind === "note") return <p className="feed-note">{item.text}</p>;
-  // A question still waiting is pinned at the bottom of the panel; it joins the feed once closed.
-  if (item.kind === "question")
-    return item.outcome ? (
-      <div className="feed-question">
-        <p>{item.question}</p>
-        <p className="feed-answer">{item.outcome === "answered" ? item.answer : UNANSWERED[item.outcome]}</p>
-      </div>
-    ) : null;
+/** Whether a fold of the feed is open, by its key, and what opens and closes it. */
+interface Folds {
+  isOpen(key: string): boolean;
+  onToggle(key: string): void;
+  /** One has opened or closed, and the feed has its new height. */
+  onToggled(): void;
+}
+
+/** One line of the feed that opens to more. The panel says whether it is open, so that it stays so wherever it goes. */
+function Fold({
+  id,
+  folds,
+  summary,
+  failed,
+  children,
+}: {
+  id: string;
+  folds: Folds;
+  summary: ReactNode;
+  failed?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <p className="feed-call" data-failed={item.failed || undefined}>
+    <details className="feed-fold" open={folds.isOpen(id)} onToggle={folds.onToggled}>
+      <summary
+        className="feed-call"
+        data-failed={failed || undefined}
+        onClick={(e) => {
+          // The panel says whether it is open, or the browser would change it a second time.
+          e.preventDefault();
+          folds.onToggle(id);
+        }}
+      >
+        {summary}
+      </summary>
+      {children}
+    </details>
+  );
+}
+
+/** One skill load or tool call. A tool call opens to what it was given and what it answered. */
+function Call({ call: { type, name, failed, ran }, id, folds }: { call: FeedCall; id: string; folds: Folds }) {
+  const line = (
+    <>
       <svg
         viewBox="0 0 24 24"
         width="14"
@@ -43,40 +95,153 @@ function Item({ item }: { item: FeedItem }) {
         stroke="currentColor"
         strokeWidth="2"
         role="img"
-        aria-label={item.failed ? `${TYPES[item.type]} failed` : TYPES[item.type]}
+        aria-label={failed ? `${TYPES[type]} failed` : TYPES[type]}
       >
-        <path d={ICONS[item.failed ? "failed" : item.type]} />
+        <path d={ICONS[failed ? "failed" : type]} />
       </svg>
-      <span>{item.name}</span>
-    </p>
+      <span className="feed-call-name">{name}</span>
+      {ran?.what && <code className="feed-call-what">{ran.what}</code>}
+    </>
+  );
+  if (!ran)
+    return (
+      <p className="feed-call" data-failed={failed || undefined}>
+        {line}
+      </p>
+    );
+  return (
+    <Fold id={id} folds={folds} summary={line} failed={failed}>
+      <CallDetails tool={ran.tool} args={ran.args} result={ran.result} />
+    </Fold>
+  );
+}
+
+function Calls({ calls, id, folds }: { calls: FeedCall[]; id: string; folds: Folds }) {
+  return (
+    <Fold id={id} folds={folds} summary={callsLabel(calls)}>
+      <div className="feed-calls">
+        {calls.map((call) => (
+          <Call key={call.n} call={call} id={`${id}:${call.n}`} folds={folds} />
+        ))}
+      </div>
+    </Fold>
+  );
+}
+
+/**
+ * One block of the model's reasoning, folded to its name or open in full. A screen reader is not told of the text as it
+ * streams: it is there to be read, like the rest of the feed.
+ */
+function Reasoning({ text, id, folds }: { text: string; id: string; folds: Folds }) {
+  return (
+    <Fold id={id} folds={folds} summary="Reasoning">
+      {folds.isOpen(id) && (
+        <div className="feed-reasoning" aria-live="off">
+          <Markdown text={text} />
+        </div>
+      )}
+    </Fold>
+  );
+}
+
+function Item({
+  item,
+  id,
+  folds,
+  writing,
+  over,
+  imageUrl,
+}: {
+  item: FeedItem | FeedCalls;
+  /** What tells it apart in the whole feed. */
+  id: string;
+  folds: Folds;
+  writing: boolean;
+  /** The Run has finished. */
+  over: boolean;
+  imageUrl: (image: string) => string;
+}) {
+  if (item.kind === "calls") return <Calls calls={item.calls} id={id} folds={folds} />;
+  if (item.kind === "call") return <Call call={item} id={id} folds={folds} />;
+  if (item.kind === "reasoning") return <Reasoning text={item.text} id={id} folds={folds} />;
+  if (item.kind === "reply") {
+    // Fields can be read only once they are all there; until then they would show as raw JSON.
+    if (writing && startsStructured(item.text) && !structured(item.text))
+      return <p className="feed-note">Writing its fields…</p>;
+    return <Readable text={item.text} />;
+  }
+  if (item.kind === "note") return <p className="feed-note">{item.text}</p>;
+  // A question still waiting is pinned at the bottom of the panel; it joins the feed once closed.
+  return item.outcome ? (
+    <div className="feed-question">
+      <Markdown text={item.question} />
+      <div className="feed-answer">
+        {item.outcome === "answered" ? item.answer : UNANSWERED[item.outcome]}
+        {item.images && <AnswerImages urls={item.images.map((image) => imageUrl(image.id))} over={over} />}
+      </div>
+    </div>
+  ) : null;
+}
+
+/** How a visit's status is named and drawn: as on the graph, but for two. `look` is the status it takes its colour from. */
+const VISIT_STATUS: Record<FeedSection["status"], { label: string; icon: string; look?: StepStatus }> = {
+  ...STEP_STATUS,
+  // The box at the foot of the panel says what for.
+  waiting: { ...STEP_STATUS.waiting, label: "Waiting" },
+  stopped: { ...STEP_STATUS["not-started"], label: "Stopped", look: "not-started" },
+};
+
+function StatusMark({ status }: { status: FeedSection["status"] }) {
+  const { label, icon, look = status } = VISIT_STATUS[status];
+  return (
+    <span className={`feed-status status-${look}`}>
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+        <path d={icon} />
+      </svg>
+      {label}
+    </span>
   );
 }
 
 /** The question a Step waits on, with its answer field. */
-function Question({ step, question, actions }: { step: string; question: string; actions: RunActions }) {
+function Question({
+  asked: { step, question, noImages },
+  actions,
+}: {
+  asked: NonNullable<RunModel["question"]>;
+  actions: RunActions;
+}) {
   const [text, setText] = useState("");
-  const send = () => void actions.answer(text).then((ok) => ok && setText(""));
+  const [sending, setSending] = useState(false);
+  const { attachments, toSend, refuse } = useAttachments(noImages);
+  const empty = text.trim() === "" && attachments.images.length === 0;
+  // Once sent, the question closes and this goes with it. A refused Answer is kept as it was, to be put right.
+  async function send() {
+    if (empty || sending) return;
+    setSending(true);
+    const { sent, refused } = await actions.answer(text, await toSend());
+    if (sent) setText("");
+    refuse(refused ?? null);
+    setSending(false);
+  }
   return (
     <section aria-label="Waiting for your answer" className="side-panel-pinned run-panel-waiting">
       <h3>Waiting for your answer: {step}</h3>
-      <p>{question}</p>
-      <textarea
-        aria-label="Answer"
+      <div className="side-panel-reading">
+        <Markdown text={question} />
+      </div>
+      <Composer
+        label="Answer"
         placeholder="Your answer (Shift+Enter for a new line)"
-        rows={4}
         value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-          e.preventDefault();
-          if (text.trim() !== "") send();
-        }}
-      />
-      <div className="side-panel-actions">
-        <button type="button" onClick={send} disabled={text.trim() === ""}>
+        onChange={setText}
+        onSend={() => void send()}
+        attachments={attachments}
+      >
+        <button type="button" className="primary" onClick={() => void send()} disabled={empty || sending}>
           Send answer
         </button>
-      </div>
+      </Composer>
     </section>
   );
 }
@@ -104,7 +269,9 @@ function Approval({
         {next ? `Approve and the Run goes on to ${next}.` : "Approve and the Run goes on."} Reject and {step} runs again
         with your comment.
       </p>
-      <pre aria-label={`Output awaiting approval from ${step}`}>{readableOutput(output, hasFields, narrowed)}</pre>
+      <div className="side-panel-reading" role="group" aria-label={`Output awaiting approval from ${step}`}>
+        <Readable text={output} handedOn={narrowed} />
+      </div>
       {hasFields && next && (
         <p>
           {!narrowed
@@ -114,17 +281,7 @@ function Approval({
               : `${next} receives only the fields marked (handed on).`}
         </p>
       )}
-      <textarea
-        aria-label="Comment (required to reject)"
-        placeholder="Comment (required to reject)"
-        rows={4}
-        value={comment}
-        onChange={(e) => setComment(e.target.value)}
-      />
-      <div className="side-panel-actions">
-        <button type="button" onClick={() => void actions.approve().then((ok) => ok && setComment(""))}>
-          Approve
-        </button>
+      <Composer label="Comment (required to reject)" value={comment} onChange={setComment}>
         <button
           type="button"
           onClick={() => void actions.reject(comment).then((ok) => ok && setComment(""))}
@@ -132,9 +289,21 @@ function Approval({
         >
           Reject
         </button>
-      </div>
+        <button
+          type="button"
+          className="primary"
+          onClick={() => void actions.approve().then((ok) => ok && setComment(""))}
+        >
+          Approve
+        </button>
+      </Composer>
     </section>
   );
+}
+
+/** Which way a branching Step went, after its Output. */
+function BranchNote({ text }: { text?: string }) {
+  return text ? <p className="feed-note">{text}</p> : null;
 }
 
 /**
@@ -147,6 +316,7 @@ export function RunPanel({
   actions,
   workflow,
   models,
+  imageUrl = () => "",
   children,
 }: {
   model: RunModel;
@@ -156,6 +326,8 @@ export function RunPanel({
   /** The latest click on a Step of the graph: its latest section is opened and scrolled to. */
   picked: { step: string } | null;
   actions: RunActions;
+  /** Where an image of one of the Run's Answers is served. */
+  imageUrl?: (image: string) => string;
   /** What else is worth knowing about the Run, shown after its Steps. */
   children?: ReactNode;
 }) {
@@ -163,7 +335,7 @@ export function RunPanel({
   const { question } = model;
   const pending = model.pause?.kind === "approval" ? model.pause : undefined;
   const [hidden, setHidden] = useState(false);
-  /** The sections the Operator opened or closed, against their own default. */
+  /** The sections, calls and blocks of reasoning the Operator opened or closed, against their own default. */
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
   const { ref: feed, following, setFollowing, onScroll } = useFollow();
   /** The section to scroll to once it has rendered. */
@@ -193,12 +365,62 @@ export function RunPanel({
     if (jumpTo) feed.current?.querySelector(`[data-key="${CSS.escape(jumpTo)}"]`)?.scrollIntoView({ block: "nearest" });
   }, [feed, jumpTo, seen.picked]);
 
-  const isOpen = (s: FeedSection) => chosen[s.key] ?? s.open;
+  // While the Operator reads back, a Step or reasoning that finishes stays open: closing it would move the text under
+  // their eyes.
+  const [held, setHeld] = useState<string[]>([]);
+  const isOpen = ({ key, open }: { key: string; open: boolean }) => chosen[key] ?? (open || held.includes(key));
+  const itemKey = (s: FeedSection, { n }: { n: number }) => `${s.key}:item:${n}`;
+  const callsKey = (s: FeedSection, first: FeedCall) => `${s.key}:calls:${first.n}`;
+  const block = (s: FeedSection, item: FeedReasoning) => ({ key: itemKey(s, item), open: item.streaming });
+  if (following && held.length > 0) setHeld([]);
+  const unheld = following
+    ? []
+    : sections
+        .flatMap((s) => [s, ...s.items.filter((i) => i.kind === "reasoning").map((i) => block(s, i))])
+        .filter(({ key, open }) => open && !held.includes(key));
+  if (unheld.length > 0) setHeld([...held, ...unheld.map(({ key }) => key)]);
+
+  // Calls are not folded then either: only the folds that were there when they turned back are. A call they opened, or
+  // opened and closed, stands on its own from then on.
+  const [folded, setFolded] = useState<string[]>([]);
+  const layout = (s: FeedSection) =>
+    foldCalls(
+      s.items,
+      (call) => itemKey(s, call) in chosen,
+      (first) => following || folded.includes(callsKey(s, first)),
+    ).map((item) => ({ item, key: item.kind === "calls" ? callsKey(s, item.calls[0]!) : itemKey(s, item) }));
+  const laidOut = sections.map(layout);
+  if (following) {
+    const now = laidOut.flatMap((items) => items.filter(({ item }) => item.kind === "calls").map(({ key }) => key));
+    if (now.join() !== folded.join()) setFolded(now);
+  }
+
+  const streaming = new Set(
+    sections.flatMap((s) => s.items.flatMap((i) => (i.kind === "reasoning" && i.streaming ? [itemKey(s, i)] : []))),
+  );
+  const folds: Folds = {
+    isOpen: (key) => isOpen({ key, open: streaming.has(key) }),
+    onToggle(key) {
+      const open = !folds.isOpen(key);
+      // Opened to be read from its top, so the feed doesn't jump to its end; `onScroll` then says where the feed stands.
+      if (open) setFollowing(false);
+      setChosen({ ...chosen, [key]: open });
+    },
+    onToggled: onScroll,
+  };
   return (
-    <SidePanel name="Run panel" title="Steps" widthKey="telemachus.runPanelWidth" hidden={hidden} onHidden={setHidden}>
-      <div className="side-panel-feed" ref={feed} onScroll={onScroll}>
+    <SidePanel
+      name="Run panel"
+      title="Steps"
+      widthKey="telemachus.runPanelWidth"
+      defaultWidth={DEFAULT_WIDTH}
+      hidden={hidden}
+      onHidden={setHidden}
+    >
+      {/* `nokey`: the canvas pans on Space, and would take that key from the folds. */}
+      <div className="side-panel-feed nokey" ref={feed} onScroll={onScroll}>
         <ol aria-label="Steps">
-          {sections.map((s) => (
+          {sections.map((s, at) => (
             <li key={s.key} data-key={s.key}>
               <button
                 type="button"
@@ -206,28 +428,33 @@ export function RunPanel({
                 aria-expanded={isOpen(s)}
                 onClick={() => setChosen({ ...chosen, [s.key]: !isOpen(s) })}
               >
-                {s.name}
+                <span>{s.name}</span>
+                <StatusMark status={s.status} />
               </button>
               {isOpen(s) && (
                 <div className="feed-body">
                   {models?.[s.step] && <p className="feed-model">{modelLabel(models[s.step]!)}</p>}
                   {s.continues && <p className="feed-continues">Continues the context of Step {s.continues}</p>}
-                  {s.items.map((item, i) => (
-                    <Item key={i} item={item} />
+                  {laidOut[at]!.map(({ item, key }, i, all) => (
+                    <Item
+                      key={key}
+                      id={key}
+                      item={item}
+                      folds={folds}
+                      writing={s.replying && i === all.length - 1}
+                      over={!!model.finished}
+                      imageUrl={imageUrl}
+                    />
                   ))}
                   {s.output !== undefined && (
-                    <details className="feed-output">
+                    <details className="feed-output" open>
                       <summary>Output</summary>
-                      <pre aria-label={`Output of ${s.name}`}>
-                        {readableOutput(s.output, !!workflow?.steps.find((x) => x.id === s.step)?.output.fields.length)}
-                      </pre>
+                      <div role="group" aria-label={`Output of ${s.name}`}>
+                        <Readable text={s.output} />
+                      </div>
                     </details>
                   )}
-                  {s.reasoning && (
-                    <div className="feed-reasoning" aria-label="Reasoning">
-                      <p>{s.reasoning}</p>
-                    </div>
-                  )}
+                  <BranchNote text={branchTaken(workflow, s, sections[at + 1])} />
                 </div>
               )}
             </li>
@@ -243,14 +470,7 @@ export function RunPanel({
       {pending ? (
         <Approval pause={pending} workflow={workflow} actions={actions} />
       ) : (
-        question && (
-          <Question
-            key={question.questionId ?? question.askedAt}
-            step={question.step}
-            question={question.question}
-            actions={actions}
-          />
-        )
+        question && <Question key={question.questionId ?? question.askedAt} asked={question} actions={actions} />
       )}
     </SidePanel>
   );
