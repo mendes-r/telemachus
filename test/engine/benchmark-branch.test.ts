@@ -8,6 +8,8 @@ import {
   readOnBranch,
   WRITER,
 } from "../support/benchmark-fixture.js";
+import { BenchmarkBranch } from "../../src/engine/benchmark-branch.js";
+import { createFixtureWorkspace } from "../support/fixture-workspace.js";
 
 type Opened = Awaited<ReturnType<typeof benchmarkWorkspace>>;
 let opened: Opened | undefined;
@@ -144,4 +146,28 @@ it("labels a result on the branch", async () => {
 
   expect(await opened.engine.calibration("writer")).toMatchObject({ passes: 0, fails: 0 });
   expect((await opened.engine.benchmark("writer")).judges).toEqual(["Grading"]);
+});
+
+it("stores and reads many files at once, each byte for byte whatever the line-ending settings", async () => {
+  const ws = createFixtureWorkspace({ ".gitattributes": "* text=auto\n" });
+  try {
+    git(ws.dir, "config", "core.autocrlf", "input");
+    const branch = new BenchmarkBranch(ws.dir);
+    const put = {
+      "w/a.txt": "",
+      "w/b.txt": "one\r\ntwo\r\n",
+      "w/c.txt": "no newline at the end",
+      "w/d.txt": "κ = 0.4\n\n",
+      "w/e.txt": "abc blob 3\nabc\n",
+    };
+    await branch.write({ put }, "many");
+
+    const files = await branch.files("w/");
+    expect(files.map((f) => f.path)).toEqual(Object.keys(put));
+    expect(await branch.texts(files.map((f) => f.id))).toEqual(Object.values(put));
+    expect(await branch.texts([])).toEqual([]);
+    await expect(branch.texts([files[0]!.id, "0".repeat(40)])).rejects.toThrow("missing");
+  } finally {
+    ws.cleanup();
+  }
 });

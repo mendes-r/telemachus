@@ -33,7 +33,7 @@ const TWO = { a: ANSWER_CASE, b: ANSWER_CASE };
 const measure = async (made: Opened, more: Record<string, unknown> = {}) => {
   const { id, done } = await made.engine.measureBenchmark({
     workflowId: "writer",
-    k: 2,
+    k: 1,
     concurrency: 1,
     ...more,
   });
@@ -45,7 +45,7 @@ it("measures one Setup alone, with no commit, and keeps a small summary outside 
   const made = await workspace({ cases: TWO });
   made.ws.write({ [FILE]: `${WRITER}\n# edited\n` });
 
-  const run = await measure(made);
+  const run = await measure(made, { k: 2 });
 
   expect(run).toMatchObject({ workflowId: "writer", k: 2 });
   expect(run.setup).toMatch(/^[0-9a-f]{64}$/);

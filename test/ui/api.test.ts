@@ -2,6 +2,7 @@ import { AIMessage } from "@langchain/core/messages";
 import type { Hono } from "hono";
 import { afterEach, expect, it } from "vitest";
 import { openEngine, type Engine, type RunEvent } from "../../src/engine/index.js";
+import "../setup/run-state-invariant.js";
 import { createApp } from "../../src/server/app.js";
 import { ApiError, createApi, type ApiDeps } from "../../src/ui/api.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";

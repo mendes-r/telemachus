@@ -223,15 +223,14 @@ export class BenchmarkResultStore {
 
   private async readAll<T>(folder: string): Promise<T[]> {
     const files = (await this.branch.files(`${folder}/`)).filter((f) => f.path.endsWith(".json"));
-    const read = await Promise.all(
-      files.map((f) =>
-        this.branch
-          .text(f.id)
-          .then((text) => [JSON.parse(text) as T])
-          .catch(() => []),
-      ),
-    );
-    return read.flat();
+    const texts = await this.branch.texts(files.map((f) => f.id));
+    return texts.flatMap((text) => {
+      try {
+        return [JSON.parse(text) as T];
+      } catch {
+        return []; // A file that can't be read is left out, not the others with it.
+      }
+    });
   }
 
   async saveResult(result: BenchmarkResult): Promise<void> {

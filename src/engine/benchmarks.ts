@@ -385,20 +385,22 @@ export async function readBenchmark(source: BenchmarkSource, id: string): Promis
   if (!commit) throw unknown();
   const files = new Map((await branch.files(`${root}/`, commit)).map((f) => [f.path.slice(root.length + 1), f]));
   if (files.size === 0) throw unknown();
-  const text = async (path: string) => branch.text(files.get(path)!.id);
+  const casePaths = [...files.keys()].filter((path) => CASE_FILE.test(path)).sort();
+  const wanted = [...(files.has(SETTINGS_FILE) ? [SETTINGS_FILE] : []), ...casePaths];
+  const read = await branch.texts(wanted.map((path) => files.get(path)!.id));
+  const texts = new Map(wanted.map((path, i) => [path, read[i]!]));
   const {
     judges: named,
     simulatedOperator: operatorName,
     calibration,
     ...settings
-  } = parseAs(BenchmarkSchema, files.has(SETTINGS_FILE) ? await text(SETTINGS_FILE) : "", `${root}/${SETTINGS_FILE}`);
+  } = parseAs(BenchmarkSchema, texts.get(SETTINGS_FILE) ?? "", `${root}/${SETTINGS_FILE}`);
 
   const cases: BenchmarkCase[] = [];
-  for (const path of [...files.keys()].sort()) {
-    const caseId = CASE_FILE.exec(path)?.[1];
-    if (!caseId) continue;
+  for (const path of casePaths) {
+    const caseId = CASE_FILE.exec(path)![1]!;
     const file = `${root}/${path}`;
-    const parsed = parseAs(CaseSchema, await text(path), file);
+    const parsed = parseAs(CaseSchema, texts.get(path)!, file);
     const from = parsed.commit ? await git.resolveCommit(parsed.commit) : undefined;
     // A teammate's Case whose commit this machine does not have is not measured, and not an error either.
     if (parsed.commit && !from) continue;
@@ -430,9 +432,9 @@ export async function readBenchmark(source: BenchmarkSource, id: string): Promis
   const judged = cases.some((c) => c.grader.type === "judge");
   const head = (await git.resolveCommit("HEAD")) ?? "HEAD";
   const judges = judged ? await readJudges(workspaceDir, git, head, named) : [];
-  const labels: CalibrationLabelFile[] = [];
-  for (const path of judged ? [...files.keys()].filter((p) => LABEL_FILE.test(p)).sort() : [])
-    labels.push(parseAs(LabelSchema, await text(path), `${root}/${path}`));
+  const labelPaths = judged ? [...files.keys()].filter((p) => LABEL_FILE.test(p)).sort() : [];
+  const labelTexts = await branch.texts(labelPaths.map((path) => files.get(path)!.id));
+  const labels = labelPaths.map((path, i) => parseAs(LabelSchema, labelTexts[i]!, `${root}/${path}`));
   const simulatedOperator = operatorName
     ? await readSimulatedOperator(workspaceDir, git, head, operatorName)
     : undefined;

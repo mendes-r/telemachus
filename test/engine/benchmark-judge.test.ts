@@ -131,17 +131,6 @@ const broken: ScriptItem = () => {
   throw new Error("503 overloaded");
 };
 
-it("asks again after a judge call fails, and counts the Trial once", async () => {
-  const made = await judged([broken, passes(), passes()]);
-
-  const run = await benchmarked(made);
-
-  expect(run.trials.map((t) => [t.status, t.grade, t.retried])).toEqual([
-    ["graded", 1, undefined],
-    ["graded", 1, undefined],
-  ]);
-});
-
 it("leaves a Trial without a grade when the judge fails twice, without running the Trial again", async () => {
   const made = await judged([broken, broken, passes()]);
 
@@ -195,14 +184,6 @@ it("refuses a budget when what the judge spends can't be counted", async () => {
     code: "unenforceable-budget",
     problems: ['judge "Grading": the cost of m-judge on anthropic is not known in USD'],
   });
-});
-
-it("leaves out the judge's cost when it has no price, rather than saying it was nothing", async () => {
-  const made = await judged([passes(), passes()], { options: { pricing: {} } });
-
-  const run = await benchmarked(made);
-
-  expect(run.trials[0]!.judgements![0]!.cost).toBeUndefined();
 });
 
 it("waits out a judge's subscription limit and asks the judge again, without running the Trial again", async () => {

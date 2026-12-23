@@ -148,6 +148,12 @@ export async function readSetup(workspaceDir: string, workflowFile: string): Pro
   return made(workflowFile, await diskSource(workspaceDir, [workflowFile, MODEL_PROFILES_FILE, ...skills]));
 }
 
+/** Reads contents by id, each from git only once: what an id names never changes. */
+function readOnce(git: Pick<WorkspaceGit, "blobBytes">) {
+  const contents = new Map<string, Promise<Buffer>>();
+  return (id: string) => contents.get(id) ?? contents.set(id, git.blobBytes(id)).get(id)!;
+}
+
 /** The Setup of a Workflow as a commit has it. */
 export async function setupAt(
   git: Pick<WorkspaceGit, "filesAt" | "blobBytes">,
@@ -155,7 +161,8 @@ export async function setupAt(
   workflowFile: string,
 ): Promise<Setup> {
   const tree = await git.filesAt(commit, [workflowFile, MODEL_PROFILES_FILE, ...KNOWN_SKILL_LOCATIONS]);
-  const source: Source = new Map(tree.map((f) => [f.path, { mode: f.mode, read: () => git.blobBytes(f.id) }] as const));
+  const read = readOnce(git);
+  const source: Source = new Map(tree.map((f) => [f.path, { mode: f.mode, read: () => read(f.id) }] as const));
   return made(workflowFile, source);
 }
 
@@ -164,8 +171,16 @@ export async function matchingVersion(
   git: VersionHistory & Pick<WorkspaceGit, "blobBytes">,
   setup: Setup,
 ): Promise<string | undefined> {
-  for await (const { commit } of workflowVersions(git, setup.workflowFile))
-    if ((await setupAt(git, commit, setup.workflowFile)).hash === setup.hash) return commit;
+  // Versions mostly share their files, and are told apart by the same ones that are hashed.
+  const blobBytes = readOnce(git);
+  const sharing: typeof git = {
+    commitsTouching: (...args) => git.commitsTouching(...args),
+    filesAt: (...args) => git.filesAt(...args),
+    blobBytes,
+    blob: async (id) => (await blobBytes(id)).toString("utf8"),
+  };
+  for await (const { commit } of workflowVersions(sharing, setup.workflowFile))
+    if ((await setupAt(sharing, commit, setup.workflowFile)).hash === setup.hash) return commit;
   return undefined;
 }
 

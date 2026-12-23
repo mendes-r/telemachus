@@ -47,12 +47,14 @@ async function measure(opened: Awaited<ReturnType<typeof benchmarkWorkspace>>) {
 
 it("gives two starts with identical files the same Setup hash, and changes it with any declared file", async () => {
   const opened = await workspace({ workflows: { writer: STYLED }, files });
-  const { ws } = opened;
-  const first = await measure(opened);
-  const second = await measure(opened);
+  const { ws, engine } = opened;
+  // What a start would measure: that a Measurement has this very hash is checked below, and in benchmark-editing.
+  const hash = async () => (await engine.workflowSetup("writer")).hash;
+  const first = await hash();
 
-  expect(first.measured!.setup).toMatch(/^[0-9a-f]{64}$/);
-  expect(second.measured!.setup).toBe(first.measured!.setup);
+  expect(first).toMatch(/^[0-9a-f]{64}$/);
+  expect(await hash()).toBe(first);
+  expect((await measure(opened)).measured!.setup).toBe(first);
 
   const edits: [string, string][] = [
     [WORKFLOW_FILE, STYLED.replace("Write the file.", "Write it well.")],
@@ -61,20 +63,20 @@ it("gives two starts with identical files the same Setup hash, and changes it wi
     // The Provider or model of the Model Profile the Step names.
     [".telemachus/model-profiles.yaml", profiles().replace("model: fast", "model: faster")],
   ];
-  const seen = new Set([first.measured!.setup]);
+  const seen = new Set([first]);
   for (const [path, content] of edits) {
     const before = readFileSyncOr(join(ws.dir, path));
     ws.write({ [path]: content });
-    const run = await measure(opened);
-    expect(seen.has(run.measured!.setup!), path).toBe(false);
-    seen.add(run.measured!.setup!);
+    const edited = await hash();
+    expect(seen.has(edited), path).toBe(false);
+    seen.add(edited);
     if (before === undefined) rmSync(join(ws.dir, path));
     else ws.write({ [path]: before });
   }
   // What no Step names is not part of the Setup.
   ws.write({ ".telemachus/model-profiles.yaml": profiles().replace("model: x", "model: y") });
-  expect((await measure(opened)).measured!.setup).toBe(first.measured!.setup);
-}, 60_000);
+  expect(await hash()).toBe(first);
+});
 
 function readFileSyncOr(path: string) {
   try {

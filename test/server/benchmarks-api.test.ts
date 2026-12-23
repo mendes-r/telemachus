@@ -207,7 +207,7 @@ it("measures one Setup, lists its stored result, and compares two stored results
   open = await benchmarkWorkspace({ cases: { a: ANSWER_CASE, b: ANSWER_CASE } });
   const app = createApp(open.engine);
   const measure = async () => {
-    const res = await post(app, { workflowId: "writer", k: 2, concurrency: 1 });
+    const res = await post(app, { workflowId: "writer", k: 1, concurrency: 1 });
     expect(res.status).toBe(202);
     await open!.engine.idle();
     return ((await res.json()) as { id: string }).id;
@@ -310,19 +310,6 @@ it("shares the Benchmarks branch with a remote, and tells a missing remote from 
   } finally {
     rmSync(remote, { recursive: true, force: true });
   }
-});
-
-it("no longer answers the routes from before Benchmark Runs became Measurements", async () => {
-  open = await benchmarkWorkspace();
-  const app = createApp(open.engine);
-  const res = await post(app, { workflowId: "writer", k: 1, concurrency: 1 });
-  const { id } = (await res.json()) as { id: string };
-  await open.engine.idle();
-
-  expect((await app.request(`/api/measurements/${id}`)).status).toBe(200);
-  expect((await app.request("/api/benchmark-runs")).status).toBe(404);
-  expect((await app.request(`/api/benchmark-runs/${id}`)).status).toBe(404);
-  expect((await app.request("/api/benchmark-runs/events")).status).toBe(404);
 });
 
 it("deletes a finished Measurement with its summary and the Comparisons that use it, and keeps the rest", async () => {

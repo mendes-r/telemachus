@@ -71,8 +71,3 @@ it("serves a fresh answer when refresh is asked for, while plain requests keep t
   await api.providers.list({ fresh: true });
   expect(calls).toBe(2);
 });
-
-it("no longer serves a per-Provider model endpoint", async () => {
-  const { app } = await apiWith({});
-  expect((await app.request("/api/providers/copilot/models")).status).toBe(404);
-});

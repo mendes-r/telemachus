@@ -13,7 +13,7 @@
  *     <workflow>/comparisons/<id>.json  one Comparison of two of them
  */
 import { execFile } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EngineError } from "./runs.js";
@@ -109,6 +109,23 @@ export class BenchmarkBranch {
     return (await this.git(["cat-file", "blob", id])).toString();
   }
 
+  /** The texts of the blobs with these ids, in their order, read by one git process however many there are. */
+  async texts(ids: readonly string[]): Promise<string[]> {
+    if (ids.length === 0) return [];
+    const out = await this.git(["cat-file", "--batch"], { input: `${ids.join("\n")}\n` });
+    let at = 0;
+    return ids.map((id) => {
+      // Each blob comes as `<id> blob <size>`, a newline, its bytes and a newline; one not there as `<id> missing`.
+      const end = out.indexOf("\n", at);
+      const header = out.toString("utf8", at, end);
+      const size = / blob (\d+)$/.exec(header)?.[1];
+      if (size === undefined) throw new Error(`git cat-file failed: ${header || `no answer for ${id}`}`);
+      const start = end + 1;
+      at = start + Number(size) + 1;
+      return out.toString("utf8", start, at - 1);
+    });
+  }
+
   /** A file of the branch, or undefined if it has none there. */
   async read(path: string): Promise<string | undefined> {
     const [found] = (await this.files(path)).filter((f) => f.path === path);
@@ -146,6 +163,18 @@ export class BenchmarkBranch {
     return made;
   }
 
+  /** Stores contents as blobs, by one git process however many there are, and gives their ids in order. */
+  private async store(contents: Array<string | Buffer>, scratch: string): Promise<string[]> {
+    if (contents.length === 0) return [];
+    const paths = contents.map((_, i) => join(scratch, `blob-${i}`));
+    for (const [i, path] of paths.entries()) await writeFile(path, contents[i]!);
+    // Without filters, so that the user's line-ending settings change nothing that is stored.
+    const out = await this.git(["hash-object", "-w", "--no-filters", "--stdin-paths"], {
+      input: `${paths.join("\n")}\n`,
+    });
+    return out.toString().trim().split("\n");
+  }
+
   private async commit({ put = {}, remove = [], removeFolders = [] }: BranchChange, message: string): Promise<string> {
     const parent = await this.head();
     const scratch = await mkdtemp(join(tmpdir(), "telemachus-index-"));
@@ -159,10 +188,8 @@ export class BenchmarkBranch {
         (parent ?? (await this.git(["hash-object", "--stdin"], { input: "" })).toString().trim()).length,
       );
       for (const path of gone) lines.push(`0 ${zero}\t${path}`);
-      for (const [path, content] of Object.entries(put)) {
-        const id = (await this.git(["hash-object", "-w", "--stdin"], { input: content })).toString().trim();
-        lines.push(`100644 ${id}\t${path}`);
-      }
+      const ids = await this.store(Object.values(put), scratch);
+      Object.keys(put).forEach((path, i) => lines.push(`100644 ${ids[i]}\t${path}`));
       if (lines.length > 0) await this.git(["update-index", "--index-info"], { env, input: `${lines.join("\n")}\n` });
       const tree = (await this.git(["write-tree"], { env })).toString().trim();
       const commit = (await this.git(["commit-tree", tree, ...(parent ? ["-p", parent] : []), "-m", message]))

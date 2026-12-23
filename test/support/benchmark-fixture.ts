@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { BenchmarkBranch } from "../../src/engine/benchmark-branch.js";
 import { openEngine, type EngineOptions, type MeasureRequest, type Sandbox } from "../../src/engine/index.js";
 import { sealedEnv } from "../../src/engine/trial-repository.js";
-import { createFixtureWorkspace, type FixtureWorkspace } from "./fixture-workspace.js";
+import { builtOnce, initialise, type FixtureWorkspace } from "./fixture-workspace.js";
 import { ScriptedChatModel, type ScriptItem } from "./scripted-chat-model.js";
 
 export const git = (cwd: string, ...args: string[]) =>
@@ -140,16 +142,19 @@ export async function benchmarkWorkspace({
 }: BenchmarkSetup = {}) {
   const isLabel = (path: string) => /^[\w-]+\/labels\/[^/]+\.yaml$/.test(path);
   const entries = Object.entries(files);
-  const ws = createFixtureWorkspace({
-    "README.md": "hello\n",
-    ...Object.fromEntries(Object.entries(workflows).map(([id, yaml]) => [`.telemachus/workflows/${id}.yaml`, yaml])),
-    ...Object.fromEntries(entries.filter(([path]) => !isLabel(path))),
+  const ws = await builtOnce(["benchmark", workflows, files, cases, benchmark], async (made) => {
+    initialise(made, {
+      "README.md": "hello\n",
+      ...Object.fromEntries(Object.entries(workflows).map(([id, yaml]) => [`.telemachus/workflows/${id}.yaml`, yaml])),
+      ...Object.fromEntries(entries.filter(([path]) => !isLabel(path))),
+    });
+    const commit = git(made.dir, "rev-parse", "HEAD");
+    await onBranch(made, {
+      ...Object.assign({}, ...Object.keys(workflows).map((id) => benchmarkFiles(commit, cases, id, benchmark))),
+      ...Object.fromEntries(entries.filter(([path]) => isLabel(path))),
+    });
   });
-  const base = git(ws.dir, "rev-parse", "HEAD");
-  await onBranch(ws, {
-    ...Object.assign({}, ...Object.keys(workflows).map((id) => benchmarkFiles(base, cases, id, benchmark))),
-    ...Object.fromEntries(entries.filter(([path]) => isLabel(path))),
-  });
+  const base = readFileSync(join(ws.dir, ".git/refs/heads/main"), "utf8").trim();
   const models: ScriptedChatModel[] = [];
   const engine = await openEngine({
     workspaceDir: ws.dir,
