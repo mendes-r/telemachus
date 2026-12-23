@@ -37,7 +37,7 @@ const press = (n: number) =>
   act(() => [...host.querySelectorAll("summary")].filter((s) => s.textContent === "Reasoning")[n]!.click());
 /** Scrolls the feed to `top` of a thousand pixels, of which a hundred show. */
 const scrollTo = (top: number) => {
-  const feed = host.querySelector<HTMLElement>(".side-panel-feed")!;
+  const feed = host.querySelector<HTMLElement>(".feed-panel-feed")!;
   Object.defineProperties(feed, {
     scrollHeight: { value: 1000, configurable: true },
     clientHeight: { value: 100, configurable: true },

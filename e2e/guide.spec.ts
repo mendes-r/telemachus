@@ -2,8 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { createWorkflow, openWorkflow } from "./workflows.js";
 import { message, sign } from "./messages.js";
 
-const tab = (page: Page) => page.getByRole("button", { name: "Show Guide panel" });
-const panel = (page: Page) => page.getByRole("complementary", { name: "Guide panel" });
+const tab = (page: Page) => page.getByRole("button", { name: "Guide", exact: true });
+const panel = (page: Page) => page.getByRole("region", { name: "Guide panel" });
 const conversation = (page: Page) => panel(page).getByRole("log", { name: "Conversation" });
 const question = (page: Page) => panel(page).getByLabel("Your question");
 const send = (page: Page) => panel(page).getByRole("button", { name: "Send", exact: true });
@@ -54,7 +54,8 @@ test("a conversation works with no Workflow open and lasts until a different Wor
   await createWorkflow(page, "Guided");
   await expect(page.getByTestId("step-step-1")).toBeVisible();
   await expect(conversation(page)).toContainText("How do I make a Workflow?");
-  await panel(page).getByRole("button", { name: "Hide Guide panel" }).click();
+  // So does a Step selected meanwhile, which opens the Outline in the Guide's place.
+  await page.getByTestId("step-step-1").click();
   await expect(conversation(page)).toHaveCount(0);
   await tab(page).click();
   await expect(conversation(page)).toContainText("How do I make a Workflow?");

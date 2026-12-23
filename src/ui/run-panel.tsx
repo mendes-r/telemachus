@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { QuestionOutcome, RunPause, RunRecord } from "../engine/index.js";
 import { handedOn } from "../engine/output-fields.js";
 import type { StepStatus } from "../engine/run-state.js";
@@ -20,14 +20,11 @@ import {
   type FeedSection,
 } from "./run-feed.js";
 import type { RunModel } from "./run-model.js";
-import { SidePanel, useFollow } from "./side-panel.js";
+import { useFollow } from "./feed-panel.js";
 import { STEP_STATUS } from "./step-status.js";
 import { startsStructured, structured } from "./structured-text.js";
 import { useAttachments } from "./use-attachments.js";
 import type { RunActions } from "./use-run.js";
-
-/** Wide enough for a line of prose and a command, and still room for the graph. */
-const DEFAULT_WIDTH = 400;
 
 const ICONS = {
   skill: "M4 5a2 2 0 012-2h14v15H6a2 2 0 00-2 2zM4 20a2 2 0 002 2h14",
@@ -231,9 +228,9 @@ function Question({
     setSending(false);
   }
   return (
-    <section aria-label="Waiting for your answer" className="side-panel-pinned run-panel-waiting">
+    <section aria-label="Waiting for your answer" className="feed-panel-pinned run-panel-waiting">
       <h3>Waiting for your answer: {step}</h3>
-      <div className="side-panel-reading">
+      <div className="feed-panel-reading">
         <Markdown text={question} />
       </div>
       <Composer
@@ -269,13 +266,13 @@ function Approval({
   // Undefined when the next Step is handed everything.
   const narrowed = workflow && next ? handedOn(workflow, step, next) : undefined;
   return (
-    <section aria-label="Pending approval" className="side-panel-pinned run-panel-waiting">
+    <section aria-label="Pending approval" className="feed-panel-pinned run-panel-waiting">
       <h3>Approve the Output of {step}?</h3>
       <p>
         {next ? `Approve and the Run goes on to ${next}.` : "Approve and the Run goes on."} Reject and {step} runs again
         with your comment.
       </p>
-      <div className="side-panel-reading" role="group" aria-label={`Output awaiting approval from ${step}`}>
+      <div className="feed-panel-reading" role="group" aria-label={`Output awaiting approval from ${step}`}>
         <Readable text={output} handedOn={narrowed} />
       </div>
       {hasFields && next && (
@@ -313,12 +310,13 @@ function BranchNote({ text }: { text?: string }) {
 }
 
 /**
- * The panel beside a Run's graph: what each Step says and does as it happens, and what the Run waits on from the
+ * The Run panel: what each Step says and does as it happens, and what the Run waits on from the
  * Operator. It follows the newest text until the Operator scrolls away from it.
  */
 export function RunPanel({
   model,
   picked,
+  shown = true,
   actions,
   workflow,
   models,
@@ -331,6 +329,8 @@ export function RunPanel({
   models?: RunRecord["models"];
   /** The latest Step or visit picked: its section is opened and scrolled to. */
   picked: PickedStep | null;
+  /** Whether the panel is in view: it can stay rendered while it is not. */
+  shown?: boolean;
   actions: RunActions;
   /** Where an image of one of the Run's Answers is served. */
   imageUrl?: (image: string) => string;
@@ -340,39 +340,34 @@ export function RunPanel({
   const sections = runFeed(model);
   const { question } = model;
   const pending = model.pause?.kind === "approval" ? model.pause : undefined;
-  const [hidden, setHidden] = useState(false);
   /** The sections, calls and blocks of reasoning the Operator opened or closed, against their own default. */
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
   const { ref: feed, following, setFollowing, onScroll } = useFollow();
+  const followingNow = useRef(following);
+  useLayoutEffect(() => {
+    followingNow.current = following;
+  });
   /** The section to scroll to once it has rendered. */
   const [jumpTo, setJumpTo] = useState<string | null>(null);
 
-  // Something new to answer or approve brings a hidden panel back, and a Step or visit newly picked is opened and
-  // scrolled to. Both are adjusted while rendering, as React advises for state that follows a changed prop.
-  const waiting = question
-    ? `question:${question.questionId ?? question.askedAt}`
-    : pending
-      ? `approval:${pending.step}:${model.events.findLastIndex((e) => e.type === "run-paused")}`
-      : null;
-  const [seen, setSeen] = useState<{ waiting: string | null; picked: typeof picked }>({ waiting: null, picked: null });
-  if (waiting !== seen.waiting || picked !== seen.picked) {
-    setSeen({ waiting, picked });
-    if (waiting && waiting !== seen.waiting) setHidden(false);
-    const key =
-      picked !== seen.picked
-        ? sections.findLast((x) => (picked?.key ? x.key === picked.key : x.step === picked?.step))?.key
-        : undefined;
+  // A Step or visit newly picked is opened and scrolled to. Adjusted while rendering, as React advises for state that
+  // follows a changed prop.
+  const [seen, setSeen] = useState<typeof picked>(null);
+  if (picked !== seen) {
+    setSeen(picked);
+    const key = sections.findLast((x) => (picked?.key ? x.key === picked.key : x.step === picked?.step))?.key;
     if (key) {
-      setHidden(false);
       setFollowing(false);
       setChosen({ ...chosen, [key]: true });
       setJumpTo(key);
     }
   }
 
+  // Also when the panel comes back into view, if it was picked meanwhile.
   useLayoutEffect(() => {
-    if (jumpTo) feed.current?.querySelector(`[data-key="${CSS.escape(jumpTo)}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [feed, jumpTo, seen.picked]);
+    if (jumpTo && shown && !followingNow.current)
+      feed.current?.querySelector(`[data-key="${CSS.escape(jumpTo)}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [feed, jumpTo, seen, shown]);
 
   // While the Operator reads back, a Step or reasoning that finishes stays open: closing it would move the text under
   // their eyes.
@@ -418,16 +413,9 @@ export function RunPanel({
     onToggled: onScroll,
   };
   return (
-    <SidePanel
-      name="Run panel"
-      title="Steps"
-      widthKey="telemachus.runPanelWidth"
-      defaultWidth={DEFAULT_WIDTH}
-      hidden={hidden}
-      onHidden={setHidden}
-    >
+    <aside aria-label="Run panel" className="feed-panel">
       {/* `nokey`: the canvas pans on Space, and would take that key from the folds. */}
-      <div className="side-panel-feed nokey" ref={feed} onScroll={onScroll}>
+      <div className="feed-panel-feed nokey" ref={feed} onScroll={onScroll}>
         <ol aria-label="Steps">
           {sections.map((s, at) => (
             <li key={s.key} data-key={s.key}>
@@ -472,7 +460,7 @@ export function RunPanel({
         <div className="run-panel-notices">{children}</div>
       </div>
       {!following && (
-        <button type="button" className="side-panel-latest" onClick={() => setFollowing(true)}>
+        <button type="button" className="feed-panel-latest" onClick={() => setFollowing(true)}>
           Jump to latest
         </button>
       )}
@@ -481,6 +469,6 @@ export function RunPanel({
       ) : (
         question && <Question key={question.questionId ?? question.askedAt} asked={question} actions={actions} />
       )}
-    </SidePanel>
+    </aside>
   );
 }

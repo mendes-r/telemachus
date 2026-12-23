@@ -1,4 +1,5 @@
 import type { Workflow } from "../../engine/workflow-schema.js";
+import { Section } from "./output-fields.js";
 import { useModelProfiles } from "../use-live-data.js";
 import {
   addStepToBound,
@@ -53,8 +54,7 @@ export function StepContext({
   const bound = boundOf(workflow, stepId);
   const profiles = useModelProfiles();
   return (
-    <fieldset aria-label="Context">
-      <legend>Context</legend>
+    <Section name="Context">
       {bound ? (
         <p>
           In Context Bound <strong>{bound.name || bound.id}</strong>, with{" "}
@@ -73,7 +73,9 @@ export function StepContext({
       ) : (
         <>
           {joinableBounds(workflow, stepId, profiles).length === 0 && (
-            <p>To share a context, Shift-click this Step and one joined to it, then choose Share context.</p>
+            <p className="none">
+              To share a context, Shift-click this Step and one joined to it, then choose Share context.
+            </p>
           )}
           {joinableBounds(workflow, stepId, profiles).map((b) => (
             <p key={b.id}>
@@ -89,7 +91,7 @@ export function StepContext({
           ))}
         </>
       )}
-    </fieldset>
+    </Section>
   );
 }
 

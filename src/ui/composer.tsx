@@ -4,7 +4,7 @@ import { hasFiles } from "./dropped-files.js";
 import type { Attachments } from "./use-attachments.js";
 
 /**
- * The box a person writes in at the foot of a side panel, with its buttons inside it. It grows with its text. Enter
+ * The box a person writes in at the foot of a panel, with its buttons inside it. It grows with its text. Enter
  * sends when `onSend` is given, and Shift+Enter makes a new line. With `attachments`, images can be dropped on it,
  * pasted into it or picked.
  */
@@ -100,7 +100,7 @@ export function Composer({
           )}
         </>
       )}
-      <div className="side-panel-actions">
+      <div className="feed-panel-actions">
         {attachments && (
           <>
             <input

@@ -17,7 +17,7 @@ export interface RunActions {
   cancel(): Promise<boolean>;
 }
 
-/** The browser's: the Run view and the Performance band share the stream of the Run they both show. */
+/** The browser's: the Run view and the Run details band share the stream of the Run they both show. */
 const followers = createRunFollowers(api, live.workflows);
 
 /**

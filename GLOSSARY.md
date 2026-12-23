@@ -220,5 +220,5 @@ The view for keeping **Benchmarks**, measuring the open **Workflow** with **Meas
 _Avoid_: Eval mode, test mode, lab
 
 **Run panel**:
-The part of **Run mode**, beside the graph, that follows one **Run** **Step** by **Step** and holds what it waits on from the **Operator**. It is not a chat: the **Operator** cannot speak unasked.
+The part of **Run mode**, beside the timeline of the **Run**, that follows one **Run** **Step** by **Step** and holds what it waits on from the **Operator**. It is not a chat: the **Operator** cannot speak unasked.
 _Avoid_: Chat, sidebar, console

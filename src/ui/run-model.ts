@@ -90,6 +90,12 @@ export function reduceRun(events: RunEvent[]): RunModel {
   };
 }
 
+/** What the Run waits on from the Operator, as a key that differs each time it waits. Null while it waits on nothing. */
+export function waitingOn({ events, question, pause }: RunModel): string | null {
+  if (question) return `question:${question.questionId ?? question.askedAt}`;
+  return pause ? `${pause.kind}:${pause.step}:${events.findLastIndex((e) => e.type === "run-paused")}` : null;
+}
+
 /** What a Run measured, for the whole Run or for one Step. */
 export interface RunDetails {
   /** One measurement per Visit. */

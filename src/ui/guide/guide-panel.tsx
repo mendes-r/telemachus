@@ -1,44 +1,28 @@
-import { useState } from "react";
 import { ModelProfileSelect } from "../model-profile-select.js";
 import { Composer } from "../composer.js";
 import { Markdown } from "../readable.js";
-import { SidePanel, useFollow } from "../side-panel.js";
+import { useFollow } from "../feed-panel.js";
 import type { useGuide } from "./use-guide.js";
 import { Notice } from "../notice.js";
 
-const OPEN_KEY = "telemachus.guidePanelOpen";
-
 /**
- * The Guide's panel, down the right side of Builder mode and built like the Run panel: its model, the conversation, and
- * the field to ask in pinned at the bottom. It starts hidden, and the browser remembers whether it was left open.
+ * What the Guide's band holds, built like the Run panel: its model, the conversation, and the field to ask in pinned at
+ * the bottom.
  */
 export function GuidePanel({ guide }: { guide: ReturnType<typeof useGuide> }) {
-  const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) === "true");
   const { ref, following, setFollowing, onScroll } = useFollow();
   const { choice } = guide;
-  const onHidden = (hidden: boolean) => {
-    setOpen(!hidden);
-    localStorage.setItem(OPEN_KEY, String(!hidden));
-    if (!hidden) setFollowing(true);
-  };
   const ask = () => {
     setFollowing(true);
     guide.ask();
   };
 
   return (
-    <SidePanel
-      name="Guide panel"
-      title="Guide"
-      widthKey="telemachus.guidePanelWidth"
-      defaultWidth={400}
-      hidden={!open}
-      onHidden={onHidden}
-    >
+    <div className="feed-panel guide-panel">
       <div className="guide-model">
         <ModelProfileSelect label="Guide Model Profile" value={choice} onChange={guide.choose} usableOnly />
       </div>
-      <div role="log" aria-label="Conversation" className="side-panel-feed feed-body" ref={ref} onScroll={onScroll}>
+      <div role="log" aria-label="Conversation" className="feed-panel-feed feed-body" ref={ref} onScroll={onScroll}>
         {guide.messages.length === 0 && (
           <p className="feed-note">Ask how to do something in the editor, or how to design a Workflow.</p>
         )}
@@ -54,12 +38,12 @@ export function GuidePanel({ guide }: { guide: ReturnType<typeof useGuide> }) {
         ))}
       </div>
       {!following && (
-        <button type="button" className="side-panel-latest" onClick={() => setFollowing(true)}>
+        <button type="button" className="feed-panel-latest" onClick={() => setFollowing(true)}>
           Jump to latest
         </button>
       )}
       <form
-        className="side-panel-pinned"
+        className="feed-panel-pinned"
         onSubmit={(e) => {
           e.preventDefault();
           ask();
@@ -96,6 +80,6 @@ export function GuidePanel({ guide }: { guide: ReturnType<typeof useGuide> }) {
           </button>
         </Composer>
       </form>
-    </SidePanel>
+    </div>
   );
 }

@@ -169,7 +169,7 @@ describe("a Run's timeline", () => {
   });
 });
 
-describe("the timeline in the Performance band", () => {
+describe("the timeline in the Run details band", () => {
   let host: HTMLDivElement;
   let root: ReturnType<typeof createRoot>;
   beforeEach(() => {

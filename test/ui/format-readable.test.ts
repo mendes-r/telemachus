@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { errorMessage } from "../../src/ui/api.js";
 import { compact, duration, when } from "../../src/ui/format.js";
 
-describe("figures as the Performance band shows them", () => {
+describe("figures as the Run details band shows them", () => {
   it.each([
     [0, "0 s"],
     [420, "0.4 s"],

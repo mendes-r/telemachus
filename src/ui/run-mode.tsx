@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActionBar, ActionCircle } from "./action-bar.js";
 import { Dock } from "./dock.js";
 import { WorkflowCanvas } from "./editor/canvas.js";
@@ -6,7 +6,7 @@ import { withLayout } from "./editor/geometry.js";
 import { approvalsLabel } from "./mode-toggle.js";
 import { failureOf, OpenSettingsButton, UnusableModelProfiles, type Failure } from "./model-profile-refusal.js";
 import { Notice } from "./notice.js";
-import { PerformanceScreen } from "./performance.js";
+import { RunDetails } from "./run-details.js";
 import { WorkflowProblems } from "./workflow-problems.js";
 import type { PickedStep } from "./run-panel.js";
 import { RunView } from "./run-view.js";
@@ -270,11 +270,11 @@ const svgIcon = (path: string) => (
 const StartIcon = svgIcon("M7 4l13 8-13 8z");
 const DeleteIcon = svgIcon("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13");
 const RunsIcon = svgIcon("M4 6h16M4 12h16M4 18h16");
-const PerformanceIcon = svgIcon("M4 20V10M10 20V4M16 20v-8M22 20H2");
+const DetailsIcon = svgIcon("M4 20V10M10 20V4M16 20v-8M22 20H2");
 
-type RunBand = "runs" | "performance";
+type RunBand = "runs" | "details";
 
-/** Run mode: start Runs, follow them, and read Performance, in the same dock as Builder mode. */
+/** Run mode: start Runs, and follow and review them, in the same dock as Builder mode. */
 export function RunMode({
   approvals,
   openWorkflowId = null,
@@ -298,17 +298,29 @@ export function RunMode({
   const [opened, setOpened] = useState<{ id: string; nth: number; picked?: PickedStep | null } | null>(
     openRunId ? { id: openRunId, nth: 1 } : null,
   );
-  const open = (id: string) => setOpened((o) => ({ id, nth: (o?.nth ?? 0) + 1 }));
-  const pick = (picked: PickedStep | null) => setOpened((o) => o && { ...o, picked });
-  const [band, setBand] = useState<RunBand | null>(null);
+  const [band, setBand] = useState<RunBand | null>(openRunId ? "details" : null);
+  /** Shows a Run: its graph, and everything about it in the Run details band. */
+  const open = (id: string) => {
+    setOpened((o) => ({ id, nth: (o?.nth ?? 0) + 1 }));
+    setBand("details");
+  };
+  const pick = (picked: PickedStep | null) => {
+    setOpened((o) => o && { ...o, picked });
+    if (picked) setBand("details");
+  };
+  /** Whether the open Run waits on the Operator. */
+  const [waitsOnYou, setWaitsOnYou] = useState(false);
+  // Something new to answer, approve or resume opens the band, at that rather than at what was picked before.
+  const onWaiting = useCallback((waiting: string | null) => {
+    setWaitsOnYou(!!waiting);
+    if (!waiting) return;
+    setOpened((o) => o && { ...o, picked: null });
+    setBand("details");
+  }, []);
   const entry = workflows.find((w) => w.id === selected);
   const shown = entry?.workflow && withLayout(entry.workflow, entry.id === openWorkflowId ? openLayout : undefined);
 
-  const start = useStartRun(entry?.valid ? entry : undefined, (id) => {
-    open(id);
-    // Where its timeline is, to watch it by.
-    setBand("performance");
-  });
+  const start = useStartRun(entry?.valid ? entry : undefined, open);
   const modelProfileProblem = entry?.issues?.some(
     (i) => i.rule === "unusable-model-profile" || i.rule === "unknown-model-profile",
   );
@@ -374,15 +386,23 @@ export function RunMode({
             panel: runsPanel,
           },
           {
-            id: "performance",
-            label: "Performance",
-            icon: PerformanceIcon,
-            panel: <PerformanceScreen runId={opened?.id ?? null} onPick={pick} />,
+            id: "details",
+            label: "Run details",
+            icon: DetailsIcon,
+            badge: opened && waitsOnYou ? 1 : 0,
+            badgeLabel: "waiting for you",
+            panel: opened ? (
+              <RunDetails key={opened.nth} runId={opened.id} picked={opened.picked ?? null} onPick={pick} />
+            ) : (
+              <p>Start a Run, or open one from Runs, to follow it here.</p>
+            ),
           },
         ]}
         openId={band}
         onChange={setBand}
       />
+      {/* Builder mode has one band more. Keeping its width means the graph does not move on a mode switch. */}
+      <div className={band ? "dock-spare closed" : "dock-spare"} aria-hidden="true" />
       <div className="dock-content">
         {opened ? (
           <RunView
@@ -392,6 +412,7 @@ export function RunMode({
             openLayout={openLayout}
             picked={opened.picked ?? null}
             onPick={pick}
+            onWaiting={onWaiting}
           />
         ) : (
           <section aria-label="Run view">
@@ -430,8 +451,6 @@ export function RunMode({
           </section>
         )}
       </div>
-      {/* Builder mode has the Guide's tab here. Keeping its width means the graph does not move on a mode switch. */}
-      {!opened && <div className="side-panel hidden" aria-hidden="true" />}
     </div>
   );
 }

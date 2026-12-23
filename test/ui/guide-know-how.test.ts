@@ -231,7 +231,6 @@ async function builderMode() {
     frame: new Set([
       ...(await screen(withSign(editor(true)), async (page) => {
         page.read(".dock");
-        page.read(panel("Guide"));
         page.read(".dock-content > :not(.canvas)");
         await page.click("Delete Workflow");
         page.read('[role="toolbar"]');
@@ -351,7 +350,7 @@ const SECTIONS: Record<string, Part[]> = {
   "Workflow settings": ["workflow"],
   "Only in the YAML file": ["inventory", "step", "workflow"],
   "Designing a Workflow": ["canvas", "inventory", "step", "transition", "workflow"],
-  "The Guide panel": ["guide"],
+  "The Guide band": ["guide"],
 };
 
 // Not `import.meta.url`: under jsdom it is no file path.

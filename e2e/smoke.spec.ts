@@ -126,7 +126,7 @@ test("the toggle switches between Builder and Run mode", async ({ page }) => {
   await run.click();
   await expect(run).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "Start Run", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Performance", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Run details", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Workflow editor" })).toHaveCount(0);
 
   await builder.click();
@@ -331,14 +331,26 @@ test("a Run pauses at an approval Guard and completes after approval", async ({ 
   // The mode toggle's badge follows the Run through the server's stream, with no polling.
   await expect(page.getByRole("button", { name: /^Run ?1 pending approval$/ })).toBeVisible();
 
-  // The Performance band, open while the Run is approved, follows it too.
-  await page.getByRole("button", { name: "Performance", exact: true }).click();
-  const band = page.getByRole("region", { name: "Performance panel" });
+  // Closed, the band says that the Run waits.
+  const band = page.getByRole("region", { name: "Run details panel" });
+  const bandButton = page.getByRole("button", { name: /^Run details/ });
+  await bandButton.click();
+  await expect(band).toHaveCount(0);
+  await expect(bandButton).toContainText("1");
+  await bandButton.click();
+  // The figures follow the Run too, and a comment half written is kept while they are read.
+  await band.getByLabel("Comment (required to reject)").fill("Hm");
+  await band.getByLabel("Comment (required to reject)").press("Escape");
+  await band.getByRole("button", { name: "Figures" }).click();
   await expect(band).toContainText("paused");
+  await band.getByRole("button", { name: "Steps", exact: true }).click();
+  await expect(band.getByLabel("Comment (required to reject)")).toHaveValue("Hm");
 
   await page.getByRole("complementary", { name: "Run panel" }).getByRole("button", { name: "Approve" }).click();
-  await expect(band).toContainText("succeeded");
+  await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
+  await band.getByRole("button", { name: "Figures" }).click();
   await expect(band.getByRole("list", { name: "Step figures" })).toContainText("publish");
+  await band.getByRole("button", { name: "Steps", exact: true }).click();
   const runView = page.getByRole("region", { name: "Run view" });
   await expect(runView.locator("strong").first()).toHaveText("succeeded");
   const feed = page.getByRole("complementary", { name: "Run panel" });
@@ -711,9 +723,7 @@ test("Operator Questions are turned on and off in a Step's details and saved to 
   expect(file).toContain("Still the same Step.");
 });
 
-test("the Run panel follows a Run, collapses finished Steps, hides until needed, and shows history too", async ({
-  page,
-}) => {
+test("the Run panel follows a Run, collapses finished Steps, and shows history too", async ({ page }) => {
   await page.goto("/");
   await openWorkflow(page, "Approved");
   await page.getByRole("button", { name: "Run", exact: true }).click();
@@ -721,16 +731,6 @@ test("the Run panel follows a Run, collapses finished Steps, hides until needed,
 
   const panel = page.getByRole("complementary", { name: "Run panel" });
   await expect(panel.getByText("Which tone?")).toBeVisible();
-  expect((await panel.boundingBox())?.width).toBe(400);
-  const edge = panel.getByRole("separator", { name: "Resize Run panel" });
-  const box = (await edge.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, 300);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 + 100, 300);
-  await page.mouse.up();
-  await expect.poll(async () => (await panel.boundingBox())?.width).toBeLessThan(310);
-  await edge.press("ArrowLeft");
-  await expect.poll(async () => (await panel.boundingBox())?.width).toBeGreaterThan(310);
   // The finished Step is closed to its name; the one at work is open.
   const first = panel.getByRole("button", { name: "outline" });
   await expect(first).toHaveAttribute("aria-expanded", "false");
@@ -742,10 +742,12 @@ test("the Run panel follows a Run, collapses finished Steps, hides until needed,
   await expect(panel.getByRole("listitem").filter({ hasText: "The outline." })).toContainText("Claude Code · m");
   await expect(panel.getByText("house-style")).toBeVisible();
 
-  await panel.getByRole("button", { name: "Hide Run panel" }).click();
-  await expect(panel.getByText("Which tone?")).toHaveCount(0);
-  await expect(panel.getByRole("button", { name: "Show Run panel" })).toHaveText("Steps");
-  await panel.getByRole("button", { name: "Show Run panel" }).click();
+  // Picking a Step on the graph opens the band again, at that Step.
+  const band = page.getByRole("button", { name: /^Run details/ });
+  await band.click();
+  await expect(panel).toHaveCount(0);
+  await page.getByLabel("Workflow canvas").getByText("outline", { exact: true }).click();
+  await expect(panel.getByText("The outline.")).toBeVisible();
   await panel.getByRole("textbox", { name: "Answer" }).fill("Plain");
   await panel.getByRole("textbox", { name: "Answer" }).press("Enter");
 
@@ -760,7 +762,7 @@ test("the Run panel follows a Run, collapses finished Steps, hides until needed,
   await expect(panel.getByRole("button", { name: "write" })).toHaveAttribute("aria-expanded", "true");
 
   // In a short window the feed scrolls: scrolled away from the newest text, it offers the way back.
-  await page.setViewportSize({ width: 1280, height: 140 });
+  await page.setViewportSize({ width: 1280, height: 300 });
   const latest = panel.getByRole("button", { name: "Jump to latest" });
   await panel.getByRole("list", { name: "Steps" }).hover();
   await page.mouse.wheel(0, -2000);
@@ -833,7 +835,7 @@ test("the Operator follows the model's reasoning as it streams, and can open it 
   await expect(fold).toHaveCount(0);
 });
 
-test("the start button stays visible on hover, and the Performance band shows only the open Run", async ({ page }) => {
+test("the start button stays visible on hover, and the Run details band shows only the open Run", async ({ page }) => {
   await page.goto("/");
   await openWorkflow(page, "Approved");
   await page.getByRole("button", { name: "Run", exact: true }).click();
@@ -842,8 +844,8 @@ test("the start button stays visible on hover, and the Performance band shows on
   await expect(start).toHaveCSS("color", "rgb(57, 255, 20)");
   await expect(start).not.toHaveCSS("background-color", "rgb(57, 255, 20)");
 
-  const band = page.getByRole("region", { name: "Performance panel" });
-  await page.getByRole("button", { name: "Performance", exact: true }).click();
+  const band = page.getByRole("region", { name: "Run details panel" });
+  await page.getByRole("button", { name: "Run details", exact: true }).click();
   await expect(band).toContainText("Start a Run, or open one from Runs");
   expect((await band.boundingBox())!.width).toBeLessThan(340);
 
@@ -858,6 +860,7 @@ test("the start button stays visible on hover, and the Performance band shows on
   await expect(outline).toHaveAttribute("aria-expanded", "false");
   await timeline.getByRole("button", { name: /^outline: worked/ }).click();
   await expect(outline).toHaveAttribute("aria-expanded", "true");
+  await band.getByRole("button", { name: "Figures" }).click();
   const steps = band.getByRole("list", { name: "Step figures" });
   await expect(steps).toContainText("outline");
   await expect(steps).toContainText("write");
@@ -1333,7 +1336,7 @@ test("a Reference Run is graded when it ends, waits to be frozen, and becomes a 
   // Waiting to be frozen or discarded, it is listed with the Runs.
   await page.getByRole("button", { name: /^Runs/ }).click();
   await expect(page.getByRole("region", { name: "Reference Runs waiting" })).toContainText("Answer: freeze or discard");
-  await page.getByRole("button", { name: /^Runs/ }).click();
+  await page.getByRole("button", { name: "Run details", exact: true }).click();
 
   await note.getByRole("button", { name: "Freeze or discard…" }).click();
   const dialog = page.getByRole("form", { name: "Freeze Reference Run" });
@@ -1352,7 +1355,7 @@ test("a Reference Run is graded when it ends, waits to be frozen, and becomes a 
   expect(git("status", "--porcelain")).toBe(before);
   await page.getByRole("button", { name: /^Runs/ }).click();
   await expect(page.getByRole("region", { name: "Reference Runs waiting" })).toHaveCount(0);
-  await page.getByRole("button", { name: /^Runs/ }).click();
+  await page.getByRole("button", { name: "Run details", exact: true }).click();
 
   // One more is let go: nothing is written.
   const tip = git("rev-parse", "telemachus/benchmarks");
