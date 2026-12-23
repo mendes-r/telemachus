@@ -123,6 +123,8 @@ it("says when each call started, a blank or refused one included", async () => {
     [false, "2026-01-01T10:00:00.000Z"],
     [true, "2026-01-01T10:01:00.000Z"],
   ]);
+  // A refused call takes no time: it comes with its end, which is its start. The Run gives the others theirs.
+  expect(calls.map((c) => c.at)).toEqual(["2026-01-01T10:00:00.000Z", undefined, "2026-01-01T10:01:00.000Z"]);
 });
 
 describe("measuring", () => {

@@ -41,6 +41,7 @@ import {
   type OperatorQuestions,
 } from "./operator-questions.js";
 import type { RunEvent } from "./runs.js";
+import type { RunningCalls } from "./running-calls.js";
 import { fail, setTurns, setUsage, type Telemetry } from "./telemetry.js";
 import { isMcpTool } from "./tool-names.js";
 import { type Step, type Workflow } from "./workflow-schema.js";
@@ -99,6 +100,8 @@ export interface StepContext {
   cwd: string;
   /** The Workflow's Turn limit. */
   maxTurns: Workflow["maxTurns"];
+  /** Where the Step's tool calls are noted as they start, and recorded as they end. */
+  calls: RunningCalls;
   /** Present only for a Step that may ask: the attempt's `ask_operator` tool. */
   questions?: AttemptQuestions;
 }
@@ -131,6 +134,8 @@ export interface InterpreterDeps {
   checkpointer?: BaseCheckpointSaver;
   /** Aborted when the Run is cancelled. */
   signal?: AbortSignal;
+  /** The Run's tool calls under way. */
+  calls: RunningCalls;
   /** The Run's Operator Questions. Without it no Step can ask. */
   questions?: OperatorQuestions;
   /** The images of the Run's Answers, which may be added to while it runs. Without it no Answer can hold any. */
@@ -283,7 +288,7 @@ export async function runStep(
     description: t.description,
     inputSchema: jsonSchemaOf(t.schema),
     async run(args, callId) {
-      const startedAt = new Date().toISOString();
+      const end = ctx.calls.start({ step: step.id, tool: t.name, args });
       let isError = false;
       const text = await traced(t.name, callId, async () => {
         try {
@@ -294,16 +299,7 @@ export async function runStep(
         }
       });
       // The file and shell tools answer a refusal or an error as text; only the record calls those failed.
-      const failed = isError || saysItFailed(t.name, text);
-      emit({
-        type: "tool-call",
-        step: step.id,
-        tool: t.name,
-        args,
-        result: text,
-        ...(failed ? { failed } : {}),
-        startedAt,
-      });
+      end(text, isError || saysItFailed(t.name, text));
       return { text, ...(isError ? { isError } : {}) };
     },
   });
@@ -394,7 +390,8 @@ export async function runStep(
       else if (event.type === "compacted" || event.type === "image-left-out") {
         const { type, ...rest } = event;
         emit({ type, step: step.id, ...rest } as RunEvent);
-      } else
+      } else {
+        const at = new Date().toISOString();
         emit({
           type: "tool-call",
           step: step.id,
@@ -402,8 +399,10 @@ export async function runStep(
           args: event.args,
           result: event.result,
           refused: true,
-          startedAt: new Date().toISOString(),
+          startedAt: at,
+          at,
         });
+      }
     },
   });
   const { usage, turns, limit, transcript, contextTokens, sessionHandle } = run;
@@ -615,6 +614,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             signal: deps.signal,
             cwd: deps.worktreeDir,
             maxTurns: workflow.maxTurns,
+            calls: deps.calls,
             ...(bound
               ? {
                   contextBound: {

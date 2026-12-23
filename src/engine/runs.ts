@@ -18,6 +18,7 @@ import {
   type RunState,
 } from "./run-state.js";
 import { OperatorQuestions } from "./operator-questions.js";
+import { RunningCalls } from "./running-calls.js";
 import { McpUsageError, startMcpHost, type McpHost, type McpUsageErrorCode } from "./mcp-host.js";
 import type { ProviderCatalog } from "./provider-catalog.js";
 import type { Env } from "./providers.js";
@@ -54,6 +55,8 @@ export type RunEvent =
    * A Turn of the Step's current attempt has started; `turn` counts from 1. It ends when the attempt's next Turn starts
    * or, for the last one, at `turn-ended`. So a Turn holds the tool calls it requested, and its time outside them is the
    * model's: also the time after the last of them, as some Providers announce a Turn only at the model's first words.
+   * With those (Claude Code), the session's start and the wait for the attempt's first Turn are inside no Turn: they lie
+   * between `step-started`, or the previous attempt's `turn-ended`, and the first `turn`.
    */
   | { type: "turn"; step: string; turn: number; at?: string }
   /**
@@ -76,7 +79,9 @@ export type RunEvent =
   | { type: "reasoning"; step: string; text: string }
   /**
    * A tool call is over, or was refused. `at` is when it ended. Calls of one Turn can overlap, and are kept in the order
-   * they ended. An `ask_operator` call lasts as long as the Operator took: its time is the Operator's, not a tool's.
+   * they ended. A refused call takes no time: its `startedAt` equals its `at`. One the Run was cancelled under is
+   * `failed`, and ends with the Run. An `ask_operator` call lasts as long as the Operator took: its time is the
+   * Operator's, not a tool's, so one cancelled with the Run is told by its `question-answered` alone.
    */
   | {
       type: "tool-call";
@@ -527,6 +532,12 @@ function stamp(event: RunEvent): void {
   }
 }
 
+/** The Step whose Turn is still under way. None when that Turn has no time: it was saved before Turns had an end. */
+function stepInTurn(events: RunEvent[]): string | undefined {
+  const last = events.findLast((e) => e.type === "turn" || e.type === "turn-ended");
+  return last?.type === "turn" && last.at ? last.step : undefined;
+}
+
 /** Keeps an event, with its time, in the Run's record and the record's fields in step with it. */
 function keepEvent(record: RunRecord, event: RunEvent): void {
   stamp(event);
@@ -560,6 +571,7 @@ type Listener = (event: RunEvent) => void;
 interface LiveRun {
   record: RunRecord;
   questions: OperatorQuestions;
+  calls: RunningCalls;
   listeners: Set<Listener>;
   abort: AbortController;
   /** Records an event on the Run and tells its listeners. */
@@ -746,7 +758,8 @@ export class Runs {
       ...(images ? { images } : {}),
       ...(answerer ? { answerer } : {}),
     });
-    const entry: LiveRun = { record, questions, listeners, abort, emit: (event) => emit(event) };
+    const calls = new RunningCalls((event) => emit(event));
+    const entry: LiveRun = { record, questions, calls, listeners, abort, emit: (event) => emit(event) };
     record.pid = process.pid;
     this.live.set(record.id, entry);
     this.deps.changed?.();
@@ -805,6 +818,7 @@ export class Runs {
           checkpointer: this.checkpointer(),
           signal: abort.signal,
           emit,
+          calls,
           questions,
           ...(images ? { images } : {}),
           kept,
@@ -1039,11 +1053,14 @@ export class Runs {
   async cancel(id: string): Promise<RunRecord> {
     const live = this.live.get(id);
     if (live?.done) {
-      // The Run's lingering work says nothing once aborted, so the open questions and the Turn under way end first.
+      // The Run's lingering work says nothing once aborted, so what is under way ends first: the open questions, the
+      // tool calls, then the Turn that holds them. A Run that is paused, and saving that, has nothing under way.
       live.questions.cancel();
-      const turn = live.record.events.findLast((e) => e.type === "turn" || e.type === "turn-ended");
-      // A Turn without a time was saved before Turns had an end.
-      if (turn?.type === "turn" && turn.at) live.emit({ type: "turn-ended", step: turn.step });
+      if (live.record.status === "running") {
+        live.calls.cancel();
+        const step = stepInTurn(live.record.events);
+        if (step !== undefined) live.emit({ type: "turn-ended", step });
+      }
       live.abort.abort();
       const settled = await live.done;
       // A Run cancelled while it was saving its pause is paused when it settles: it is cancelled as a paused Run.

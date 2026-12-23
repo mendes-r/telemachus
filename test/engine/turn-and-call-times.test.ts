@@ -1,11 +1,11 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openEngine, type Engine, type HostAdapter, type RunEvent, type RunRecord } from "../../src/engine/index.js";
 import type { SessionRequest } from "../../src/engine/host.js";
 import { runState } from "../../src/engine/run-state.js";
 import { FakeHost, type FakeTurn } from "../support/fake-host.js";
-import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
+import { createFixtureWorkspace, fixtureServer, type FixtureWorkspace } from "../support/fixture-workspace.js";
 
 let ws: FixtureWorkspace;
 let engine: Engine | undefined;
@@ -30,6 +30,7 @@ ${extra}`;
 async function start(host: HostAdapter, yaml = workflow()) {
   ws = createFixtureWorkspace({
     ".claude/skills/extra/SKILL.md": "---\nname: extra\ndescription: About extra\n---\n\nBody.\n",
+    ".mcp.json": JSON.stringify({ mcpServers: { srv: fixtureServer("hang") } }),
     ".telemachus/workflows/w.yaml": yaml,
   });
   engine = await openEngine({
@@ -44,6 +45,21 @@ async function start(host: HostAdapter, yaml = workflow()) {
 }
 const run = async (script: FakeTurn[], yaml?: string) =>
   (await start(new FakeHost(script), yaml)).handle.done as Promise<RunRecord>;
+
+/** A host whose model asks for all these calls at once, in one Turn. */
+const overlapping = (calls: { name: string; args: unknown }[]): HostAdapter => ({
+  async startSession(request: SessionRequest) {
+    return {
+      async send() {
+        request.turnStarted();
+        await Promise.all(calls.map((c) => request.callTool(c.name, c.args)));
+        return "Done.";
+      },
+      async close() {},
+    };
+  },
+});
+const commands = (...all: string[]) => all.map((command) => ({ name: "run_command", args: { command } }));
 
 const search: FakeTurn = { calls: [{ name: "search", args: { pattern: "x" } }] };
 const sleep = (seconds: number): FakeTurn => ({
@@ -118,25 +134,11 @@ describe("the times of tool calls", () => {
     const record = await run([{ calls: [{ name: "rm" }] }, { text: "Done." }]);
     const [call] = of(record, "tool-call");
     expect(call).toMatchObject({ refused: true, startedAt: expect.any(String), at: expect.any(String) });
-    expect(ms(call.at) - ms(call.startedAt)).toBeLessThan(50);
+    expect(call.at).toBe(call.startedAt);
   });
 
   it("keeps each its own times for calls that overlap", async () => {
-    const overlapping: HostAdapter = {
-      async startSession(request: SessionRequest) {
-        return {
-          async send() {
-            request.turnStarted();
-            await Promise.all(
-              ["sleep 0.4", "sleep 0.1"].map((command) => request.callTool("run_command", { command })),
-            );
-            return "Done.";
-          },
-          async close() {},
-        };
-      },
-    };
-    const record = await (await start(overlapping)).handle.done;
+    const record = await (await start(overlapping(commands("sleep 0.4", "sleep 0.1")))).handle.done;
     const calls = of(record, "tool-call");
     const [short, long] = calls;
     // Kept in the order they ended.
@@ -152,6 +154,73 @@ describe("the times of tool calls", () => {
     const record = await run([{ calls: [load("extra"), load("secret")] }, { text: "Done." }]);
     expect(of(record, "skill-loaded")).toMatchObject([{ skill: "extra", at: expect.any(String) }]);
     expect(of(record, "skill-refused")).toMatchObject([{ skill: "secret", at: expect.any(String) }]);
+  });
+});
+
+describe("a tool call under way when the Run is cancelled", () => {
+  /** Cancels the Run once `ready` says its calls are under way. */
+  async function cancelled(host: HostAdapter, ready: (record: RunRecord) => unknown, yaml?: string) {
+    const { engine, handle } = await start(host, yaml);
+    await vi.waitFor(async () => expect(await ready((await engine.getRun(handle.id))!)).toBeTruthy(), 10_000);
+    const at = Date.now();
+    await engine.cancelRun(handle.id);
+    const record = await handle.done;
+    expect(record.status).toBe("cancelled");
+    // What the stopped calls do afterwards adds nothing.
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await engine.getRun(handle.id))!.events).toEqual(record.events);
+    return { record, at };
+  }
+  const has = (record: RunRecord, file: string) => existsSync(join(ws.dir, record.worktree!, file));
+
+  it("is kept with its own times, as failed, before the Turn ends, and once when calls overlap", async () => {
+    const calls = commands("true", "touch one; sleep 30", "sleep 0.2; touch two; sleep 30");
+    const { record, at } = await cancelled(
+      overlapping(calls),
+      (r) => has(r, "one") && has(r, "two") && of(r, "tool-call").length === 1,
+    );
+    const [done, ...stopped] = of(record, "tool-call");
+    expect(done.args).toEqual(calls[0].args);
+    expect(done.failed).toBeUndefined();
+    expect(stopped.map((c) => c.args)).toEqual([calls[1].args, calls[2].args]);
+    for (const call of stopped) {
+      expect(call).toMatchObject({ failed: true, result: "The Run was cancelled before this call ended." });
+      expect(ms(call.startedAt)).toBeLessThanOrEqual(at - 195);
+      expect(ms(call.at)).toBeGreaterThanOrEqual(at);
+    }
+    const types = record.events.map((e) => e.type);
+    expect(types.lastIndexOf("tool-call")).toBeLessThan(types.indexOf("turn-ended"));
+  });
+
+  it("is kept for an MCP tool too", async () => {
+    const mcp = workflow("    mcpTools: [{ server: srv, tool: hang }]\n");
+    const turn: FakeTurn = { calls: [{ name: "srv__hang", args: { text: "x" } }] };
+    // The server says nothing of a call it holds, so give the call the time to reach it.
+    const { record } = await cancelled(
+      new FakeHost([turn]),
+      (r) => of(r, "turn").some((t) => Date.now() - ms(t.at) > 200),
+      mcp,
+    );
+    expect(of(record, "tool-call")).toMatchObject([{ tool: "srv__hang", failed: true, startedAt: expect.any(String) }]);
+  });
+
+  it("is not kept for a question to the Operator, whose time the question itself has", async () => {
+    const asks: FakeTurn = { calls: [{ name: "ask_operator", args: { question: "Which?" } }] };
+    const { record } = await cancelled(
+      new FakeHost([asks]),
+      (r) => of(r, "question-asked").length,
+      workflow("    questions: true\n"),
+    );
+    expect(of(record, "question-answered")).toMatchObject([{ outcome: "cancelled" }]);
+    expect(of(record, "tool-call")).toEqual([]);
+    expect(turnEvents(record)).toEqual([1, "ended"]);
+  });
+
+  it("adds nothing to a Run cancelled while it is paused", async () => {
+    const { engine, handle } = await start(new FakeHost([search, { limit: { reason: "Weekly limit" } }]));
+    const before = structuredClone((await handle.done).events);
+    const record = await engine.cancelRun(handle.id);
+    expect(record.events).toEqual([...before, expect.objectContaining({ type: "run-finished", status: "cancelled" })]);
   });
 });
 

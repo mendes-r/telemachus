@@ -189,6 +189,7 @@ export class OperatorQuestions {
               result: text,
               refused: true,
               startedAt,
+              at: startedAt,
             });
             return { text, isError: true as const };
           }
@@ -213,7 +214,7 @@ export class OperatorQuestions {
               tool: ASK_OPERATOR_TOOL,
               args: toolArgs,
               result: reply.text,
-              ...(refused ? { refused: true } : {}),
+              ...(refused ? { refused: true, at: startedAt } : {}),
               startedAt,
             });
             if (refused) return { text: reply.text, isError: true as const };
