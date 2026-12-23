@@ -1,33 +1,43 @@
 // PROTOTYPE, throwaway. Question: where does a Run's timeline live, and which way does time run?
-// Three variants inside the real Run view, switched by `?variant=`:
+// Four variants inside the real Run view, switched by `?variant=`:
 // Start it with `npm run prototype:timeline`. In every variant the share bar is gone from Performance.
 //   A  a chart under the graph: a row for each Step, time across (closest to the reference picture)
 //   B  a column beside the graph: time runs down, a block for each Visit, as tall as it took
 //   C  in the Run panel: each Visit's heading carries its bar, so the closed headings form the chart
+//   D  B's column in the Performance band, left of the figures. Asked for after seeing A to C.
 import "./timeline.css";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode, useSyncExternalStore } from "react";
 import type { Workflow } from "../../engine/workflow-schema.js";
 import { duration } from "../format.js";
 import type { RunModel } from "../run-model.js";
 import { clock, lengthOf, ticks, timelineOf, type Span, type Timeline } from "./spans.js";
 
-const VARIANTS = { A: "Chart under the graph", B: "Time runs down", C: "In the Run panel" } as const;
+const VARIANTS = {
+  A: "Chart under the graph",
+  B: "Time runs down",
+  C: "In the Run panel",
+  D: "In Performance",
+} as const;
 export type Variant = keyof typeof VARIANTS;
 const KEYS = Object.keys(VARIANTS) as Variant[];
 
-export function useVariant() {
-  const [variant, setVariant] = useState<Variant>(() => {
-    const asked = new URLSearchParams(location.search).get("variant") as Variant;
-    return KEYS.includes(asked) ? asked : "A";
-  });
-  const change = (next: Variant) => {
-    const url = new URL(location.href);
-    url.searchParams.set("variant", next);
-    history.replaceState(null, "", url);
-    setVariant(next);
-  };
-  return [variant, change] as const;
+// Shared, as the Performance band and the Run view are not inside one another.
+const asked = new URLSearchParams(location.search).get("variant") as Variant;
+let chosen: Variant = KEYS.includes(asked) ? asked : "D";
+const listeners = new Set<() => void>();
+export const currentVariant = () => chosen;
+function choose(next: Variant) {
+  const url = new URL(location.href);
+  url.searchParams.set("variant", next);
+  history.replaceState(null, "", url);
+  chosen = next;
+  for (const l of listeners) l();
 }
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => void listeners.delete(l);
+};
+export const useVariant = () => [useSyncExternalStore(subscribe, currentVariant), choose] as const;
 
 /** The Run's timeline, moving on while the Run does. */
 export function useTimeline(model: RunModel): Timeline | null {
@@ -113,9 +123,9 @@ export function VariantA({ line, workflow, onPick }: { line: Timeline; workflow?
 /** The least a block can be and still hold its name: shorter Visits are drawn taller than they took. */
 const LEAST = 30;
 
-export function VariantB({ line, onPick }: { line: Timeline; onPick: Pick }) {
+export function VariantB({ line, onPick, spare = 150 }: { line: Timeline; onPick: Pick; spare?: number }) {
   const total = Math.max(1, line.end - line.start);
-  const room = Math.max(300, window.innerHeight - 150);
+  const room = Math.max(300, window.innerHeight - spare);
   return (
     <section className="tl-column" aria-label="Timeline">
       <header>
@@ -156,6 +166,25 @@ export function VariantB({ line, onPick }: { line: Timeline; onPick: Pick }) {
         {clock(total)} {line.live ? "now" : "finished"}
       </p>
     </section>
+  );
+}
+
+/** D: B's column, to the left of the figures it is given. A block leads to its Step's figures. */
+export function VariantD({ model, children }: { model: RunModel; children: ReactNode }) {
+  const line = useTimeline(model);
+  const figures = useRef<HTMLDivElement>(null);
+  const show = (step: string) => {
+    const li = figures.current?.querySelector(`[data-step="${CSS.escape(step)}"]`);
+    li?.scrollIntoView({ block: "start" });
+    li?.animate([{ background: "var(--frame-muted)" }, { background: "transparent" }], 1200);
+  };
+  return (
+    <div className="tl-band">
+      {line && line.spans.length > 0 && <VariantB line={line} onPick={show} spare={190} />}
+      <div className="tl-figures" ref={figures}>
+        {children}
+      </div>
+    </div>
   );
 }
 

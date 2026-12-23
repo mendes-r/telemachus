@@ -7,6 +7,7 @@ import { approvalsLabel } from "./mode-toggle.js";
 import { failureOf, OpenSettingsButton, UnusableModelProfiles, type Failure } from "./model-profile-refusal.js";
 import { Notice } from "./notice.js";
 import { PerformanceScreen } from "./performance.js";
+import { currentVariant, PROTOTYPE } from "./prototype-timeline/variants.js";
 import { WorkflowProblems } from "./workflow-problems.js";
 import { RunView } from "./run-view.js";
 import type { PendingApproval, RunRecord, WorkflowEntry } from "../engine/index.js";
@@ -304,7 +305,8 @@ export function RunMode({
 
   const start = useStartRun(entry?.valid ? entry : undefined, (id) => {
     open(id);
-    setBand(null);
+    // PROTOTYPE: in D the timeline is in the Performance band, so a Run that starts opens it.
+    setBand(PROTOTYPE && currentVariant() === "D" ? "performance" : null);
   });
   const modelProfileProblem = entry?.issues?.some(
     (i) => i.rule === "unusable-model-profile" || i.rule === "unknown-model-profile",

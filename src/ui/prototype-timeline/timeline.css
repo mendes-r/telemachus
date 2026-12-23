@@ -208,6 +208,40 @@
   color: var(--text);
 }
 
+/* D: the column in the Performance band. The band is wider by the column, and ends above the mode switch. */
+.dock-band.open:has(.tl-band) {
+  width: 510px;
+}
+.dock-band .dock-panel:has(.tl-band) {
+  box-sizing: border-box;
+  flex: none;
+  width: 509px;
+  height: calc(100vh - var(--dock-head) - 60px);
+  padding: 0;
+  overflow: hidden;
+}
+.tl-band {
+  display: flex;
+  height: 100%;
+}
+.tl-band .tl-column {
+  position: static;
+  flex: 0 0 190px;
+  height: 100%;
+  padding: 0 0.75rem 0.5rem 0.25rem;
+  border-left: 0;
+  border-right: 1px solid var(--line);
+}
+.tl-band .tl-column header {
+  padding-top: 0.5rem;
+}
+.tl-figures {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 0.5rem 0.75rem 1rem;
+}
+
 /* C: a bar in each heading of the Run panel. */
 .side-panel .feed-step:has(.tl-heading) {
   flex-wrap: wrap;

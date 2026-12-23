@@ -1,7 +1,7 @@
 import type { Measure, RunRecord } from "../engine/index.js";
 import { compact, cost, duration, modelLabel, num, when } from "./format.js";
 import { CallDetails, Readable } from "./readable.js";
-import { PROTOTYPE } from "./prototype-timeline/variants.js";
+import { PROTOTYPE, useVariant, VariantD } from "./prototype-timeline/variants.js";
 import { runLog, type LogProblem, type RunLog } from "./run-log.js";
 import { runDetails, type RunModel } from "./run-model.js";
 import { usePerformance } from "./use-live-data.js";
@@ -108,7 +108,7 @@ function Steps({
           </details>
         );
         return (
-          <li key={step}>
+          <li key={step} data-step={step}>
             <div className="perf-step-head">
               <strong>{step}</strong>
               <TraceLink href={links[step]} />
@@ -163,7 +163,8 @@ function CurrentRun({ runId }: { runId: string }) {
   const stored = usePerformance()?.runs.find((r) => r.runId === runId);
   const { total, measured } = runDetails(model, null);
   const { problems, steps } = runLog(model);
-  return (
+  const [variant] = useVariant();
+  const figures = (
     <div className="performance">
       <div className="perf-head">
         <strong>{run?.workflowName}</strong>
@@ -199,6 +200,7 @@ function CurrentRun({ runId }: { runId: string }) {
       )}
     </div>
   );
+  return PROTOTYPE && variant === "D" ? <VariantD model={model}>{figures}</VariantD> : figures;
 }
 
 /** Run mode's Performance band: the figures of the Run that is open. */
