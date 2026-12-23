@@ -23,6 +23,14 @@ import type { useWorkflowDocument } from "./use-workflow-document.js";
 import { DeleteConfirm } from "./delete-confirm.js";
 import { Notice } from "../notice.js";
 
+/** Remembers in the browser that the Guide was left open, across a visit to another mode and a reload. */
+const GUIDE_OPEN = "telemachus.guidePanelOpen";
+
+const GuideIcon = (
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
+    <path d="M12 3a9 9 0 100 18 9 9 0 000-18zM9.5 9.5a2.5 2.5 0 115 0c0 1.5-2.5 2-2.5 3.5M12 16v1.5" />
+  </svg>
+);
 const InventoryIcon = (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
     <path d="M3 7h18v13H3zM8 7V4h8v3" />
@@ -71,7 +79,8 @@ export function WorkflowEditor({
     if (skillDoc.path && skillDoc.dirty) setConfirmDiscard(() => action);
     else action();
   };
-  const [band, setBand] = useState<string | null>(null);
+  const [band, setBand] = useState<string | null>(() => (localStorage.getItem(GUIDE_OPEN) === "true" ? "guide" : null));
+  useEffect(() => localStorage.setItem(GUIDE_OPEN, String(band === "guide")), [band]);
   // Another Workflow opened from the switcher: a skill left open closes with the old one, unless it has unsaved edits.
   const shownWorkflow = useRef(doc.id);
   useEffect(() => {
@@ -222,6 +231,12 @@ export function WorkflowEditor({
       <Dock
         bands={[
           {
+            id: "guide",
+            label: "Guide",
+            icon: GuideIcon,
+            panel: <GuidePanel guide={guide} />,
+          },
+          {
             id: "inventory",
             label: "Inventory",
             icon: InventoryIcon,
@@ -346,7 +361,6 @@ export function WorkflowEditor({
           </Notice>
         )}
       </section>
-      <GuidePanel guide={guide} />
     </div>
   );
 }

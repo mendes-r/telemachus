@@ -300,7 +300,7 @@ function FieldList({
 
 type Props = { workflow: Workflow; stepId: string; onChange: (next: Workflow) => void };
 
-const Section = ({ name, children }: { name: string; children: ReactNode }) => (
+export const Section = ({ name, children }: { name: string; children: ReactNode }) => (
   <section aria-label={name} className="step-resources">
     <h4>{name}</h4>
     {children}

@@ -304,7 +304,12 @@ describe("an image the Provider refuses", () => {
     await engine.answerRun(id, "Like this", [b64(PNG)]);
     const record = await done;
     expect(record.status).toBe("succeeded");
-    expect(record.events).toContainEqual({ type: "step-output", step: "a", output: "In words, then." });
+    expect(record.events).toContainEqual({
+      type: "step-output",
+      step: "a",
+      output: "In words, then.",
+      at: expect.any(String),
+    });
     expect(leftOut(record.events)).toEqual([{ type: "image-left-out", step: "a", why: "the Provider refused it" }]);
     expect(record.events.filter((e) => e.type === "turn").map((e) => e.turn)).toEqual([1, 2]);
     // What the Step was asked, asked and was told is all there, but for the image.

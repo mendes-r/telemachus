@@ -126,7 +126,7 @@ describe("Benchmark mode", () => {
     const band = host.querySelector('[aria-label="Benchmark Cases panel"]')!;
     expect(band.querySelector('[aria-label="Benchmark Case"] h2')?.textContent).toBe("forty-two");
     expect(band.querySelector(".benchmark-cases")).toBeNull();
-    expect(host.querySelector(".side-panel")).toBeNull();
+    expect(host.querySelector(".feed-panel")).toBeNull();
     await click([...band.querySelectorAll("button")].find((b) => b.textContent?.includes("All Benchmark Cases"))!);
     expect(band.querySelector('li[aria-label="Benchmark Case other"]')).not.toBeNull();
   });

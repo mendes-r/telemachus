@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vitest";
-import { Problems } from "../../src/ui/performance.js";
+import { Problems } from "../../src/ui/run-figures.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -13,7 +13,7 @@ async function show(problems: Parameters<typeof Problems>[0]["problems"]) {
   return host;
 }
 
-describe("the Performance band's Problems", () => {
+describe("the Problems among a Run's figures", () => {
   it("are an error log that folds: open as a whole, each entry one line until it is opened", async () => {
     const host = await show([
       { step: "draft", title: "Tool refused", reason: "bash: not granted", fix: "Grant the Step that tool." },

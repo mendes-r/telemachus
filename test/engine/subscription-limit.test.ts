@@ -57,7 +57,13 @@ describe("a subscription limit", () => {
     expect(record.status).toBe("paused");
     expect(record.pendingResume).toEqual({ step: "b", ...limit });
     expect(record.error).toBe("Five-hour limit reached");
-    expect(record.events.at(-1)).toEqual({ type: "run-paused", kind: "limit", step: "b", ...limit });
+    expect(record.events.at(-1)).toEqual({
+      type: "run-paused",
+      kind: "limit",
+      step: "b",
+      ...limit,
+      at: expect.any(String),
+    });
     // The interrupted attempt's tokens and Turns are measured, but it is not counted as an attempt.
     expect(record.measurements.steps.b).toMatchObject({ inputTokens: 20, turns: 2, attempts: 0 });
   });
@@ -80,7 +86,7 @@ describe("a subscription limit", () => {
     ]);
     expect(host.sessions[2].sent).toEqual(host.sessions[1].sent);
     expect(record.events.filter((e) => e.type === "step-started")).toHaveLength(2);
-    expect(record.events).toContainEqual({ type: "run-resumed", step: "b" });
+    expect(record.events).toContainEqual({ type: "run-resumed", step: "b", at: expect.any(String) });
     expect(record.measurements.steps.b).toMatchObject({ inputTokens: 30, turns: 3, attempts: 1 });
     expect(record.measurements.total).toMatchObject({ inputTokens: 40, turns: 4, attempts: 2 });
 

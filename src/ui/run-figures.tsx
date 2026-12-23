@@ -1,10 +1,11 @@
+import { useEffect, useRef } from "react";
 import type { Measure, RunRecord } from "../engine/index.js";
 import { compact, cost, duration, modelLabel, num, when } from "./format.js";
 import { CallDetails, Readable } from "./readable.js";
 import { runLog, type LogProblem, type RunLog } from "./run-log.js";
 import { runDetails, type RunModel } from "./run-model.js";
+import type { PickedStep } from "./run-panel.js";
 import { usePerformance } from "./use-live-data.js";
-import { useRun } from "./use-run.js";
 import { VersionBadge } from "./version-badge.js";
 
 function TraceLink({ href }: { href?: string }) {
@@ -80,20 +81,17 @@ export function Problems({ problems }: { problems: LogProblem[] }) {
 }
 
 /**
- * Each Step once: a bar for its share of the Run's time, its figures, and what it ran, to see what went wrong or was
- * never done. The figures arrive when the Step finishes.
+ * Each Step once: its figures, and what it ran, to see what went wrong or was never done. The figures arrive when the Step finishes.
  */
 function Steps({
   model,
   steps,
-  total,
   links,
   models,
 }: {
   model: RunModel;
   models?: RunRecord["models"];
   steps: RunLog["steps"];
-  total: Measure;
   links: Record<string, string | undefined>;
 }) {
   return (
@@ -107,7 +105,7 @@ function Steps({
           </details>
         );
         return (
-          <li key={step}>
+          <li key={step} data-step={step}>
             <div className="perf-step-head">
               <strong>{step}</strong>
               <TraceLink href={links[step]} />
@@ -115,9 +113,6 @@ function Steps({
             {models?.[step] && <small className="perf-model">{modelLabel(models[step])}</small>}
             {measured.length > 0 && (
               <>
-                <div className="perf-share" title="Share of the Run's time">
-                  <span style={{ width: `${total.latencyMs ? (100 * m.latencyMs) / total.latencyMs : 0}%` }} />
-                </div>
                 <Figures figures={[...headline(m), ...detail(m, true)]} />
               </>
             )}
@@ -153,15 +148,35 @@ function Steps({
   );
 }
 
-/** The figures of one Run, kept up to date from its own events as each Step finishes. */
-function CurrentRun({ runId }: { runId: string }) {
-  const { model, run } = useRun(runId);
+/**
+ * The figures of one Run, kept up to date from its own events as each Step finishes. A Step or visit that is picked has
+ * its Step's figures brought into view.
+ */
+export function RunFigures({
+  model,
+  run,
+  picked,
+  shown,
+}: {
+  model: RunModel;
+  run?: RunRecord;
+  picked: PickedStep | null;
+  /** Whether the figures are in view: nothing scrolls while they are not. */
+  shown: boolean;
+}) {
   // Only the Langfuse links come from the Run store's figures; they exist once the Run is saved.
-  const stored = usePerformance()?.runs.find((r) => r.runId === runId);
+  const stored = usePerformance()?.runs.find((r) => r.runId === run?.id);
   const { total, measured } = runDetails(model, null);
   const { problems, steps } = runLog(model);
+  const figures = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!shown || !picked) return;
+    const step = figures.current?.querySelector(`[data-step="${CSS.escape(picked.step)}"]`);
+    step?.scrollIntoView({ block: "start" });
+    step?.animate([{ background: "var(--frame-muted)" }, { background: "transparent" }], 1200);
+  }, [picked, shown]);
   return (
-    <div className="performance">
+    <div className="performance" ref={figures}>
       <div className="perf-head">
         <strong>{run?.workflowName}</strong>
         <span className="perf-status run-status" data-status={model.status}>
@@ -188,7 +203,6 @@ function CurrentRun({ runId }: { runId: string }) {
           <Steps
             model={model}
             steps={steps}
-            total={total}
             models={run?.models}
             links={Object.fromEntries(Object.entries(stored?.steps ?? {}).map(([id, s]) => [id, s.traceUrl]))}
           />
@@ -196,10 +210,4 @@ function CurrentRun({ runId }: { runId: string }) {
       )}
     </div>
   );
-}
-
-/** Run mode's Performance band: the figures of the Run that is open. */
-export function PerformanceScreen({ runId }: { runId: string | null }) {
-  if (!runId) return <p>Start a Run, or open one from Runs, to see its figures.</p>;
-  return <CurrentRun key={runId} runId={runId} />;
 }

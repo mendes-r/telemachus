@@ -89,6 +89,11 @@ it("emits live events: step start, model activity, Output, finish; late subscrib
   ]);
   expect(live.find((e) => e.type === "activity")).toMatchObject({ step: "write", text: "The summary." });
   expect(record.events).toEqual(live);
+  // The events its timeline is drawn from say when they happened, in order.
+  const times = record.events.flatMap((e) => ("at" in e && e.at ? [e.at] : []));
+  expect(times).toHaveLength(4);
+  expect(times).toEqual([...times].sort());
+  expect(times[0]! >= record.startedAt).toBe(true);
 
   const replay: RunEvent[] = [];
   await engine.subscribe(run.id, (e) => replay.push(e));
