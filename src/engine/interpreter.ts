@@ -283,6 +283,7 @@ export async function runStep(
     description: t.description,
     inputSchema: jsonSchemaOf(t.schema),
     async run(args, callId) {
+      const startedAt = new Date().toISOString();
       let isError = false;
       const text = await traced(t.name, callId, async () => {
         try {
@@ -294,7 +295,15 @@ export async function runStep(
       });
       // The file and shell tools answer a refusal or an error as text; only the record calls those failed.
       const failed = isError || saysItFailed(t.name, text);
-      emit({ type: "tool-call", step: step.id, tool: t.name, args, result: text, ...(failed ? { failed } : {}) });
+      emit({
+        type: "tool-call",
+        step: step.id,
+        tool: t.name,
+        args,
+        result: text,
+        ...(failed ? { failed } : {}),
+        startedAt,
+      });
       return { text, ...(isError ? { isError } : {}) };
     },
   });
@@ -379,7 +388,8 @@ export async function runStep(
       if (event.type === "turn") {
         emit({ type: "turn", step: step.id, turn: event.turn });
         if (ctx.trace) setTurns(ctx.trace.span, event.turn);
-      } else if (event.type === "text") emit({ type: "activity", step: step.id, text: event.delta });
+      } else if (event.type === "turn-ended") emit({ type: "turn-ended", step: step.id });
+      else if (event.type === "text") emit({ type: "activity", step: step.id, text: event.delta });
       else if (event.type === "reasoning") emit({ type: "reasoning", step: step.id, text: event.delta });
       else if (event.type === "compacted" || event.type === "image-left-out") {
         const { type, ...rest } = event;
@@ -392,6 +402,7 @@ export async function runStep(
           args: event.args,
           result: event.result,
           refused: true,
+          startedAt: new Date().toISOString(),
         });
     },
   });

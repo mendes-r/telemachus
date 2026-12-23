@@ -128,8 +128,14 @@ describe("what stays in Telemachus on a subscription Provider", () => {
     ]);
     expect(host.sessions[0].results[0].text).toContain("extra body.");
     expect(host.sessions[0].results[1].text).toBe('Skill "secret" is not available in this Step.');
-    expect(record.events).toContainEqual({ type: "skill-loaded", step: "a", skill: "extra", how: "on-demand" });
-    expect(record.events).toContainEqual({ type: "skill-refused", step: "a", skill: "secret" });
+    expect(record.events).toContainEqual({
+      type: "skill-loaded",
+      step: "a",
+      skill: "extra",
+      how: "on-demand",
+      at: expect.any(String),
+    });
+    expect(record.events).toContainEqual({ type: "skill-refused", step: "a", skill: "secret", at: expect.any(String) });
   });
 
   it("confines file paths", async () => {

@@ -53,8 +53,8 @@ describe("a Step's Turn limit", () => {
   it("announces each Turn as it starts, giving the live count", async () => {
     const { record } = await runWith(step(), [callTool(0), new AIMessage("All done.")]);
     expect(record.events.filter((e) => e.type === "turn")).toEqual([
-      { type: "turn", step: "a", turn: 1 },
-      { type: "turn", step: "a", turn: 2 },
+      { type: "turn", step: "a", turn: 1, at: expect.any(String) },
+      { type: "turn", step: "a", turn: 2, at: expect.any(String) },
     ]);
   });
 

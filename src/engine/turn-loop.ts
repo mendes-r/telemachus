@@ -33,6 +33,8 @@ export interface TurnTool extends HostTool {
 /** What the loop reports as it goes. The caller turns these into Run events; a judge has none to report. */
 export type TurnEvent =
   | { type: "turn"; turn: number }
+  /** The last Turn is over: no other will start. Not reported when no Turn started. */
+  | { type: "turn-ended" }
   | { type: "text"; delta: string }
   /** An empty `delta` says the reasoning is over. */
   | { type: "reasoning"; delta: string }
@@ -347,6 +349,8 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
         holdsImage = false;
       } else if (!exhausted) throw e;
     } finally {
+      // Before the session is closed, which is no Turn's time. In another session, the unit goes on with its Turns.
+      if (!again && turns > 0) emit?.({ type: "turn-ended" });
       handle = session?.handle?.();
       await session?.close().catch(() => {});
       // A kept session stays only for a Step that has its Output; any other, and any resumed one that is done, goes.

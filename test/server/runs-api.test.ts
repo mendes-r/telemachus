@@ -48,6 +48,7 @@ it("lists Workflows, starts a Run, streams its events over SSE and lists history
     "step-started",
     "turn",
     "activity",
+    "turn-ended",
     "step-output",
     "step-measured",
     "run-finished",

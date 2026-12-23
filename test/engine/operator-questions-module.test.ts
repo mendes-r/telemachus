@@ -21,6 +21,7 @@ function setup(options: { answering?: boolean } = {}) {
     answering: options.answering ?? true,
     signal: abort.signal,
     now: () => time,
+    wallClock: () => new Date(Date.parse("2026-01-01T10:00:00.000Z") + time - 1_000_000),
     newId: () => `q${++n}`,
   });
   return {
@@ -105,6 +106,23 @@ describe("asking", () => {
     expect(ids("question-asked")).toEqual(["q1", "q2"]);
     expect(ids("question-answered")).toEqual(["q1", "q2"]);
   });
+});
+
+it("says when each call started, a blank or refused one included", async () => {
+  const t = setup();
+  const { tool } = t.attempt();
+  await ask(tool, " ");
+  const waiting = ask(tool);
+  t.pass(60_000);
+  await t.questions.setAnswering(false, async () => {});
+  await waiting;
+  await ask(tool, "Again?");
+  const calls = t.events.filter((e) => e.type === "tool-call");
+  expect(calls.map((c) => [c.refused ?? false, c.startedAt])).toEqual([
+    [true, "2026-01-01T10:00:00.000Z"],
+    [false, "2026-01-01T10:00:00.000Z"],
+    [true, "2026-01-01T10:01:00.000Z"],
+  ]);
 });
 
 describe("measuring", () => {

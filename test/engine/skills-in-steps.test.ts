@@ -45,7 +45,13 @@ it("loads Required Skills into the Step's context before its first model call", 
   expect(record.status).toBe("succeeded");
   expect(text(model.calls[0]!.messages[0])).toContain("PLANNING-BODY");
   expect(text(model.calls[0]!.messages[0])).not.toContain("REVIEW-BODY");
-  expect(record.events).toContainEqual({ type: "skill-loaded", step: "work", skill: "planning", how: "required" });
+  expect(record.events).toContainEqual({
+    type: "skill-loaded",
+    step: "work",
+    skill: "planning",
+    how: "required",
+    at: expect.any(String),
+  });
 });
 
 it("tells the model only about Available Skills and lets it load them on demand", async () => {
@@ -61,7 +67,13 @@ it("tells the model only about Available Skills and lets it load them on demand"
   const reply = model.calls[1]!.messages.at(-1) as ToolMessage;
   expect(reply).toBeInstanceOf(ToolMessage);
   expect(text(reply)).toContain("REVIEW-BODY");
-  expect(record.events).toContainEqual({ type: "skill-loaded", step: "work", skill: "review", how: "on-demand" });
+  expect(record.events).toContainEqual({
+    type: "skill-loaded",
+    step: "work",
+    skill: "review",
+    how: "on-demand",
+    at: expect.any(String),
+  });
   expect(record.outputs.work).toBe("done");
 });
 
@@ -81,7 +93,12 @@ it("refuses to load a skill the Step did not declare, even if it exists in the W
     expect(text(r)).not.toContain("SECRET-BODY");
   }
   expect(record.events.filter((e: RunEvent) => e.type === "skill-loaded")).toEqual([]);
-  expect(record.events).toContainEqual({ type: "skill-refused", step: "work", skill: "secret" });
+  expect(record.events).toContainEqual({
+    type: "skill-refused",
+    step: "work",
+    skill: "secret",
+    at: expect.any(String),
+  });
 });
 
 it("does not offer a skill-loading tool to a Step with no Available Skills", async () => {

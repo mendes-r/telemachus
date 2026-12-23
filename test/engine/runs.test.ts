@@ -83,15 +83,16 @@ it("emits live events: step start, model activity, Output, finish; late subscrib
     "step-started",
     "turn",
     "activity",
+    "turn-ended",
     "step-output",
     "step-measured",
     "run-finished",
   ]);
   expect(live.find((e) => e.type === "activity")).toMatchObject({ step: "write", text: "The summary." });
   expect(record.events).toEqual(live);
-  // The events its timeline is drawn from say when they happened, in order.
+  // The events that say where its time went say when they happened, in order.
   const times = record.events.flatMap((e) => ("at" in e && e.at ? [e.at] : []));
-  expect(times).toHaveLength(4);
+  expect(times).toHaveLength(6);
   expect(times).toEqual([...times].sort());
   expect(times[0]! >= record.startedAt).toBe(true);
 

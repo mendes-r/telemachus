@@ -42,13 +42,25 @@ import type { JudgeScale } from "./judge-panel.js";
 export type RunInputValue = string | number | boolean;
 export type RunStatus = "running" | "paused" | "succeeded" | "failed" | "cancelled";
 
-/** What happened in a Run. `at` is when, on the events a Run's timeline is drawn from; absent in Runs saved before it was kept. */
+/**
+ * What happened in a Run. `at` is when, on the events that say where the Run's time went: its visits, Turns and tool
+ * calls. Absent in Runs saved before it was kept.
+ */
 export type RunEvent =
   | { type: "run-started"; at?: string }
   /** `continues` names the Step whose Context Bound context this Step carries on from; absent when it starts fresh. */
   | { type: "step-started"; step: string; continues?: string; at?: string }
-  /** A Turn of the Step's current attempt has started; `turn` counts from 1. */
-  | { type: "turn"; step: string; turn: number }
+  /**
+   * A Turn of the Step's current attempt has started; `turn` counts from 1. It ends when the attempt's next Turn starts
+   * or, for the last one, at `turn-ended`. So a Turn holds the tool calls it requested, and its time outside them is the
+   * model's: also the time after the last of them, as some Providers announce a Turn only at the model's first words.
+   */
+  | { type: "turn"; step: string; turn: number; at?: string }
+  /**
+   * The last Turn of the Step's attempt is over: it gave an Output, used all its Turns, met a limit, failed or was
+   * cancelled. Missing if Telemachus stopped during the Turn, and in Runs saved before it was kept.
+   */
+  | { type: "turn-ended"; step: string; at?: string }
   /** The Provider compacted the Step's context because it outgrew the model: the model may have lost detail. */
   | { type: "compacted"; step: string; tokensBefore?: number; tokensAfter?: number }
   /**
@@ -56,11 +68,16 @@ export type RunEvent =
    * to see any. `why` says which, in words that follow "was not read: ".
    */
   | { type: "image-left-out"; step: string; why: string }
-  | { type: "skill-loaded"; step: string; skill: string; how: "required" | "on-demand" }
-  | { type: "skill-refused"; step: string; skill: string }
+  /** Loaded on demand, or refused, it stands for the tool call that asked for it, which takes no time worth keeping. */
+  | { type: "skill-loaded"; step: string; skill: string; how: "required" | "on-demand"; at?: string }
+  | { type: "skill-refused"; step: string; skill: string; at?: string }
   | { type: "activity"; step: string; text: string }
   /** The model's reasoning as it streams, for those watching: never saved. An empty `text` says it is over. */
   | { type: "reasoning"; step: string; text: string }
+  /**
+   * A tool call is over, or was refused. `at` is when it ended. Calls of one Turn can overlap, and are kept in the order
+   * they ended. An `ask_operator` call lasts as long as the Operator took: its time is the Operator's, not a tool's.
+   */
   | {
       type: "tool-call";
       step: string;
@@ -69,6 +86,8 @@ export type RunEvent =
       result: string;
       refused?: boolean;
       failed?: boolean;
+      startedAt?: string;
+      at?: string;
     }
   | { type: "step-output"; step: string; output: string; at?: string }
   | { type: "attempt-failed"; step: string; attempt: number; maxAttempts: number; errors: string[]; output: string }
@@ -490,11 +509,16 @@ export function keepState(record: RunRecord): RunState {
   return state;
 }
 
-/** The events that say when they happened: where a visit starts, stops, waits or goes on. */
+/** Gives their time to the events that say when they happened, unless they came with it. */
 function stamp(event: RunEvent): void {
   switch (event.type) {
     case "run-started":
     case "step-started":
+    case "turn":
+    case "turn-ended":
+    case "skill-loaded":
+    case "skill-refused":
+    case "tool-call":
     case "step-output":
     case "run-paused":
     case "run-resumed":
@@ -1015,8 +1039,11 @@ export class Runs {
   async cancel(id: string): Promise<RunRecord> {
     const live = this.live.get(id);
     if (live?.done) {
-      // The Run's lingering work says nothing once aborted, so the open questions are closed first.
+      // The Run's lingering work says nothing once aborted, so the open questions and the Turn under way end first.
       live.questions.cancel();
+      const turn = live.record.events.findLast((e) => e.type === "turn" || e.type === "turn-ended");
+      // A Turn without a time was saved before Turns had an end.
+      if (turn?.type === "turn" && turn.at) live.emit({ type: "turn-ended", step: turn.step });
       live.abort.abort();
       const settled = await live.done;
       // A Run cancelled while it was saving its pause is paused when it settles: it is cancelled as a paused Run.

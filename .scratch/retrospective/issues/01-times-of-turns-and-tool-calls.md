@@ -4,11 +4,11 @@
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `turn` and `tool-call` events carry their times, refused and failed calls included, on every Provider kind
-- [ ] Tool calls that overlap each keep their own times
-- [ ] Records saved before this still load, and refolding a saved record changes nothing (ADR 0012)
-- [ ] The Run's timeline and measurements are unchanged
-- [ ] ADR 0012's consequence on which events carry times is updated
-- [ ] `npm run check` passes
+- [x] `turn` and `tool-call` events carry their times, refused and failed calls included, on every Provider kind
+- [x] Tool calls that overlap each keep their own times
+- [x] Records saved before this still load, and refolding a saved record changes nothing (ADR 0012)
+- [x] The Run's timeline and measurements are unchanged
+- [x] ADR 0012's consequence on which events carry times is updated
+- [x] `npm run check` passes
