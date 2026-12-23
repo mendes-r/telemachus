@@ -18,8 +18,12 @@ export interface FixtureWorkspace {
   cleanup(): void;
 }
 
+/** Without the maintenance a commit starts in the background, which would change the folder while it is copied. */
 const git = (cwd: string, ...args: string[]) =>
-  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, stdio: "pipe" });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "maintenance.auto=false", ...args], {
+    cwd,
+    stdio: "pipe",
+  });
 
 /** Everything in a folder, held in memory: its folders, and its files by path. */
 interface Snapshot {
