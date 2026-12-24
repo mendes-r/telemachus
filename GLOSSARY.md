@@ -84,15 +84,19 @@ One named value a **Step** declares its **Output** holds: a text, a number, a ye
 _Avoid_: Schema, property, parameter, variable
 
 **Context Bound**:
-A connected set of two or more **Steps** of a **Workflow** that share one model context: each **Step** in it continues from everything the earlier **Steps** in it read, did and were told. A **Step** belongs to at most one, and what it may do is still set by its own declaration: the bound decides only what it remembers.
+A connected set of two or more **Steps** of a **Workflow** that share one model context: each **Step** in it continues from everything the earlier **Steps** in it read, did and were told. A **Step** belongs to at most one, and what it may do is still set by its own declaration: the bound decides only what it remembers. Entering it from a **Step** outside it starts a fresh context, unless it has a **Kept Context**.
 _Avoid_: Session, thread, conversation, memory, group
+
+**Kept Context**:
+The context of a **Step** or a **Context Bound** that lasts for the whole **Run**, so each new **Visit** continues from the earlier ones instead of starting fresh. The **Designer** turns it on; without it, a **Step** outside a **Context Bound** remembers nothing of its earlier **Visits**. It is shared with no other **Step**, except those of the same **Context Bound**. A **Step** in a **Context Bound** has none of its own: only the bound can have one.
+_Avoid_: Session, memory, history, persistent context
 
 **Guard**:
 An optional fact that must be true before a **Transition** can be taken: an **Operator** approving the **Output**. It does not decide which **Transition** is taken. A model claiming that it is done is never a **Guard**.
 _Avoid_: Condition, rule, check
 
 **Operator Question**:
-What an active **Step** asks the **Operator**, waiting until the Operator answers. Only a **Step** its **Designer** allows to ask can ask one. The answers are read only by the **Step** that asked, during that visit to it (a later attempt of the same visit is given them too): they never reach later **Steps**, except through the **Step**'s **Output** or, for the later **Steps** of its **Context Bound**, through the context they share. An **Operator Question** takes no **Turn** of its own; the **Operator Questions** a **Step** asked and the time it waited for answers are measured.
+What an active **Step** asks the **Operator**, waiting until the Operator answers. Only a **Step** its **Designer** allows to ask can ask one. The answers are read only by the **Step** that asked, during that **Visit** to it (a later attempt of the same **Visit** is given them too), and during its later **Visits** when it has a **Kept Context**: they never reach later **Steps**, except through the **Step**'s **Output** or, for the later **Steps** of its **Context Bound**, through the context they share. An **Operator Question** takes no **Turn** of its own; the **Operator Questions** a **Step** asked and the time it waited for answers are measured.
 _Avoid_: Chat, conversation, message, prompt, interjection
 
 **Answer**:
