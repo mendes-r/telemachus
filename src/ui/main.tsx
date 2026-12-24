@@ -12,6 +12,7 @@ import { useGuide } from "./guide/use-guide.js";
 import { ModeToggle, type Mode } from "./mode-toggle.js";
 import { NoticeSign } from "./notice-sign.js";
 import { RunMode } from "./run-mode.js";
+import { retrospectiveChoice } from "./use-retrospectives.js";
 import { SettingsButton } from "./settings/settings-button.js";
 import { SettingsView } from "./settings/settings-view.js";
 import { useApprovals, useLoadedWorkflows } from "./use-live-data.js";
@@ -103,6 +104,7 @@ function App() {
         onRename={(from, to) => {
           doc.renameModelProfile(from, to);
           guide.renameModelProfile(from, to);
+          retrospectiveChoice.rename(from, to);
         }}
       />
     </ProvidersProvider>

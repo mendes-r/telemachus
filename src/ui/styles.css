@@ -1429,6 +1429,26 @@ button.icon-only.settings-gear:hover {
   white-space: pre-wrap;
 }
 
+/* What a finding of a Retrospective rests on: below the Step's name, which stays at the top of the feed. */
+.feed-evidence {
+  scroll-margin-top: 2.75rem;
+  padding: 0.5rem 0.75rem 0.6rem;
+  border-left: 2px solid var(--accent);
+  background: var(--frame-muted);
+}
+.feed-evidence:focus {
+  outline: 1px solid var(--accent);
+}
+.feed-panel .feed-evidence-name {
+  margin: 0;
+  color: var(--accent);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+.feed-evidence-name + * {
+  margin-top: 0.35rem;
+}
+
 /* What a tool was given and what it answered. */
 .call-details {
   display: flex;
@@ -1808,11 +1828,12 @@ button.icon-only.settings-gear:hover {
 }
 .run-details-tabs {
   display: flex;
+  flex-wrap: wrap;
   flex-shrink: 0;
   border-bottom: 1px solid var(--line);
 }
 .run-details-tabs button {
-  flex: 1;
+  flex: 1 1 auto;
   border: 0;
   border-bottom: 2px solid transparent;
   background: none;
@@ -1833,11 +1854,142 @@ button.icon-only.settings-gear:hover {
 .run-details-tab[hidden] {
   display: none;
 }
-.run-details .performance {
+.run-details .performance,
+.retrospective {
   box-sizing: border-box;
   height: 100%;
   overflow-y: auto;
   padding: 0.5rem 0.75rem 1rem;
+}
+/* A Run's Retrospectives: the form or how one is getting on, and the report below it. */
+.retrospective {
+  overflow-wrap: anywhere;
+}
+.retrospective:focus {
+  outline: none;
+}
+.retrospective > * + *,
+.retrospective-report > * + * {
+  margin-top: 0.75rem;
+}
+.retrospective :is(p, h3, h4, figure, dl) {
+  margin-bottom: 0;
+}
+.retrospective > p:first-child,
+.retrospective h3,
+.retrospective-progress > p,
+.retrospective-row > p {
+  margin-top: 0;
+}
+.retrospective > label {
+  margin-bottom: 0;
+}
+.retrospective-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.retrospective-row > p {
+  margin-bottom: 0;
+}
+.retrospective-form .field-note {
+  margin: 0 0 0.6rem;
+}
+.retrospective-form > .retrospective-row {
+  margin-top: 0.6rem;
+}
+.retrospective-form > .retrospective-row .field-note {
+  margin: 0;
+}
+.retrospective-progress {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.retrospective-progress > button {
+  margin-top: 0.25rem;
+}
+/* What was asked, as an answer to a Step is shown. */
+.retrospective-question {
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--accent);
+  white-space: pre-wrap;
+}
+.retrospective-report {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+.retrospective-report > ol {
+  padding: 0;
+  list-style: none;
+}
+.retrospective-report > ol > li {
+  padding: 0.75rem 0 1rem;
+  border-top: 1px solid var(--line);
+}
+.retrospective-report h4 {
+  margin-top: 0;
+  font-size: var(--text-title);
+  font-weight: 700;
+  line-height: 1.3;
+}
+.retrospective-report li > * + * {
+  margin-top: 0.6rem;
+}
+.retrospective-failure {
+  color: var(--status-failed);
+  font-weight: 600;
+}
+.retrospective-certainty {
+  margin-top: 0;
+  font-weight: 600;
+}
+.retrospective-certainty[data-certainty="likely"] {
+  font-weight: 400;
+}
+.retrospective-text {
+  margin: 0.6rem 0 0;
+}
+.retrospective-text figcaption {
+  margin-bottom: 0.15rem;
+  color: var(--text-secondary);
+  font-size: var(--text-small);
+}
+.retrospective-text pre {
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.retrospective small {
+  color: var(--text-secondary);
+}
+/* Links that may take several lines, where a bullet would stand beside the last. */
+.retrospective-evidence ul {
+  padding: 0;
+  list-style: none;
+}
+.retrospective summary {
+  cursor: pointer;
+}
+.retrospective button.link {
+  color: var(--accent);
+  font-weight: 400;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.retrospective-report footer > * {
+  margin: 0;
+}
+.retrospective-report footer > * + * {
+  margin-top: 0.5rem;
+}
+.retrospective-report footer {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
 }
 .visit-timeline {
   /* The height its visits share: the band's, less the title above them and the time below. */

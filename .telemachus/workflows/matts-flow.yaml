@@ -70,6 +70,14 @@ steps:
       Implement the tickets receiven.
       The tickets are located through the summary from the input.
       Give to the next step a small summary of the changes
+
+      This worktree starts without installed dependencies: run `npm ci` before any build, test or check.
+
+      A command is killed after 120 seconds, and `npm run check` takes longer. When the work is finished, start it with
+      `log=$(mktemp); nohup sh -c "npm run check > $log 2>&1; echo EXIT:\$? >> $log" > /dev/null 2>&1 & echo $log`
+      and wait for the `EXIT:` line of the log it names, with calls of at most 110 seconds that stop as soon as it is there.
+      If the check fails, fix the cause and run it again.
+      Commit the work before you finish.
     model: 🥵 Junior
     files:
       write: true
@@ -89,12 +97,20 @@ steps:
           description: Send the branch or worktree location of the implemented code and a
             small summary of the changes (2-4 sentences)
           type: text
+        - name: check
+          description: The result of the last `npm run check` on the committed work. Say "passed", or "failed" or "not
+            run" with the reason and the failing test.
+          type: text
   - id: PR
     instruction: >-
       Create a PR with a single line summary of the implementation.
 
       Push the current branch and open a PR with gh pr create, using the pr
       skill for the body. Reply with the PR URL, or the exact error if it fails.
+
+      Don't run `npm run check` or the tests: the `check` you were given is the
+      evidence for the body. If it doesn't say that the check passed, say so
+      plainly in the body.
     model: 🥵 Junior
     files:
       write: false
@@ -138,7 +154,12 @@ steps:
             what they cover.
           type: text
   - id: external code reviewer
-    instruction: Review the code and propose techincal changes to the code.
+    instruction: |-
+      Review the Implementer's changes and propose technical changes to the code.
+      Read them with `git log --oneline main..HEAD` and `git diff main...HEAD`, and judge them against the summary you
+      were given. Leave out tickets that the diff doesn't touch.
+      If you can't see the diff, answer that changes are needed, and say in `changes` what you were missing.
+      Don't run `npm run check`: hand on the Implementer's result.
     model: 😬 Sonnet
     files:
       write: false
@@ -156,6 +177,9 @@ steps:
           type: yes-no
         - name: changes
           description: Changes to the code with an example and instructions to implement it.
+          type: text
+        - name: check
+          description: The Implementer's `check`, word for word.
           type: text
     decidedBy: veridict
 transitions:

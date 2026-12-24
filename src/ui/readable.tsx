@@ -6,7 +6,7 @@ import { shownBackslashes } from "./shown-backslashes.js";
 import { isMarkdown, structured } from "./structured-text.js";
 
 /** A block of code, with a button that copies it. */
-function CodeBlock(props: ComponentProps<"pre">) {
+export function CodeBlock(props: ComponentProps<"pre">) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="code-block">

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -1565,4 +1565,94 @@ transitions:
   await expect(sign(page)).not.toContainText("hands nothing on");
   await save.click();
   await expect.poll(() => readFileSync(file, "utf8")).not.toContain("handsOn");
+});
+
+/** Runs the Answer Workflow to its end, with its Run details open. */
+async function finishAnswerRun(page: Page) {
+  await page.goto("/");
+  await openWorkflow(page, "Answer");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("toolbar", { name: "Run actions" }).getByRole("button", { name: "Start Run" }).click();
+  const inputs = page.getByRole("form", { name: "Run Inputs" });
+  await inputs.getByLabel("text").fill("42");
+  await inputs.getByRole("button", { name: "Start Run" }).click();
+  await expect(page.getByRole("region", { name: "Run view" }).locator("strong").first()).toHaveText("succeeded");
+}
+/** Opens the newest Run of Answer from the history. */
+async function openAnswerRun(page: Page) {
+  await openWorkflow(page, "Answer");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Runs", exact: true }).click();
+  await page
+    .getByRole("region", { name: "Run history" })
+    .getByRole("button", { name: /^Answer / })
+    .first()
+    .click();
+}
+
+test("a finished Run's Retrospective is made on request, and its evidence leads to the event in Steps", async ({
+  page,
+}) => {
+  await finishAnswerRun(page);
+  const band = page.getByRole("region", { name: "Run details panel" });
+  const tab = band.getByRole("button", { name: "Retrospective", exact: true });
+  await tab.click();
+  await band.getByLabel("Model Profile").selectOption("examiner");
+  await expect(band.getByText(/go to Anthropic\.$/)).toBeVisible();
+  await band.getByLabel("What do you want to know?").fill("Why did it guess?");
+  await band.getByRole("button", { name: "Start Retrospective" }).click();
+  await expect(band.getByText("Looking into this Run…")).toBeVisible();
+
+  // It goes on after a reload, which finds it at work.
+  await page.reload();
+  await openAnswerRun(page);
+  await tab.click();
+  await expect(band.getByText("Turn 2")).toBeVisible();
+  writeFileSync(join(tmpdir(), "telemachus-e2e-examined.txt"), "");
+
+  const report = band.getByRole("article");
+  await expect(report).toContainText("The Step was told what to write, but not where.");
+  await expect(report.getByRole("heading", { name: "The Step had to choose the file itself" })).toBeVisible();
+  await expect(report).toContainText("Likely");
+  await expect(report).toContainText("Write the answer to answer.txt.");
+
+  // Its evidence, from the keyboard.
+  await report.getByRole("button", { name: "It wrote answer.txt" }).press("Enter");
+  await expect(band.getByRole("button", { name: "Steps", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const evidence = page.getByRole("complementary", { name: "Run panel" }).locator(".feed-evidence");
+  await expect(evidence).toBeFocused();
+  await expect(evidence).toBeInViewport();
+  await expect(evidence).toContainText("write_file");
+  await expect(evidence.getByText("42", { exact: true })).toBeVisible();
+});
+
+// A browser allows six connections to one host over all its windows, and an event stream holds one for good.
+test("four windows on a finished Run follow the Retrospective one of them makes, and Telemachus still answers", async ({
+  context,
+  page,
+}) => {
+  const examined = join(tmpdir(), "telemachus-e2e-examined.txt");
+  rmSync(examined, { force: true });
+  await finishAnswerRun(page);
+  const windows = [page];
+  for (let n = 0; n < 3; n++) {
+    const next = await context.newPage();
+    await next.goto("/");
+    await openAnswerRun(next);
+    windows.push(next);
+  }
+  const bands = windows.map((w) => w.getByRole("region", { name: "Run details panel" }));
+  for (const band of bands) await band.getByRole("button", { name: "Retrospective", exact: true }).click();
+  await bands[0]!.getByLabel("Model Profile").selectOption("examiner");
+  await bands[0]!.getByRole("button", { name: "Start Retrospective" }).click();
+  for (const band of bands) await expect(band.getByText("Turn 2")).toBeVisible();
+
+  // One sent by each window, while all of them are open and the Retrospective is being made.
+  const answered = windows.map((w) =>
+    w.evaluate(async () => (await fetch("/api/runs", { signal: AbortSignal.timeout(3000) })).status),
+  );
+  expect(await Promise.all(answered)).toEqual([200, 200, 200, 200]);
+
+  writeFileSync(examined, "");
+  for (const band of bands) await expect(band.getByRole("article")).toContainText("The Step was told what to write");
 });

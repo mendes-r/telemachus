@@ -86,29 +86,6 @@ export function reduceConversation(state: Conversation, event: ConversationEvent
   }
 }
 
-const CHOICE_KEY = "telemachus.guide.model";
-
-/**
- * The name of the Model Profile this browser picked for the Guide; empty until the Designer picks. It is never
- * written to a Workflow or the Workspace.
- */
-export function readChoice(storage: Pick<Storage, "getItem">): string {
-  try {
-    const held: unknown = JSON.parse(storage.getItem(CHOICE_KEY) ?? "null");
-    return typeof held === "string" ? held : "";
-  } catch {
-    return "";
-  }
-}
-
-export function writeChoice(storage: Pick<Storage, "setItem">, profile: string): void {
-  try {
-    storage.setItem(CHOICE_KEY, JSON.stringify(profile));
-  } catch {
-    // Storage is blocked or full: the choice lasts until the page is reloaded.
-  }
-}
-
 /** Whether `text` can be sent to the Guide, answering through the Model Profile `profile` (empty when none can). */
 export const canSend = (profile: string, text: string, pending: boolean) =>
   !pending && profile !== "" && text.trim() !== "";

@@ -2,23 +2,11 @@ import { useEffect, useReducer, useRef, useState } from "react";
 import type { GuideMessage } from "../../engine/index.js";
 import { sameName } from "../../engine/model-profile.js";
 import { api, errorMessage } from "../api.js";
-import { guideProfile } from "../model-profile-options.js";
+import { GUIDE_CHOICE, readChoice, writeChoice } from "../model-profile-choice.js";
+import { pickedOrFirstUsable } from "../model-profile-options.js";
 import { useModelProfiles } from "../use-live-data.js";
-import {
-  canSend,
-  newConversation,
-  readChoice,
-  reduceConversation,
-  withoutAnswer,
-  writeChoice,
-} from "./conversation.js";
+import { canSend, newConversation, reduceConversation, withoutAnswer } from "./conversation.js";
 import { openWorkflow, type EditorDocument } from "./open-workflow.js";
-
-// Reaching for localStorage can itself throw, so it is only done inside the calls that catch.
-const browser = {
-  getItem: (key: string) => localStorage.getItem(key),
-  setItem: (key: string, value: string) => localStorage.setItem(key, value),
-};
 
 /**
  * The conversation with the Guide and the Model Profile it answers through. Held by the app, not the panel, so hiding the panel or
@@ -30,11 +18,11 @@ export function useGuide(doc: EditorDocument) {
   // something, or rendering would never end.
   const open = { type: "workflow", workflowId: doc.id } as const;
   if (reduceConversation(conversation, open) !== conversation) dispatch(open);
-  const [picked, setPicked] = useState(() => readChoice(browser));
-  const choice = guideProfile(useModelProfiles(), picked);
+  const [picked, setPicked] = useState(() => readChoice(GUIDE_CHOICE));
+  const choice = pickedOrFirstUsable(useModelProfiles(), picked);
   const choose = (next: string) => {
     setPicked(next);
-    writeChoice(browser, next);
+    writeChoice(GUIDE_CHOICE, next);
   };
   /** What is being typed, kept while the panel is hidden. */
   const [text, setText] = useState("");

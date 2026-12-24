@@ -25,6 +25,7 @@ profiles:
   - { name: sonnet, provider: claude-code, model: fake-sonnet }
   - { name: locked, provider: copilot, model: gpt-5-mini }
   - { name: grading, provider: anthropic, model: m-judge }
+  - { name: examiner, provider: anthropic, model: m-examiner }
 `,
   ".claude/skills/house-style/SKILL.md": `---
 name: house-style
@@ -268,6 +269,36 @@ const reasons = new StreamingChatModel(async function* (messages, signal) {
   yield { reasoning: "The last thought." };
   yield "The draft.";
 });
+// Makes Retrospectives of the Runs of Answer: it looks up the call that wrote the file, waits until the test writes the
+// file that says so, and submits one finding that rests on it.
+const examined = join(tmpdir(), "telemachus-e2e-examined.txt");
+rmSync(examined, { force: true });
+const calling = (name: string, args: Record<string, unknown>) =>
+  new AIMessage({ content: "", tool_calls: [{ id: name, name, args, type: "tool_call" }] });
+const examiner = new ScriptedChatModel(
+  Array.from({ length: 20 }, () => async (messages: BaseMessage[]) => {
+    const found = messages.at(-1)!;
+    if (found.getType() !== "tool") return calling("list_events", { containing: "answer.txt" });
+    while (!existsSync(examined)) await new Promise((resolve) => setTimeout(resolve, 50));
+    const event = Number(/^\D*(\d+).*write_file/m.exec(String(found.content))?.[1]);
+    return calling("submit_findings", {
+      answer: "The Step was told what to write, but not where.",
+      findings: [
+        {
+          title: "The Step had to choose the file itself",
+          effect: "cost",
+          cause: "Its instruction is `Write the file.`, which names none.",
+          certainty: "likely",
+          evidence: [{ event, shows: "It wrote answer.txt" }],
+          belongs: "workflow",
+          place: "Step write",
+          change: "Name the file in the instruction.",
+          replacement: { old: "Write the file.", new: "Write the answer to answer.txt." },
+        },
+      ],
+    });
+  }),
+);
 const startLimited = limited.startSession.bind(limited);
 const claudeCode = Object.assign(limited, {
   // The Asking Workflow gets its own script; every other Workflow runs on the limit script.
@@ -303,7 +334,7 @@ const lists = async (url: string | URL | Request) => {
 const home = mkdtempSync(join(tmpdir(), "telemachus-e2e-home-"));
 const bench = new ScriptedChatModel(
   Array.from(
-    { length: 40 },
+    { length: 50 },
     () => (messages: BaseMessage[]) =>
       messages.at(-1)!.getType() === "tool"
         ? new AIMessage("done")
@@ -340,6 +371,7 @@ const engine = await openEngine({
     ({
       "m-bench": bench,
       "m-judge": judge,
+      "m-examiner": examiner,
       "m-stuck": stuck,
       "m-bounded": bounded,
       "m-plain": plain,

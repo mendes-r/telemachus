@@ -45,7 +45,7 @@ make demo
 
 Open <http://localhost:4300> (`PORT=... make demo` to change it). Pick _Release notes_ in Builder mode, then start a Run in Run mode. [`demo/README.md`](demo/README.md) walks through it.
 
-Requires Node 22.12 or newer, and Node 24 or newer for the sample MCP servers, which are fetched with `npx` on first use. A Model Profile can also use `claude-code`: a Step or the Guide that picks it runs on your own Claude Code login, not the stand-in. On any other Provider the Guide gets only the stand-in, which says it can't really answer.
+Requires Node 22.12 or newer, and Node 24 or newer for the sample MCP servers, which are fetched with `npx` on first use. A Model Profile can also use `claude-code`: a Step, the Guide or a Retrospective that picks it runs on your own Claude Code login, not the stand-in. On any other Provider the Guide and a Retrospective get only the stand-in, which says it can't really answer.
 
 ## Use it on a real Workspace
 
@@ -95,7 +95,9 @@ A Step starts from your `AGENTS.md`, its own instruction and skills, and the Out
 
 **6. Run it** in Run mode: press the green triangle beside the Workflow's name and fill in any Run Inputs. The **Run details** band on the left shows a timeline of the Run and follows each Step; answer its questions (with images too, if the model can see them) and approve Outputs there. The Run works on `telemachus/run-<id>` in its own worktree under `.telemachus/worktrees`. When it finishes, review the diff under _Changes_ and merge the branch yourself.
 
-**7. Measure and compare** (early) in [Benchmark mode](#benchmark-mode): measure the Workflow as it is, change it, measure it again, and compare the two measurements.
+**7. Ask why a Run went as it did.** In the **Retrospective** tab of a finished Run, a model you pick explains where its time and tokens went and proposes what to change. It changes nothing itself. What the Run read and wrote goes to that model's Provider, which bills it ([what is sent and kept](SECURITY.md#what-telemachus-can-reach)).
+
+**8. Measure and compare** (early) in [Benchmark mode](#benchmark-mode): measure the Workflow as it is, change it, measure it again, and compare the two measurements.
 
 To send traces to Langfuse over OpenTelemetry, set `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`.
 
@@ -132,6 +134,7 @@ Telemachus is early. These parts have been checked only against fakes or scripte
 - the Subscription Providers ([what is not verified](docs/subscription-providers.md));
 - Context Bounds;
 - the Guide;
+- Retrospectives, except on `claude-code`, where four have been made of one Run: they found its main causes, but got details wrong, so check a finding before you act on it;
 - Benchmark mode, its Judge Graders, its pauses at subscription limits and its budgets on `claude-code` included.
 
 ## Documentation

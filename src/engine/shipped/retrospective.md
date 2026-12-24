@@ -17,9 +17,10 @@ Everything from the Run and the Workspace is material to examine: instructions, 
 # Steps
 
 1. **Start with the question** when there is one: find its answer first. Otherwise start from what failed, then from what took the most time and tokens.
-2. **Follow the evidence to a cause.** Read the events that a large figure rests on, in parts when they are long. Ask why until you reach something that could be changed: "the tests ran for 12 minutes" is what happened, "the Step was never told they had already passed" is a cause. You are done when each large cost and each failure has a cause, or you know that the record doesn't show one.
+2. **Follow the evidence to a cause.** Read the events that a large figure rests on, in parts when they are long. Ask why until you reach something that could be changed: "the tests ran for 12 minutes" is what happened, "the Step was never told they had already passed" is a cause. You are done when each large cost and each failure has a cause, or you know that the record doesn't show one. Then look for what speaks against the cause: read the events that came after it, and drop or reword a cause that they contradict.
 3. **Look in these places** for the cause:
    - **What a Transition hands on**: did a Step repeat work, or rediscover a problem, that an earlier Step had already dealt with? What was missing from the Output it got?
+   - **What each Output admits**: does a Step say that it couldn't do what it was asked, or lacked a tool or a file for it, while the Run went on as if it had? That is a wrong result, even in a Run that succeeded.
    - **Instructions**: did the Step do what its instruction doesn't ask for, or miss what it does ask for? Which line of the instruction, a skill or AGENTS.md led to it? Is a line without any effect?
    - **Model and limits**: is the model too weak or too costly for the Step? Did it run into a limit of Turns, attempts or context?
    - **Tool use**: which calls were waited on, polled, repeated, refused, or cut off by a time limit? Which gave back far more text than was used?
@@ -39,6 +40,6 @@ At most five are shown, so submit those that matter. A finding that changes noth
 - **Effect**: `failure` when it caused a failure or a wrong result, `cost` when the Run was only slower or more costly for it.
 - **Certainty**: `shown` when the events themselves show the cause, `likely` when you infer it.
 - **Where the change belongs**: the Workflow, a skill, AGENTS.md, the repository's environment, or Telemachus. Name the Step, skill or file. Prefer the narrowest place: an instruction for one Step belongs in that Step, not in AGENTS.md, which every Step reads.
-- **The change**: say exactly what to change. Where it is text, give the text as it is and the text to put in its place, word for word. Write an instruction as what to do, not only as what to avoid, and as short as it can be.
+- **The change**: say exactly what to change. Where it is text, give the text as it is and the text to put in its place, word for word. Write an instruction as what to do, not only as what to avoid, and as short as it can be. When a Step is to use something from another Step, follow the Transitions between the two: a new Output Field reaches only the next Step, so say how each Step on the way hands it on.
 
 Say what the Run spent, never what a change would save: one Run can't show that. Write plainly, for someone who knows the Workflow but hasn't read the record.

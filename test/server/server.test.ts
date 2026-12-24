@@ -8,14 +8,14 @@ import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 let ws: FixtureWorkspace;
 afterEach(() => ws?.cleanup());
 
-it("GET /api/inventory/events streams a new Inventory when a Resource file changes", async () => {
+it("GET /api/events streams a new Inventory when a Resource file changes", async () => {
   ws = createFixtureWorkspace({ "AGENTS.md": "rules" });
   const engine = await openEngine({
     workspaceDir: ws.dir,
     chatModelFactory: () => new ScriptedChatModel([]),
   });
   try {
-    const res = await createApp(engine).request("/api/inventory/events");
+    const res = await createApp(engine).request("/api/events");
     expect(res.headers.get("content-type")).toContain("text/event-stream");
     const reader = res.body!.getReader();
     writeFileSync(`${ws.dir}/AGENTS.md`, "edited in the IDE");
@@ -26,7 +26,7 @@ it("GET /api/inventory/events streams a new Inventory when a Resource file chang
       if (done) break;
       text += decoder.decode(value);
     }
-    expect(text).toContain("data: ");
+    expect(text).toContain("event: inventory");
     await reader.cancel();
   } finally {
     await engine.close();

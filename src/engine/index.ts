@@ -87,6 +87,7 @@ import { askGuide, type GuideAnswer, type GuideListening, type GuideQuestion } f
 import { createSkill, saveSkill, skillSiblingFiles } from "./skills-write.js";
 import {
   Retrospectives,
+  type RetrospectiveChange,
   type RetrospectiveHandle,
   type RetrospectiveRequest,
   type RunRetrospectives,
@@ -95,6 +96,7 @@ import { RetrospectiveStore } from "./retrospective-store.js";
 import { workflowSource } from "./run-sources.js";
 
 export type {
+  RetrospectiveChange,
   RetrospectiveHandle,
   RetrospectiveOutcome,
   RetrospectiveProgress,
@@ -373,10 +375,10 @@ export interface Engine {
   /** Deletes one report. Throws EngineError if the Run has no such Retrospective. */
   deleteRetrospective(runId: string, id: string): Promise<void>;
   /**
-   * Calls `listener` with a Run's Retrospectives as they are, then whenever one starts, takes a Turn, ends or is deleted.
-   * Says nothing of an unknown Run. Returns an unsubscribe function.
+   * Calls `listener` whenever a Retrospective of any Run starts, takes a Turn, ends or is deleted. Returns an unsubscribe
+   * function.
    */
-  onRetrospectives(runId: string, listener: (retrospectives: RunRetrospectives) => void): () => void;
+  onRetrospectives(listener: (change: RetrospectiveChange) => void): () => void;
   /**
    * Takes a finished Run out of history, with its Retrospectives, keeping its branch. Throws EngineError if it is
    * running or paused.
@@ -992,7 +994,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     startRetrospective: (id, request) => retrospectives.start(id, request),
     cancelRetrospective: (id) => retrospectives.cancel(id),
     deleteRetrospective: (id, retrospective) => retrospectives.remove(id, retrospective),
-    onRetrospectives: (id, listener) => retrospectives.follow(id, listener),
+    onRetrospectives: (listener) => retrospectives.follow(listener),
     pendingApprovals: async () => pendingApprovals(await runs.list()),
     approveRun: (id) => runs.approve(id),
     resumeRun: (id) => runs.resume(id),

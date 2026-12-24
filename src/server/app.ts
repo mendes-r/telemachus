@@ -153,17 +153,32 @@ export function createApp(engine: Engine): Hono {
     }
   };
 
-  /** Server-sent events of one kind, for as long as the client stays connected. */
-  const sse = <T>(c: Context, event: string, subscribe: (listener: (value: T) => void) => () => void) =>
+  /** Server-sent events, for as long as the client stays connected. `follow` is given what sends one of a kind. */
+  const sse = (c: Context, follow: (send: (event: string) => (value: unknown) => void) => (() => void)[]) =>
     streamSSE(c, async (stream) => {
-      const off = subscribe((value) => void stream.writeSSE({ event, data: JSON.stringify(value) }));
+      const stops = follow((event) => (value) => void stream.writeSSE({ event, data: JSON.stringify(value) }));
       await new Promise<void>((resolve) => stream.onAbort(resolve));
-      off();
+      for (const stop of stops) stop();
     });
 
+  // Every list of the Workspace that changes, each carried whole by an event of its own: `inventory` when a Resource
+  // file changes, `workflows` when a Workflow file does, hand edits included, `runs` when a Run starts, pauses,
+  // finishes, is cancelled or discarded, and `measurements` when a Measurement changes. `retrospectives` only names the
+  // Run whose Retrospectives changed, with how far the one being made is: its reports are fetched. One connection for
+  // all: a browser allows six to one host over all its windows, and one for each list left a second window none.
+  app.get("/api/events", (c) =>
+    sse(c, (send) => {
+      const measurements = send("measurements");
+      return [
+        engine.onInventoryChange(send("inventory")),
+        engine.onWorkflowsChange(send("workflows")),
+        engine.onRunsChange(send("runs")),
+        engine.onRetrospectives(send("retrospectives")),
+        engine.onMeasurements((runs) => measurements(runs.map(withoutJudgeShown))),
+      ];
+    }),
+  );
   app.get("/api/inventory", async (c) => c.json(await engine.inventory()));
-  // One `inventory` event per change of Resource files on disk.
-  app.get("/api/inventory/events", (c) => sse(c, "inventory", (listener) => engine.onInventoryChange(listener)));
   // Every supported Provider's label, kind, state and models, for the Provider and model pickers.
   // `?fresh=1` skips the cache, for the Refresh button.
   app.get("/api/providers", async (c) => c.json(await engine.providers({ fresh: c.req.query("fresh") === "1" })));
@@ -226,8 +241,6 @@ export function createApp(engine: Engine): Hono {
   });
   app.get("/api/workflow-templates", async (c) => c.json(await engine.listWorkflowTemplates()));
   app.get("/api/workflows", async (c) => c.json(await engine.workflows()));
-  // One `workflows` event per change of Workflow files on disk, hand edits included.
-  app.get("/api/workflows/events", (c) => sse(c, "workflows", (listener) => engine.onWorkflowsChange(listener)));
   app.post("/api/workflows", (c) =>
     guarded(c, async () => {
       const body = (await c.req.json().catch(() => ({}))) as { name?: string; template?: string };
@@ -322,9 +335,6 @@ export function createApp(engine: Engine): Hono {
   app.get("/api/runs", async (c) => c.json(await engine.listRuns()));
   // Reference Runs that have ended and wait for the Designer to freeze or discard them.
   app.get("/api/reference-runs", async (c) => c.json(await engine.referenceRuns()));
-  // One `runs` event, carrying the whole history, per Run that starts, pauses, finishes, is cancelled or discarded.
-  // Registered before /api/runs/:id, which would otherwise take "events" for a Run id.
-  app.get("/api/runs/events", (c) => sse(c, "runs", (listener) => engine.onRunsChange(listener)));
   app.get("/api/runs/:id", async (c) => {
     const run = await engine.getRun(c.req.param("id"));
     return run ? c.json(run) : c.json({ error: "No such Run" }, 404);
@@ -345,14 +355,6 @@ export function createApp(engine: Engine): Hono {
   // A finished Run's Retrospectives: the reports, and the one being made or the last that came to nothing.
   app.get("/api/runs/:id/retrospectives", (c) =>
     guarded(c, async () => c.json(await engine.retrospectives(c.req.param("id")))),
-  );
-  // One `retrospectives` event with the same, at once and per change. Refused for a Run there is not.
-  app.get("/api/runs/:id/retrospectives/events", (c) =>
-    guarded(c, async () => {
-      const id = c.req.param("id");
-      await engine.retrospectives(id);
-      return sse(c, "retrospectives", (listener) => engine.onRetrospectives(id, listener));
-    }),
   );
   // `{ model, question }`: starts one in the background, through that Model Profile.
   app.post("/api/runs/:id/retrospectives", async (c) => {
@@ -482,10 +484,6 @@ export function createApp(engine: Engine): Hono {
       if (!workflow) return c.json({ error: "Name the Workflow to delete the Measurements of: `?workflow=`" }, 400);
       return c.json(await engine.deleteMeasurements(workflow));
     }),
-  );
-  // One `measurements` event, carrying the whole history, per change of a Measurement. Registered before :id.
-  app.get("/api/measurements/events", (c) =>
-    sse(c, "measurements", (listener) => engine.onMeasurements((runs) => listener(runs.map(withoutJudgeShown)))),
   );
   app.get("/api/measurements/:id", async (c) => {
     const run = await engine.getMeasurement(c.req.param("id"));

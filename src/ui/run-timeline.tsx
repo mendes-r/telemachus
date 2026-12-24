@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
 import { duration } from "./format.js";
 import { visitLabel, type RunModel } from "./run-model.js";
 import { partLength, partShares, runTimeline, visitLength, type TimelineVisit } from "./run-timeline-model.js";
+import { useNow } from "./use-now.js";
 
 /** How far into the Run something was: 1:05, or 2:03:09 once it takes hours. */
 function clock(ms: number): string {
@@ -9,17 +9,6 @@ function clock(ms: number): string {
   const two = (n: number) => String(n).padStart(2, "0");
   const [h, m] = [Math.floor(s / 3600), Math.floor((s % 3600) / 60)];
   return h > 0 ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
-}
-
-/** The time, kept up to date while `going`. */
-function useNow(going: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!going) return;
-    const timer = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(timer);
-  }, [going]);
-  return now;
 }
 
 function described(visit: TimelineVisit, now: number): string {

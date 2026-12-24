@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { openEngine, type Engine, type RunRetrospectives } from "../../src/engine/index.js";
+import { openEngine, type Engine, type RetrospectiveChange } from "../../src/engine/index.js";
 import { createApp } from "../../src/server/app.js";
 import { createApi } from "../../src/ui/api.js";
 import { FakeHost, type FakeTurn } from "../support/fake-host.js";
@@ -37,21 +37,19 @@ async function serve(examine: FakeTurn[]) {
   return { app, api: api.runs.retrospectives, id: run.id };
 }
 
-/** Reads the event stream until `last` holds. */
-async function follow(response: Response, last: (state: RunRetrospectives) => boolean): Promise<RunRetrospectives[]> {
+/** Reads what the shared event stream says of Retrospectives until `last` holds. */
+async function follow(response: Response, last: (change: RetrospectiveChange) => boolean) {
   const reader = response.body!.getReader();
   const decoder = new TextDecoder();
-  const seen: RunRetrospectives[] = [];
+  const seen: RetrospectiveChange[] = [];
   let rest = "";
   while (!seen.some(last)) {
     const { value, done } = await reader.read();
     if (done) break;
     const parts = (rest + decoder.decode(value, { stream: true })).split("\n\n");
     rest = parts.pop()!;
-    for (const part of parts) {
-      expect(part).toContain("event: retrospectives");
-      seen.push(JSON.parse(/^data: ?(.*)$/m.exec(part)![1]!));
-    }
+    for (const part of parts)
+      if (part.includes("event: retrospectives")) seen.push(JSON.parse(/^data: ?(.*)$/m.exec(part)![1]!));
   }
   await reader.cancel();
   return seen;
@@ -60,12 +58,14 @@ async function follow(response: Response, last: (state: RunRetrospectives) => bo
 it("starts, follows, lists and deletes a Run's Retrospectives", async () => {
   const { app, api, id } = await serve([submit({ answer: "Because." })]);
   expect(await api.list(id)).toEqual({ reports: [] });
-  const events = await app.request(`/api/runs/${id}/retrospectives/events`);
-  const following = follow(events, (s) => s.reports.length === 1);
+  const following = follow(await app.request("/api/events"), (change) => !change.making);
   const started = await api.start(id, { model: "examiner", question: "Why?" });
   const seen = await following;
-  expect(seen.at(-1)!.reports).toMatchObject([{ id: started.id, question: "Why?", answer: "Because." }]);
-  expect(seen.at(-1)!.latest).toBeUndefined();
+  expect(seen[0]).toMatchObject({ runId: id, making: { id: started.id, state: "running", question: "Why?" } });
+  expect(seen.at(-1)).toEqual({ runId: id });
+  const made = await api.list(id);
+  expect(made.reports).toMatchObject([{ id: started.id, question: "Why?", answer: "Because." }]);
+  expect(made.latest).toBeUndefined();
   await api.remove(id, started.id);
   expect(await api.list(id)).toEqual({ reports: [] });
   await expect(api.remove(id, started.id)).rejects.toMatchObject({ code: "unknown-retrospective", status: 404 });
@@ -82,12 +82,11 @@ it("tells a client that comes later why one failed", async () => {
 });
 
 it("answers a refusal with its code and status", async () => {
-  const { app, api, id } = await serve([]);
+  const { api, id } = await serve([]);
   await expect(api.start(id, { model: "gone" })).rejects.toMatchObject({ code: "unknown-model-profile", status: 404 });
   await expect(api.start(id, {} as never)).rejects.toMatchObject({ code: "invalid-retrospective", status: 400 });
   await expect(api.start("nope", { model: "examiner" })).rejects.toMatchObject({ code: "unknown-run", status: 404 });
   await expect(api.list("nope")).rejects.toMatchObject({ code: "unknown-run", status: 404 });
-  expect((await app.request("/api/runs/nope/retrospectives/events")).status).toBe(404);
 });
 
 it("is started, cancelled and deleted by this machine's own page only", async () => {

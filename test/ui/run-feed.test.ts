@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { RunEvent } from "../../src/engine/index.js";
 import { WorkflowSchema } from "../../src/engine/workflow-schema.js";
-import { branchTaken, callsLabel, foldCalls, runFeed, type FeedCall, type FeedSection } from "../../src/ui/run-feed.js";
+import {
+  branchTaken,
+  callsLabel,
+  foldCalls,
+  placeOfEvent,
+  runFeed,
+  type FeedCall,
+  type FeedSection,
+} from "../../src/ui/run-feed.js";
 import { reduceRun } from "../../src/ui/run-model.js";
 
 const feed = (events: RunEvent[]) => runFeed(reduceRun(events));
@@ -316,5 +324,131 @@ describe("branchTaken", () => {
     expect(branchTaken(workflow(), sections[0]!, undefined)).toBeUndefined();
     expect(branchTaken(workflow(), sections[1]!, undefined)).toBeUndefined();
     expect(said(null)).toBeUndefined();
+  });
+});
+
+describe("where an event of the Run is shown", () => {
+  /** What is there, as a person sees it: the visit, and the item's own text. */
+  const shownAt = (events: RunEvent[], event: number) => {
+    const sections = runFeed(reduceRun(events));
+    const place = placeOfEvent(sections, event);
+    if (!place) return undefined;
+    const section = sections.find((s) => s.key === place.key)!;
+    if (place.item === undefined) return section.name;
+    if (place.item === "output") return `${section.name}: Output ${section.output}`;
+    const item = section.items.find((i) => i.n === place.item)!;
+    return `${section.name}: ${"text" in item ? item.text : "name" in item ? item.name : item.question}`;
+  };
+  const tool = (name: string): RunEvent => ({ type: "tool-call", step: "a", tool: name, args: {}, result: "r" });
+  const events: RunEvent[] = [
+    { type: "run-started" }, // 0
+    { type: "step-started", step: "a" }, // 1
+    { type: "turn", step: "a", turn: 1 }, // 2
+    { type: "activity", step: "a", text: "Let me " }, // 3
+    { type: "reasoning", step: "a", text: "Never saved, so it has no number." },
+    { type: "activity", step: "a", text: "look." }, // 4
+    tool("read"), // 5
+    { type: "turn", step: "a", turn: 2 }, // 6
+    { type: "turn", step: "a", turn: 3 }, // 7
+    tool("shell"), // 8
+    { type: "turn-ended", step: "a" }, // 9
+    { type: "step-output", step: "a", output: '{"x":1}' }, // 10
+    { type: "run-paused", step: "a", reason: "approve", kind: "approval", output: '{"x":1}', to: "b" }, // 11
+    { type: "approval-decided", step: "a", decision: "rejected", comment: "Again" }, // 12
+    { type: "activity", step: "a", text: "Same." }, // 13
+    { type: "step-output", step: "a", output: "Same." }, // 14
+    { type: "step-started", step: "b" }, // 15
+    { type: "turn", step: "b", turn: 1 }, // 16
+    { type: "step-started", step: "a" }, // 17
+    { type: "run-finished", status: "cancelled" }, // 18
+  ];
+
+  it.each([
+    [3, "a: Let me "],
+    [4, "a: look."],
+    [5, "a: read"],
+    [8, "a: shell"],
+    [12, "a: Rejected: Again"],
+    [13, "a: Same."],
+    [14, "a: Same."],
+  ])("is its own line for event %i", (event, shown) => expect(shownAt(events, event)).toBe(shown));
+
+  it.each([
+    ["a Turn is what it said or did first", 2, "a: Let me "],
+    ["a Turn that shows nothing is what came before it", 6, "a: read"],
+    ["the end of a Turn is the last thing it did", 9, "a: shell"],
+    ["a pause is what was decided there", 11, "a: Rejected: Again"],
+    ["a Turn of a visit that shows nothing is the visit", 16, "b"],
+    ["the start of a visit is the visit", 1, "a"],
+    ["the start of a later visit is that visit", 17, "a (visit 2)"],
+    ["what comes before the first Step is the first visit", 0, "a"],
+    ["the end of the Run is the last visit", 18, "a (visit 2)"],
+  ])("%s", (_, event, shown) => expect(shownAt(events, event)).toBe(shown));
+
+  it("is the Output when it is shown as that, and for the reply that is left out for it", () => {
+    const fields: RunEvent[] = [
+      { type: "step-started", step: "a" },
+      { type: "activity", step: "a", text: '{"x":1}' },
+      { type: "step-output", step: "a", output: '{ "x": 1 }' },
+      { type: "run-paused", step: "a", reason: "approve", kind: "approval", output: '{ "x": 1 }' },
+    ];
+    for (const event of [1, 2, 3]) expect(shownAt(fields, event)).toBe('a: Output { "x": 1 }');
+  });
+
+  it("is a question for the call that asked it and for its answer", () => {
+    const at = "2026-01-01T00:00:00Z";
+    const asked: RunEvent[] = [
+      { type: "step-started", step: "a" },
+      { type: "question-asked", step: "a", attempt: 1, question: "Which?", askedAt: at },
+      {
+        type: "question-answered",
+        step: "a",
+        attempt: 1,
+        question: "Which?",
+        answer: "2",
+        outcome: "answered",
+        askedAt: at,
+        waitedMs: 5,
+      },
+      { type: "tool-call", step: "a", tool: "ask_operator", args: { question: "Which?" }, result: "2" },
+    ];
+    for (const event of [1, 2, 3]) expect(shownAt(asked, event)).toBe("a: Which?");
+  });
+
+  it("is its own question for each call, when the same was asked more than once", () => {
+    const at = "2026-01-01T00:00:00Z";
+    const q = { step: "a", attempt: 1, question: "Which?", askedAt: at };
+    const ask = (questionId: string): RunEvent => ({ type: "question-asked", ...q, questionId });
+    const close = (questionId: string, answer: string): RunEvent => ({
+      type: "question-answered",
+      ...q,
+      questionId,
+      answer,
+      outcome: "answered",
+      waitedMs: 5,
+    });
+    const called = (result: string): RunEvent => ({
+      type: "tool-call",
+      step: "a",
+      tool: "ask_operator",
+      args: { question: " Which? " },
+      result,
+    });
+    const answerAt = (events: RunEvent[], event: number) => {
+      const sections = runFeed(reduceRun(events));
+      const { item } = placeOfEvent(sections, event)!;
+      const found = sections[0]!.items.find((i) => i.n === item)!;
+      return "answer" in found ? found.answer : found;
+    };
+    const start: RunEvent = { type: "step-started", step: "a" };
+    const inTurn = [start, ask("1"), close("1", "x"), called("x"), ask("2"), close("2", "y"), called("y")];
+    expect([3, 6].map((e) => answerAt(inTurn, e))).toEqual(["x", "y"]);
+    // Both open at once, and the later one answered first.
+    const crossed = [start, ask("1"), ask("2"), close("2", "y"), called("y"), close("1", "x"), called("x")];
+    expect([4, 6].map((e) => answerAt(crossed, e))).toEqual(["y", "x"]);
+  });
+
+  it("is nowhere in a Run without a visit", () => {
+    expect(shownAt([{ type: "run-started" }], 0)).toBeUndefined();
   });
 });
