@@ -88,7 +88,7 @@ A connected set of two or more **Steps** of a **Workflow** that share one model 
 _Avoid_: Session, thread, conversation, memory, group
 
 **Kept Context**:
-The context of a **Step** or a **Context Bound** that lasts for the whole **Run**, so each new **Visit** continues from the earlier ones instead of starting fresh. The **Designer** turns it on; without it, a **Step** outside a **Context Bound** remembers nothing of its earlier **Visits**. It is shared with no other **Step**, except those of the same **Context Bound**. A **Step** in a **Context Bound** has none of its own: only the bound can have one.
+The context of a **Step** or a **Context Bound** that the **Designer** lets last for the whole **Run**: each new **Visit** continues from the earlier ones instead of starting fresh, and no **Step** outside it sees it. A **Step** in a **Context Bound** has none of its own: only the bound can have one.
 _Avoid_: Session, memory, history, persistent context
 
 **Guard**:

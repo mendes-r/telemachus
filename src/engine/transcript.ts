@@ -1,6 +1,7 @@
 import {
   BEGIN_MESSAGE,
   imageRefs,
+  NOT_RUN,
   userMessage,
   type HostImage,
   type PriorMessage,
@@ -37,6 +38,36 @@ export function transcriptRecorder() {
     },
     messages: (): TranscriptMessage[] => messages.map((m) => ({ ...m })),
   };
+}
+
+/**
+ * What a session that failed after its Output was accepted had added, made fit to start another session from: every
+ * tool call has a result, as the APIs require, and the Output is in it. `ender` is the tool that submitted it.
+ */
+export function endedEarly(added: TranscriptMessage[], ender: string, output: string): TranscriptMessage[] {
+  const messages: TranscriptMessage[] = [];
+  let open: { id: string; name: string }[] = [];
+  const answerOpen = () => {
+    for (const { id, name } of open)
+      messages.push({
+        role: "tool",
+        text: name === ender ? "Output received." : NOT_RUN.text,
+        toolCallId: id,
+        name,
+      });
+    open = [];
+  };
+  for (const m of added) {
+    if (m.role === "tool") open = open.filter((c) => c.id !== m.toolCallId);
+    else answerOpen();
+    messages.push(m);
+    if (m.toolCalls) open = [...m.toolCalls];
+  }
+  answerOpen();
+  // The host failed before it reported the call.
+  if (!messages.some((m) => m.toolCalls?.some((c) => c.name === ender)))
+    messages.push({ role: "assistant", text: output });
+  return messages;
 }
 
 /**

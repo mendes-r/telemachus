@@ -23,5 +23,5 @@ The selection says what the target may read from the source, not what travels al
 - Naming every field means the same as naming none: all are handed on, and only fields declared required must be filled in. Otherwise two **Transitions** with the same boxes ticked would behave differently.
 - `handsOn: []` hands on nothing. It is allowed, with a warning that doesn't block a **Run**.
 - `handsOn` is kept but ignored when the **Step** no longer branches, as `when` is, and between two **Steps** of one **Context Bound**.
-- A **Step** still doesn't see its own earlier **Output** when a loop returns to it. A branch that sends work back for revision must hand on the work as well as the comments, unless it is in a file or a shared context.
+- A **Step** still doesn't see its own earlier **Output** when a loop returns to it, unless it has a Kept Context ([ADR 0023](0023-a-kept-context-outlives-the-visit.md)). A branch that sends work back for revision must hand on the work as well as the comments, unless it is in a file, a shared context or that Kept Context.
 - An **Operator** approving a **Transition** still sees the whole **Output**, with the fields handed on marked.

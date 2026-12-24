@@ -78,13 +78,13 @@ export interface StepContext {
    * empty when it starts a fresh context; `inside` names the Steps whose Outputs are in `prior` already and are not delivered again.
    * Its instruction and skills then arrive as a message that marks the start of the Step, not in the system prompt.
    */
-  contextBound?: {
+  lasting?: {
     prior: PriorMessage[];
     inside: string[];
     loaded?: Record<string, string>;
-    /** A session an earlier Step kept, which this Step continues instead of replaying `prior`. */
+    /** A session an earlier visit kept, which this Step continues instead of replaying `prior`. */
     resume?: string;
-    /** Whether a later Step of the bound may continue this Step's session. */
+    /** Whether a later visit in the same context may continue this Step's session. */
     keep?: boolean;
   };
   /** Questions the Operator already answered in earlier attempts of this visit; told to the Step so it need not ask again. */
@@ -185,21 +185,21 @@ export async function runStep(
   turns: number;
   /** How big the context was when the Step's last model call ended. */
   contextTokens: number;
-  /** What the Step added to the context, for a Step in a Context Bound whose host can say. */
+  /** What the Step added to its lasting context, when its host can say. */
   transcript?: TranscriptMessage[];
-  /** The session the host kept for the bound's next Step, when `contextBound.keep` was set. */
+  /** The session the host kept for the next visit in the lasting context, when `lasting.keep` was set. */
   sessionHandle?: string;
-  /** For a Step in a Context Bound: every skill now in the shared context, by name, with the content loaded. */
+  /** For a Step with a lasting context: every skill now in it, by name, with the content loaded. */
   loadedSkills?: Record<string, string>;
   limit?: LimitHit;
 }> {
   const inventory = new Map<string, SkillDef>();
   for (const s of ctx.skills ?? []) if (!inventory.has(s.name)) inventory.set(s.name, s);
   const find = (names: string[]) => names.flatMap((n) => inventory.get(n) ?? []);
-  const bound = ctx.contextBound;
+  const lasting = ctx.lasting;
   const required = find(step.skills.required);
-  // A skill an earlier Step of the bound loaded is in the shared context already, unless it has changed since.
-  const inContext = (k: SkillDef) => bound?.loaded?.[k.name] === k.content;
+  // A skill an earlier visit loaded is in the lasting context already, unless it has changed since.
+  const inContext = (k: SkillDef) => lasting?.loaded?.[k.name] === k.content;
   const toLoad = required.filter((k) => !inContext(k));
   const alreadyLoaded = required.filter(inContext);
   const available = find(step.skills.available.filter((n) => !step.skills.required.includes(n)));
@@ -221,12 +221,12 @@ export async function runStep(
     availableText &&
     `# Available Skills\nLoad one with the load_skill tool when it would help. No other skills can be loaded.\n${availableText}`;
   const instructionSection = `# Your instruction\n${step.instruction}`;
-  const upstream = (ctx.upstream ?? []).filter((u) => !bound?.inside.includes(u.step));
+  const upstream = (ctx.upstream ?? []).filter((u) => !lasting?.inside.includes(u.step));
   const upstreamText = upstream.map((u) => `Output of Step "${u.step}":\n${u.output}`).join("\n\n");
-  // In a Context Bound the system prompt holds only what is the same for every Step (held once, not per Step); what is
+  // In a lasting context the system prompt holds only what is the same for every Step (held once, not per Step); what is
   // the Step's own arrives as a message marking where it starts.
   const system = (
-    bound
+    lasting
       ? [
           context && `# Workspace Context\n${context}`,
           ctx.questions && ASKING_PARAGRAPH,
@@ -246,7 +246,7 @@ export async function runStep(
   for (const k of toLoad) emit({ type: "skill-loaded", step: step.id, skill: k.name, how: "required" });
 
   const opening: UserMessage[] = [];
-  if (bound)
+  if (lasting)
     opening.push(
       [`# Start of Step "${step.id}"`, requiredSection, availableSection, instructionSection, upstreamText]
         .filter(Boolean)
@@ -259,7 +259,7 @@ export async function runStep(
         .join("\n")}`,
     );
   }
-  if (!bound && upstreamText) opening.push(upstreamText);
+  if (!lasting && upstreamText) opening.push(upstreamText);
   if (ctx.answers && ctx.answers.length > 0) {
     const told = ctx.answers.map((a) => {
       const text = `Question: ${a.question}\nAnswer: ${answerText(a)}`;
@@ -306,7 +306,7 @@ export async function runStep(
   });
 
   const loaded = new Set<string>();
-  const nowInContext: Record<string, string> = { ...bound?.loaded };
+  const nowInContext: Record<string, string> = { ...lasting?.loaded };
   for (const k of toLoad) nowInContext[k.name] = k.content;
   const loadSkill: TurnTool = {
     name: "load_skill",
@@ -371,9 +371,9 @@ export async function runStep(
     model: ctx.model,
     systemPrompt: system,
     opening,
-    priorMessages: bound?.prior,
-    ...(bound?.resume ? { resume: bound.resume } : {}),
-    ...(bound?.keep ? { keep: true } : {}),
+    priorMessages: lasting?.prior,
+    ...(lasting?.resume ? { resume: lasting.resume } : {}),
+    ...(lasting?.keep ? { keep: true } : {}),
     tools: offered,
     // `load_skill` answers even when not offered, so asking for a skill is always recorded as a refused skill.
     unoffered: [loadSkill],
@@ -424,7 +424,7 @@ export async function runStep(
     contextTokens,
     ...(kept ? { transcript: kept } : {}),
     ...(sessionHandle ? { sessionHandle } : {}),
-    ...(bound ? { loadedSkills: nowInContext } : {}),
+    ...(lasting ? { loadedSkills: nowInContext } : {}),
   };
 }
 
@@ -523,7 +523,9 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           messages: TranscriptMessage[];
           tokens?: number;
           skills?: Record<string, string>;
-          /** By Step, which of its Outputs (see `produced`) the visit was given, or had been given before it. */
+          /** Which of its Step's Outputs (see `produced`) the visit ended with. */
+          output?: number;
+          /** By Step, which of its Outputs the visit was given, or had been given before it. */
           read?: Record<string, number>;
         }[]
       >
@@ -553,15 +555,21 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       const upstreamIds = sources(step.id).filter((id) => state.outputs[id] !== undefined);
       // A Step reached from a Step of its own bound continues that bound's transcript. Any other way in starts afresh,
       // unless the bound, or the Step on its own, has a Kept Context.
-      const bound = lastingContextOf(workflow, step.id);
-      const parts = (bound && state.contexts?.[bound.id]) || [];
+      const lasting = lastingContextOf(workflow, step.id);
+      const parts = (lasting && state.contexts?.[lasting.id]) || [];
       const continuing =
-        !!bound &&
+        !!lasting &&
         parts.length > 0 &&
-        (bound.kept || (state.previous !== undefined && bound.steps.includes(state.previous)));
+        (lasting.kept || (state.previous !== undefined && lasting.steps.includes(state.previous)));
       const inherited = continuing ? parts : [];
       // A Kept Context still holds the Outputs this Step was given on its last visit, so only newer ones are delivered.
-      const alreadyRead = (bound?.kept && inherited.findLast((p) => p.step === step.id)?.read) || {};
+      const alreadyRead = (lasting?.kept && inherited.findLast((p) => p.step === step.id)?.read) || {};
+      // A visit whose host could not say what it did has no part, so its Output is delivered like one from outside.
+      // A Step's own Output that was rejected is not: it is in the feedback.
+      const holdsOutput = (p: { step: string; output?: number }) =>
+        p.output === undefined ||
+        p.output === state.produced[p.step] ||
+        (p.step === step.id && !!state.feedback[step.id]);
       const read = Object.fromEntries(upstreamIds.map((id) => [id, state.produced[id] ?? 0]));
       if (attempt === 1 && !resumed)
         deps.emit({
@@ -595,14 +603,14 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       const mayHoldImages =
         (!!step.questions && !!deps.images && !noImages) || prior.some((m) => (m.images ?? []).length > 0);
       const mayKeep = !!host.keepsInMemory || !mayHoldImages;
-      const kept = bound ? deps.kept : undefined;
+      const kept = lasting ? deps.kept : undefined;
       const taken =
-        !bound || !kept
+        !lasting || !kept
           ? undefined
           : continuing && mayKeep
-            ? await kept.take(bound.id, spec.provider, spec.model)
-            : (await kept.end(bound.id), undefined);
-      const lastOfBound = !!bound && !bound.kept && bound.steps[bound.steps.length - 1] === step.id;
+            ? await kept.take(lasting.id, spec.provider, spec.model)
+            : (await kept.end(lasting.id), undefined);
+      const lastOfContext = !!lasting && !lasting.kept && lasting.steps[lasting.steps.length - 1] === step.id;
       let result: Awaited<ReturnType<typeof runStep>>;
       try {
         result = await runStep(
@@ -610,7 +618,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           {
             model: spec,
             workspaceContext: deps.workspaceContext,
-            skills: bound ? await deps.skillsNow() : deps.skills,
+            skills: lasting ? await deps.skillsNow() : deps.skills,
             tools: deps.toolsFor?.(step),
             fileTools: [
               ...(step.files ? createFileTools(deps.worktreeDir, step.files) : []),
@@ -634,15 +642,15 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             cwd: deps.worktreeDir,
             maxTurns: workflow.maxTurns,
             calls: deps.calls,
-            ...(bound
+            ...(lasting
               ? {
-                  contextBound: {
+                  lasting: {
                     prior,
-                    inside: inherited.map((p) => p.step),
+                    inside: inherited.filter(holdsOutput).map((p) => p.step),
                     loaded: Object.assign({}, ...inherited.map((p) => p.skills ?? {})),
                     ...(taken ? { resume: taken } : {}),
                     // A retry's session holds the feedback on a rejected attempt, which the transcript leaves out.
-                    ...(kept && !lastOfBound && mayKeep && !state.feedback[step.id] ? { keep: true } : {}),
+                    ...(kept && !lastOfContext && mayKeep && !state.feedback[step.id] ? { keep: true } : {}),
                   },
                 }
               : {}),
@@ -657,7 +665,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         const error =
           e instanceof ContextOverflowError
             ? new WorkflowFailure(
-                `${bound?.label ?? "The context"} outgrew the context window of ${model} at Step "${step.id}", and ${provider} can't compact it: ${e.message}`,
+                `${lasting?.label ?? "The context"} outgrew the context window of ${model} at Step "${step.id}", and ${provider} can't compact it: ${e.message}`,
               )
             : e;
         fail(span, error);
@@ -753,9 +761,14 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         measure();
         // An approval Guard can still send the Run back here, so attempts and totals are kept until it is approved.
         // The Output is accepted, so the session holds what the transcript holds: the next Step may continue it.
-        if (bound && kept) {
-          if (result.sessionHandle) await kept.keep(bound.id, host, spec, result.sessionHandle, taken);
-          else await kept.drop(host, taken);
+        if (lasting && kept) {
+          // A session that holds what no part says is of no use: the transcript is the source of truth (ADR 0010).
+          if (result.sessionHandle && result.transcript)
+            await kept.keep(lasting.id, host, spec, result.sessionHandle, taken);
+          else {
+            await kept.drop(host, taken);
+            await kept.drop(host, result.sessionHandle);
+          }
         }
         const target = chosen ?? targets(step.id)[0];
         const keep = approvals.some((t) => t.from === step.id && t.to === target);
@@ -766,16 +779,17 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           attempts: { [step.id]: keep ? attempt : 0 },
           forgiven: { [step.id]: keep ? (state.forgiven[step.id] ?? 0) : 0 },
           spent: { [step.id]: keep ? spent : noSpend() },
-          ...(bound && result.transcript
+          ...(lasting && result.transcript
             ? {
                 contexts: {
-                  [bound.id]: [
+                  [lasting.id]: [
                     ...inherited,
                     {
                       step: step.id,
                       messages: result.transcript,
                       tokens: result.contextTokens,
                       skills: result.loadedSkills,
+                      output: (state.produced[step.id] ?? 0) + 1,
                       read,
                     },
                   ],
@@ -848,9 +862,11 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         };
       // The rejected attempt is gone from the shared context too: the Step starts again from what it inherited.
       const rejected = lastingContextOf(workflow, t.from);
-      const kept = rejected && state.contexts?.[rejected.id];
-      const dropped =
-        rejected && kept?.at(-1)?.step === t.from ? { contexts: { [rejected.id]: kept.slice(0, -1) } } : {};
+      const kept = (rejected && state.contexts?.[rejected.id]) || [];
+      // The last part is an earlier visit's when the rejected one left none.
+      const last = kept.at(-1);
+      const left = last?.step === t.from && (last.output === undefined || last.output === state.produced[t.from]);
+      const dropped = rejected && left ? { contexts: { [rejected.id]: kept.slice(0, -1) } } : {};
       // A person decided this, so it does not count: the Step starts again with all its attempts.
       return {
         forgiven: { [t.from]: state.attempts[t.from] ?? 0 },

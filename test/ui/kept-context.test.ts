@@ -121,13 +121,20 @@ describe("the settings", () => {
   });
 });
 
-it("the Run panel says when a Visit continues the Step's own earlier ones", () => {
+it("the Run panel says when a Visit continues the Step's own earlier ones, and not of a context it shares", () => {
   const events: RunEvent[] = [
-    { type: "step-started", step: "draft" },
-    { type: "step-output", step: "draft", output: "1" },
-    { type: "step-started", step: "draft", continues: "draft" },
+    { type: "step-started", step: "check" },
+    { type: "step-output", step: "check", output: "1" },
+    { type: "step-started", step: "check", continues: "check" },
   ];
-  show(createElement(RunPanel, { model: reduceRun(events), picked: null, actions: {} as never }));
+  const panel = (wf: ReturnType<typeof workflow>) =>
+    createElement(RunPanel, { model: reduceRun(events), workflow: wf, picked: null, actions: {} as never });
+  show(panel(workflow({ step: true })));
   expect(host.textContent).toContain("Continues the context of its own earlier Visits");
   expect(host.textContent).not.toContain("context of Step");
+
+  const shared = workflow({ bound: true });
+  show(panel({ ...shared, contextBounds: [{ id: "shared", steps: ["build", "check"], keepsContext: true }] }));
+  expect(host.textContent).toContain("Continues the context of Step check");
+  expect(host.textContent).not.toContain("its own earlier Visits");
 });

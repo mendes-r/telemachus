@@ -106,21 +106,25 @@ export function setBoundKeepsContext(wf: Workflow, boundId: string, on: boolean)
   );
 }
 
-/** "Step "a" no longer has", or the same of several Steps. */
-const noLongerHave = (ids: string[]) =>
-  `${ids.length > 1 ? "Steps" : "Step"} ${ids.map((id) => `"${id}"`).join(", ")} no longer ${ids.length > 1 ? "have" : "has"}`;
+/** The words of a message about the Steps `ids`, for one of them or for several. */
+const wordsFor = (ids: string[]) => {
+  const names = ids.map((id) => `"${id}"`).join(", ");
+  return ids.length > 1
+    ? { noLongerHave: `Steps ${names} no longer have`, their: "their", they: "they", are: "they are", share: "share" }
+    : { noLongerHave: `Step ${names} no longer has`, their: "its", they: "it", are: "it is", share: "shares" };
+};
 
 /** Steps that join a bound lose a Kept Context of their own: the bound decides what they remember. */
 function withoutOwnContext(wf: Workflow, ids: string[], bound: ContextBound): Edited {
   const had = wf.steps.filter((s) => s.keepsContext && ids.includes(s.id)).map((s) => s.id);
   if (had.length === 0) return { workflow: wf, notes: [] };
-  const [they, areIn, share] = had.length > 1 ? ["they", "they are", "share"] : ["it", "it is", "shares"];
+  const { noLongerHave, their, they, are, share } = wordsFor(had);
   return {
     workflow: had.reduce((w, id) => setKeepsContext(w, id, false), wf),
     notes: [
       bound.keepsContext
-        ? `${noLongerHave(had)} a Kept Context of ${had.length > 1 ? "their" : "its"} own: ${they} now ${share} that of ${label(bound)}.`
-        : `${noLongerHave(had)} a Kept Context: ${label(bound)}, which ${areIn} now in, has none.`,
+        ? `${noLongerHave} a Kept Context of ${their} own: ${they} now ${share} that of ${label(bound)}.`
+        : `${noLongerHave} a Kept Context: ${label(bound)}, which ${are} now in, has none.`,
     ],
   };
 }
@@ -166,10 +170,10 @@ export function repairBounds(wf: Workflow, before = wf): Edited {
   });
   const workflow = withBounds(wf, bounds);
   const lost = wf.steps.map((s) => s.id).filter((id) => boundOf(before, id)?.keepsContext && !boundOf(workflow, id));
-  if (lost.length)
-    notes.push(
-      `${noLongerHave(lost)} a Kept Context: ${lost.length > 1 ? "they are" : "it is"} in no Context Bound now.`,
-    );
+  if (lost.length) {
+    const { noLongerHave, are } = wordsFor(lost);
+    notes.push(`${noLongerHave} a Kept Context: ${are} in no Context Bound now.`);
+  }
   return { workflow, notes };
 }
 

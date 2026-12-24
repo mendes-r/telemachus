@@ -11,6 +11,6 @@ A Step in a loop forgets its earlier Visits, and a Context Bound entered from ou
 ## Consequences
 
 - A Step in a Context Bound can't have one of its own: a private context and a shared one could disagree.
-- An Output from outside the context is delivered only if it was produced since the Step last read it. A bound without a Kept Context still gets such Outputs again on each loop.
+- An Output from outside the context is delivered only if it was produced since the Step last read it. That is decided by counting Outputs, not by comparing their text, so the same feedback given twice arrives twice. A bound without a Kept Context still gets such Outputs again on each loop.
 - Operator Answers reach the Step's later Visits, through the context.
 - The context grows with every Visit, and nothing limits the Visits of a loop.

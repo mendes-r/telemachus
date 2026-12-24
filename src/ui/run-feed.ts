@@ -77,7 +77,7 @@ export interface FeedSection {
   /** Open unless the Operator says otherwise: a visit is closed once it has its Output and another has started. */
   open: boolean;
   items: FeedItem[];
-  /** The Step whose context this visit continues, itself when it is its own Kept Context: its own part is all the section shows. */
+  /** The Step whose context this visit continues, itself when it ran last in it: its own part is all the section shows. */
   continues?: string;
   /** The Step's Output, when the last reply doesn't already show it. */
   output?: string;

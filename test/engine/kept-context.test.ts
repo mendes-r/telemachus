@@ -1,8 +1,12 @@
 import { AIMessage, AIMessageChunk } from "@langchain/core/messages";
 import { afterEach, describe, expect, it } from "vitest";
 import { openEngine, type Engine } from "../../src/engine/index.js";
+import { claudeCodeHost } from "../../src/engine/claude-code-host.js";
+import type { HostAdapter } from "../../src/engine/host.js";
 import { validateWorkflow, workflowWarnings } from "../../src/engine/validation.js";
 import { WorkflowSchema } from "../../src/engine/workflow-schema.js";
+import { fakeClaudeQuery, reply, result, type FakeScript } from "../support/fake-claude-query.js";
+import { FakeHost, type FakeTurn } from "../support/fake-host.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
@@ -66,15 +70,17 @@ transitions:
   - { from: review, to: publish, when: [pass] }
 ${bounds}`;
 
+/** What `loop` runs on when the first draft is sent back and the second passes. */
+const loopModels = () => ({
+  "m-gather": new ScriptedChatModel([say("FACTS-1"), say("FACTS-2")]),
+  "m-draft": new ScriptedChatModel([say("DRAFT-1"), say("DRAFT-2")]),
+  "m-review": new ScriptedChatModel([verdict("revise", "TOO-SHORT"), verdict("pass", "GOOD")]),
+  "m-publish": new ScriptedChatModel([say("OUT")]),
+});
+
 it("a Step with a Kept Context continues from its earlier Visits, and the Step it loops with sees none of them", async () => {
-  const draft = new ScriptedChatModel([say("DRAFT-1"), say("DRAFT-2")]);
-  const review = new ScriptedChatModel([verdict("revise", "TOO-SHORT"), verdict("pass", "GOOD")]);
-  const models = {
-    "m-gather": new ScriptedChatModel([say("FACTS")]),
-    "m-draft": draft,
-    "m-review": review,
-    "m-publish": new ScriptedChatModel([say("OUT")]),
-  };
+  const models = loopModels();
+  const { "m-draft": draft, "m-review": review } = models;
   const record = await (await (await open(loop(), models)).startRun("w", {})).done;
   expect(record.error).toBeUndefined();
   expect(sent(draft, 1)).toContain("DRAFT-1");
@@ -91,12 +97,7 @@ it("a return Visit is given only the Outputs produced since the last one, even w
     verdict("revise", "TOO-SHORT"),
     verdict("pass", "GOOD"),
   ]);
-  const models = {
-    "m-gather": new ScriptedChatModel([say("FACTS")]),
-    "m-draft": draft,
-    "m-review": review,
-    "m-publish": new ScriptedChatModel([say("OUT")]),
-  };
+  const models = { ...loopModels(), "m-draft": draft, "m-review": review };
   const record = await (await (await open(loop(), models)).startRun("w", {})).done;
   expect(record.error).toBeUndefined();
   const last = sent(draft, 2);
@@ -107,13 +108,8 @@ it("a return Visit is given only the Outputs produced since the last one, even w
 });
 
 it("without a Kept Context, a Step in a loop starts fresh on every Visit", async () => {
-  const draft = new ScriptedChatModel([say("DRAFT-1"), say("DRAFT-2")]);
-  const models = {
-    "m-gather": new ScriptedChatModel([say("FACTS")]),
-    "m-draft": draft,
-    "m-review": new ScriptedChatModel([verdict("revise", "TOO-SHORT"), verdict("pass", "GOOD")]),
-    "m-publish": new ScriptedChatModel([say("OUT")]),
-  };
+  const models = loopModels();
+  const draft = models["m-draft"];
   await (
     await (await open(loop({ draft: "" }), models)).startRun("w", {})
   ).done;
@@ -121,21 +117,15 @@ it("without a Kept Context, a Step in a loop starts fresh on every Visit", async
   expect(sent(draft, 1)).toContain("FACTS");
 });
 
-/** plan -> draft, in one Context Bound, reviewed from outside it. */
+/** gather and draft, in one Context Bound, reviewed from outside it. */
 const boundLoop = (backTo: string, keeps = ", keepsContext: true") =>
   loop({ draft: "", bounds: `contextBounds:\n  - { id: g, steps: [gather, draft]${keeps} }\n` }).replace(
     "to: draft, when",
     `to: ${backTo}, when`,
   );
-const boundModels = () => ({
-  "m-gather": new ScriptedChatModel([say("FACTS-1"), say("FACTS-2")]),
-  "m-draft": new ScriptedChatModel([say("DRAFT-1"), say("DRAFT-2")]),
-  "m-review": new ScriptedChatModel([verdict("revise", "TOO-SHORT"), verdict("pass", "GOOD")]),
-  "m-publish": new ScriptedChatModel([say("OUT")]),
-});
 
 it("a Context Bound with a Kept Context continues when entered from outside, at whichever Step", async () => {
-  const middle = boundModels();
+  const middle = loopModels();
   await (
     await (await open(boundLoop("draft"), middle)).startRun("w", {})
   ).done;
@@ -145,7 +135,7 @@ it("a Context Bound with a Kept Context continues when entered from outside, at 
   await engine!.close();
   ws.cleanup();
 
-  const first = boundModels();
+  const first = loopModels();
   await (
     await (await open(boundLoop("gather"), first)).startRun("w", { topic: "TOPIC" })
   ).done;
@@ -157,7 +147,7 @@ it("a Context Bound with a Kept Context continues when entered from outside, at 
 });
 
 it("a Context Bound without one still starts fresh when entered from outside", async () => {
-  const models = boundModels();
+  const models = loopModels();
   await (
     await (await open(boundLoop("draft", ""), models)).startRun("w", {})
   ).done;
@@ -167,7 +157,7 @@ it("a Context Bound without one still starts fresh when entered from outside", a
 it("a Required Skill already in the Kept Context is not sent again", async () => {
   const draft = new ScriptedChatModel([say("DRAFT-1"), say("DRAFT-2")]);
   const yaml = loop({ draft: "keepsContext: true\n    skills: { required: [style] }" });
-  const models = { ...boundModels(), "m-draft": draft };
+  const models = { ...loopModels(), "m-draft": draft };
   const skill = "---\nname: style\ndescription: How to write\n---\nHOUSE-STYLE\n";
   await (
     await (await open(yaml, models, { ".claude/skills/style/SKILL.md": skill })).startRun("w", {})
@@ -180,7 +170,7 @@ it("a draft the Operator rejected never reaches a later Visit, and the earlier V
   const yaml = loop({ guard: ", guard: { type: operator-approval }" });
   const review = new ScriptedChatModel([verdict("revise", "TOO-SHORT"), verdict("revise", "TOO-LONG")]);
   const before = new ScriptedChatModel([say("DRAFT-1"), say("REJECTED-DRAFT"), say("DRAFT-2")]);
-  await open(yaml, { ...boundModels(), "m-draft": before, "m-review": review });
+  await open(yaml, { ...loopModels(), "m-draft": before, "m-review": review });
   const run = await (await engine!.startRun("w", {})).done;
   await (
     await engine!.approveRun(run.id)
@@ -196,12 +186,149 @@ it("a draft the Operator rejected never reaches a later Visit, and the earlier V
 
   await engine!.close();
   const after = new ScriptedChatModel([say("DRAFT-3")]);
-  await start({ ...boundModels(), "m-draft": after, "m-review": review });
+  await start({ ...loopModels(), "m-draft": after, "m-review": review });
   const paused = await (await engine!.approveRun(run.id)).done;
   expect(paused.status).toBe("paused");
   for (const text of ["DRAFT-1", "DRAFT-2", "TOO-SHORT", "TOO-LONG"]) expect(count(sent(after, 0), text)).toBe(1);
   expect(sent(after, 0)).not.toContain("REJECTED-DRAFT");
   expect(sent(after, 0)).not.toContain("NOT-LIKE-THIS");
+});
+
+describe("a Visit whose host fails, or can't say what it did", () => {
+  /** The Run on Claude Code, with Output Fields for the draft, so that an accepted Output ends its Visit. */
+  const hosted = (yaml: string) =>
+    yaml
+      .replace(/model: \{ name: (.*) \}/g, "model: { provider: claude-code, name: $1 }")
+      .replace("{ provider: claude-code, name: m-draft }", "$&\n    output: { fields: [{ name: text, type: text }] }");
+  const guard = ", guard: { type: operator-approval }";
+  const run = async (yaml: string, host: HostAdapter) => {
+    ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": hosted(yaml) });
+    engine = await openEngine({
+      workspaceDir: ws.dir,
+      env: {},
+      chatModelFactory: () => new ScriptedChatModel([]),
+      hosts: { "claude-code": host },
+    });
+    return (await engine.startRun("w", {})).done;
+  };
+  const seen: string[] = [];
+  const says = (text: string): FakeScript =>
+    async function* (claude) {
+      seen.push(await claude.nextUser());
+      yield* reply({ text });
+      yield result();
+    };
+  /** Submits `args`, beside a call to `beside` that is never answered when the session then fails. */
+  const submits = (args: object, { fails = false, beside = "" } = {}): FakeScript =>
+    async function* (claude) {
+      seen.push(await claude.nextUser());
+      const names = ["extract", ...(beside ? [beside] : [])];
+      yield* reply({ text: "Here.", toolUses: names.map((n) => ({ name: `mcp__tm__${n}`, input: args })) });
+      await claude.call("extract", args);
+      yield fails ? result({}, { subtype: "error_during_execution", is_error: true, errors: ["crashed"] }) : result();
+    };
+
+  it("keeps what a Visit did when its host fails after the Output, with a result for every tool call", async () => {
+    seen.length = 0;
+    const claude = fakeClaudeQuery([
+      says("FACTS"),
+      submits({ text: "DRAFT-1" }, { fails: true, beside: "load_skill" }),
+      submits({ verdict: "revise", feedback: "TOO-SHORT" }),
+      submits({ text: "DRAFT-2" }),
+    ]);
+    const record = await run(loop({ guard }), claudeCodeHost({ query: claude.query, deleteSession: async () => {} }));
+    // The pause for approval ends the kept session, so the next Visit is sent the stored context.
+    await (
+      await engine!.approveRun(record.id)
+    ).done;
+    const again = seen[3]!;
+    for (const text of ["Draft it.", "DRAFT-1", "FACTS", "TOO-SHORT"]) expect(again).toContain(text);
+    expect(again).toContain("[result of extract]");
+    expect(again.indexOf("[result of load_skill]")).toBeGreaterThan(again.indexOf("[called load_skill"));
+    expect(count(again, "FACTS")).toBe(1);
+  });
+
+  it("a rejection takes away the rejected Visit only, when its host failed after the Output", async () => {
+    seen.length = 0;
+    /** Fails before it reports the call that submitted the Output. */
+    const cutShort: FakeScript = async function* (claude) {
+      seen.push(await claude.nextUser());
+      await claude.call("extract", { text: "REJECTED" });
+      yield result({}, { subtype: "error_during_execution", is_error: true, errors: ["crashed"] });
+    };
+    const claude = fakeClaudeQuery([
+      says("FACTS"),
+      submits({ text: "DRAFT-1" }),
+      submits({ verdict: "revise", feedback: "TOO-SHORT" }),
+      cutShort,
+      cutShort,
+      submits({ verdict: "revise", feedback: "TOO-LONG" }),
+      submits({ text: "DRAFT-3" }),
+    ]);
+    const { id } = await run(loop({ guard }), claudeCodeHost({ query: claude.query, deleteSession: async () => {} }));
+    await (
+      await engine!.approveRun(id)
+    ).done;
+    await (
+      await engine!.rejectRun(id, "NOT-LIKE-THIS")
+    ).done;
+    const history = (text: string) => text.split("# End of the earlier context")[0]!;
+    expect(history(seen[4]!)).toContain("DRAFT-1");
+    expect(history(seen[4]!)).not.toContain("REJECTED");
+    // Approved this time: its Output is in the context, though the host never showed the call.
+    await (
+      await engine!.approveRun(id)
+    ).done;
+    expect(count(history(seen[6]!), "REJECTED")).toBe(1);
+  });
+
+  /** `host`, whose sessions at `silent` can't say what they added. */
+  const silentAt = (host: FakeHost, silent: number[]): HostAdapter => ({
+    whyNoImages: () => host.whyNoImages(),
+    async startSession(request) {
+      const session = await host.startSession(request);
+      return silent.includes(host.sessions.length - 1) ? { ...session, transcript: undefined } : session;
+    },
+  });
+  const submit = (args: object): FakeTurn => ({ calls: [{ name: "extract", args }], text: JSON.stringify(args) });
+  const priorOf = (host: FakeHost, session: number) => JSON.stringify(host.sessions[session]!.request.priorMessages);
+
+  it("a rejection takes away the rejected Visit only, when that Visit left nothing", async () => {
+    const host = new FakeHost([
+      { text: "FACTS" },
+      submit({ text: "DRAFT-1" }),
+      submit({ verdict: "revise", feedback: "TOO-SHORT" }),
+      submit({ text: "REJECTED" }),
+      submit({ text: "DRAFT-2" }),
+    ]);
+    const { id } = await run(loop({ guard }), silentAt(host, [3]));
+    await (
+      await engine!.approveRun(id)
+    ).done;
+    await (
+      await engine!.rejectRun(id, "NOT-LIKE-THIS")
+    ).done;
+    expect(priorOf(host, 4)).toContain("DRAFT-1");
+    expect(priorOf(host, 4)).not.toContain("REJECTED");
+    expect(host.sessions[4]!.sent.flat().join()).toContain("TOO-SHORT");
+  });
+
+  it("in a Context Bound, a Step is given the Output of a Visit that left nothing in the context", async () => {
+    // draft and review share a context, and loop inside it.
+    const yaml = loop({ draft: "", bounds: "contextBounds:\n  - { id: g, steps: [draft, review] }\n" });
+    const host = new FakeHost([
+      { text: "FACTS" },
+      submit({ text: "DRAFT-1" }),
+      submit({ verdict: "revise", feedback: "TOO-SHORT" }),
+      submit({ text: "DRAFT-2" }),
+      submit({ verdict: "pass", feedback: "GOOD" }),
+      { text: "OUT" },
+    ]);
+    const record = await run(yaml, silentAt(host, [3]));
+    expect(record.error).toBeUndefined();
+    expect(host.sessions[2]!.sent.flat().join()).not.toContain("DRAFT-1");
+    expect(host.sessions[4]!.sent.flat().join()).toContain("DRAFT-2");
+  });
 });
 
 it("measures the tokens a Visit inherited, and says whose context it continues", async () => {
@@ -211,7 +338,7 @@ it("measures the tokens a Visit inherited, and says whose context it continues",
       usage_metadata: { input_tokens: input, output_tokens: output, total_tokens: input + output },
     });
   const draft = new ScriptedChatModel([used("DRAFT-1", 100, 50), used("DRAFT-2", 400, 20)]);
-  const record = await (await (await open(loop(), { ...boundModels(), "m-draft": draft })).startRun("w", {})).done;
+  const record = await (await (await open(loop(), { ...loopModels(), "m-draft": draft })).startRun("w", {})).done;
   expect(record.measurements.steps.draft).toMatchObject({
     inputTokens: 500,
     inheritedInputTokens: 150,
@@ -266,15 +393,15 @@ it("an API Provider's overflow names the Step whose Kept Context outgrew the mod
       throw Object.assign(new Error("prompt is too long: 210000 tokens > 200000 maximum"), { status: 400 });
     },
   ]);
-  const record = await (await (await open(loop(), { ...boundModels(), "m-draft": draft })).startRun("w", {})).done;
+  const record = await (await (await open(loop(), { ...loopModels(), "m-draft": draft })).startRun("w", {})).done;
   expect(record.status).toBe("failed");
   expect(record.error).toMatch(/^The Kept Context of Step "draft" outgrew the context window of m-draft/);
 });
 
 describe("a warning that a Kept Context can have no effect", () => {
-  type Edge = [from: string, to: string];
+  type Leads = [from: string, to: string];
   /** a, b, c and d, with a Kept Context on `on`: a Step's id, or the Steps of a Context Bound. */
-  const warned = (on: string | string[], edges: Edge[]) => {
+  const warned = (on: string | string[], transitions: Leads[]) => {
     const steps = ["a", "b", "c", "d"].map((id) => ({
       id,
       instruction: "x",
@@ -282,10 +409,10 @@ describe("a warning that a Kept Context can have no effect", () => {
       ...(id === on ? { keepsContext: true } : {}),
     }));
     const contextBounds = Array.isArray(on) ? [{ id: "g", steps: on, keepsContext: true }] : undefined;
-    const transitions = edges.map(([from, to]) => ({ from, to }));
-    return workflowWarnings(WorkflowSchema.parse({ name: "W", steps, transitions, contextBounds }), []);
+    const wf = { name: "W", steps, transitions: transitions.map(([from, to]) => ({ from, to })), contextBounds };
+    return workflowWarnings(WorkflowSchema.parse(wf), []);
   };
-  const line: Edge[] = [
+  const line: Leads[] = [
     ["a", "b"],
     ["b", "c"],
     ["c", "d"],
@@ -323,5 +450,46 @@ describe("a warning that a Kept Context can have no effect", () => {
     expect(validateWorkflow(wf, undefined, [{ name: "m", provider: "anthropic", model: "m" }])).toEqual([]);
     const bound = { ...wf, contextBounds: [{ id: "g", steps: ["a", "b"] }] };
     expect(workflowWarnings(bound, [])).toEqual([]);
+  });
+});
+
+describe("a warning that a Step of a Context Bound re-reads a Kept Context", () => {
+  const inside = "Different model from the previous Step in this Context Bound: it re-reads the whole context.";
+  const back =
+    "When the Run comes back into this Context Bound here, the Step that ran last in it may have used a different model: this Step then re-reads the whole context.";
+  /** a, b and c on the models `models`, sharing a context, and r and s outside it on models of their own. */
+  const warned = (models: string, transitions: string, keepsContext = true) =>
+    workflowWarnings(
+      WorkflowSchema.parse({
+        name: "W",
+        steps: [..."abcrs"].map((id, i) => ({ id, instruction: "x", model: models[i] ?? id })),
+        transitions: transitions.split(" ").map(([from, to]) => ({ from, to })),
+        contextBounds: [{ id: "g", steps: ["a", "b", "c"], keepsContext }],
+      }),
+      [..."xyrs"].map((name) => ({ name, provider: "anthropic", model: name })),
+    );
+
+  it("is given when the Run can come back to it after a Step on another model", () => {
+    expect(warned("xyy", "ab bc cr ra")).toEqual([
+      { step: "a", message: back },
+      { step: "b", message: inside },
+    ]);
+    // Through more than one Step outside.
+    expect(warned("xyy", "ab bc cr rs sa")).toContainEqual({ step: "a", message: back });
+  });
+
+  it("is not given when the Step that ran last is on the same model, or the context starts fresh", () => {
+    expect(warned("xyx", "ab bc cr ra").map((w) => w.step)).toEqual(["b", "c"]);
+    // c, on another model, can't be left for a Step outside.
+    expect(warned("xxy", "ab bc br ra")).toEqual([{ step: "c", message: inside }]);
+    expect(warned("xyy", "ab bc cr ra", false)).toEqual([{ step: "b", message: inside }]);
+  });
+
+  it("is given once for a Step whose model can change both ways", () => {
+    expect(warned("xyx", "ab bc br rb")).toEqual([
+      { step: "b", message: inside },
+      { step: "c", message: inside },
+    ]);
+    expect(warned("xyx", "ab bc cr rb").filter((w) => w.step === "b")).toEqual([{ step: "b", message: inside }]);
   });
 });
