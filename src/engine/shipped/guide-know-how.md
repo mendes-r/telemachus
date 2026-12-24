@@ -53,7 +53,7 @@ Names in bold below are labels as they are on screen. A part in braces, as in `{
 - Click a Step or a Transition to open its settings in the **Outline** band. Click empty canvas to select nothing.
 - To select more than one Step, hold Shift or Command (Ctrl on Windows) while clicking, or drag a box with Shift held. The **Outline** then lists them, and lets them share a context (see "Context Bounds").
 - To remove the selected Step or Transition, press Delete or Backspace. Removing a Step removes its Transitions too.
-- The buttons in the canvas's corner are **Zoom In**, **Zoom Out** and **Fit View**.
+- The buttons in the canvas's top left corner, below the Workflow's name, are **Zoom In**, **Zoom Out** and **Fit View**.
 
 ## The Inventory band
 

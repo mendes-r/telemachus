@@ -2579,16 +2579,13 @@ button.primary:disabled:hover {
   border-color: var(--status-failed);
 }
 /*
- * Where the mode switch would reach the zoom controls, they move above its line. The test is the canvas's own width
- * against where the switch starts, which is centred on the window, so a band that narrows the canvas lifts them too.
+ * The canvas controls sit in the top left corner, below the open Workflow's name and its buttons (one Dock-head high),
+ * so the row at the foot of the window can never reach them.
  */
-.canvas {
-  container-type: inline-size;
-}
-@container (max-width: calc(50vw + 390px)) {
-  .react-flow__controls {
-    bottom: 48px;
-  }
+.react-flow__controls.top.left {
+  top: calc(var(--dock-head) + 8px);
+  left: 15px;
+  margin: 0;
 }
 
 /* Confirmations and status beside the Workflow's name. */
