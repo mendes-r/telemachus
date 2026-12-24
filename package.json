@@ -48,7 +48,7 @@
     "smoke:packed": "node scripts/packed-smoke.mjs"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.11",
+    "@hono/node-server": "^2.1.13",
     "@langchain/anthropic": "^1.6.7",
     "@langchain/core": "^1.5.4",
     "@langchain/langgraph": "^1.7.8",
