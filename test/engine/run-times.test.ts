@@ -1,0 +1,255 @@
+import { describe, expect, it } from "vitest";
+import { costOfEvents, examineRun, timesKept } from "../../src/engine/run-times.js";
+import { emptyMeasure } from "../../src/engine/measurements.js";
+import type { RunEvent } from "../../src/engine/index.js";
+
+/** A time so many seconds into the Run. */
+const s = (seconds: number) => new Date(Date.UTC(2026, 0, 1) + seconds * 1000).toISOString();
+const call = (from: number, to: number, tool = "run_command", result = "ok"): RunEvent => ({
+  type: "tool-call",
+  step: "a",
+  tool,
+  args: {},
+  result,
+  startedAt: s(from),
+  at: s(to),
+});
+const turn = (n: number, at: number): RunEvent => ({ type: "turn", step: "a", turn: n, at: s(at) });
+const started = (at: number, step = "a"): RunEvent => ({ type: "step-started", step, at: s(at) });
+const ended = (at: number): RunEvent => ({ type: "turn-ended", step: "a", at: s(at) });
+const output = (at: number): RunEvent => ({ type: "step-output", step: "a", output: "o", at: s(at) });
+const measured = (inputTokens: number, outputTokens: number): RunEvent => ({
+  type: "step-measured",
+  step: "a",
+  measure: { ...emptyMeasure(), inputTokens, outputTokens, latencyMs: 7000, waitedMs: 1000, visits: 1 },
+});
+const finished = (at: number): RunEvent => ({ type: "run-finished", status: "succeeded", at: s(at) });
+const answered = (from: number, to: number): RunEvent => ({
+  type: "question-answered",
+  step: "a",
+  attempt: 1,
+  question: "Which?",
+  answer: "This",
+  outcome: "answered",
+  askedAt: s(from),
+  waitedMs: (to - from) * 1000,
+  questionId: "q",
+});
+
+describe("where a visit's time went", () => {
+  it("splits it into the model, the tools and the Operator, counting overlapping calls once", () => {
+    const [visit] = examineRun([
+      { type: "run-started", at: s(0) },
+      started(0),
+      turn(1, 4), // announced at the model's first words, 4 s after the session started
+      call(10, 20),
+      call(5, 30),
+      turn(2, 31),
+      { type: "question-asked", step: "a", attempt: 1, question: "Which?", askedAt: s(33), questionId: "q" },
+      answered(33, 93),
+      call(33, 93, "ask_operator"),
+      ended(100),
+      output(101),
+      finished(101),
+    ]).visits;
+    expect(visit!.time).toEqual({
+      totalMs: 101_000,
+      startingMs: 4_000,
+      modelMs: 2_000 + 9_000,
+      toolsMs: 25_000,
+      operatorMs: 60_000,
+      pausedMs: 0,
+      otherMs: 1_000,
+    });
+  });
+
+  it("tells visits, and the attempts within one, apart", () => {
+    const { visits } = examineRun([
+      { type: "run-started", at: s(0) },
+      started(0),
+      turn(1, 0),
+      turn(2, 5),
+      ended(10),
+      { type: "attempt-failed", step: "a", attempt: 1, maxAttempts: 3, errors: ["no"], output: "x" },
+      turn(1, 12),
+      ended(20),
+      output(20),
+      measured(10, 1),
+      { type: "run-paused", kind: "approval", step: "a", reason: "r", output: "o", at: s(20) },
+      { type: "approval-decided", step: "a", decision: "rejected", comment: "again", at: s(50) },
+      turn(1, 51),
+      ended(60),
+      output(60),
+      measured(30, 3),
+      started(60, "b"),
+      { type: "step-output", step: "b", output: "o", at: s(61) },
+      started(61),
+      turn(1, 61),
+      ended(65),
+      output(65),
+      measured(5, 5),
+      finished(65),
+    ]);
+    expect(visits.map((v) => [v.step, v.visit, v.first, v.measure?.inputTokens])).toEqual([
+      ["a", 1, 1, 30],
+      ["b", 1, 16, undefined],
+      ["a", 2, 18, 5],
+    ]);
+    expect(visits[0]!.attempts.map((a) => [a.first, a.turns, a.time?.startingMs, a.time?.modelMs])).toEqual([
+      [2, 2, 0, 10_000],
+      [6, 1, 2_000, 8_000],
+      [12, 1, 1_000, 9_000],
+    ]);
+    expect(visits[0]!.time).toMatchObject({ totalMs: 60_000, pausedMs: 30_000, modelMs: 27_000, otherMs: 0 });
+  });
+
+  it("gives no split for a Run saved before Turns and calls had times, and says that they are missing", () => {
+    const events: RunEvent[] = [
+      { type: "run-started", at: s(0) },
+      started(0),
+      { type: "turn", step: "a", turn: 1 },
+      { type: "tool-call", step: "a", tool: "search", args: {}, result: "x" },
+      output(9),
+      finished(9),
+    ];
+    const [visit] = examineRun(events).visits;
+    expect(timesKept(events)).toBe("missing");
+    expect(visit!.time).toEqual({ totalMs: 9_000, incomplete: true });
+    expect(visit!.attempts[0]!.time).toEqual({ incomplete: true });
+    expect(timesKept([...events, turn(1, 3)])).toBe("partly");
+    expect(timesKept([turn(1, 3), ended(4)])).toBe("kept");
+  });
+
+  it("gives no end to a visit Telemachus stopped during: the Run was only found so later", () => {
+    const [visit] = examineRun([
+      { type: "run-started", at: s(0) },
+      started(0),
+      turn(1, 1),
+      call(2, 3),
+      { type: "run-finished", status: "failed", error: "Telemachus stopped while this Run was going", at: s(90_000) },
+    ]).visits;
+    // What the open Turn took besides its call is not known.
+    const known = { startingMs: 1_000, modelMs: 0, toolsMs: 1_000, operatorMs: 0, incomplete: true };
+    expect(visit!.time).toEqual({ ...known, pausedMs: 0 });
+    expect(visit!.attempts[0]!.time).toEqual(known);
+  });
+
+  it("tells such a Run by the mark on its end, whatever its error says", () => {
+    const [visit] = examineRun([
+      started(0),
+      turn(1, 1),
+      call(2, 3),
+      { type: "run-finished", status: "failed", error: "Reworded", foundStopped: true, at: s(90_000) },
+    ]).visits;
+    expect(visit!.time.totalMs).toBeUndefined();
+  });
+});
+
+describe("what named events cost", () => {
+  const events: RunEvent[] = [
+    { type: "run-started", at: s(0) },
+    started(0), // 1
+    turn(1, 0), // 2
+    call(2, 10, "run_command", "12345"), // 3
+    call(5, 20, "search", "123"), // 4
+    turn(2, 21), // 5
+    answered(22, 32), // 6
+    ended(40),
+    output(40), // 8
+    measured(100, 10), // 9
+    { type: "run-paused", kind: "approval", step: "a", reason: "r", output: "o", at: s(40) }, // 10
+    { type: "approval-decided", step: "a", decision: "approved", at: s(100) }, // 11
+    finished(100),
+  ];
+  const cost = (...named: number[]) => costOfEvents(examineRun(events), named);
+
+  it("counts time that overlaps, or is named twice, once", () => {
+    expect(cost(3, 4, 3)).toEqual({ workMs: 18_000, resultCharacters: 8 });
+    // The Turn holds the calls it asked for.
+    expect(cost(2, 3, 4)).toEqual({ workMs: 21_000, resultCharacters: 8 });
+  });
+
+  it("keeps the wait for the Operator apart from the work", () => {
+    expect(cost(5)).toEqual({ workMs: 9_000, waitMs: 10_000 });
+    expect(cost(10)).toEqual({ workMs: 0, waitMs: 60_000 });
+  });
+
+  it("gives tokens only where a whole visit is named, once however it is named", () => {
+    expect(cost(1, 9, 3)).toEqual({
+      workMs: 30_000,
+      waitMs: 70_000,
+      inputTokens: 100,
+      outputTokens: 10,
+      resultCharacters: 5,
+    });
+  });
+
+  it("claims nothing for an event that takes no time, and says when a time is not known", () => {
+    expect(cost(8)).toEqual({});
+    const old: RunEvent[] = [{ type: "step-started", step: "a" }, { type: "turn", step: "a", turn: 1 }, measured(4, 2)];
+    expect(costOfEvents(examineRun(old), [1])).toEqual({ incomplete: true });
+    // The visit's own measurement was always kept.
+    expect(costOfEvents(examineRun(old), [0, 1])).toEqual({
+      workMs: 7_000,
+      waitMs: 1_000,
+      inputTokens: 4,
+      outputTokens: 2,
+    });
+  });
+
+  describe("of a visit that went on after it was measured", () => {
+    const rejected: RunEvent = { type: "approval-decided", step: "a", decision: "rejected", comment: "no", at: s(100) };
+    /** Measured with 7 s of work and 1 s of waiting, then retried from second 100 on. */
+    const retried = (...more: RunEvent[]): RunEvent[] => [
+      started(0), // 0
+      turn(1, 0),
+      ended(8),
+      output(8),
+      measured(100, 10), // 4
+      { type: "run-paused", kind: "approval", step: "a", reason: "r", output: "o", at: s(8) }, // 5
+      rejected, // 6
+      turn(1, 102), // 7
+      call(105, 125, "run_command", "123"), // 8
+      ...more,
+    ];
+    const stopped: RunEvent = { type: "run-finished", status: "failed", foundStopped: true, at: s(90_000) };
+    const cut = (events: RunEvent[], ...named: number[]) => costOfEvents(examineRun(events), named);
+    const tokens = { inputTokens: 100, outputTokens: 10, incomplete: true };
+
+    it("adds what the times show when Telemachus stopped during the retry, once, and says that more is missing", () => {
+      // The 7 s measured, and from the rejection to the last thing known of the retry; the pause was the Operator's.
+      const whole = { workMs: 7_000 + 25_000, waitMs: 1_000 + 92_000, ...tokens };
+      expect(cut(retried(stopped), 0)).toEqual(whole);
+      expect(cut(retried(stopped), 4)).toEqual(whole);
+      expect(cut(retried(stopped), 0, 4, 5, 7, 8)).toEqual({ ...whole, resultCharacters: 3 });
+    });
+
+    it.each(["cancelled", "failed"] as const)("says that the tokens are not all there when it %s", (status) => {
+      expect(cut(retried(ended(130), { type: "run-finished", status, at: s(130) }), 0)).toEqual({
+        workMs: 8_000 + 30_000,
+        waitMs: 92_000,
+        ...tokens,
+      });
+    });
+
+    it("says so too when the retry has no times, and takes a later measurement for the whole", () => {
+      const old: RunEvent[] = [
+        { type: "step-started", step: "a" },
+        measured(100, 10),
+        { type: "approval-decided", step: "a", decision: "rejected" },
+        { type: "turn", step: "a", turn: 1 },
+      ];
+      expect(cut(old, 0)).toEqual({ workMs: 7_000, waitMs: 1_000, ...tokens });
+      expect(cut([...old, measured(300, 30)], 0)).toEqual({
+        workMs: 7_000,
+        waitMs: 1_000,
+        inputTokens: 300,
+        outputTokens: 30,
+      });
+    });
+
+    it("gives what is known of a visit that was never measured", () => {
+      expect(cut([started(0), turn(1, 1), call(2, 9), stopped], 0)).toEqual({ workMs: 9_000, incomplete: true });
+    });
+  });
+});

@@ -1,6 +1,6 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { isFileId, saveJson } from "./json-files.js";
 import type { MeasurementRecord } from "./measurement-record.js";
 import type { ResolvedModel } from "./model-profile.js";
 
@@ -30,16 +30,11 @@ export class MeasurementStore {
   }
 
   async save(record: MeasurementRecord): Promise<void> {
-    await mkdir(this.dir, { recursive: true });
-    await writeFile(join(this.dir, ".gitignore"), "*\n");
-    const file = join(this.dir, `${record.id}.json`);
-    const tmp = `${file}.${randomUUID()}.tmp`;
-    await writeFile(tmp, JSON.stringify(record, null, 2));
-    await rename(tmp, file);
+    await saveJson(this.dir, join(this.dir, `${record.id}.json`), record);
   }
 
   async get(id: string): Promise<MeasurementRecord | undefined> {
-    if (!/^[\w-]+$/.test(id)) return undefined;
+    if (!isFileId(id)) return undefined;
     try {
       return upgrade(JSON.parse(await readFile(join(this.dir, `${id}.json`), "utf8")) as MeasurementRecord);
     } catch {
@@ -48,7 +43,7 @@ export class MeasurementStore {
   }
 
   async delete(id: string): Promise<void> {
-    if (/^[\w-]+$/.test(id)) await rm(join(this.dir, `${id}.json`), { force: true });
+    if (isFileId(id)) await rm(join(this.dir, `${id}.json`), { force: true });
   }
 
   async list(): Promise<MeasurementRecord[]> {

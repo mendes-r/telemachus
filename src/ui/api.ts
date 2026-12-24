@@ -30,8 +30,10 @@ import type {
   PendingApproval,
   Performance,
   ProviderInfo,
+  RetrospectiveRequest,
   RunEvent,
   RunRecord,
+  RunRetrospectives,
   RunWorkflow,
   SetupSource,
   SkillResource,
@@ -241,6 +243,19 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Takes a finished Run out of history, keeping its branch. */
       remove: async (id: string) => void (await request("DELETE", `/api/runs/${enc(id)}`)),
       discard: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/discard`)),
+      retrospectives: {
+        /** The reports, newest first, and the one being made or the last that failed or was cancelled. */
+        list: (id: string) => request<RunRetrospectives>("GET", `/api/runs/${enc(id)}/retrospectives`),
+        /** Calls `listener` with the same at once, then whenever one starts, takes a Turn, ends or is deleted. */
+        subscribe: (id: string, listener: (state: RunRetrospectives) => void, onOpen?: () => void) =>
+          stream(`/api/runs/${enc(id)}/retrospectives/events`, "retrospectives", listener, { onOpen }),
+        /** Goes on in the background. Rejects with code `retrospective-active` while one is being made for the Run. */
+        start: (id: string, asked: RetrospectiveRequest) =>
+          request<{ id: string }>("POST", `/api/runs/${enc(id)}/retrospectives`, asked),
+        cancel: (id: string) => request<RunRetrospectives>("POST", `/api/runs/${enc(id)}/retrospectives/cancel`),
+        remove: async (id: string, retrospective: string) =>
+          void (await request("DELETE", `/api/runs/${enc(id)}/retrospectives/${enc(retrospective)}`)),
+      },
       approve: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/approve`)),
       /** Rejects the Output with a comment, which the Step receives as feedback. */
       reject: async (id: string, comment: string) =>

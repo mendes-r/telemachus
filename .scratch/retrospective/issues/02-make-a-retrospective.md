@@ -4,16 +4,16 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Works for a succeeded, failed, cancelled, Draft and Reference Run; refused for a Trial and for a Run that is not finished
-- [ ] The summary stays small for a Run with a 779 KB tool result, which can be read in parts by event
-- [ ] It can read, list and search Workspace files; it can't write or run anything, or read `.env` files, by any path or link
-- [ ] Costs are worked out by Telemachus; findings with missing or unknown events are dropped; at most five, in the spec's order
-- [ ] A report with no findings is kept as one
-- [ ] A Run without Turn and tool call times gets one that says so
-- [ ] One at a time per Run; cancelling, failing or reaching the Turn limit saves nothing and gives the reason
-- [ ] Kept git-ignored outside `.telemachus/runs/`, earlier ones kept, all deleted with the Run
-- [ ] The Run's record, figures and Performance are unchanged by it
-- [ ] The shipped instructions are in the built package
-- [ ] `npm run check` passes
+- [x] Works for a succeeded, failed, cancelled, Draft and Reference Run; refused for a Trial and for a Run that is not finished
+- [x] The summary stays small for a Run with a 779 KB tool result, which can be read in parts by event
+- [x] It can read, list and search Workspace files; it can't write or run anything, or read `.env` files, by any path or link
+- [x] Costs are worked out by Telemachus; findings with missing or unknown events are dropped; at most five, in the spec's order
+- [x] A report with no findings is kept as one
+- [x] A Run without Turn and tool call times gets one that says so
+- [x] One at a time per Run; cancelling, failing or reaching the Turn limit saves nothing and gives the reason
+- [x] Kept git-ignored outside `.telemachus/runs/`, earlier ones kept, all deleted with the Run
+- [x] The Run's record, figures and Performance are unchanged by it
+- [x] The shipped instructions are in the built package
+- [x] `npm run check` passes

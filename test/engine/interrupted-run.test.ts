@@ -47,7 +47,7 @@ it.each([
 
   expect(run.status).toBe("failed");
   expect(run.error).toBe("Telemachus stopped while this Run was going");
-  expect(stored().events.at(-1)).toMatchObject({ type: "run-finished", status: "failed" });
+  expect(stored().events.at(-1)).toMatchObject({ type: "run-finished", status: "failed", foundStopped: true });
   await engine.deleteRun("left-behind");
   expect(await engine.listRuns()).toEqual([]);
 });

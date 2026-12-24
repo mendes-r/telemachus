@@ -4,6 +4,9 @@ import { KNOWN_SKILL_LOCATIONS } from "./skill-editing.js";
 
 export { KNOWN_SKILL_LOCATIONS };
 
+/** Folders whose files are no Resources of the Workspace: git's, installed packages, and what Telemachus keeps. */
+export const SKIPPED_FOLDERS: ReadonlySet<string> = new Set([".git", "node_modules", ".telemachus"]);
+
 /** A skill found in the Workspace, in the shared Resource shape. */
 export interface SkillResource {
   kind: "skill";
