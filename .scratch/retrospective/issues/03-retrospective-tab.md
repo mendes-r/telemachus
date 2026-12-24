@@ -4,18 +4,18 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The tab offers to start one only once the Run is finished, and says so before; a Trial has no such tab
-- [ ] The form has the optional question and the Model Profile, remembers the last one picked, and says that the Run's contents go to that Provider
-- [ ] It goes on when the tab or band is closed, shows that it is at work on return, and can be cancelled
-- [ ] A failure is a Notice with the reason; what was asked is still in the form
-- [ ] Each finding shows the parts in the spec; "likely" and "shown by the Run" are told apart by words, not colour alone
-- [ ] An evidence link opens the Steps tab at that event, and works by keyboard
-- [ ] Earlier reports can be opened; each shows its own model, time and tokens
-- [ ] "Copy as Markdown" copies the whole report
-- [ ] README and CHANGELOG are updated for the feature and where reports are kept
-- [ ] `npm run check` and `npm run test:e2e` pass
+- [x] The tab offers to start one only once the Run is finished, and says so before; a Trial has no such tab
+- [x] The form has the optional question and the Model Profile, remembers the last one picked, and says that the Run's contents go to that Provider
+- [x] It goes on when the tab or band is closed, shows that it is at work on return, and can be cancelled
+- [x] A failure is a Notice with the reason; what was asked is still in the form
+- [x] Each finding shows the parts in the spec; "likely" and "shown by the Run" are told apart by words, not colour alone
+- [x] An evidence link opens the Steps tab at that event, and works by keyboard
+- [x] Earlier reports can be opened; each shows its own model, time and tokens
+- [x] "Copy as Markdown" copies the whole report
+- [x] README and CHANGELOG are updated for the feature and where reports are kept
+- [x] `npm run check` and `npm run test:e2e` pass
 
 ## The API it builds on (from ticket 02)
 

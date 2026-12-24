@@ -61,11 +61,10 @@ export function useRetrospectives(runId: string, on: boolean) {
   };
   // What was asked is answered once its report is there. After a failure or a cancel, it is still in the form.
   const answered = !!draft?.asked && !!shown?.reports.some((r) => r.id === draft.asked);
+  if (answered) keepDraft(undefined);
   useEffect(() => {
-    if (!answered) return;
-    drafts.delete(runId);
-    keepDraft(undefined);
-  }, [answered, runId]);
+    if (!draft) drafts.delete(runId);
+  }, [draft, runId]);
   const question = (answered ? undefined : draft?.text) ?? shown?.ended?.question ?? "";
 
   const [starting, setStarting] = useState(false);
