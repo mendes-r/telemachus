@@ -1,5 +1,5 @@
 import type { ModelSpec } from "./providers.js";
-import type { TransitionRef } from "./workflow-schema.js";
+import type { TransitionRef, Workflow } from "./workflow-schema.js";
 
 /**
  * The groups of `ids` that Transitions between them join, in either direction. Validation and Builder mode both use it
@@ -21,6 +21,27 @@ export function connectedPieces(transitions: TransitionRef[], ids: string[]): st
     pieces.push(ids.filter((id) => piece.includes(id)));
   }
   return pieces;
+}
+
+/** A model context that outlasts one visit to one Step: a Context Bound's, or a Step's own Kept Context. */
+export interface LastingContext {
+  /** Tells it apart from the Workflow's others. */
+  id: string;
+  /** What to call it in a message. */
+  label: string;
+  /** The Steps that work in it. */
+  steps: string[];
+  /** Whether it goes on when a Run comes back to it from a Step outside it (ADR 0023). */
+  kept: boolean;
+}
+
+/** The lasting context a Step works in, or undefined when each visit to it starts from nothing. */
+export function lastingContextOf(wf: Workflow, stepId: string): LastingContext | undefined {
+  const bound = wf.contextBounds?.find((b) => b.steps.includes(stepId));
+  if (bound)
+    return { id: bound.id, label: `Context Bound "${bound.id}"`, steps: bound.steps, kept: !!bound.keepsContext };
+  if (!wf.steps.find((s) => s.id === stepId)?.keepsContext) return undefined;
+  return { id: `step:${stepId}`, label: `The Kept Context of Step "${stepId}"`, steps: [stepId], kept: true };
 }
 
 /**

@@ -319,6 +319,16 @@ export function validateWorkflow(
 
   for (const p of handsOnProblems(wf)) add(p);
 
+  for (const step of wf.steps) {
+    const bound = step.keepsContext && wf.contextBounds?.find((b) => b.steps.includes(step.id));
+    if (bound)
+      add({
+        rule: "invalid-context-bound",
+        step: step.id,
+        message: `Step "${step.id}" can't have a Kept Context of its own: it is in Context Bound "${bound.name ?? bound.id}", which decides what it remembers`,
+      });
+  }
+
   // A Step in two bounds is said once, though each of its bounds finds it.
   const told = new Set<string>();
   for (const bound of wf.contextBounds ?? [])

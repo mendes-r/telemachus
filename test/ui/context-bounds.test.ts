@@ -174,3 +174,36 @@ describe("adding a Step to a bound", () => {
     expect(addStepToBound(wf, "bound-1", "e")).toBe(wf);
   });
 });
+
+describe("a Kept Context", () => {
+  const { setBoundKeepsContext } = bounds;
+  const keeping = (id: string, wf = chain()): Workflow => ({
+    ...wf,
+    steps: wf.steps.map((s) => (s.id === id ? { ...s, keepsContext: true } : s)),
+  });
+  const keepers = (wf: Workflow) => wf.steps.filter((s) => s.keepsContext).map((s) => s.id);
+
+  it("is turned on and off for a bound, and entering that bound no longer starts afresh", () => {
+    const shared = shareContext(chain(), ["b", "c"]);
+    const on = setBoundKeepsContext(shared, "bound-1", true);
+    expect(bound(on)).toEqual([{ id: "bound-1", steps: ["b", "c"], keepsContext: true }]);
+    expect(startsFreshContext(on, { from: "x", to: "c" })).toBe(false);
+    expect(setBoundKeepsContext(on, "bound-1", false)).toEqual(shared);
+  });
+
+  it("of a Step is given up when it joins a bound, and other Steps keep theirs", () => {
+    expect(keepers(shareContext(keeping("e", keeping("b")), ["b", "c"]))).toEqual(["e"]);
+    const joined = addStepToBound(keeping("a", shareContext(chain(), ["b", "c"])), "bound-1", "a");
+    expect(keepers(joined)).toEqual([]);
+    expect(bound(joined)![0]!.keepsContext).toBeUndefined();
+  });
+
+  it("of a bound stays with every piece it is split into", () => {
+    const on = setBoundKeepsContext(shareContext(chain(), ["a", "b", "c", "d"]), "bound-1", true);
+    const { workflow } = deleteTransitions(on, [{ from: "b", to: "c" }]);
+    expect(bound(workflow)!.map((b) => [b.steps, b.keepsContext])).toEqual([
+      [["a", "b"], true],
+      [["c", "d"], true],
+    ]);
+  });
+});

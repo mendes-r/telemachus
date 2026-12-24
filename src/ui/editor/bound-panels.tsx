@@ -9,9 +9,11 @@ import {
   joinableSteps,
   removeStepFromBound,
   renameBound,
+  setBoundKeepsContext,
   shareContext,
   shareContextProblem,
 } from "./context-bounds.js";
+import { setKeepsContext } from "./form-state.js";
 
 type Props = { workflow: Workflow; onChange: (next: Workflow) => void };
 
@@ -44,6 +46,18 @@ export function StepsPanel({ workflow, steps, onChange }: Props & { steps: strin
   );
 }
 
+/** The switch for a Kept Context, on a Step or on a Context Bound. */
+function KeepContext({ on, onSwitch, children }: { on: boolean; onSwitch: (on: boolean) => void; children: string }) {
+  return (
+    <p>
+      <button type="button" aria-pressed={on} onClick={() => onSwitch(!on)}>
+        Keep context between Visits
+      </button>
+      <small>{children}</small>
+    </p>
+  );
+}
+
 /** A Step's Context Bound, if it is in one, and the way to put it in one or take it out. */
 export function StepContext({
   workflow,
@@ -58,7 +72,8 @@ export function StepContext({
       {bound ? (
         <p>
           In Context Bound <strong>{bound.name || bound.id}</strong>, with{" "}
-          {bound.steps.filter((s) => s !== stepId).join(", ")}.{" "}
+          {bound.steps.filter((s) => s !== stepId).join(", ")}. The bound decides whether its context is kept between
+          Visits.{" "}
           <button
             type="button"
             onClick={() => {
@@ -72,6 +87,12 @@ export function StepContext({
         </p>
       ) : (
         <>
+          <KeepContext
+            on={!!workflow.steps.find((s) => s.id === stepId)?.keepsContext}
+            onSwitch={(on) => onChange(setKeepsContext(workflow, stepId, on))}
+          >
+            When a loop leads back here, this Step continues from its earlier Visits. No other Step sees them.
+          </KeepContext>
           {joinableBounds(workflow, stepId, profiles).length === 0 && (
             <p className="none">
               To share a context, Shift-click this Step and one joined to it, then choose Share context.
@@ -111,6 +132,9 @@ export function BoundPanel({ workflow, boundId, onChange }: Props & { boundId: s
         </label>
       </p>
       <p>Steps: {bound.steps.join(", ")}</p>
+      <KeepContext on={!!bound.keepsContext} onSwitch={(on) => onChange(setBoundKeepsContext(workflow, boundId, on))}>
+        When a loop leads back here from outside, these Steps continue the context they share.
+      </KeepContext>
       {joinable.length > 0 ? (
         <p>
           <label>

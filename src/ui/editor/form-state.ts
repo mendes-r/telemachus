@@ -314,6 +314,15 @@ export function setQuestions(wf: Workflow, stepId: string, on: boolean): Workflo
   return { ...wf, steps: wf.steps.map((s) => (s.id === stepId ? rest : s)) };
 }
 
+/** Gives a Step a Kept Context, or takes it away. Off is stored as no `keepsContext` field, like Shell. */
+export function setKeepsContext(wf: Workflow, stepId: string, on: boolean): Workflow {
+  const step = wf.steps.find((s) => s.id === stepId);
+  if (!step || !!step.keepsContext === on) return wf;
+  if (on) return patchStep(wf, stepId, { keepsContext: true });
+  const { keepsContext: _drop, ...rest } = step;
+  return { ...wf, steps: wf.steps.map((s) => (s.id === stepId ? rest : s)) };
+}
+
 /** The Workflow with every Step that names the Model Profile `from` naming `to` instead. */
 export function renameModelProfile(wf: Workflow, from: string, to: string): Workflow {
   if (!wf.steps.some((s) => sameName(s.model, from))) return wf;
@@ -356,7 +365,19 @@ export function removeInput(wf: Workflow, index: number): Workflow {
 export const PANEL_FIELDS = {
   workflow: ["name", "inputs", "layout", "steps", "transitions", "contextBounds", "maxAttempts", "maxTurns"],
   input: ["name", "type", "description", "required"],
-  step: ["files", "shell", "questions", "id", "instruction", "mcpTools", "output", "decidedBy", "model", "skills"],
+  step: [
+    "files",
+    "shell",
+    "questions",
+    "keepsContext",
+    "id",
+    "instruction",
+    "mcpTools",
+    "output",
+    "decidedBy",
+    "model",
+    "skills",
+  ],
   field: ["name", "type", "description", "required", "options", "fields"],
   files: ["write", "paths"],
   mcpTool: ["server", "tool"],

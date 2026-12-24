@@ -16,6 +16,7 @@ import { imageCount } from "./answer-image-rules.js";
 import { createFileTools } from "./file-tools.js";
 import { createShellTool } from "./shell-tool.js";
 import type { Confinement } from "./confinement.js";
+import { lastingContextOf } from "./bound-shape.js";
 import { missingHandedOn, neededFields, objectSchema, outputHandedOn, routeFor } from "./output-fields.js";
 import type { KeptSessions } from "./kept-sessions.js";
 import { HeldImages } from "./held-images.js";
@@ -73,8 +74,8 @@ export interface StepContext {
   /** Why this Step's previous attempt was rejected by its Guard. */
   feedback?: { output: string; errors: string[]; operatorComment?: string };
   /**
-   * Present for a Step in a Context Bound. `prior` is the transcript it continues, empty when it starts a fresh
-   * context; `inside` names the Steps whose Outputs are in `prior` already and are not delivered again.
+   * Present for a Step in a Context Bound, or with a Kept Context of its own. `prior` is the transcript it continues,
+   * empty when it starts a fresh context; `inside` names the Steps whose Outputs are in `prior` already and are not delivered again.
    * Its instruction and skills then arrive as a message that marks the start of the Step, not in the system prompt.
    */
   contextBound?: {
@@ -490,6 +491,8 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
   // Retry state lives in graph state, so a checkpointer carries it across a pause and restart.
   const State = Annotation.Root({
     outputs: Annotation<Record<string, string>>({ reducer: (a, b) => ({ ...a, ...b }), default: () => ({}) }),
+    /** How many Outputs each Step has produced: what says whether one is new to a Step that read an earlier one. */
+    produced: Annotation<Record<string, number>>({ reducer: (a, b) => ({ ...a, ...b }), default: () => ({}) }),
     spent: Annotation<Record<string, ReturnType<typeof noSpend>>>({
       reducer: (a, b) => ({ ...a, ...b }),
       default: () => ({}),
@@ -511,11 +514,18 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
     }),
     /** The Step the Run is going back into after a failed Guard. */
     retry: Annotation<string | null>({ reducer: (_, b) => b, default: () => null }),
-    /** Per Context Bound, each Step's own part of the shared transcript, in the order the Steps ran. */
+    /** Per lasting context (a Context Bound's, or a Step's own), the part each visit added, in the order they ran. */
     contexts: Annotation<
       Record<
         string,
-        { step: string; messages: TranscriptMessage[]; tokens?: number; skills?: Record<string, string> }[]
+        {
+          step: string;
+          messages: TranscriptMessage[];
+          tokens?: number;
+          skills?: Record<string, string>;
+          /** By Step, which of its Outputs (see `produced`) the visit was given, or had been given before it. */
+          read?: Record<string, number>;
+        }[]
       >
     >({
       reducer: (a, b) => ({ ...a, ...b }),
@@ -541,11 +551,18 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       const spec = { provider, model };
       const host = deps.hostFor(spec);
       const upstreamIds = sources(step.id).filter((id) => state.outputs[id] !== undefined);
-      // A Step reached from a Step of its own bound continues that bound's transcript; any other way in starts afresh.
-      const bound = workflow.contextBounds?.find((b) => b.steps.includes(step.id));
+      // A Step reached from a Step of its own bound continues that bound's transcript. Any other way in starts afresh,
+      // unless the bound, or the Step on its own, has a Kept Context.
+      const bound = lastingContextOf(workflow, step.id);
       const parts = (bound && state.contexts?.[bound.id]) || [];
-      const continuing = !!bound && parts.length > 0 && !!state.previous && bound.steps.includes(state.previous);
+      const continuing =
+        !!bound &&
+        parts.length > 0 &&
+        (bound.kept || (state.previous !== undefined && bound.steps.includes(state.previous)));
       const inherited = continuing ? parts : [];
+      // A Kept Context still holds the Outputs this Step was given on its last visit, so only newer ones are delivered.
+      const alreadyRead = (bound?.kept && inherited.findLast((p) => p.step === step.id)?.read) || {};
+      const read = Object.fromEntries(upstreamIds.map((id) => [id, state.produced[id] ?? 0]));
       if (attempt === 1 && !resumed)
         deps.emit({
           type: "step-started",
@@ -571,7 +588,8 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             })
           : undefined;
       // The Provider and model decide whether the session the bound kept can be continued (ADR 0010). A Step that
-      // starts the bound afresh ends whatever it still kept. The bound's last Step keeps nothing for a later one.
+      // starts the bound afresh ends whatever it still kept. The bound's last Step keeps nothing for a later one,
+      // unless the context is kept for the next visit.
       // Images are never written to disk. So where the host may write the sessions it keeps there, a Step that holds
       // some, or may be answered with some, has a session of its own that is not kept, and replays.
       const mayHoldImages =
@@ -584,7 +602,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           : continuing && mayKeep
             ? await kept.take(bound.id, spec.provider, spec.model)
             : (await kept.end(bound.id), undefined);
-      const lastOfBound = !!bound && bound.steps[bound.steps.length - 1] === step.id;
+      const lastOfBound = !!bound && !bound.kept && bound.steps[bound.steps.length - 1] === step.id;
       let result: Awaited<ReturnType<typeof runStep>>;
       try {
         result = await runStep(
@@ -606,6 +624,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             ...(deps.images ? { images: deps.images } : {}),
             needed: neededFields(workflow, step),
             upstream: upstreamIds.flatMap((id) => {
+              if (alreadyRead[id] !== undefined && alreadyRead[id] === read[id]) return [];
               const output = outputHandedOn(workflow, id, step.id, state.outputs[id]!);
               return output === undefined ? [] : [{ step: id, output }];
             }),
@@ -638,7 +657,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         const error =
           e instanceof ContextOverflowError
             ? new WorkflowFailure(
-                `${bound ? `Context Bound "${bound.id}"` : "The context"} outgrew the context window of ${model} at Step "${step.id}", and ${provider} can't compact it: ${e.message}`,
+                `${bound?.label ?? "The context"} outgrew the context window of ${model} at Step "${step.id}", and ${provider} can't compact it: ${e.message}`,
               )
             : e;
         fail(span, error);
@@ -742,6 +761,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         const keep = approvals.some((t) => t.from === step.id && t.to === target);
         return {
           outputs: { [step.id]: output },
+          produced: { [step.id]: (state.produced[step.id] ?? 0) + 1 },
           // A loop can bring the Run back here, so the next visit starts with fresh attempts and totals.
           attempts: { [step.id]: keep ? attempt : 0 },
           forgiven: { [step.id]: keep ? (state.forgiven[step.id] ?? 0) : 0 },
@@ -756,6 +776,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
                       messages: result.transcript,
                       tokens: result.contextTokens,
                       skills: result.loadedSkills,
+                      read,
                     },
                   ],
                 },
@@ -826,7 +847,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           retry: null,
         };
       // The rejected attempt is gone from the shared context too: the Step starts again from what it inherited.
-      const rejected = workflow.contextBounds?.find((b) => b.steps.includes(t.from));
+      const rejected = lastingContextOf(workflow, t.from);
       const kept = rejected && state.contexts?.[rejected.id];
       const dropped =
         rejected && kept?.at(-1)?.step === t.from ? { contexts: { [rejected.id]: kept.slice(0, -1) } } : {};

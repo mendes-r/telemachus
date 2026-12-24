@@ -81,6 +81,8 @@ export const StepSchema = z.object({
   shell: z.boolean().optional(),
   /** Offers the ask_operator tool: the Step may ask the Operator a question and wait for the answer. Absent means it can't ask. */
   questions: z.boolean().optional(),
+  /** Gives the Step a Kept Context: each Visit continues from its earlier ones. Absent means each starts fresh. */
+  keepsContext: z.boolean().optional(),
   id: z.string().min(1),
   /** May be empty in the file, so a Workflow mid-edit still loads; validation reports it and a Run won't start. */
   instruction: z.string(),
@@ -106,6 +108,8 @@ export const ContextBoundSchema = z.object({
   id: z.string().min(1),
   name: z.string().optional(),
   steps: z.array(z.string().min(1)),
+  /** Gives the bound a Kept Context: entering it again from outside continues it. Absent means that starts afresh. */
+  keepsContext: z.boolean().optional(),
 });
 
 /** The Workflow file's shape. Rules across Steps and Transitions live in validation.ts. */

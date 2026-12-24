@@ -14,6 +14,7 @@ import {
   renameStep,
   setFiles,
   setGuard,
+  setKeepsContext,
   setQuestions,
   setUnlimitedTurns,
   toggleMcpTool,
@@ -74,6 +75,16 @@ describe("Step panel state", () => {
     w = setQuestions(w, "a", false);
     expect(stepA(w)).toEqual(before);
     expect("questions" in stepA(w)).toBe(false);
+  });
+
+  it("gives a Step a Kept Context and takes it away, leaving the rest of it unchanged", () => {
+    const before = stepA(wf());
+    let w = setKeepsContext(wf(), "a", true);
+    expect(stepA(w)).toEqual({ ...before, keepsContext: true });
+    expect(w.steps[1]).toEqual(wf().steps[1]);
+    w = setKeepsContext(w, "a", false);
+    expect(stepA(w)).toEqual(before);
+    expect("keepsContext" in stepA(w)).toBe(false);
   });
 
   it("patches scalar fields", () => {
