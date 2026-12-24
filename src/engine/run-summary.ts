@@ -163,7 +163,8 @@ function visitInFull(record: RunRecord, visit: ExaminedVisit, { calls, output: o
     t.size += event.result.length;
     tools.set(event.tool, t);
   }
-  // Half of those named took longest, and half gave the model most to read; all of them where no times are known.
+  // Those that failed come first, for up to half of the places: a short one can be the cause of much that followed.
+  // Half of the others took longest, and half gave the model most to read; all of them where no times are known.
   const picked = new Set<Numbered<"tool-call">>();
   const timed = made.some(({ event }) => timeOf(event) !== undefined);
   const bySize = [...made].sort((a, b) => b.event.result.length - a.event.result.length);
@@ -171,6 +172,8 @@ function visitInFull(record: RunRecord, visit: ExaminedVisit, { calls, output: o
   // Without an Output, what it did last is where it broke off.
   const output = of("step-output").at(-1);
   if (!output && made.length > 0) picked.add(made.at(-1)!);
+  const bad = made.filter(({ event }) => event.failed || event.refused).slice(0, Math.ceil(calls / 2));
+  for (const c of bad) if (picked.size < calls) picked.add(c);
   for (let i = 0; picked.size < Math.min(calls, made.length); i++) picked.add((i % 2 ? bySize : byTime)[i >> 1]!);
   const shown = made.filter((c) => picked.has(c));
   // Any of these may have taken long: nothing tells.
@@ -225,7 +228,7 @@ function visitInFull(record: RunRecord, visit: ExaminedVisit, { calls, output: o
     ),
     shown.length > 0 &&
       (shown.length < made.length
-        ? `The ${shown.length} of ${number(made.length)} calls that ${timed ? "took longest or " : ""}returned most${output ? "" : ", and the last"}:`
+        ? `The ${shown.length} of ${number(made.length)} calls that ${bad.length > 0 ? "failed, " : ""}${timed ? "took longest or " : bad.length > 0 ? "or " : ""}returned most${output ? "" : ", and the last"}:`
         : "The calls:"),
     ...shown.map(({ index, event }) => `- event ${index}: ${callLine(event)}`),
     untold.length > 0 &&

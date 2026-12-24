@@ -197,6 +197,16 @@ describe("a visit whose time can't be split", () => {
     expect(text).toMatch(/Measured: 5,000 tokens in.*from event 8 on.*not recorded/);
   });
 
+  it("names the calls that failed, however short, and still those that took longest", () => {
+    const failing = (i: number) => call(i, i, { command: `fails ${i}` }, "", { failed: true });
+    const long = Array.from({ length: 40 }, (_, i) => call(i, i + 9, { command: `long ${i}` }, "x".repeat(90)));
+    const one = summary(record(visit(...long, failing(41))));
+    expect(one).toContain("fails 41");
+    expect(one).toMatch(/calls that failed, took longest or returned most/);
+    const many = summary(record(visit(...long, ...Array.from({ length: 40 }, (_, i) => failing(50 + i)))));
+    expect(many).toContain("long ");
+  });
+
   it("names the calls it leaves out when nothing tells which of them took long", () => {
     const calls = Array.from({ length: 50 }, (_, i) => untimed(`echo ${i}`, i === 20 ? "long result" : ""));
     const text = summary(
