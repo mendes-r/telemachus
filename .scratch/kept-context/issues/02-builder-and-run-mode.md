@@ -4,12 +4,12 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The second line is solid and neutral, and stays visible when selected, with problems, in every Run status and when marked changed in a Comparison
-- [ ] A tooltip and screen-reader text say "Keeps its context between Visits"
-- [ ] A warning, not a problem, when no loop leads back to the Step or bound
-- [ ] A message says when joining a bound turned a Step's own setting off, and when a Step left alone by a split no longer has the bound's
-- [ ] The Run panel says when a Visit continues the Step's own earlier Visits
-- [ ] The Guide's know-how covers the border, the warning and the messages, and its test passes
-- [ ] `npm run check` and `npm run test:e2e` pass
+- [x] The second line is solid and neutral, and stays visible when selected, with problems, in every Run status and when marked changed in a Comparison
+- [x] A tooltip and screen-reader text say "Keeps its context between Visits"
+- [x] A warning, not a problem, when no loop leads back to the Step or bound
+- [x] A message says when joining a bound turned a Step's own setting off, and when a Step left alone by a split no longer has the bound's
+- [x] The Run panel says when a Visit continues the Step's own earlier Visits
+- [x] The Guide's know-how covers the border, the warning and the messages, and its test passes
+- [x] `npm run check` and `npm run test:e2e` pass

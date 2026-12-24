@@ -6,12 +6,13 @@ import { GuidePanel } from "../guide/guide-panel.js";
 import type { useGuide } from "../guide/use-guide.js";
 import { InventoryScreen } from "../inventory.js";
 import { WorkflowProblems } from "../workflow-problems.js";
-import { transitionWarnings } from "../../engine/validation.js";
+import { transitionWarnings, workflowWarnings } from "../../engine/validation.js";
 import { unsavedProfiles } from "../model-profile-options.js";
 import { openSettings } from "../settings/open-settings.js";
 import { useInventory, useModelProfiles } from "../use-live-data.js";
 import { openWorkflowSwitcher } from "../workflow-switcher.js";
 import { WorkflowCanvas } from "./canvas.js";
+import { boundOf } from "./context-bounds.js";
 import { edgeId } from "./geometry.js";
 import { Outline, type OutlineSubject } from "./outline.js";
 import { MeasurementNote } from "./measurement-note.js";
@@ -190,8 +191,8 @@ export function WorkflowEditor({
           problems={doc.problems}
         />
       )}
-      {steps.length > 1 && <StepsPanel workflow={draft} steps={steps} onChange={doc.edit} />}
-      {boundId && <BoundPanel workflow={draft} boundId={boundId} onChange={doc.edit} />}
+      {steps.length > 1 && <StepsPanel workflow={draft} steps={steps} onChange={doc.edit} onNotice={setNotes} />}
+      {boundId && <BoundPanel workflow={draft} boundId={boundId} onChange={doc.edit} onNotice={setNotes} />}
       {transition && <TransitionPanel workflow={draft} from={transition.from} to={transition.to} onChange={doc.edit} />}
       {subject?.kind === "workflow" && (
         <>
@@ -280,7 +281,17 @@ export function WorkflowEditor({
             </button>
           </Notice>
         )}
-        {/* A warning about a Transition has no box on the canvas to hang on, so it goes in the messages sign. */}
+        {/* A warning about a Transition, or about a Step in no Context Bound, has no outline on the canvas to hang on, so
+            it goes in the messages sign. */}
+        {openId &&
+          draft &&
+          workflowWarnings(draft, profiles)
+            .filter((w) => w.step && !boundOf(draft, w.step))
+            .map(({ message }) => (
+              <Notice key={message} level="warning">
+                {message}
+              </Notice>
+            ))}
         {openId &&
           draft &&
           transitionWarnings(draft).map(({ from, to, message }) => (

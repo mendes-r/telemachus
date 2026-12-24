@@ -45,6 +45,24 @@ export function lastingContextOf(wf: Workflow, stepId: string): LastingContext |
 }
 
 /**
+ * Whether a Run that leaves `steps` can come back to them by Transitions. A loop that stays inside them does not count,
+ * except that of a single Step to itself. Without such a way back, their Kept Context is never continued.
+ */
+export function loopLeadsBack(transitions: TransitionRef[], steps: string[]): boolean {
+  const seen = new Set<string>();
+  const todo = transitions
+    .filter((t) => steps.includes(t.from) && (steps.length === 1 || !steps.includes(t.to)))
+    .map((t) => t.to);
+  for (let id = todo.pop(); id !== undefined; id = todo.pop()) {
+    if (steps.includes(id)) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    todo.push(...transitions.filter((t) => t.from === id).map((t) => t.to));
+  }
+  return false;
+}
+
+/**
  * Whether a Step moving to `next` from `previous` within a Context Bound changes model, so the Provider's session
  * can't be continued and the whole context is read again. Builder mode warns on it and the engine replays on it.
  */

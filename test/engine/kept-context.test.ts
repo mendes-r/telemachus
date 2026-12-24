@@ -1,6 +1,8 @@
 import { AIMessage, AIMessageChunk } from "@langchain/core/messages";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { openEngine, type Engine } from "../../src/engine/index.js";
+import { validateWorkflow, workflowWarnings } from "../../src/engine/validation.js";
+import { WorkflowSchema } from "../../src/engine/workflow-schema.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
@@ -267,4 +269,59 @@ it("an API Provider's overflow names the Step whose Kept Context outgrew the mod
   const record = await (await (await open(loop(), { ...boundModels(), "m-draft": draft })).startRun("w", {})).done;
   expect(record.status).toBe("failed");
   expect(record.error).toMatch(/^The Kept Context of Step "draft" outgrew the context window of m-draft/);
+});
+
+describe("a warning that a Kept Context can have no effect", () => {
+  type Edge = [from: string, to: string];
+  /** a, b, c and d, with a Kept Context on `on`: a Step's id, or the Steps of a Context Bound. */
+  const warned = (on: string | string[], edges: Edge[]) => {
+    const steps = ["a", "b", "c", "d"].map((id) => ({
+      id,
+      instruction: "x",
+      model: "m",
+      ...(id === on ? { keepsContext: true } : {}),
+    }));
+    const contextBounds = Array.isArray(on) ? [{ id: "g", steps: on, keepsContext: true }] : undefined;
+    const transitions = edges.map(([from, to]) => ({ from, to }));
+    return workflowWarnings(WorkflowSchema.parse({ name: "W", steps, transitions, contextBounds }), []);
+  };
+  const line: Edge[] = [
+    ["a", "b"],
+    ["b", "c"],
+    ["c", "d"],
+  ];
+
+  it("is given for a Step no loop leads back to, which a loop elsewhere does not change", () => {
+    const message = 'Step "a" keeps its context between Visits, but no loop leads back to it, so this has no effect.';
+    expect(warned("a", line)).toEqual([{ step: "a", message }]);
+    expect(warned("a", [...line, ["c", "b"]])).toEqual([{ step: "a", message }]);
+  });
+
+  it("is not given for a Step in a loop, however long, or one that leads to itself", () => {
+    expect(warned("b", [...line, ["c", "b"]])).toEqual([]);
+    expect(warned("a", [...line, ["d", "a"]])).toEqual([]);
+    expect(warned("b", [...line, ["b", "b"]])).toEqual([]);
+  });
+
+  it("is given for a Context Bound unless a loop leaves it and comes back", () => {
+    const message =
+      'Context Bound "g" keeps its context between Visits, but no loop leaves it and comes back, so this has no effect.';
+    expect(warned(["a", "b"], line)).toEqual([{ bound: "g", message }]);
+    // A loop inside it continues the context anyway.
+    expect(warned(["a", "b"], [...line, ["b", "a"]])).toEqual([{ bound: "g", message }]);
+    // Back in at another Step than it was left from, through more than one Step outside.
+    expect(warned(["a", "b"], [...line, ["d", "a"]])).toEqual([]);
+  });
+
+  it("is a warning, not a problem, and is not added to the problem of a Step whose bound decides", () => {
+    const wf = WorkflowSchema.parse({
+      name: "W",
+      steps: ["a", "b"].map((id) => ({ id, instruction: "x", model: "m", keepsContext: id === "a" })),
+      transitions: [{ from: "a", to: "b" }],
+    });
+    expect(workflowWarnings(wf, [])).toHaveLength(1);
+    expect(validateWorkflow(wf, undefined, [{ name: "m", provider: "anthropic", model: "m" }])).toEqual([]);
+    const bound = { ...wf, contextBounds: [{ id: "g", steps: ["a", "b"] }] };
+    expect(workflowWarnings(bound, [])).toEqual([]);
+  });
 });

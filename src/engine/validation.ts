@@ -1,5 +1,5 @@
 import type { McpServerResource } from "./mcp.js";
-import { connectedPieces, modelChanged } from "./bound-shape.js";
+import { connectedPieces, loopLeadsBack, modelChanged } from "./bound-shape.js";
 import { resolveModel, type ModelProfile } from "./model-profile.js";
 import {
   decidingField,
@@ -384,11 +384,10 @@ export function validateWorkflow(
   return problems;
 }
 
-/** A non-blocking note on a Step: the Workflow can still run. */
-export interface WorkflowWarning {
-  step: string;
-  message: string;
-}
+/** A non-blocking note on a Step, or on a whole Context Bound (its id): the Workflow can still run. */
+export type WorkflowWarning = { message: string } & (
+  { step: string; bound?: undefined } | { bound: string; step?: undefined }
+);
 
 export const MODEL_CHANGE_WARNING =
   "Different model from the previous Step in this Context Bound: it re-reads the whole context.";
@@ -406,6 +405,16 @@ export function workflowWarnings(wf: Workflow, profiles: readonly ModelProfile[]
       });
       if (changed && !warnings.some((w) => w.step === step)) warnings.push({ step, message: MODEL_CHANGE_WARNING });
     }
+  const keeps = "keeps its context between Visits, but no loop";
+  for (const { id, keepsContext } of wf.steps)
+    if (keepsContext && !wf.contextBounds?.some((b) => b.steps.includes(id)) && !loopLeadsBack(wf.transitions, [id]))
+      warnings.push({ step: id, message: `Step "${id}" ${keeps} leads back to it, so this has no effect.` });
+  for (const { id, name, keepsContext, steps } of wf.contextBounds ?? [])
+    if (keepsContext && !loopLeadsBack(wf.transitions, steps))
+      warnings.push({
+        bound: id,
+        message: `Context Bound "${name || id}" ${keeps} leaves it and comes back, so this has no effect.`,
+      });
   return warnings;
 }
 

@@ -477,7 +477,12 @@ export function RunPanel({
                 <div className="feed-body">
                   {isEvidence(s) && <Marked />}
                   {models?.[s.step] && <p className="feed-model">{modelLabel(models[s.step]!)}</p>}
-                  {s.continues && <p className="feed-continues">Continues the context of Step {s.continues}</p>}
+                  {s.continues && (
+                    <p className="feed-continues">
+                      Continues the context of{" "}
+                      {s.continues === s.step ? "its own earlier Visits" : `Step ${s.continues}`}
+                    </p>
+                  )}
                   {laidOut[at]!.map(({ item, key }, i, all) => {
                     const shownItem = (
                       <Item

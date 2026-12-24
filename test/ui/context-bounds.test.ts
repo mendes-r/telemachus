@@ -10,11 +10,13 @@ const PROFILES: ModelProfile[] = [
   { name: "Anthropic · m", provider: "anthropic", model: "m" },
   { name: "local", provider: "ollama", model: "m" },
 ];
-const shareContext = (wf: Workflow, ids: string[]) => bounds.shareContext(wf, ids, PROFILES);
+const share = (wf: Workflow, ids: string[]) => bounds.shareContext(wf, ids, PROFILES);
+const shareContext = (wf: Workflow, ids: string[]) => share(wf, ids).workflow;
 const shareContextProblem = (wf: Workflow, ids: string[]) => bounds.shareContextProblem(wf, ids, PROFILES);
 const joinableBounds = (wf: Workflow, step: string) => bounds.joinableBounds(wf, step, PROFILES);
 const joinableSteps = (wf: Workflow, bound: string) => bounds.joinableSteps(wf, bound, PROFILES);
-const addStepToBound = (wf: Workflow, bound: string, step: string) => bounds.addStepToBound(wf, bound, step, PROFILES);
+const add = (wf: Workflow, bound: string, step: string) => bounds.addStepToBound(wf, bound, step, PROFILES);
+const addStepToBound = (wf: Workflow, bound: string, step: string) => add(wf, bound, step).workflow;
 
 const step = (id: string) => `  - { id: ${id}, instruction: "Do ${id}.", model: { name: m } }`;
 /** a -> b -> c -> d -> e in a line, plus x -> c from outside. */
@@ -205,5 +207,37 @@ describe("a Kept Context", () => {
       [["a", "b"], true],
       [["c", "d"], true],
     ]);
+  });
+
+  it("of a Step that joins a bound is said to be gone, and what the bound does instead", () => {
+    const wf = keeping("a", shareContext(chain(), ["b", "c"]));
+    expect(add(wf, "bound-1", "a").notes).toEqual([
+      'Step "a" no longer has a Kept Context: Context Bound "bound-1", which it is now in, has none.',
+    ]);
+    expect(add(setBoundKeepsContext(wf, "bound-1", true), "bound-1", "a").notes).toEqual([
+      'Step "a" no longer has a Kept Context of its own: it now shares that of Context Bound "bound-1".',
+    ]);
+    expect(share(keeping("b", keeping("c")), ["b", "c"]).notes).toEqual([
+      'Steps "b", "c" no longer have a Kept Context: Context Bound "bound-1", which they are now in, has none.',
+    ]);
+  });
+
+  it("is not mentioned when no Step had one to lose", () => {
+    expect(share(chain(), ["b", "c"]).notes).toEqual([]);
+    expect(add(shareContext(chain(), ["b", "c"]), "bound-1", "a").notes).toEqual([]);
+    expect(deleteTransitions(shareContext(chain(), ["a", "b"]), [{ from: "a", to: "b" }]).notes).toHaveLength(1);
+  });
+
+  it("of a bound is said to be gone for each Step left in no bound", () => {
+    const on = setBoundKeepsContext(shareContext(chain(), ["a", "b", "c", "d"]), "bound-1", true);
+    expect(deleteTransitions(on, [{ from: "a", to: "b" }]).notes).toContain(
+      'Step "a" no longer has a Kept Context: it is in no Context Bound now.',
+    );
+    expect(removeStepFromBound(on, "c").notes).toContain(
+      'Steps "c", "d" no longer have a Kept Context: they are in no Context Bound now.',
+    );
+    // A deleted Step has nothing to lose, and a clean split leaves none alone.
+    expect(deleteSteps(on, ["a"]).notes).toEqual([]);
+    expect(deleteTransitions(on, [{ from: "b", to: "c" }]).notes).toEqual([expect.stringContaining("split into 2")]);
   });
 });

@@ -837,6 +837,34 @@ button.remove:focus-visible {
   outline: 3px solid var(--accent);
 }
 
+/* A Kept Context: a second, neutral line outside the Step's border, clear of the rings that say it is selected (3px) or
+   changed (5px). A box of its own, so it changes neither the Step's size nor its border, shadow and outline. It is open
+   where Transitions reach the handles, 20px down from the Step's top. */
+.step-node.keeps-context::after {
+  --line-from: 16px;
+  --line-to: 44px;
+  content: "";
+  position: absolute;
+  /* Counted from inside the Step's border: 10px outside it. */
+  inset: -11px;
+  border: 2px solid var(--text-secondary);
+  pointer-events: none;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% var(--line-from),
+    calc(100% - 2px) var(--line-from),
+    calc(100% - 2px) var(--line-to),
+    100% var(--line-to),
+    100% 100%,
+    0 100%,
+    0 var(--line-to),
+    2px var(--line-to),
+    2px var(--line-from),
+    0 var(--line-from)
+  );
+}
+
 /* Operator Questions: a round tag with a mouth on the Step's corner; lit while the Run waits for an answer. */
 .step-node {
   position: relative;
@@ -2269,6 +2297,13 @@ button.icon-only.settings-gear:hover {
   stroke-width: 2;
   stroke-dasharray: 8 6;
   stroke-linecap: round;
+  pointer-events: none;
+}
+/* A Kept Context: the same second line as a Step's, around the outline. */
+.context-bound-kept {
+  fill: none;
+  stroke: var(--text-secondary);
+  stroke-width: 2;
   pointer-events: none;
 }
 .context-bound.selected .context-bound-line {

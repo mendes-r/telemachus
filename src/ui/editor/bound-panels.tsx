@@ -1,4 +1,6 @@
 import type { Workflow } from "../../engine/workflow-schema.js";
+import { workflowWarnings } from "../../engine/validation.js";
+import { Notice } from "../notice.js";
 import { Section } from "./output-fields.js";
 import { useModelProfiles } from "../use-live-data.js";
 import {
@@ -12,13 +14,25 @@ import {
   setBoundKeepsContext,
   shareContext,
   shareContextProblem,
+  type Edited,
 } from "./context-bounds.js";
 import { setKeepsContext } from "./form-state.js";
 
-type Props = { workflow: Workflow; onChange: (next: Workflow) => void };
+type Props = {
+  workflow: Workflow;
+  onChange: (next: Workflow) => void;
+  /** An edit changed more than was asked for. */
+  onNotice?: (notes: string[]) => void;
+};
+
+/** Hands on an edit, and what it changed besides what was asked for. */
+const apply = ({ onChange, onNotice }: Omit<Props, "workflow">, edited: Edited) => {
+  onChange(edited.workflow);
+  onNotice?.(edited.notes);
+};
 
 /** **Share context** for the Steps selected, disabled with the reason when they can't share one. */
-export function ShareContext({ workflow, steps, onChange }: Props & { steps: string[] }) {
+export function ShareContext({ workflow, steps, onChange, onNotice }: Props & { steps: string[] }) {
   const profiles = useModelProfiles();
   const problem = shareContextProblem(workflow, steps, profiles);
   return (
@@ -26,7 +40,7 @@ export function ShareContext({ workflow, steps, onChange }: Props & { steps: str
       <button
         type="button"
         disabled={problem !== null}
-        onClick={() => onChange(shareContext(workflow, steps, profiles))}
+        onClick={() => apply({ onChange, onNotice }, shareContext(workflow, steps, profiles))}
       >
         Share context
       </button>{" "}
@@ -36,12 +50,12 @@ export function ShareContext({ workflow, steps, onChange }: Props & { steps: str
 }
 
 /** What the Outline shows when more than one Step is selected. */
-export function StepsPanel({ workflow, steps, onChange }: Props & { steps: string[] }) {
+export function StepsPanel({ workflow, steps, onChange, onNotice }: Props & { steps: string[] }) {
   return (
     <fieldset aria-label="Selected Steps" className="panel-subject">
       <legend>{steps.length} Steps selected</legend>
       <p>{steps.join(", ")}</p>
-      <ShareContext workflow={workflow} steps={steps} onChange={onChange} />
+      <ShareContext workflow={workflow} steps={steps} onChange={onChange} onNotice={onNotice} />
     </fieldset>
   );
 }
@@ -59,12 +73,7 @@ function KeepContext({ on, onSwitch, children }: { on: boolean; onSwitch: (on: b
 }
 
 /** A Step's Context Bound, if it is in one, and the way to put it in one or take it out. */
-export function StepContext({
-  workflow,
-  stepId,
-  onChange,
-  onNotice,
-}: Props & { stepId: string; onNotice?: (notes: string[]) => void }) {
+export function StepContext({ workflow, stepId, onChange, onNotice }: Props & { stepId: string }) {
   const bound = boundOf(workflow, stepId);
   const profiles = useModelProfiles();
   return (
@@ -74,14 +83,7 @@ export function StepContext({
           In Context Bound <strong>{bound.name || bound.id}</strong>, with{" "}
           {bound.steps.filter((s) => s !== stepId).join(", ")}. The bound decides whether its context is kept between
           Visits.{" "}
-          <button
-            type="button"
-            onClick={() => {
-              const edited = removeStepFromBound(workflow, stepId);
-              onChange(edited.workflow);
-              onNotice?.(edited.notes);
-            }}
-          >
+          <button type="button" onClick={() => apply({ onChange, onNotice }, removeStepFromBound(workflow, stepId))}>
             Remove from Context Bound
           </button>
         </p>
@@ -103,7 +105,7 @@ export function StepContext({
               <button
                 type="button"
                 aria-label={`Add to Context Bound ${b.name || b.id}`}
-                onClick={() => onChange(addStepToBound(workflow, b.id, stepId, profiles))}
+                onClick={() => apply({ onChange, onNotice }, addStepToBound(workflow, b.id, stepId, profiles))}
               >
                 Add to Context Bound
               </button>{" "}
@@ -117,7 +119,7 @@ export function StepContext({
 }
 
 /** The selected Context Bound: its optional name, its Steps, and deleting it. */
-export function BoundPanel({ workflow, boundId, onChange }: Props & { boundId: string }) {
+export function BoundPanel({ workflow, boundId, onChange, onNotice }: Props & { boundId: string }) {
   const profiles = useModelProfiles();
   const bound = workflow.contextBounds?.find((b) => b.id === boundId);
   if (!bound) return null;
@@ -135,11 +137,23 @@ export function BoundPanel({ workflow, boundId, onChange }: Props & { boundId: s
       <KeepContext on={!!bound.keepsContext} onSwitch={(on) => onChange(setBoundKeepsContext(workflow, boundId, on))}>
         When a loop leads back here from outside, these Steps continue the context they share.
       </KeepContext>
+      {workflowWarnings(workflow, profiles)
+        .filter((w) => w.bound === boundId)
+        .map((w) => (
+          <Notice key={w.message} level="warning">
+            {w.message}
+          </Notice>
+        ))}
       {joinable.length > 0 ? (
         <p>
           <label>
             Add Step{" "}
-            <select value="" onChange={(e) => onChange(addStepToBound(workflow, boundId, e.target.value, profiles))}>
+            <select
+              value=""
+              onChange={(e) =>
+                apply({ onChange, onNotice }, addStepToBound(workflow, boundId, e.target.value, profiles))
+              }
+            >
               <option value="">Choose a Step</option>
               {joinable.map((id) => (
                 <option key={id} value={id}>
