@@ -85,6 +85,24 @@ import { type SubscriptionProvider, type Workflow } from "./workflow-schema.js";
 import type { HostAdapter, HostImage } from "./host.js";
 import { askGuide, type GuideAnswer, type GuideListening, type GuideQuestion } from "./guide.js";
 import { createSkill, saveSkill, skillSiblingFiles } from "./skills-write.js";
+import {
+  Retrospectives,
+  type RetrospectiveHandle,
+  type RetrospectiveRequest,
+  type RunRetrospectives,
+} from "./retrospectives.js";
+import { RetrospectiveStore } from "./retrospective-store.js";
+import { workflowSource } from "./run-sources.js";
+
+export type {
+  RetrospectiveHandle,
+  RetrospectiveOutcome,
+  RetrospectiveProgress,
+  RetrospectiveRequest,
+  RunRetrospectives,
+} from "./retrospectives.js";
+export type { Evidence, Retrospective, RetrospectiveFinding } from "./retrospective-report.js";
+export type { EvidenceCost } from "./run-times.js";
 
 export type { GuideAnswer, GuideListening, GuideMessage, GuideQuestion } from "./guide.js";
 export type { OpenWorkflow } from "./guide-context.js";
@@ -338,7 +356,30 @@ export interface Engine {
   runDiff(id: string): Promise<string>;
   /** Removes a finished Run's worktree and branch. Telemachus never merges or pushes. */
   discardRun(id: string): Promise<void>;
-  /** Takes a finished Run out of history, keeping its branch. Throws EngineError if it is running or paused. */
+  /**
+   * A Run's Retrospectives, newest first, and the one being made or the last that failed or was cancelled. What came of
+   * an unfinished one is known only until Telemachus closes. Throws EngineError for an unknown Run.
+   */
+  retrospectives(runId: string): Promise<RunRetrospectives>;
+  /**
+   * Starts a Retrospective of a finished Run in the background (ADR 0022): a model, through the Model Profile named,
+   * examines the Run and proposes changes. It changes nothing of the Run or the Workspace. Throws EngineError for a
+   * Trial, a Run that is not finished, a Model Profile that can't be used, or while one is being made for the Run.
+   */
+  startRetrospective(runId: string, request: RetrospectiveRequest): Promise<RetrospectiveHandle>;
+  /** Stops the Retrospective being made for a Run, saving nothing. Throws EngineError if none is. */
+  cancelRetrospective(runId: string): Promise<RunRetrospectives>;
+  /** Deletes one report. Throws EngineError if the Run has no such Retrospective. */
+  deleteRetrospective(runId: string, id: string): Promise<void>;
+  /**
+   * Calls `listener` with a Run's Retrospectives as they are, then whenever one starts, takes a Turn, ends or is deleted.
+   * Says nothing of an unknown Run. Returns an unsubscribe function.
+   */
+  onRetrospectives(runId: string, listener: (retrospectives: RunRetrospectives) => void): () => void;
+  /**
+   * Takes a finished Run out of history, with its Retrospectives, keeping its branch. Throws EngineError if it is
+   * running or paused.
+   */
   deleteRun(id: string): Promise<void>;
   /** Paused Runs waiting for the Operator, with the Step Output to decide on. */
   pendingApprovals(): Promise<PendingApproval[]>;
@@ -782,6 +823,16 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     skillResources: () => readSkills(),
     findShell,
     openCheckpointer: () => openCheckpointer(workspaceDir),
+    deleting: (id, deleteRecord) => retrospectives.deleteWith(id, deleteRecord),
+  });
+  const retrospectives = new Retrospectives({
+    run: (id) => runs.get(id),
+    store: new RetrospectiveStore(workspaceDir),
+    catalog,
+    profiles: async () => (await loadModelProfiles(workspaceDir)).profiles,
+    git,
+    workspaceDir,
+    hasBenchmark: async (id) => (await listBenchmarks(benchmarkSource)).some((b) => b.id === id),
   });
   const removeBenchmark = async (id: string) => {
     const going = (await measurements.list()).some((r) => r.benchmark === id && r.status === "running");
@@ -918,23 +969,16 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       if (!record) return undefined;
       // A Draft has no commit to read back from, so it was snapshotted at start.
       if (record.draft) return { workflow: record.draftWorkflow ?? null, changedSince: false };
-      if (!record.workflowVersion) return { workflow: null, changedSince: false };
-      // A Run recorded before its file was kept: look for the file by the Workflow's id.
-      const candidates = record.workflowFile
-        ? [record.workflowFile]
-        : [`${WORKFLOWS_DIR}/${record.workflowId}.yaml`, `${WORKFLOWS_DIR}/${record.workflowId}.yml`];
-      for (const file of candidates) {
-        const source = await git.fileAt(record.workflowVersion, file);
-        if (source === undefined) continue;
-        // Deleted, edited or committed over since: the graph still shows what the Run used, and says so. By its text, as
-        // the Run's Workflow Version may be a commit that never touched the file.
-        // A Trial ran the Workflow Version it was given, older ones included: nothing changed under it.
-        const changedSince =
-          !record.trial && ((await git.fileVersion(file)).draft || (await git.fileAt("HEAD", file)) !== source);
-        const { profiles } = await loadModelProfiles(workspaceDir);
-        return { workflow: parseWorkflow(record.workflowId, source, profiles).workflow ?? null, changedSince };
-      }
-      return { workflow: null, changedSince: false };
+      const found = await workflowSource(git, record);
+      if (!found) return { workflow: null, changedSince: false };
+      const { file, source } = found;
+      // Deleted, edited or committed over since: the graph still shows what the Run used, and says so. By its text, as
+      // the Run's Workflow Version may be a commit that never touched the file.
+      // A Trial ran the Workflow Version it was given, older ones included: nothing changed under it.
+      const changedSince =
+        !record.trial && ((await git.fileVersion(file)).draft || (await git.fileAt("HEAD", file)) !== source);
+      const { profiles } = await loadModelProfiles(workspaceDir);
+      return { workflow: parseWorkflow(record.workflowId, source, profiles).workflow ?? null, changedSince };
     },
     listRuns: () => runs.list(),
     onRunsChange(listener) {
@@ -944,6 +988,11 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     runDiff: (id) => runs.diff(id),
     discardRun: (id) => runs.discard(id),
     deleteRun: (id) => runs.delete(id),
+    retrospectives: (id) => retrospectives.list(id),
+    startRetrospective: (id, request) => retrospectives.start(id, request),
+    cancelRetrospective: (id) => retrospectives.cancel(id),
+    deleteRetrospective: (id, retrospective) => retrospectives.remove(id, retrospective),
+    onRetrospectives: (id, listener) => retrospectives.follow(id, listener),
     pendingApprovals: async () => pendingApprovals(await runs.list()),
     approveRun: (id) => runs.approve(id),
     resumeRun: (id) => runs.resume(id),
@@ -1019,6 +1068,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       wfListeners.clear();
       runListeners.clear();
       benchmarkListeners.clear();
+      await retrospectives.close();
       measurements.close();
       runs.close();
       forgetChanges(workspaceDir);

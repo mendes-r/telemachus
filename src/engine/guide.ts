@@ -2,14 +2,14 @@
  * The Guide: help in Builder mode that only gives written instructions. It is offered no tools, and a conversation with
  * it is not a Run: nothing here records, traces or writes anything.
  */
-import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { z } from "zod";
 import { guideContext, OpenWorkflowSchema, type GuideResources } from "./guide-context.js";
-import { resolveModel, type ModelProfile } from "./model-profile.js";
-import { usabilityText, type ProviderCatalog } from "./provider-catalog.js";
+import { askedModel, limitText } from "./asked-model.js";
+import type { ModelProfile } from "./model-profile.js";
+import type { ProviderCatalog } from "./provider-catalog.js";
 import { EngineError } from "./runs.js";
+import { readShipped } from "./shipped.js";
 import { runTurns } from "./turn-loop.js";
 
 const filled = z.string().refine((s) => s.trim() !== "");
@@ -40,16 +40,6 @@ export interface GuideListening {
   onText?(delta: string): void;
   /** Aborting ends the model call; `askGuide` then rejects with the signal's reason. */
   signal?: AbortSignal;
-}
-
-/**
- * The know-how shipped with Telemachus. It is not a skill of the Workspace. The build copies `shipped/` to the top of
- * `dist`, and this code may end up there or one folder below.
- */
-function readKnowHow(): Promise<string> {
-  const places = ["./shipped/", "./", "../"].map((dir) => new URL(`${dir}guide-know-how.md`, import.meta.url));
-  const file = places.find((place) => existsSync(place)) ?? places[0];
-  return readFile(file, "utf8");
 }
 
 /** The first words of the system prompt, by which a stand-in model can tell a question to the Guide from a Step. */
@@ -89,14 +79,10 @@ export async function askGuide(
   if (!parsed.success)
     throw new EngineError("invalid-question", "Pick a Model Profile for the Guide, and ask it something.");
   const question = parsed.data;
-  const found = resolveModel(await profiles(), question.model);
-  if (!found) throw new EngineError("unknown-model-profile", `No Model Profile "${question.model}"`);
-  const { provider, model } = found;
+  const { provider, model } = await askedModel(catalog, await profiles(), question.model);
   const spec = { provider, model };
-  const problem = usabilityText(await catalog.usability(provider, { recheck: true }));
-  if (problem) throw new EngineError("provider-unusable", problem);
 
-  const knowHow = await readKnowHow();
+  const knowHow = await readShipped("guide-know-how.md");
   const context = guideContext(question.workflow, await resources());
   // It may have been stopped while the Provider was being checked or the MCP servers were starting.
   signal?.throwIfAborted();
@@ -123,10 +109,7 @@ export async function askGuide(
     signal?.throwIfAborted();
     throw new EngineError("model-failed", e instanceof Error ? e.message : String(e));
   }
-  if (run.limit) {
-    const { reason, resetsAt } = run.limit;
-    throw new EngineError("limit-reached", resetsAt ? `${reason} (resets ${resetsAt})` : reason);
-  }
+  if (run.limit) throw new EngineError("limit-reached", limitText(run.limit));
   if (!run.output?.trim()) throw new EngineError("model-failed", "The model gave no answer.");
   return { reply: run.output };
 }

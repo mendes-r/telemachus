@@ -391,6 +391,10 @@ export type EngineErrorCode =
   | "comment-required"
   | "invalid-question"
   | "provider-unusable"
+  | "invalid-retrospective"
+  | "retrospective-active"
+  | "retrospective-not-active"
+  | "unknown-retrospective"
   | "limit-reached"
   | "model-failed"
   | "unknown-skill"
@@ -413,6 +417,9 @@ export class EngineError extends Error {
     super(message);
   }
 }
+
+/** Why a Run that Telemachus stopped during has failed. Its end is only when Telemachus was started again. */
+export const STOPPED_DURING_RUN = "Telemachus stopped while this Run was going";
 
 /** Whether another process, still alive, is the one named. Signal 0 only asks; EPERM means it exists. */
 export function drivenElsewhere(pid: number | undefined): boolean {
@@ -607,6 +614,11 @@ export class Runs {
       openCheckpointer(): Checkpointer;
       /** Grades a finished Reference Run's result with its Grader, and keeps the grade in its record. Never throws. */
       gradeReference?(record: RunRecord): Promise<void>;
+      /**
+       * Told that a finished Run is being deleted, before its record is: what is kept beside the Run goes with it.
+       * `deleteRecord` deletes the record.
+       */
+      deleting?(id: string, deleteRecord: () => Promise<void>): Promise<void>;
       /** Called after the Run list has changed: a Run started or resumed, paused, finished, was cancelled or discarded. */
       changed?(): void;
     },
@@ -1094,7 +1106,7 @@ export class Runs {
       keepEvent(record, {
         type: "run-finished",
         status: "failed",
-        error: "Telemachus stopped while this Run was going",
+        error: STOPPED_DURING_RUN,
       });
       // Whatever the Run had changed goes on its branch, as when a Run ends normally.
       if (record.branch && record.worktree && record.baseCommit)
@@ -1155,7 +1167,8 @@ export class Runs {
         throw new EngineError("run-active", `Run "${id}" is not finished: cancel it first`);
       if (!record.discarded && record.branch && record.worktree && record.baseCommit)
         await this.deps.git.removeWorktree(record as RunRecord & RunWorktree).catch(() => {});
-      await this.deps.store.delete(id);
+      const deleteRecord = () => this.deps.store.delete(id);
+      await (this.deps.deleting ? this.deps.deleting(id, deleteRecord) : deleteRecord());
       this.deps.changed?.();
     });
   }

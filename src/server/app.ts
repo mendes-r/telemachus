@@ -23,6 +23,10 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "benchmark-measuring": 409,
   "workflow-has-benchmark": 409,
   "invalid-question": 400,
+  "invalid-retrospective": 400,
+  "retrospective-active": 409,
+  "retrospective-not-active": 409,
+  "unknown-retrospective": 404,
   "provider-unusable": 400,
   "limit-reached": 429,
   "model-failed": 502,
@@ -337,6 +341,32 @@ export function createApp(engine: Engine): Hono {
   });
   app.get("/api/runs/:id/diff", (c) =>
     guarded(c, async () => c.json({ diff: await engine.runDiff(c.req.param("id")) })),
+  );
+  // A finished Run's Retrospectives: the reports, and the one being made or the last that came to nothing.
+  app.get("/api/runs/:id/retrospectives", (c) =>
+    guarded(c, async () => c.json(await engine.retrospectives(c.req.param("id")))),
+  );
+  // One `retrospectives` event with the same, at once and per change. Refused for a Run there is not.
+  app.get("/api/runs/:id/retrospectives/events", (c) =>
+    guarded(c, async () => {
+      const id = c.req.param("id");
+      await engine.retrospectives(id);
+      return sse(c, "retrospectives", (listener) => engine.onRetrospectives(id, listener));
+    }),
+  );
+  // `{ model, question }`: starts one in the background, through that Model Profile.
+  app.post("/api/runs/:id/retrospectives", async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    return guarded(c, async () => c.json({ id: (await engine.startRetrospective(c.req.param("id"), body)).id }, 202));
+  });
+  app.post("/api/runs/:id/retrospectives/cancel", (c) =>
+    guarded(c, async () => c.json(await engine.cancelRetrospective(c.req.param("id")))),
+  );
+  app.delete("/api/runs/:id/retrospectives/:retrospective", (c) =>
+    guarded(c, async () => {
+      await engine.deleteRetrospective(c.req.param("id"), c.req.param("retrospective"));
+      return c.json({ ok: true });
+    }),
   );
   // A Reference Run: new criteria, `{ grader }`, which grade it again; frozen as a Benchmark Case, with the Designer's
   // grade `{ label }` if given; or let go.
