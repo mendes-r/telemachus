@@ -45,6 +45,12 @@ export class DemoModel extends BaseChatModel {
         "This is the demo's stand-in model, a set of rules rather than a real model, so it can't really answer. Run Telemachus on your own Workspace and pick a real model for the Guide.",
       );
 
+    // Before them too: a Retrospective is given the Workflow, instructions included.
+    if (this.tools.some((t) => t.name === "submit_findings"))
+      throw new Error(
+        "This is the demo's stand-in model, a set of rules rather than a real model, so it can't make a Retrospective. Pick a Model Profile with a real model.",
+      );
+
     if (all.includes("GATHER the changes")) {
       if (!toolResult) {
         const root = all.match(/Workspace root \((.*?)\)/)?.[1] ?? ".";

@@ -77,6 +77,12 @@ export interface ApiDeps {
   EventSource: new (url: string) => StreamSource;
 }
 
+interface Lists {
+  source: StreamSource;
+  open: boolean;
+  followers: Set<{ event: string; hear(e: Event): void }>;
+}
+
 type ErrorBody = { error?: string; code?: EngineErrorCode; problems?: string[] };
 
 /** The lines of a response body, each as it arrives. */
@@ -147,6 +153,39 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
     return () => source.close();
   }
 
+  /** The one connection that carries every list of the Workspace, for as long as any is followed. */
+  let lists:
+    { source: StreamSource; open: boolean; followers: Set<{ event: string; hear(e: Event): void }> } | undefined;
+
+  /**
+   * Follows one of the Workspace's lists. A browser allows six connections to one host over all its windows, so they
+   * share one. `onOpen` is called as in `stream`, also for one who joins when it is open already.
+   */
+  function followList<T>(event: string, listener: (value: T) => void, onOpen?: () => void) {
+    if (!lists) {
+      const joined: Lists = { source: new EventSource("/api/events"), open: false, followers: new Set() };
+      lists = joined;
+      for (const kind of ["open", "inventory", "workflows", "runs", "measurements"])
+        joined.source.addEventListener(kind, (e: Event) => {
+          if (kind === "open") joined.open = true;
+          for (const f of [...joined.followers]) if (f.event === kind) f.hear(e);
+        });
+    }
+    const joined = lists;
+    const mine = [
+      { event, hear: (e: Event) => listener(JSON.parse((e as MessageEvent<string>).data) as T) },
+      ...(onOpen ? [{ event: "open", hear: onOpen }] : []),
+    ];
+    for (const f of mine) joined.followers.add(f);
+    if (joined.open) onOpen?.();
+    return () => {
+      for (const f of mine) joined.followers.delete(f);
+      if (joined.followers.size > 0 || lists !== joined) return;
+      joined.source.close();
+      lists = undefined;
+    };
+  }
+
   return {
     providers: {
       /** Every supported Provider's label, kind, state and models. `fresh` skips the server's 30 second cache. */
@@ -183,13 +222,13 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       get: () => request<Inventory>("GET", "/api/inventory"),
       /** Calls `listener` with a fresh Inventory whenever Resource files change. */
       subscribe: (listener: (inventory: Inventory) => void, onOpen?: () => void) =>
-        stream("/api/inventory/events", "inventory", listener, { onOpen }),
+        followList("inventory", listener, onOpen),
     },
     workflows: {
       list: () => request<WorkflowEntry[]>("GET", "/api/workflows"),
       /** Calls `listener` with the Workflow list whenever Workflow files change, hand edits included. */
       subscribe: (listener: (workflows: WorkflowEntry[]) => void, onOpen?: () => void) =>
-        stream("/api/workflows/events", "workflows", listener, { onOpen }),
+        followList("workflows", listener, onOpen),
       /** `template` is the id of a Workflow Template to copy; without it the Workflow starts with one Step. */
       create: (name: string, template?: string) =>
         request<WorkflowEntry>("POST", "/api/workflows", template === undefined ? { name } : { name, template }),
@@ -233,8 +272,7 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Run history, newest first. */
       list: () => request<RunRecord[]>("GET", "/api/runs"),
       /** Calls `listener` with the history whenever a Run starts or resumes, pauses, finishes, is cancelled or discarded. */
-      subscribe: (listener: (runs: RunRecord[]) => void, onOpen?: () => void) =>
-        stream("/api/runs/events", "runs", listener, { onOpen }),
+      subscribe: (listener: (runs: RunRecord[]) => void, onOpen?: () => void) => followList("runs", listener, onOpen),
       get: (id: string) => request<RunRecord>("GET", `/api/runs/${enc(id)}`),
       /** The Workflow the Run used, as its graph is drawn. */
       workflow: (id: string) => request<RunWorkflow>("GET", `/api/runs/${enc(id)}/workflow`),
@@ -350,7 +388,7 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       list: () => request<MeasurementRecord[]>("GET", "/api/measurements"),
       /** Calls `listener` with the history whenever a Measurement changes. */
       subscribe: (listener: (runs: MeasurementRecord[]) => void, onOpen?: () => void) =>
-        stream("/api/measurements/events", "measurements", listener, { onOpen }),
+        followList("measurements", listener, onOpen),
     },
     approvals: {
       list: () => request<PendingApproval[]>("GET", "/api/approvals"),

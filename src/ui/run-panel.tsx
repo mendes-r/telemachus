@@ -11,6 +11,7 @@ import {
   branchTaken,
   callsLabel,
   foldCalls,
+  placeOfEvent,
   runFeed,
   type CallType,
   type FeedCall,
@@ -44,6 +45,18 @@ const UNANSWERED: Record<Exclude<QuestionOutcome, "answered">, string> = {
 export interface PickedStep {
   step: string;
   key?: string;
+  /** The event a finding rests on, by its place in the Run's record: what shows it is marked. */
+  event?: number;
+}
+
+/** What a finding of a Retrospective rests on, where the panel shows it. The focus is moved here. */
+function Marked({ children }: { children?: ReactNode }) {
+  return (
+    <div className="feed-evidence" tabIndex={-1}>
+      <p className="feed-evidence-name">{children ? "Evidence" : "Evidence: this visit"}</p>
+      {children}
+    </div>
+  );
 }
 
 /** Whether a fold of the feed is open, by its key, and what opens and closes it. */
@@ -206,6 +219,8 @@ function StatusMark({ status }: { status: FeedSection["status"] }) {
   );
 }
 
+const itemKey = ({ key }: { key: string }, { n }: { n: number }) => `${key}:item:${n}`;
+
 /** The question a Step waits on, with its answer field. */
 function Question({
   asked: { step, question, noImages },
@@ -304,6 +319,17 @@ function Approval({
   );
 }
 
+function Output({ section }: { section: FeedSection }) {
+  return (
+    <details className="feed-output" open>
+      <summary>Output</summary>
+      <div role="group" aria-label={`Output of ${section.name}`}>
+        <Readable text={section.output!} />
+      </div>
+    </details>
+  );
+}
+
 /** Which way a branching Step went, after its Output. */
 function BranchNote({ text }: { text?: string }) {
   return text ? <p className="feed-note">{text}</p> : null;
@@ -353,27 +379,43 @@ export function RunPanel({
   // A Step or visit newly picked is opened and scrolled to. Adjusted while rendering, as React advises for state that
   // follows a changed prop.
   const [seen, setSeen] = useState<typeof picked>(null);
+  const evidence = picked?.event === undefined ? undefined : placeOfEvent(sections, picked.event);
   if (picked !== seen) {
     setSeen(picked);
-    const key = sections.findLast((x) => (picked?.key ? x.key === picked.key : x.step === picked?.step))?.key;
+    const key =
+      evidence?.key ?? sections.findLast((x) => (picked?.key ? x.key === picked.key : x.step === picked?.step))?.key;
     if (key) {
       setFollowing(false);
-      setChosen({ ...chosen, [key]: true });
+      // A call that is opened leaves the fold it was in.
+      const item = typeof evidence?.item === "number" ? { [itemKey({ key }, { n: evidence.item })]: true } : {};
+      setChosen({ ...chosen, [key]: true, ...item });
       setJumpTo(key);
     }
   }
 
+  /** The evidence the focus went to, once: not when the panel opens on evidence followed before, or is returned to. */
+  const focused = useRef(picked);
   // Also when the panel comes back into view, if it was picked meanwhile.
   useLayoutEffect(() => {
-    if (jumpTo && shown && !followingNow.current)
+    if (!jumpTo || !shown || followingNow.current) return;
+    const marked = feed.current?.querySelector<HTMLElement>(".feed-evidence");
+    if (!marked) {
       feed.current?.querySelector(`[data-key="${CSS.escape(jumpTo)}"]`)?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (focused.current !== seen) {
+      focused.current = seen;
+      const output = marked.querySelector<HTMLDetailsElement>(":scope > .feed-output");
+      if (output) output.open = true;
+      marked.focus({ preventScroll: true });
+    }
+    marked.scrollIntoView({ block: "start" });
   }, [feed, jumpTo, seen, shown]);
 
   // While the Operator reads back, a Step or reasoning that finishes stays open: closing it would move the text under
   // their eyes.
   const [held, setHeld] = useState<string[]>([]);
   const isOpen = ({ key, open }: { key: string; open: boolean }) => chosen[key] ?? (open || held.includes(key));
-  const itemKey = (s: FeedSection, { n }: { n: number }) => `${s.key}:item:${n}`;
   const callsKey = (s: FeedSection, first: FeedCall) => `${s.key}:calls:${first.n}`;
   const block = (s: FeedSection, item: FeedReasoning) => ({ key: itemKey(s, item), open: item.streaming });
   if (following && held.length > 0) setHeld([]);
@@ -430,27 +472,35 @@ export function RunPanel({
               </button>
               {isOpen(s) && (
                 <div className="feed-body">
+                  {evidence?.key === s.key && evidence.item === undefined && <Marked />}
                   {models?.[s.step] && <p className="feed-model">{modelLabel(models[s.step]!)}</p>}
                   {s.continues && <p className="feed-continues">Continues the context of Step {s.continues}</p>}
-                  {laidOut[at]!.map(({ item, key }, i, all) => (
-                    <Item
-                      key={key}
-                      id={key}
-                      item={item}
-                      folds={folds}
-                      writing={s.replying && i === all.length - 1}
-                      over={!!model.finished}
-                      imageUrl={imageUrl}
-                    />
-                  ))}
-                  {s.output !== undefined && (
-                    <details className="feed-output" open>
-                      <summary>Output</summary>
-                      <div role="group" aria-label={`Output of ${s.name}`}>
-                        <Readable text={s.output} />
-                      </div>
-                    </details>
-                  )}
+                  {laidOut[at]!.map(({ item, key }, i, all) => {
+                    const shownItem = (
+                      <Item
+                        key={key}
+                        id={key}
+                        item={item}
+                        folds={folds}
+                        writing={s.replying && i === all.length - 1}
+                        over={!!model.finished}
+                        imageUrl={imageUrl}
+                      />
+                    );
+                    return evidence?.key === s.key && item.kind !== "calls" && item.n === evidence.item ? (
+                      <Marked key={key}>{shownItem}</Marked>
+                    ) : (
+                      shownItem
+                    );
+                  })}
+                  {s.output !== undefined &&
+                    (evidence?.key === s.key && evidence.item === "output" ? (
+                      <Marked>
+                        <Output section={s} />
+                      </Marked>
+                    ) : (
+                      <Output section={s} />
+                    ))}
                   <BranchNote text={branchTaken(workflow, s, sections[at + 1])} />
                 </div>
               )}

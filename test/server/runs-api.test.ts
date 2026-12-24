@@ -59,9 +59,9 @@ it("lists Workflows, starts a Run, streams its events over SSE and lists history
   expect(await (await app.request("/api/runs")).json()).toMatchObject([{ id, status: "succeeded" }]);
 });
 
-it("GET /api/runs/events pushes the Run history when a Run changes, and is not taken for a Run id", async () => {
+it("GET /api/events pushes the Run history when a Run changes", async () => {
   const { app } = await appWith({ ANTHROPIC_API_KEY: "k" });
-  const res = await app.request("/api/runs/events");
+  const res = await app.request("/api/events");
   expect(res.status).toBe(200);
   expect(res.headers.get("content-type")).toContain("text/event-stream");
   const reader = res.body!.getReader();

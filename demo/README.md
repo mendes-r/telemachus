@@ -15,3 +15,4 @@ Try it:
 2. **Run**: pick _Release notes_ and press the green triangle beside its name. Enter a version (`2.4.0`), optionally extra changes (`Add shell completions; Fix proxy support`), and start the Run.
 3. Watch gather read the changelog, review reject the first draft (missing "Breaking changes"), the draft revise, then the Run pause. Approve it in the **Run details** band on the left (or reject with a comment), then see the release recorded in memory and the `RELEASE_NOTES.md` diff on the Run's own branch (under _Changes_ in the same band).
 4. **Guide** (in Builder mode): it answers through the Model Profile shown at the top of its panel; ask something. The stand-in model says it can't really answer.
+5. **Retrospective** (a tab of the **Run details** band, once a Run is finished): it needs a real model, such as one on your own Claude Code login. The stand-in model says it can't make one.

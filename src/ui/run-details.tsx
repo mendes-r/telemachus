@@ -4,16 +4,20 @@ import { when } from "./format.js";
 import { UnusableModelProfiles } from "./model-profile-refusal.js";
 import { Notice } from "./notice.js";
 import { ReferenceRunNote } from "./reference-run.js";
+import { RetrospectiveTab } from "./retrospective-tab.js";
+import { placeOfEvent, runFeed } from "./run-feed.js";
 import { RunFigures } from "./run-figures.js";
 import { waitingOn } from "./run-model.js";
 import { RunPanel, type PickedStep } from "./run-panel.js";
 import { RunTimeline } from "./run-timeline.js";
+import { useRetrospectives } from "./use-retrospectives.js";
 import { useRun } from "./use-run.js";
 
-type Tab = "steps" | "figures";
+type Tab = "steps" | "figures" | "retrospective";
 const TABS: [Tab, string][] = [
   ["steps", "Steps"],
   ["figures", "Figures"],
+  ["retrospective", "Retrospective"],
 ];
 
 /** What the Run panel says after the Steps: what is worth knowing about the Run, and what it changed. */
@@ -67,20 +71,20 @@ function RunNotes({ run: { model, run, workflow, changedSince, branch } }: { run
   );
 }
 
-/**
- * Run mode's Run details band: everything about the open Run in one place. Its timeline, and beside it either the Run
- * panel or the figures. What is picked, here or on the graph, is shown in whichever of the two is in view.
- */
-export function RunDetails({
-  runId,
-  picked,
-  onPick,
-}: {
+interface RunDetailsProps {
   runId: string;
   /** The latest Step or visit picked: a new object each time, so the same one jumps again. */
   picked: PickedStep | null;
   onPick: (picked: PickedStep) => void;
-}) {
+}
+
+/**
+ * Run mode's Run details band: everything about the open Run in one place. Its timeline, and beside it the Run panel,
+ * the figures or its Retrospectives. What is picked, here or on the graph, is shown in the Run panel or the figures.
+ */
+export const RunDetails = (props: RunDetailsProps) => <Details key={props.runId} {...props} />;
+
+function Details({ runId, picked, onPick }: RunDetailsProps) {
   const followed = useRun(runId);
   const { model, run, workflow, actions, actionError } = followed;
   const [tab, setTab] = useState<Tab>("steps");
@@ -91,6 +95,23 @@ export function RunDetails({
     setSeen(waiting);
     if (waiting) setTab("steps");
   }
+  // A Retrospective has no part for each Step, so what is picked while it is in view is shown in the Run panel.
+  const [seenPick, setSeenPick] = useState(picked);
+  if (picked !== seenPick) {
+    setSeenPick(picked);
+    if (picked && tab === "retrospective") setTab("steps");
+  }
+  const finished = !!model.finished;
+  // Only the record tells a Trial, which has none.
+  const mayHaveOne = !!run && !run.trial;
+  const retrospectives = useRetrospectives(runId, mayHaveOne && finished);
+  function showEvidence(event: number) {
+    const sections = runFeed(model);
+    const key = placeOfEvent(sections, event)?.key;
+    const step = sections.find((s) => s.key === key)?.step;
+    if (step) onPick({ step, key, event });
+    else setTab("steps");
+  }
   return (
     <div
       className="run-details"
@@ -100,13 +121,13 @@ export function RunDetails({
       <RunTimeline model={model} onPick={onPick} />
       <div className="run-details-side">
         <div className="run-details-tabs" role="group" aria-label="Show">
-          {TABS.map(([id, label]) => (
+          {TABS.filter(([id]) => id !== "retrospective" || mayHaveOne).map(([id, label]) => (
             <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>
               {label}
             </button>
           ))}
         </div>
-        {/* Both stay rendered, so that an answer half written is still there after a look at the figures. */}
+        {/* All stay rendered, so that what is half written is still there after a look at another. */}
         <div className="run-details-tab" hidden={tab !== "steps"}>
           <RunPanel
             model={model}
@@ -123,6 +144,15 @@ export function RunDetails({
         <div className="run-details-tab" hidden={tab !== "figures"}>
           <RunFigures model={model} run={run} picked={picked} shown={tab === "figures"} />
         </div>
+        {mayHaveOne && (
+          <div className="run-details-tab" hidden={tab !== "retrospective"}>
+            <RetrospectiveTab run={run} finished={finished} retrospectives={retrospectives} onEvidence={showEvidence} />
+          </div>
+        )}
+        {/* Outside the tab, so that the end of a long wait is announced whichever is in view. */}
+        <p role="status" className="visually-hidden">
+          {retrospectives.shown?.said}
+        </p>
       </div>
       {actionError &&
         (actionError.unusable ? (

@@ -144,3 +144,71 @@ it("rejects with an ApiError carrying the engine's code, message and status", as
   await expect(api.runs.reject("nope", "no")).rejects.toMatchObject({ code: "unknown-run" });
   await expect(api.runs.cancel("nope")).rejects.toMatchObject({ code: "unknown-run" });
 });
+
+/** The connections opened, each with what the server and the browser can say on it. */
+function fakeSources() {
+  const opened: { url: string; closed: boolean; say(type: string, value?: unknown): void }[] = [];
+  const EventSource = class {
+    private heard: [string, (e: unknown) => void][] = [];
+    private at: (typeof opened)[number];
+    constructor(url: string) {
+      const say = (type: string, value?: unknown) =>
+        this.heard.filter(([t]) => t === type).forEach(([, listener]) => listener({ data: JSON.stringify(value) }));
+      opened.push((this.at = { url, closed: false, say }));
+    }
+    addEventListener(type: string, listener: (e: unknown) => void) {
+      this.heard.push([type, listener]);
+    }
+    removeEventListener(type: string, listener: (e: unknown) => void) {
+      this.heard = this.heard.filter(([t, l]) => t !== type || l !== listener);
+    }
+    close() {
+      this.at.closed = true;
+    }
+  } as unknown as ApiDeps["EventSource"];
+  return { opened, api: createApi({ fetch: () => Promise.reject(new Error("unused")), EventSource }) };
+}
+
+// A browser allows six connections to one host, over all its windows: one for each list left none for a second window.
+it("follows every list of the Workspace over one connection, open for as long as any is followed", () => {
+  const { opened, api } = fakeSources();
+  const heard: unknown[] = [];
+  const stops = [
+    api.workflows.subscribe((v) => heard.push(["workflows", v])),
+    api.inventory.subscribe((v) => heard.push(["inventory", v])),
+    api.runs.subscribe((v) => heard.push(["runs", v])),
+    api.measurements.subscribe((v) => heard.push(["measurements", v])),
+  ];
+  expect(opened).toHaveLength(1);
+  opened[0]!.say("runs", [1]);
+  opened[0]!.say("workflows", [2]);
+  expect(heard).toEqual([
+    ["runs", [1]],
+    ["workflows", [2]],
+  ]);
+  stops[2]!();
+  opened[0]!.say("runs", [3]);
+  expect(heard).toHaveLength(2);
+  expect(opened[0]!.closed).toBe(false);
+  for (const stop of stops) stop();
+  expect(opened[0]!.closed).toBe(true);
+  api.runs.subscribe(() => {});
+  expect(opened).toHaveLength(2);
+});
+
+it("tells one who joins an open connection so, and all when it opens again", () => {
+  const { opened, api } = fakeSources();
+  const opens = { first: 0, late: 0 };
+  api.runs.subscribe(
+    () => {},
+    () => opens.first++,
+  );
+  opened[0]!.say("open");
+  api.inventory.subscribe(
+    () => {},
+    () => opens.late++,
+  );
+  expect(opens).toEqual({ first: 1, late: 1 });
+  opened[0]!.say("open");
+  expect(opens).toEqual({ first: 2, late: 2 });
+});

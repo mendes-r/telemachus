@@ -86,28 +86,35 @@ export function reduceConversation(state: Conversation, event: ConversationEvent
   }
 }
 
-const CHOICE_KEY = "telemachus.guide.model";
+export const GUIDE_CHOICE = "telemachus.guide.model";
+export const RETROSPECTIVE_CHOICE = "telemachus.retrospective.model";
 
 /**
- * The name of the Model Profile this browser picked for the Guide; empty until the Designer picks. It is never
- * written to a Workflow or the Workspace.
+ * The name of the Model Profile this browser picked for the Guide, or for Retrospectives; empty until someone picks. It
+ * is never written to a Workflow or the Workspace.
  */
-export function readChoice(storage: Pick<Storage, "getItem">): string {
+export function readChoice(storage: Pick<Storage, "getItem">, key = GUIDE_CHOICE): string {
   try {
-    const held: unknown = JSON.parse(storage.getItem(CHOICE_KEY) ?? "null");
+    const held: unknown = JSON.parse(storage.getItem(key) ?? "null");
     return typeof held === "string" ? held : "";
   } catch {
     return "";
   }
 }
 
-export function writeChoice(storage: Pick<Storage, "setItem">, profile: string): void {
+export function writeChoice(storage: Pick<Storage, "setItem">, profile: string, key = GUIDE_CHOICE): void {
   try {
-    storage.setItem(CHOICE_KEY, JSON.stringify(profile));
+    storage.setItem(key, JSON.stringify(profile));
   } catch {
     // Storage is blocked or full: the choice lasts until the page is reloaded.
   }
 }
+
+// Reaching for localStorage can itself throw, so it is only done inside the calls that catch.
+export const browser = {
+  getItem: (key: string) => localStorage.getItem(key),
+  setItem: (key: string, value: string) => localStorage.setItem(key, value),
+};
 
 /** Whether `text` can be sent to the Guide, answering through the Model Profile `profile` (empty when none can). */
 export const canSend = (profile: string, text: string, pending: boolean) =>

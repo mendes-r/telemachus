@@ -1,4 +1,4 @@
-import type { ImageRef, QuestionOutcome } from "../engine/index.js";
+import type { ImageRef, QuestionOutcome, RunEvent } from "../engine/index.js";
 import { decidingField, decidingValue, handedOn, routeFor } from "../engine/output-fields.js";
 import type { StepStatus, Visit } from "../engine/run-state.js";
 import { ASK_OPERATOR_TOOL, isMcpTool } from "../engine/tool-names.js";
@@ -81,6 +81,15 @@ export interface FeedSection {
   continues?: string;
   /** The Step's Output, when the last reply doesn't already show it. */
   output?: string;
+  /** The Run's events that belong to it, in order: see `placeOfEvent`. */
+  events: FeedEvent[];
+}
+
+/** One event of a visit, by its place in the Run's record, and the item that shows it, if one does. */
+interface FeedEvent {
+  event: number;
+  type: RunEvent["type"];
+  item?: number | "output";
 }
 
 const textOf = (reply: FeedReply[] = []) => reply.map((part) => part.text).join("");
@@ -113,8 +122,12 @@ export function runFeed(model: RunModel): FeedSection[] {
   const reasoning = new Map<FeedSection, FeedReasoning>();
   /** How many items each section has been given. */
   const given = new Map<FeedSection, number>();
+  /** The place of the event at hand in the Run's record, which has no reasoning, and what shows it. */
+  let event = -1;
+  let shownBy: FeedEvent["item"];
   const add = <T extends FeedItem>(section: FeedSection, item: Omit<T, "n">): T => {
     const n = (given.get(section) ?? 0) + 1;
+    shownBy = n;
     given.set(section, n);
     const placed = { ...item, n } as T;
     section.items.push(placed);
@@ -125,7 +138,7 @@ export function runFeed(model: RunModel): FeedSection[] {
     if (block) block.streaming = false;
     reasoning.delete(section);
   };
-  for (const e of model.events) {
+  const follow = (e: RunEvent) => {
     if (e.type === "step-started") {
       const visit = model.visits[sections.length];
       const section: FeedSection = {
@@ -136,18 +149,19 @@ export function runFeed(model: RunModel): FeedSection[] {
         replying: false,
         open: visit.state !== "done",
         items: [],
+        events: [],
         ...(e.continues ? { continues: e.continues } : {}),
       };
       sections.push(section);
       current.set(e.step, section);
-      continue;
+      return;
     }
     if (e.type === "run-paused" || e.type === "run-finished") {
       sections.forEach(endReasoning);
-      continue;
+      return;
     }
     const section = "step" in e ? current.get(e.step) : undefined;
-    if (!section) continue;
+    if (!section) return;
     const { items } = section;
     if (e.type === "reasoning") {
       const block = reasoning.get(section);
@@ -155,13 +169,15 @@ export function runFeed(model: RunModel): FeedSection[] {
       else if (block) block.text += e.text;
       else if (e.text.trim())
         reasoning.set(section, add<FeedReasoning>(section, { kind: "reasoning", text: e.text, streaming: true }));
-      continue;
+      return;
     }
     endReasoning(section);
     if (e.type === "activity") {
       const last = items.at(-1);
-      if (last?.kind === "reply" && replying.has(section)) last.text += e.text;
-      else {
+      if (last?.kind === "reply" && replying.has(section)) {
+        last.text += e.text;
+        shownBy = last.n;
+      } else {
         const cut = last?.kind === "reasoning" && replying.has(section);
         const part = add<FeedReply>(section, { kind: "reply", text: e.text });
         const said = replies.get(section) ?? [];
@@ -170,17 +186,23 @@ export function runFeed(model: RunModel): FeedSection[] {
         replies.set(section, said);
       }
       replying.add(section);
-      continue;
+      return;
     }
     if (e.type === "step-output") {
       const said = replies.get(section) ?? [];
+      shownBy = "output";
       if (structured(e.output)) {
         // The model often writes the fields it hands on in its reply too: they are shown once, as the Output.
         const repeated = new Set<FeedItem>(said.filter((reply) => sameData(textOf(reply), e.output)).flat());
         section.items = items.filter((i) => !repeated.has(i));
         section.output = e.output;
+        const left = new Set<FeedEvent["item"]>([...repeated].map((i) => i.n));
+        for (const known of section.events) if (left.has(known.item)) known.item = "output";
       } else {
-        section.output = said.length > 0 && textOf(said.at(-1)).trim() === e.output.trim() ? undefined : e.output;
+        const last = said.at(-1);
+        const same = !!last && textOf(last).trim() === e.output.trim();
+        section.output = same ? undefined : e.output;
+        if (same) shownBy = last[0]!.n;
       }
       replying.delete(section);
     } else if (e.type === "turn") replying.delete(section);
@@ -202,8 +224,9 @@ export function runFeed(model: RunModel): FeedSection[] {
       });
     } else if (e.type === "tool-call") {
       const what = callSubject(e.args);
-      if (e.tool === ASK_OPERATOR_TOOL && items.some((i) => i.kind === "question" && i.question === what.trim()))
-        continue;
+      const asked =
+        e.tool === ASK_OPERATOR_TOOL && items.find((i) => i.kind === "question" && i.question === what.trim());
+      if (asked) return void (shownBy = asked.n);
       add<FeedCall>(
         section,
         callItem(isMcpTool(e.tool) ? "mcp" : "tool", e.tool.replace("__", "/"), !!(e.failed || e.refused), {
@@ -218,8 +241,10 @@ export function runFeed(model: RunModel): FeedSection[] {
     } else if (e.type === "question-answered") {
       const asked = items.find((i) => i.kind === "question" && !i.outcome && i.id === e.questionId);
       const closed = { answer: e.answer, outcome: e.outcome, ...(e.images ? { images: e.images } : {}) };
-      if (asked) Object.assign(asked, closed);
-      else add<FeedQuestion>(section, { kind: "question", id: e.questionId, question: e.question, ...closed });
+      if (asked) {
+        Object.assign(asked, closed);
+        shownBy = asked.n;
+      } else add<FeedQuestion>(section, { kind: "question", id: e.questionId, question: e.question, ...closed });
     } else if (e.type === "attempt-failed") {
       add<FeedNote>(section, { kind: "note", text: `Attempt ${e.attempt} of ${e.maxAttempts} failed` });
     } else if (e.type === "approval-decided") {
@@ -227,6 +252,14 @@ export function runFeed(model: RunModel): FeedSection[] {
       const verdict = e.by === "benchmark-run" ? `${decided} by the Measurement` : decided;
       add<FeedNote>(section, { kind: "note", text: e.comment ? `${verdict}: ${e.comment}` : verdict });
     }
+  };
+  for (const e of model.events) {
+    shownBy = undefined;
+    follow(e);
+    if (e.type === "reasoning") continue;
+    event++;
+    const section = "step" in e ? current.get(e.step) : undefined;
+    section?.events.push({ event, type: e.type, ...(shownBy === undefined ? {} : { item: shownBy }) });
   }
   for (const s of sections) s.replying = s.status === "running" && replying.has(s) && s.items.at(-1)?.kind === "reply";
   const waiting = current.get(model.question?.step ?? model.pause?.step ?? "");
@@ -235,6 +268,42 @@ export function runFeed(model: RunModel): FeedSection[] {
   const newest = sections.at(-1);
   if (newest) newest.open = true;
   return sections;
+}
+
+/** Where an event is shown: a visit, by its section's key, and the item or the Output in it when there is one. */
+export interface EventPlace {
+  key: string;
+  item?: number | "output";
+}
+
+/** Events that stand for a whole visit. */
+const OF_THE_VISIT: RunEvent["type"][] = ["step-started", "step-measured"];
+/** Events that are followed by what shows them best: a Turn by what it said and did, a pause by what was decided. */
+const LOOKS_AHEAD: RunEvent["type"][] = ["turn", "run-paused"];
+
+/**
+ * Where the event at `event` in the Run's record is shown. One without a line of its own is shown by the nearest that
+ * has one: what follows a Turn or a pause, until the next Turn, or else what came before it in the visit. With neither
+ * it is the visit, as for an event of the Run as a whole. Undefined for a Run that never entered a Step.
+ */
+export function placeOfEvent(sections: FeedSection[], event: number): EventPlace | undefined {
+  const section = sections.findLast((s) => s.events[0]!.event <= event) ?? sections[0];
+  if (!section) return undefined;
+  const { key, events } = section;
+  const shown = ({ item }: FeedEvent) =>
+    item === "output"
+      ? section.output !== undefined
+      : // A question that was never closed has no line.
+        section.items.some((i) => i.n === item && !(i.kind === "question" && !i.outcome));
+  const at = events.findIndex((e) => e.event === event);
+  const own = events[at];
+  if (!own || OF_THE_VISIT.includes(own.type)) return { key };
+  const next = LOOKS_AHEAD.includes(own.type) ? events.slice(at + 1) : [];
+  const turn = next.findIndex((e) => e.type === "turn");
+  const nearest = shown(own)
+    ? own
+    : ((turn < 0 ? next : next.slice(0, turn)).find(shown) ?? events.slice(0, at).findLast(shown));
+  return nearest ? { key, item: nearest.item! } : { key };
 }
 
 /** Calls that worked, one after another, folded into one line. */

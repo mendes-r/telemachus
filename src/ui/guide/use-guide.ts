@@ -5,6 +5,7 @@ import { api, errorMessage } from "../api.js";
 import { guideProfile } from "../model-profile-options.js";
 import { useModelProfiles } from "../use-live-data.js";
 import {
+  browser,
   canSend,
   newConversation,
   readChoice,
@@ -13,12 +14,6 @@ import {
   writeChoice,
 } from "./conversation.js";
 import { openWorkflow, type EditorDocument } from "./open-workflow.js";
-
-// Reaching for localStorage can itself throw, so it is only done inside the calls that catch.
-const browser = {
-  getItem: (key: string) => localStorage.getItem(key),
-  setItem: (key: string, value: string) => localStorage.setItem(key, value),
-};
 
 /**
  * The conversation with the Guide and the Model Profile it answers through. Held by the app, not the panel, so hiding the panel or
