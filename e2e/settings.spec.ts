@@ -226,6 +226,39 @@ test("the gear sits left of the Builder/Run switch, without a box, in both modes
   expect(await gear(page).boundingBox()).toEqual(gearBox);
 });
 
+test("the canvas controls sit top left, below the Workflow's name, clear of the bottom row in Builder and Run mode", async ({
+  page,
+}) => {
+  const overlaps = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  await page.goto("/");
+  await createInSwitcher(page, "Controls corner");
+  for (const width of [1280, 800]) {
+    await page.setViewportSize({ width, height: 720 });
+    for (const mode of ["Builder", "Run"]) {
+      await page.getByRole("button", { name: mode, exact: true }).click();
+      // Past the Dock's slide, which moves the canvas.
+      await page.waitForTimeout(800);
+      const controls = (await page.locator(".react-flow__controls").boundingBox())!;
+      const canvas = (await page.locator(".canvas").first().boundingBox())!;
+      const title = (await page.locator(".action-bar-anchor.titled").boundingBox())!;
+      const zoom = (await page.getByRole("button", { name: "Zoom In" }).boundingBox())!;
+      expect(controls.x).toBeLessThan(canvas.x + 60);
+      expect(controls.y).toBeLessThan(canvas.y + 100);
+      expect(controls.y).toBeGreaterThanOrEqual(title.y + title.height);
+      expect(zoom.y).toBeGreaterThanOrEqual(title.y + title.height);
+      for (const other of [
+        await gear(page).boundingBox(),
+        await page.getByTitle(/^Open or create a Workflow/).boundingBox(),
+        await page.getByRole("group", { name: "Mode", exact: true }).boundingBox(),
+        title,
+      ]) {
+        expect(overlaps(controls, other!)).toBe(false);
+      }
+    }
+  }
+});
+
 test("a Step on a Model Profile that can't be used says why", async ({ page }) => {
   await createWorkflow(page, "Locked out");
   await stepProfile(page).selectOption("locked");

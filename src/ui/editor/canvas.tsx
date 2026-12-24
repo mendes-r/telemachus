@@ -705,7 +705,7 @@ export function WorkflowCanvas(props: CanvasProps) {
             );
           })}
         </ViewportPortal>
-        <Controls showInteractive={false}>
+        <Controls showInteractive={false} position="top-left">
           <ControlButton
             onClick={() => setUnfolded(anyFolded ? new Set(workflow.steps.map((s) => s.id)) : new Set())}
             aria-label={anyFolded ? "Show skills and tools of every Step" : "Hide skills and tools of every Step"}
