@@ -188,6 +188,7 @@ import {
   type InventoryConflict,
   type InventoryProblem,
   type SkillResource,
+  SKIPPED_FOLDERS,
 } from "./resources.js";
 
 export type { McpServerResource, McpServerStatus, McpToolInfo } from "./mcp.js";
@@ -545,15 +546,13 @@ export interface EngineOptions {
   sandbox?: Sandbox;
 }
 
-const SKIPPED_DIRS = new Set([".git", "node_modules", ".telemachus"]);
-
 async function findAgentsMd(root: string, rel = ""): Promise<string[]> {
   const entries = await readdir(join(root, rel), { withFileTypes: true });
   const found: string[] = [];
   for (const entry of entries) {
     const childRel = rel ? `${rel}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
-      if (!SKIPPED_DIRS.has(entry.name)) found.push(...(await findAgentsMd(root, childRel)));
+      if (!SKIPPED_FOLDERS.has(entry.name)) found.push(...(await findAgentsMd(root, childRel)));
     } else if (entry.isFile() && entry.name === "AGENTS.md") {
       found.push(childRel);
     }
@@ -591,7 +590,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     }
   };
   const schedule = (file: string | null) => {
-    if (file && file.split(/[\\/]/).some((part) => SKIPPED_DIRS.has(part))) return;
+    if (file && file.split(/[\\/]/).some((part) => SKIPPED_FOLDERS.has(part))) return;
     clearTimeout(timer);
     timer = setTimeout(() => void refresh(), 100);
   };
@@ -831,6 +830,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     catalog,
     profiles: async () => (await loadModelProfiles(workspaceDir)).profiles,
     git,
+    agentsMd: () => findAgentsMd(workspaceDir),
     workspaceDir,
     hasBenchmark: async (id) => (await listBenchmarks(benchmarkSource)).some((b) => b.id === id),
   });

@@ -173,6 +173,8 @@ export type RunEvent =
       error?: string;
       /** Set when a Trial's Run failed through no doing of its Workflow. */
       infrastructureFailure?: true;
+      /** Telemachus had stopped during the Run, and found it so when it was started again: `at` is that moment. */
+      foundStopped?: true;
       at?: string;
     };
 
@@ -418,8 +420,15 @@ export class EngineError extends Error {
   }
 }
 
-/** Why a Run that Telemachus stopped during has failed. Its end is only when Telemachus was started again. */
-export const STOPPED_DURING_RUN = "Telemachus stopped while this Run was going";
+/** Why a Run that Telemachus stopped during has failed. */
+const STOPPED_DURING_RUN = "Telemachus stopped while this Run was going";
+
+/**
+ * Whether Telemachus stopped during the Run this event ends, so that its time is not when the Run stopped. In records
+ * saved before `foundStopped` was kept only the error says so, in these words.
+ */
+export const wasFoundStopped = (end: Extract<RunEvent, { type: "run-finished" }>): boolean =>
+  end.foundStopped ?? end.error === STOPPED_DURING_RUN;
 
 /** Whether another process, still alive, is the one named. Signal 0 only asks; EPERM means it exists. */
 export function drivenElsewhere(pid: number | undefined): boolean {
@@ -1107,6 +1116,7 @@ export class Runs {
         type: "run-finished",
         status: "failed",
         error: STOPPED_DURING_RUN,
+        foundStopped: true,
       });
       // Whatever the Run had changed goes on its branch, as when a Run ends normally.
       if (record.branch && record.worktree && record.baseCommit)

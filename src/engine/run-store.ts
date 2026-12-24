@@ -1,6 +1,6 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { isFileId, saveJson } from "./json-files.js";
 import { measurementsOf } from "./measurements.js";
 import type { RunRecord } from "./runs.js";
 
@@ -40,22 +40,16 @@ export class RunStore {
   }
 
   async save(record: RunRecord): Promise<void> {
-    await mkdir(this.dir, { recursive: true });
-    await writeFile(join(this.dir, ".gitignore"), "*\n");
-    const file = join(this.dir, `${record.id}.json`);
-    // Unique temp name: concurrent saves of one Run must not clobber each other's temp file.
-    const tmp = `${file}.${randomUUID()}.tmp`;
-    await writeFile(tmp, JSON.stringify(record, null, 2));
-    await rename(tmp, file);
+    await saveJson(this.dir, join(this.dir, `${record.id}.json`), record);
   }
 
   async delete(id: string): Promise<void> {
-    if (!/^[\w-]+$/.test(id)) return;
+    if (!isFileId(id)) return;
     await rm(join(this.dir, `${id}.json`), { force: true });
   }
 
   async get(id: string): Promise<RunRecord | undefined> {
-    if (!/^[\w-]+$/.test(id)) return undefined;
+    if (!isFileId(id)) return undefined;
     try {
       return upgrade(JSON.parse(await readFile(join(this.dir, `${id}.json`), "utf8")) as RunRecord);
     } catch {

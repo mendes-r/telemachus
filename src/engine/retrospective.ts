@@ -6,10 +6,11 @@ import type { ResolvedModel } from "./model-profile.js";
 import type { ProviderCatalog } from "./provider-catalog.js";
 import { checkedFindings, SubmissionSchema, type Retrospective } from "./retrospective-report.js";
 import type { RunSources } from "./run-sources.js";
-import { eventPart, eventsPage, partOf, runSummary, shortened } from "./run-summary.js";
+import { eventPart, eventsPage, runSummary } from "./run-summary.js";
 import { examineRun } from "./run-times.js";
 import { EngineError, type RunRecord } from "./runs.js";
 import { readShipped } from "./shipped.js";
+import { partOf, shortened } from "./text.js";
 import { runTurns, type TurnTool } from "./turn-loop.js";
 import type { WorkspaceReader } from "./workspace-reader.js";
 
@@ -89,8 +90,9 @@ function lookups(record: RunRecord, sources: RunSources, reader: WorkspaceReader
       "List what a folder of the Workspace holds today, one level deep.",
       z.object({
         path: z.string().optional().describe("The folder, relative to the Workspace; its top when left out"),
+        from: z.number().optional().describe("The entry to go on from, when a list says there are more"),
       }),
-      ({ path }) => reader.list(path ?? ""),
+      ({ path, ...rest }) => reader.list(path ?? "", rest),
     ),
     tool(
       "search_files",
@@ -98,8 +100,9 @@ function lookups(record: RunRecord, sources: RunSources, reader: WorkspaceReader
       z.object({
         text: z.string().describe("Plain text, not a pattern"),
         path: z.string().optional().describe("A folder or file to search in; all when left out"),
+        from: z.number().optional().describe("The match to go on from, when a search says there are more"),
       }),
-      ({ text, path }) => reader.search(text, { ...(path ? { path } : {}) }),
+      ({ text, ...rest }) => reader.search(text, rest),
     ),
   ];
 }
@@ -132,7 +135,7 @@ async function describeSources(record: RunRecord, sources: RunSources, reader: W
     ...(missing.length
       ? [
           missing
-            .map((m) => `- ${shortened(m, 400)}`)
+            .map((m) => `- ${shortened(m, 1000)}`)
             .slice(0, MAX_SOURCES)
             .join("\n"),
         ]

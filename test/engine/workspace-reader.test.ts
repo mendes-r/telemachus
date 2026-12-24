@@ -18,6 +18,10 @@ beforeEach(() => {
     ".env.local": SECRET,
     "packages/x/.env.production": SECRET,
     ".ENV.Old": SECRET,
+    ".envrc": SECRET,
+    ".env-prod": SECRET,
+    "packages/x/.Env~": SECRET,
+    "packages/.environment/a.txt": SECRET,
     ".telemachus/workflows/w.yaml": "name: W\n",
     ".telemachus/runs/other.json": SECRET,
     ".telemachus/worktrees/run-1/file.txt": SECRET,
@@ -26,6 +30,7 @@ beforeEach(() => {
   });
   symlinkSync("AGENTS.md", join(ws.dir, "CLAUDE.md"));
   symlinkSync(".env", join(ws.dir, "settings.txt"));
+  symlinkSync(".envrc", join(ws.dir, "again-rc.txt"));
   symlinkSync("settings.txt", join(ws.dir, "again.txt"));
   symlinkSync("packages/x", join(ws.dir, "linked"));
   symlinkSync(".telemachus/runs", join(ws.dir, "history"));
@@ -33,6 +38,7 @@ beforeEach(() => {
   symlinkSync(join(outside.dir, "secret.txt"), join(ws.dir, "out.txt"));
   symlinkSync(outside.dir, join(ws.dir, "outdir"));
   linkSync(join(ws.dir, ".env"), join(ws.dir, "hard.txt"));
+  linkSync(join(ws.dir, ".env-prod"), join(ws.dir, "hard-prod.txt"));
   reader = new WorkspaceReader(ws.dir);
 });
 afterEach(() => {
@@ -58,6 +64,15 @@ describe("what it refuses", () => {
     ".ENV",
     ".Env.Local",
     ".ENV.Old",
+    ".envrc",
+    ".ENVRC",
+    ".env-prod",
+    "src/../.env-prod",
+    "packages/x/.Env~",
+    "linked/.Env~",
+    "packages/.environment/a.txt",
+    "again-rc.txt",
+    "hard-prod.txt",
     "settings.txt",
     "again.txt",
     "linked/.env.production",
@@ -121,6 +136,31 @@ it("bounds what it gives", async () => {
   expect((await reader.read("wide.txt", { limit: 1e9 })).length).toBeLessThan(21_000);
   expect(await reader.read("bin.dat", {})).toMatch(/not text/);
   expect(await reader.read("huge.log", {})).toMatch(/too large/);
-  expect((await reader.search("needle", {})).length).toBeLessThan(70_000);
+  expect((await reader.search("needle", {})).length).toBeLessThan(20_500);
   expect((await reader.list("many")).split("\n").at(-1)).toMatch(/600/);
+});
+
+/** Every line of an answer given in pages, and how many pages it took. */
+async function allPages(page: (from: number) => Promise<string>) {
+  const found: string[] = [];
+  for (let from = 0, pages = 1; ; pages++) {
+    const text = await page(from);
+    expect(text.length).toBeLessThan(20_500);
+    const lines = text.split("\n");
+    const next = /go on with from (\d+)/.exec(lines.at(-1)!);
+    if (!next) return { found: [...found, ...lines], pages };
+    found.push(...lines.slice(0, -1));
+    from = Number(next[1]);
+  }
+}
+
+it("gives a long list and many matches in pages, with nothing lost between them", async () => {
+  const names = Array.from({ length: 300 }, (_, i) => `${String(i).padStart(3, "0")}${"n".repeat(200)}.txt`);
+  ws.write(Object.fromEntries(names.map((n) => [`long/${n}`, `${"pad ".repeat(60)}wanted\n`])));
+  const listed = await allPages((from) => reader.list("long", { from }));
+  expect(listed.found).toEqual(names);
+  expect(listed.pages).toBeGreaterThan(2);
+  const matches = await allPages((from) => reader.search("wanted", { path: "long", from }));
+  expect(matches.found.map((l) => l.slice(5, l.indexOf(":")))).toEqual(names);
+  expect(matches.pages).toBeGreaterThan(2);
 });

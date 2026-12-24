@@ -365,6 +365,32 @@ describe("what the model can look up", () => {
     expect(told).not.toContain("Show evidence.");
   });
 
+  it("says which files the Run may have read that were never committed, and which it can't give as they were", async () => {
+    const examiner = await open([submit([])], work, {
+      ".claude/skills/pr/scripts/check.sh": "echo then\n",
+      ".gitignore": "local/\n",
+    });
+    ws.write({
+      "local/AGENTS.md": "Ignored by git.\n",
+      "new/AGENTS.md": "Not added yet.\n",
+      "node_modules/p/AGENTS.md": "A package's.\n",
+    });
+    await make((await finishedRun()).id);
+    const lines = examiner.sessions[0]!.sent[0]!.join("\n").split("\n");
+    for (const path of ["local/AGENTS.md", "new/AGENTS.md"])
+      expect(lines.find((l) => l.includes(path))).toMatch(/not committed.*may have read.*can't be read back/);
+    expect(lines.filter((l) => l.includes("node_modules"))).toEqual([]);
+    expect(lines.find((l) => l.includes("scripts/check.sh"))).toMatch(/skill "pr".*not given as the Run had/);
+  });
+
+  it("says that an AGENTS.md may have been there that is gone today", async () => {
+    const examiner = await open([submit([])]);
+    await make((await finishedRun()).id);
+    const told = examiner.sessions[0]!.sent[0]!.join("\n");
+    expect(told).toMatch(/AGENTS\.md.*untracked or ignored.*not recorded/);
+    expect(told).not.toMatch(/other files in the folder/);
+  });
+
   it("says that nothing can be read back of a Run whose commit is gone", async () => {
     const examiner = await open([submit([])]);
     await make(seed(timed(), { workflowVersion: "0".repeat(40), baseCommit: "0".repeat(40) }));

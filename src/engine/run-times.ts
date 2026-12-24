@@ -3,7 +3,7 @@
  * events cost together. Pure. What the record doesn't say is left out and marked `incomplete`: nothing is estimated.
  */
 import type { Measure } from "./measurements.js";
-import { STOPPED_DURING_RUN, type RunEvent } from "./runs.js";
+import { wasFoundStopped, type RunEvent } from "./runs.js";
 import { ASK_OPERATOR_TOOL } from "./tool-names.js";
 
 /** A stretch of time, in ms since the epoch. */
@@ -55,8 +55,20 @@ export interface ExaminedVisit {
   time: VisitTime;
   /** What it measured: the last measurement, which includes the earlier ones. */
   measure?: Measure;
-  /** It failed the Run or was cancelled: what its last attempt spent is not in its measurement. */
+  /** The index of that measurement. */
+  measuredAt?: number;
+  /** It failed the Run: its last attempt's time is in its measurement, but not what it spent. */
   spendLost?: true;
+  /** It went on after its last measurement, or has none: what the events' times show of the attempts since. */
+  unmeasured?: Unmeasured;
+}
+
+/** The attempts of a visit that no measurement includes. */
+export interface Unmeasured {
+  /** The index of the first event of theirs. */
+  first: number;
+  /** Of each with known times, from its start to the last thing known of it. It may have lasted longer. */
+  spans: Span[];
 }
 
 export interface ExaminedRun {
@@ -109,6 +121,41 @@ interface OpenAttempt extends ExaminedAttempt {
   waits: Span[];
   /** Without a Turn, all of it was spent starting: until it was stopped. */
   stopped?: number;
+  /** From its start to the last thing known of it. */
+  shown?: Span;
+}
+
+/** Notes that an attempt was going on at these times. */
+function show(attempt: OpenAttempt | undefined, ...times: (number | undefined)[]): void {
+  if (!attempt) return;
+  for (const time of times) {
+    if (time === undefined) continue;
+    const { start, end } = (attempt.shown ??= { start: time, end: time });
+    attempt.shown = { start: Math.min(start, time), end: Math.max(end, time) };
+  }
+}
+
+/** When an event says its Step's attempt was going on. */
+function timesOf(e: RunEvent): (number | undefined)[] {
+  switch (e.type) {
+    case "turn":
+    case "turn-ended":
+    case "skill-loaded":
+    case "skill-refused":
+    case "step-output":
+    case "run-paused":
+      return [ms(e.at)];
+    case "tool-call":
+      return [ms(e.startedAt), ms(e.at)];
+    case "question-asked":
+      return [ms(e.askedAt)];
+    case "question-answered": {
+      const start = ms(e.askedAt);
+      return [start, start === undefined ? undefined : start + e.waitedMs];
+    }
+    default:
+      return [];
+  }
 }
 
 function attemptTime(a: OpenAttempt): AttemptTime {
@@ -140,7 +187,7 @@ function sum(attempts: readonly ExaminedAttempt[], part: "startingMs" | "modelMs
   return known.length > 0 ? { [part]: known.reduce((x, y) => x + y, 0) } : {};
 }
 
-interface OpenVisit extends Omit<ExaminedVisit, "attempts" | "time"> {
+interface OpenVisit extends Omit<ExaminedVisit, "attempts" | "time" | "unmeasured"> {
   start?: number;
   end?: number;
   attempts: OpenAttempt[];
@@ -155,7 +202,7 @@ export function examineRun(events: readonly RunEvent[]): ExaminedRun {
   let openTurn: { index: number; start?: number } | undefined;
   let openPause: { index: number; start?: number } | undefined;
 
-  const begin = (first: number, start: number | undefined, retry = false) =>
+  const begin = (first: number, start: number | undefined, retry = false) => {
     visits.at(-1)?.attempts.push({
       first,
       turns: 0,
@@ -166,6 +213,8 @@ export function examineRun(events: readonly RunEvent[]): ExaminedRun {
       calls: [],
       waits: [],
     });
+    show(current(), start);
+  };
   const current = () => visits.at(-1)?.attempts.at(-1);
   const endTurn = (end: number | undefined) => {
     if (!openTurn) return;
@@ -256,6 +305,7 @@ export function examineRun(events: readonly RunEvent[]): ExaminedRun {
       case "step-measured":
         if (visit) {
           visit.measure = e.measure;
+          visit.measuredAt = index;
           if (e.failed) visit.spendLost = true;
           else delete visit.spendLost;
         }
@@ -282,7 +332,8 @@ export function examineRun(events: readonly RunEvent[]): ExaminedRun {
       }
       case "run-finished": {
         // Telemachus only found it so when it was started again: that is not when the Step stopped.
-        const at = e.error === STOPPED_DURING_RUN ? undefined : ms(e.at);
+        const at = wasFoundStopped(e) ? undefined : ms(e.at);
+        const waiting = openPause !== undefined;
         endTurn(undefined);
         endPause(at);
         dropUnusedRetry();
@@ -291,9 +342,12 @@ export function examineRun(events: readonly RunEvent[]): ExaminedRun {
         // After its last Output nothing more is the visit's, unless it was cancelled at a pause that came later.
         const done = events.slice(visit?.first ?? index, index).findLast((x) => x.type === "step-output");
         if (visit && (!done || e.status !== "succeeded")) visit.end = at;
+        if (attempt && !waiting && !events.slice(attempt.first, index).some((x) => x.type === "step-output"))
+          show(attempt, at);
         break;
       }
     }
+    show(current(), ...timesOf(e));
   });
   endTurn(undefined);
   endPause(undefined);
@@ -314,9 +368,19 @@ export function examineRun(events: readonly RunEvent[]): ExaminedRun {
     };
     const total = isKnown(span) ? span.end - span.start : undefined;
     const complete = total !== undefined && paused.length === pauses.length && told.every((a) => !a.time.incomplete);
+    const since = attempts.filter((a) => a.first > (visit.measuredAt ?? -1));
+    const [firstSince] = since;
     return {
       ...visit,
       attempts: told,
+      ...(firstSince
+        ? {
+            unmeasured: {
+              first: firstSince.first,
+              spans: since.flatMap(({ shown }) => (shown && shown.end > shown.start ? [shown] : [])),
+            },
+          }
+        : {}),
       time: {
         ...(total !== undefined ? { totalMs: total } : {}),
         ...parts,
@@ -353,6 +417,9 @@ export const visitAt = ({ visits }: Pick<ExaminedRun, "visits">, index: number):
  * `step-measured` the whole visit, the only one that has tokens. Any other event took no time of its own and adds
  * nothing. The stretches are laid over each other before they are measured, so time that overlaps, or an event named
  * twice, is counted once. Within them, time a question was open or the Run was paused is the Operator's, not work.
+ *
+ * A visit whose beginning or end is not known has the time it measured instead, its pauses, and what the events' times
+ * show of the attempts it went on with after that. Their tokens are never known.
  */
 export function costOfEvents(run: ExaminedRun, named: readonly number[]): EvidenceCost {
   const spans: Span[] = [];
@@ -367,18 +434,27 @@ export function costOfEvents(run: ExaminedRun, named: readonly number[]): Eviden
     const visit = type === "step-started" || type === "step-measured" ? visitAt(run, index) : undefined;
     if (visit) whole.add(visit);
   }
-  /** Visits counted by their own measurement, which their events are part of. */
+  /** Visits whose own time is not known, counted by what is known of their parts: their events are among those. */
   const measured = new Set<ExaminedVisit>();
   for (const visit of whole) {
     const span = run.spans.get(visit.first);
     if (isKnown(span)) spans.push(span);
-    else if (visit.measure) {
+    else {
       measured.add(visit);
-      known = true;
-      measuredWork += visit.measure.latencyMs;
-      measuredWait += visit.measure.waitedMs ?? 0;
-    } else incomplete = true;
-    if (!visit.measure || visit.spendLost) incomplete = true;
+      if (visit.measure) {
+        known = true;
+        measuredWork += visit.measure.latencyMs;
+        measuredWait += visit.measure.waitedMs ?? 0;
+      }
+      spans.push(...(visit.unmeasured?.spans ?? []));
+      for (let i = visit.first; i <= visit.last; i++) {
+        if (run.events[i]!.type !== "run-paused") continue;
+        const pause = run.spans.get(i);
+        if (isKnown(pause)) spans.push(pause);
+        else incomplete = true;
+      }
+    }
+    if (!visit.measure || visit.spendLost || visit.unmeasured) incomplete = true;
   }
   let resultCharacters = 0;
   for (const index of indexes) {

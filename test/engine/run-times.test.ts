@@ -133,6 +133,16 @@ describe("where a visit's time went", () => {
     expect(visit!.time).toEqual({ ...known, pausedMs: 0 });
     expect(visit!.attempts[0]!.time).toEqual(known);
   });
+
+  it("tells such a Run by the mark on its end, whatever its error says", () => {
+    const [visit] = examineRun([
+      started(0),
+      turn(1, 1),
+      call(2, 3),
+      { type: "run-finished", status: "failed", error: "Reworded", foundStopped: true, at: s(90_000) },
+    ]).visits;
+    expect(visit!.time.totalMs).toBeUndefined();
+  });
 });
 
 describe("what named events cost", () => {
@@ -184,6 +194,62 @@ describe("what named events cost", () => {
       waitMs: 1_000,
       inputTokens: 4,
       outputTokens: 2,
+    });
+  });
+
+  describe("of a visit that went on after it was measured", () => {
+    const rejected: RunEvent = { type: "approval-decided", step: "a", decision: "rejected", comment: "no", at: s(100) };
+    /** Measured with 7 s of work and 1 s of waiting, then retried from second 100 on. */
+    const retried = (...more: RunEvent[]): RunEvent[] => [
+      started(0), // 0
+      turn(1, 0),
+      ended(8),
+      output(8),
+      measured(100, 10), // 4
+      { type: "run-paused", kind: "approval", step: "a", reason: "r", output: "o", at: s(8) }, // 5
+      rejected, // 6
+      turn(1, 102), // 7
+      call(105, 125, "run_command", "123"), // 8
+      ...more,
+    ];
+    const stopped: RunEvent = { type: "run-finished", status: "failed", foundStopped: true, at: s(90_000) };
+    const cut = (events: RunEvent[], ...named: number[]) => costOfEvents(examineRun(events), named);
+    const tokens = { inputTokens: 100, outputTokens: 10, incomplete: true };
+
+    it("adds what the times show when Telemachus stopped during the retry, once, and says that more is missing", () => {
+      // The 7 s measured, and from the rejection to the last thing known of the retry; the pause was the Operator's.
+      const whole = { workMs: 7_000 + 25_000, waitMs: 1_000 + 92_000, ...tokens };
+      expect(cut(retried(stopped), 0)).toEqual(whole);
+      expect(cut(retried(stopped), 4)).toEqual(whole);
+      expect(cut(retried(stopped), 0, 4, 5, 7, 8)).toEqual({ ...whole, resultCharacters: 3 });
+    });
+
+    it.each(["cancelled", "failed"] as const)("says that the tokens are not all there when it %s", (status) => {
+      expect(cut(retried(ended(130), { type: "run-finished", status, at: s(130) }), 0)).toEqual({
+        workMs: 8_000 + 30_000,
+        waitMs: 92_000,
+        ...tokens,
+      });
+    });
+
+    it("says so too when the retry has no times, and takes a later measurement for the whole", () => {
+      const old: RunEvent[] = [
+        { type: "step-started", step: "a" },
+        measured(100, 10),
+        { type: "approval-decided", step: "a", decision: "rejected" },
+        { type: "turn", step: "a", turn: 1 },
+      ];
+      expect(cut(old, 0)).toEqual({ workMs: 7_000, waitMs: 1_000, ...tokens });
+      expect(cut([...old, measured(300, 30)], 0)).toEqual({
+        workMs: 7_000,
+        waitMs: 1_000,
+        inputTokens: 300,
+        outputTokens: 30,
+      });
+    });
+
+    it("gives what is known of a visit that was never measured", () => {
+      expect(cut([started(0), turn(1, 1), call(2, 9), stopped], 0)).toEqual({ workMs: 9_000, incomplete: true });
     });
   });
 });

@@ -57,6 +57,8 @@ export interface RetrospectivesDeps {
   catalog: ProviderCatalog;
   profiles(): Promise<ModelProfile[]>;
   git: Pick<WorkspaceGit, "fileAt" | "filesAt" | "blob">;
+  /** The AGENTS.md files of the working copy, as a Run finds them. */
+  agentsMd(): Promise<string[]>;
   workspaceDir: string;
   hasBenchmark(workflowId: string): Promise<boolean>;
 }
@@ -164,7 +166,7 @@ export class Retrospectives {
     signal: AbortSignal,
     unlessStopped: <T>(work: Promise<T>) => Promise<T>,
   ): Promise<RetrospectiveOutcome> {
-    const { store, catalog, git, workspaceDir } = this.deps;
+    const { store, catalog, git, agentsMd, workspaceDir } = this.deps;
     const { id: runId } = record;
     const { id, question, model, startedAt } = progress;
     try {
@@ -174,7 +176,7 @@ export class Retrospectives {
             catalog,
             model,
             record,
-            sources: await runSources(git, record),
+            sources: await runSources(git, record, await agentsMd()),
             reader: new WorkspaceReader(workspaceDir),
             ...(question ? { question } : {}),
             signal,

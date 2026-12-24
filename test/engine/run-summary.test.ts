@@ -103,11 +103,15 @@ describe("the summary of a Run", () => {
     events.push({ type: "run-finished", status: "failed", error: long, at: s(20_000) });
     const inputs = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`${long}${i}`, long]));
     const text = summary(record(events, { inputs, error: long, status: "failed", workflowName: long }));
-    expect(text.length).toBeLessThanOrEqual(MAX_SUMMARY + 200);
+    expect(text.length).toBeLessThanOrEqual(MAX_SUMMARY);
     expect(text).toContain("of 50,000 characters");
     // Every visit is there, though not each in full.
     expect(text).toContain("150 visits");
-    expect(eventsPage(events, { limit: 1e9 }).length).toBeLessThan(60_000);
+    const page = eventsPage(events, { limit: 1e9 });
+    expect(page.length).toBeLessThan(20_500);
+    const [, next] = /go on from (\d+)/.exec(page)!;
+    expect(page).toContain(`event ${Number(next) - 1}: `);
+    expect(eventsPage(events, { from: Number(next) })).toContain(`event ${next}: `);
   });
 
   it("does not list what the model wrote piece by piece", () => {
@@ -135,6 +139,134 @@ describe("the summary of a Run", () => {
     expect(text).toContain("no times for its Turns and tool calls");
     expect(text).toContain("search, time not recorded");
     expect(text).not.toContain("model 0s");
+  });
+});
+
+describe("a visit whose time can't be split", () => {
+  const measured = (latencyMs: number, more = {}): RunEvent => ({
+    type: "step-measured",
+    step: "a",
+    measure: { ...emptyMeasure(), latencyMs, inputTokens: 5000, outputTokens: 40, turns: 3, attempts: 1, ...more },
+  });
+  const untimed = (command: string, result = ""): RunEvent => ({
+    type: "tool-call",
+    step: "a",
+    tool: "run_command",
+    args: { command },
+    result,
+  });
+
+  it("gives the working time it measured, says what that covers, and that only the split is not known", () => {
+    const text = summary(
+      record([
+        { type: "run-started" },
+        { type: "step-started", step: "a" },
+        { type: "turn", step: "a", turn: 1 },
+        untimed("sleep 60"),
+        { type: "step-output", step: "a", output: "o" },
+        measured(1_047_000, { waitedMs: 60_000 }),
+        { type: "run-finished", status: "succeeded" },
+      ]),
+    );
+    const time = text.split("\n").find((l) => l.startsWith("Time: "));
+    expect(time).toContain("17m 27s of work measured");
+    expect(time).toMatch(/model and.* tools.*without.*Operator.*1m/);
+    expect(time).toContain("how it splits is not recorded");
+  });
+
+  it("gives it beside the parts that are known, and says which attempts it leaves out", () => {
+    const text = summary(
+      record([
+        { type: "run-started" },
+        { type: "step-started", step: "a" },
+        { type: "turn", step: "a", turn: 1 },
+        untimed("sleep 60"),
+        { type: "step-output", step: "a", output: "o" },
+        measured(1_047_000), // 5
+        { type: "run-paused", kind: "approval", step: "a", reason: "r", output: "o", at: s(0) },
+        { type: "approval-decided", step: "a", decision: "rejected", comment: "no", at: s(10) }, // 7
+        { type: "turn", step: "a", turn: 1, at: s(11) },
+        call(12, 15, {}, ""),
+        { type: "run-finished", status: "failed", foundStopped: true, at: s(9000) },
+      ]),
+    );
+    const time = text.split("\n").find((l) => l.startsWith("Time: "));
+    expect(time).toContain("17m 27s of work measured");
+    expect(time).toContain("up to event 5");
+    expect(time).toContain("tools 3s");
+    expect(text).toMatch(/Measured: 5,000 tokens in.*from event 8 on.*not recorded/);
+  });
+
+  it("names the calls it leaves out when nothing tells which of them took long", () => {
+    const calls = Array.from({ length: 50 }, (_, i) => untimed(`echo ${i}`, i === 20 ? "long result" : ""));
+    const text = summary(
+      record([
+        { type: "run-started" },
+        { type: "step-started", step: "a" },
+        ...calls, // 2 to 51
+        measured(9000),
+        { type: "run-finished", status: "succeeded" },
+      ]),
+    );
+    expect(text).toContain("echo 20");
+    expect(text).not.toContain("took longest");
+    const named = [...text.matchAll(/^- event (\d+): run_command/gm)].map((m) => Number(m[1]));
+    const leftOut = text.split("\n").find((l) => l.startsWith("Left out"))!;
+    const found = [...leftOut.matchAll(/(\d+)(?: to (\d+))?/g)].flatMap(([, from, to]) =>
+      Array.from({ length: Number(to ?? from) - Number(from) + 1 }, (_, i) => Number(from) + i),
+    );
+    expect([...named, ...found].sort((a, b) => a - b)).toEqual(calls.map((_, i) => i + 2));
+  });
+});
+
+describe("a Run too long to tell in full", () => {
+  it("keeps a line with its figures for every visit, and tells the last and the failed ones in detail", () => {
+    const long = "z".repeat(3000);
+    const loop = (visits: number) => {
+      const events: RunEvent[] = [{ type: "run-started", at: s(0) }];
+      for (let v = 0; v < visits; v++) {
+        const from = v * 1000;
+        const step = v % 2 ? "review" : "implement";
+        const last = v === visits - 1;
+        events.push({ type: "step-started", step, at: s(from) }, { type: "turn", step, turn: 1, at: s(from) });
+        for (let i = 0; i < 30; i++)
+          events.push({ ...call(from + i, from + i + 1, { long }, long, { tool: `t${i}` }), step } as RunEvent);
+        if (v === 3)
+          events.push({
+            type: "attempt-failed",
+            step,
+            attempt: 1,
+            maxAttempts: 3,
+            errors: ["BADLY SHAPED"],
+            output: "",
+          });
+        if (last)
+          events.push({ ...call(from + 40, from + 41, "THE LAST THING", "x", { failed: true }), step } as RunEvent);
+        else events.push({ type: "step-output", step, output: `${long}`, at: s(from + 900 - v) });
+        const measure = { ...emptyMeasure(), latencyMs: (900 - v) * 1000, inputTokens: 10_000 + v, attempts: 1 };
+        events.push({ type: "step-measured", step, measure, ...(last ? { failed: true as const } : {}) });
+      }
+      events.push({ type: "run-finished", status: "failed", error: "It broke", at: s(visits * 1000) });
+      return summary(record(events, { status: "failed", error: "It broke" }));
+    };
+    for (const visits of [40, 90, 200]) {
+      const text = loop(visits);
+      expect(text.length).toBeLessThanOrEqual(MAX_SUMMARY);
+      for (let v = 0; v < visits; v++) {
+        const name = `Visit ${(v >> 1) + 1} of Step "${v % 2 ? "review" : "implement"}"`;
+        const at = text.indexOf(name);
+        expect(at, name).toBeGreaterThan(-1);
+        expect(text.slice(at, at + 600), name).toContain(`${(10_000 + v).toLocaleString("en-US")} tokens in`);
+      }
+      expect(text).toContain("THE LAST THING");
+      expect(text).toContain("It gave no Output.");
+      expect(text).toContain("BADLY SHAPED");
+    }
+    // Beyond what fits, it says how many are missing, and still tells the end.
+    const text = loop(3000);
+    expect(text.length).toBeLessThanOrEqual(MAX_SUMMARY);
+    expect(text).toMatch(/And [\d,]+ more visits.*list_events/);
+    expect(text).toContain("THE LAST THING");
   });
 });
 

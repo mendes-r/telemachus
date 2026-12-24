@@ -3,8 +3,9 @@
  * copy, so what was committed can be read from git; what wasn't is lost, but for a Draft Run's Workflow.
  */
 import { stringify } from "yaml";
+import { SKIPPED_FOLDERS } from "./resources.js";
 import type { RunRecord } from "./runs.js";
-import { declaredBy, skillFilesByName } from "./workflow-versions.js";
+import { declaredBy, skillFilesByName, skillFolder } from "./workflow-versions.js";
 import { WORKFLOWS_DIR } from "./workflows.js";
 import type { WorkspaceGit } from "./workspace-git.js";
 import { KNOWN_SKILL_LOCATIONS } from "./skill-editing.js";
@@ -42,7 +43,11 @@ export interface RunSources {
   missing: string[];
 }
 
-export async function runSources(git: History, record: RunRecord): Promise<RunSources> {
+/** How many files of a skill's folder are named. */
+const NAMED = 10;
+
+/** `agentsMdToday` are the AGENTS.md files of the working copy as it is now. */
+export async function runSources(git: History, record: RunRecord, agentsMdToday: string[]): Promise<RunSources> {
   const missing: string[] = [];
   let workflow: RunSources["workflow"];
   if (record.draft && record.draftWorkflow) {
@@ -77,23 +82,45 @@ export async function runSources(git: History, record: RunRecord): Promise<RunSo
   for (const skill of declared) {
     const [path] = skills.get(skill) ?? [];
     if (skill === record.draftSkill)
-      missing.push(`The skill "${skill}" had uncommitted changes, so what the Run read can't be read back.`);
-    else if (!path) missing.push(`The skill "${skill}" can't be read back: it was not committed.`);
-    else
+      missing.push(
+        `The skill "${skill}" had uncommitted changes, so what the Run read can't be read back, nor the rest of its folder.`,
+      );
+    else if (!path)
+      missing.push(`The skill "${skill}" can't be read back, nor the rest of its folder: it was not committed.`);
+    else {
       files.push({
         path,
         text: await read(path),
         what: `skill "${skill}"${unsure ? ", as committed: it is not recorded whether it had uncommitted changes" : ""}`,
       });
+      const folder = `${skillFolder(path)}/`;
+      const others = tree.map((f) => f.path).filter((p) => p !== path && p.startsWith(folder));
+      if (others.length > 0)
+        missing.push(
+          `The other files in the folder of the skill "${skill}" are not given as the Run had them, only as they are today: ${[
+            ...others.slice(0, NAMED),
+            ...(others.length > NAMED ? [`and ${others.length - NAMED} more`] : []),
+          ].join(", ")}.`,
+        );
+    }
   }
   // As a Run finds them, but for those git doesn't have.
-  const skipped = /(^|\/)(\.git|node_modules|\.telemachus)\//;
+  const isSkipped = (path: string) => path.split("/").some((folder) => SKIPPED_FOLDERS.has(folder));
   for (const { path, mode } of tree)
-    if (/(^|\/)AGENTS\.md$/.test(path) && !skipped.test(path) && mode !== "120000")
+    if (/(^|\/)AGENTS\.md$/.test(path) && !isSkipped(path) && mode !== "120000")
       files.push({
         path,
         text: await read(path),
         what: "read by every Step, as committed: it is not recorded whether it had uncommitted changes",
       });
+  missing.push(
+    "Every Step also reads AGENTS.md files that are not committed (untracked or ignored by git): whether there were any is not recorded.",
+    ...agentsMdToday
+      .filter((path) => !ids.has(path))
+      .map(
+        (path) =>
+          `${path} is there today and was not committed when the Run started: the Run may have read it, and what it said then can't be read back.`,
+      ),
+  );
   return { ...(workflow ? { workflow } : {}), files, missing };
 }

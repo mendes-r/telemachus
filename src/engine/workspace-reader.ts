@@ -1,12 +1,12 @@
 /**
- * Reads the Workspace's files for a Retrospective's model: never writes, never leaves the Workspace, and refuses `.env`
- * files, git's own files and what Telemachus keeps of Runs. A Step's file tools (file-tools.ts) are not used: they work
+ * Reads the Workspace's files for a Retrospective's model: never writes, never leaves the Workspace, and refuses every
+ * file and folder whose name starts with `.env`, git's own files and what Telemachus keeps of Runs. A Step's file tools (file-tools.ts) are not used: they work
  * in a worktree, where a link is followed anywhere inside it, so a link to `.env` would be read. Here what counts is
  * where a path really leads, and the names as they are on disk.
  */
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { partOf } from "./run-summary.js";
+import { Page, partOf, whole } from "./text.js";
 
 class Refusal extends Error {}
 
@@ -16,12 +16,12 @@ const MAX_HITS = 200;
 const MAX_LINE = 300;
 const MAX_SEARCHED = 20_000;
 
-const isSecret = (name: string) => /^\.env(\..*)?$/i.test(name);
+const isSecret = (name: string) => /^\.env/i.test(name);
 
 /** Why the model may not see a path, by its names; undefined when it may. */
 function refusedPath(rel: string): string | undefined {
   const parts = rel.toLowerCase().split("/");
-  if (parts.some(isSecret)) return "`.env` files hold secrets";
+  if (parts.some(isSecret)) return "a name that starts with `.env` is that of a file with secrets";
   if (parts.includes(".git")) return "it is git's own";
   // Of what Telemachus keeps, only what the Designer writes: the rest is other Runs' records, worktrees and reports.
   const kept = parts.indexOf(".telemachus");
@@ -132,27 +132,27 @@ export class WorkspaceReader {
     return refusedPath(rel) || (await this.isSecretFile(abs, await realpath(this.dir))) ? undefined : { abs, rel };
   }
 
-  /** What a folder holds, one level deep, without what may not be read. */
-  list(path: string): Promise<string> {
+  /** What a folder holds, one level deep, without what may not be read; from the entry `from` on. */
+  list(path: string, { from }: { from?: number } = {}): Promise<string> {
     return this.answered(async () => {
       const { abs, rel } = await this.checked(path || ".");
       const entries = await readdir(abs, { withFileTypes: true });
-      const shown: string[] = [];
-      for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      entries.sort((a, b) => a.name.localeCompare(b.name));
+      const page = new Page(MAX_ENTRIES);
+      for (let i = whole(from, 0, 0, entries.length); i < entries.length; i++) {
+        const entry = entries[i]!;
         const child = rel ? `${rel}/${entry.name}` : entry.name;
         // The folder's own entries are named as they are on disk: only a link has to be followed.
         const found = await (
           entry.isSymbolicLink() ? this.checked(child) : this.entry(join(abs, entry.name), child)
         ).catch(() => undefined);
         if (!found) continue;
-        if (shown.length === MAX_ENTRIES) {
-          shown.push(`[Only the first ${MAX_ENTRIES} of ${entries.length} are listed.]`);
-          break;
-        }
         const folder = (await stat(found.abs)).isDirectory() ? "/" : "";
-        shown.push(entry.isSymbolicLink() ? `${entry.name}${folder} -> ${found.rel}` : `${entry.name}${folder}`);
+        const line = `${entry.name}${folder}${entry.isSymbolicLink() ? ` -> ${found.rel}` : ""}`;
+        if (!page.add(line))
+          return [...page.lines, `[There are more, of ${entries.length} in all: go on with from ${i}.]`].join("\n");
       }
-      return shown.join("\n") || "Nothing to show.";
+      return page.lines.join("\n") || "Nothing to show.";
     });
   }
 
@@ -170,31 +170,40 @@ export class WorkspaceReader {
     }
   }
 
-  /** The lines that contain a text, whatever its case. Plain text: a regular expression could keep the server busy. */
-  search(text: string, { path }: { path?: string }): Promise<string> {
+  /**
+   * The lines that contain a text, whatever its case, from the match `from` on. Plain text: a regular expression could
+   * keep the server busy.
+   */
+  search(text: string, { path, from }: { path?: string; from?: number }): Promise<string> {
     return this.answered(async () => {
       if (!text) throw new Error("give a text to search for");
       const wanted = text.toLowerCase();
-      const from = await this.checked(path || ".");
-      const all = (await stat(from.abs)).isFile() ? [from] : this.files(from.abs, from.rel);
-      const hits: string[] = [];
+      const where = await this.checked(path || ".");
+      const all = (await stat(where.abs)).isFile() ? [where] : this.files(where.abs, where.rel);
+      const page = new Page(MAX_HITS);
+      const first = whole(from, 0, 0, Number.MAX_SAFE_INTEGER);
+      let match = -1;
+      let notAll = "";
       let searched = 0;
       for await (const { abs, rel } of all) {
         if (++searched > MAX_SEARCHED) {
-          hits.push(`[Only the first ${MAX_SEARCHED} files were searched: name a folder.]`);
+          notAll = `[Only the first ${MAX_SEARCHED} files were searched: name a folder.]`;
           break;
         }
         const content = await this.content(abs).catch(() => undefined);
         if (content === undefined) continue;
         for (const [i, line] of content.split("\n").entries()) {
           const at = line.toLowerCase().indexOf(wanted);
-          if (at < 0) continue;
-          if (hits.length === MAX_HITS) return [...hits, `[There are more matches than these ${MAX_HITS}.]`].join("\n");
+          if (at < 0 || ++match < first) continue;
           const start = line.length > MAX_LINE ? Math.max(0, at - 50) : 0;
-          hits.push(`${rel}:${i + 1}: ${line.slice(start, start + MAX_LINE)}`);
+          if (!page.add(`${rel}:${i + 1}: ${line.slice(start, start + MAX_LINE)}`))
+            return [
+              ...page.lines,
+              `[There are more matches: search a narrower folder or a longer text, or go on with from ${match}.]`,
+            ].join("\n");
         }
       }
-      return hits.join("\n") || "No matches.";
+      return [...page.lines, ...(notAll ? [notAll] : [])].join("\n") || "No matches.";
     });
   }
 }
