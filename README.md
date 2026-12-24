@@ -134,7 +134,7 @@ Telemachus is early. These parts have been checked only against fakes or scripte
 - the Subscription Providers ([what is not verified](docs/subscription-providers.md));
 - Context Bounds;
 - the Guide;
-- Retrospectives, except on `claude-code`, where two have been made of one Run;
+- Retrospectives, except on `claude-code`, where four have been made of one Run: they found its main causes, but got details wrong, so check a finding before you act on it;
 - Benchmark mode, its Judge Graders, its pauses at subscription limits and its budgets on `claude-code` included.
 
 ## Documentation
