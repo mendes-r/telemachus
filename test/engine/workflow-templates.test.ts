@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { openEngine, type Engine } from "../../src/engine/index.js";
+import { transitionWarnings, workflowWarnings } from "../../src/engine/validation.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
@@ -48,6 +49,8 @@ describe("Workflow Templates", () => {
       const entry = await e.createWorkflow("Mine", { template });
       expect(entry.problems).toBeUndefined();
       expect(entry.valid).toBe(true);
+      expect(workflowWarnings(entry.workflow!, (await e.modelProfiles()).profiles)).toEqual([]);
+      expect(transitionWarnings(entry.workflow!)).toEqual([]);
       for (const s of entry.workflow!.steps) {
         expect(s.model).toBe("Opus");
         expect(s.skills).toEqual({ required: [], available: [] });
@@ -69,7 +72,7 @@ describe("Workflow Templates", () => {
       from: "review",
       to: "draft",
       when: ["revise"],
-      handsOn: ["draft", "feedback"],
+      handsOn: ["feedback"],
     });
     expect(wf.transitions).toContainEqual({
       from: "review",
@@ -80,7 +83,7 @@ describe("Workflow Templates", () => {
     });
   });
 
-  it("hands the Review loop's draft on to `finish`, and back to `draft` with the feedback", async () => {
+  it("has the Review loop's `draft` remember its draft, given only the feedback, and hands the draft on to `finish`", async () => {
     const review = (args: Record<string, unknown>) =>
       new AIMessageChunk({ content: "", tool_calls: [{ name: "extract", args, id: "t" }] });
     const model = new ScriptedChatModel([
@@ -99,7 +102,8 @@ describe("Workflow Templates", () => {
 
     const given = (call: number) => model.calls[call]!.messages.map((m) => String(m.content)).join("\n");
     const revising = given(2);
-    expect(revising).toContain("FIRST-DRAFT");
+    // Once: its own, from its earlier Visit, and not the reviewer's copy as well.
+    expect(revising.split("FIRST-DRAFT")).toHaveLength(2);
     expect(revising).toContain("FIRST-FEEDBACK");
     const finishing = given(4);
     expect(finishing).toContain("SECOND-DRAFT");

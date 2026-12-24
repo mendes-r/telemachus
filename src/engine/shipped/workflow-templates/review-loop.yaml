@@ -13,9 +13,11 @@ workflow:
   steps:
     - id: draft
       instruction: >-
-        Write the draft the brief asks for. If you were given a draft and feedback from a review, don't start over:
-        change that draft to address every point in the feedback, and keep the rest as it is.
+        Write the draft the brief asks for. If a review sent your draft back with feedback, don't start over: change
+        your latest draft to address every point in the feedback, and keep the rest as it is. Always answer with the
+        whole draft, not only what you changed: the reviewer sees nothing else.
       model: ""
+      keepsContext: true
     - id: review
       instruction: >-
         Review the draft against the brief. Set verdict to pass only when the draft answers the whole brief, has no
@@ -39,5 +41,5 @@ workflow:
       model: ""
   transitions:
     - { from: draft, to: review }
-    - { from: review, to: draft, when: [revise], handsOn: [draft, feedback] }
+    - { from: review, to: draft, when: [revise], handsOn: [feedback] }
     - { from: review, to: finish, when: [pass], handsOn: [draft], guard: { type: operator-approval } }
