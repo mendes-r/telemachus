@@ -97,7 +97,7 @@ it("a Required Skill an earlier Step of the bound loaded is not loaded again whi
   expect(record.error).toBeUndefined();
   expect(count(joined(mb), "PLAN-V1")).toBe(1);
   expect(record.events.filter((e) => e.type === "skill-loaded")).toEqual([
-    { type: "skill-loaded", step: "a", skill: "plan", how: "required" },
+    { type: "skill-loaded", step: "a", skill: "plan", how: "required", at: expect.any(String) },
   ]);
 });
 
@@ -139,6 +139,12 @@ contextBounds:
   const record = await (await engine.startRun("w", {})).done;
   expect(record.error).toBeUndefined();
   expect(mb.calls[0]!.tools).not.toContain("load_skill");
-  expect(record.events).toContainEqual({ type: "skill-refused", step: "b", skill: "plan" });
-  expect(record.events).toContainEqual({ type: "skill-loaded", step: "a", skill: "plan", how: "on-demand" });
+  expect(record.events).toContainEqual({ type: "skill-refused", step: "b", skill: "plan", at: expect.any(String) });
+  expect(record.events).toContainEqual({
+    type: "skill-loaded",
+    step: "a",
+    skill: "plan",
+    how: "on-demand",
+    at: expect.any(String),
+  });
 });

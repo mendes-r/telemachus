@@ -177,6 +177,7 @@ export class OperatorQuestions {
       inputSchema: toJsonSchema(z.object({ question: z.string() }) as never) as Record<string, unknown>,
       run: (toolArgs, callId) => {
         const question = String((toolArgs as { question?: unknown } | undefined)?.question ?? "").trim();
+        const startedAt = this.wallClock().toISOString();
         const body = async (span?: Span) => {
           if (!question) {
             const text = "Say what you want to ask the Operator in `question`.";
@@ -187,6 +188,8 @@ export class OperatorQuestions {
               args: toolArgs,
               result: text,
               refused: true,
+              startedAt,
+              at: startedAt,
             });
             return { text, isError: true as const };
           }
@@ -211,7 +214,8 @@ export class OperatorQuestions {
               tool: ASK_OPERATOR_TOOL,
               args: toolArgs,
               result: reply.text,
-              ...(refused ? { refused: true } : {}),
+              ...(refused ? { refused: true, at: startedAt } : {}),
+              startedAt,
             });
             if (refused) return { text: reply.text, isError: true as const };
             return refs && this.options.images ? this.options.images.give(reply.text, refs) : { text: reply.text };

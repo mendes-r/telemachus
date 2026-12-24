@@ -111,6 +111,10 @@ _Avoid_: Prompt, parameters, arguments
 A **Run** of a **Workflow** with uncommitted changes, with an uncommitted or never-committed skill that one of its **Steps** declares as a **Required Skill** or **Available Skill**, or with an uncommitted change to a **Model Profile** one of its **Steps** names. It has no **Workflow Version** and is left out of performance comparisons.
 _Avoid_: Test run, dry run
 
+**Retrospective**:
+An examination of one finished **Run**, whether it succeeded, failed or was cancelled, that explains what its **Steps** spent and why, and proposes changes. It is made only when someone asks for it. Each finding says where its change belongs: the **Workflow**, a skill, the AGENTS.md, the repository's environment, or Telemachus itself. It is not a **Step** and not part of the **Run** it examines: it changes nothing and gives no grade.
+_Avoid_: Feedback, retro, review, analysis, post-mortem
+
 ### Benchmarks
 
 **Benchmark**:

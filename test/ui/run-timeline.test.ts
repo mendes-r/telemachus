@@ -89,6 +89,21 @@ describe("a Run's timeline", () => {
     ]);
   });
 
+  it("is drawn the same with the times of Turns and tool calls", () => {
+    const call = { type: "tool-call", step: "a", tool: "search", args: {}, result: "" } as const;
+    expect(
+      drawn(
+        run,
+        started("a", 0),
+        { type: "turn", step: "a", turn: 1, at: at(1) },
+        { ...call, startedAt: at(2), at: at(3) },
+        { type: "turn-ended", step: "a", at: at(4) },
+        output("a", 5),
+        finished("succeeded", 6),
+      ),
+    ).toEqual([["a:1", "succeeded", "work 0-5"]]);
+  });
+
   it("leaves the visit at work without an end", () => {
     expect(drawn(run, started("a", 1))).toEqual([["a:1", "running", "work 1-"]]);
   });
