@@ -1,0 +1,155 @@
+commit: 1b0e2c798244d89b610b333cc9247f63415b4bd7
+inputs:
+  Task: Avoid mode toogle and gear icon to overlap the "+", "-", fitt to screen
+    and collapse step icons.
+grader:
+  type: judge
+  rubric: When opening a left tab of when dealing with smaller screens, the toogle
+    and specially the gear icon should not overlap the bottons that are used to
+    zoom, fit and collapse steps in the main workflow panel.
+  scale: score
+referenceRun:
+  grade: 0.85
+  reasoning: >-
+    **What the rubric asks:** the toggle and the gear must not overlap the zoom,
+    fit and collapse buttons on smaller screens or when a left tab is open.
+
+
+    **What changed:**
+
+    - The canvas controls, which hold zoom in, zoom out, fit view and
+    collapse-all, move from the bottom of the canvas to its top left
+    (`position="top-left"`).
+
+    - New CSS places them one Dock-head height down, below the Workflow's name.
+
+    - This removes the old container query. That rule only lifted the controls
+    48px when the canvas got narrow, which is the failure the rubric describes.
+
+
+    **Why the gear and toggle can no longer collide with the controls:** both
+    sit in the row at the foot of the window. The controls now sit at the
+    opposite edge of the canvas. Their position is set relative to the canvas,
+    so they stay in the canvas's own top-left corner whether or not a left band
+    is open. The old CSS comment says a band narrows the canvas, so the controls
+    should not be hidden under it.
+
+
+    **Test coverage:** the new e2e test runs at widths 1280 and 800, in Builder
+    and Run modes. It checks that the controls do not overlap the gear, the
+    Workflow switcher, the Mode switch group or the title, and that they sit
+    below the title.
+
+
+    **Weakness:** the test never opens a left Dock tab, so the left-tab case is
+    not checked directly. It is covered only by the layout argument above.
+  measurements:
+    costUsd: 0
+    estimatedCostUsd: 1.02003504
+    credits: 0
+    turns: 52
+    latencyMs: 683543
+    visits: 5
+  questions:
+    - question: >-
+        Before I dig into the code, one quick scoping question:
+
+
+        ❓ **Q1** - **Where does the overlap happen?** I understand the mode
+        toggle (Builder/Run) and the gear (settings) icon sit on top of the
+        canvas controls ("+", "−", fit to screen, collapse Steps) on the
+        Workflow canvas. Does this happen in Builder mode, in Run mode, or both,
+        and only on narrow windows or always?
+
+
+        ➡️ My guess: both modes, always (the controls share the same corner of
+        the canvas), and the fix should hold for every window width.
+      answer: yes
+    - question: >-
+        Here's what I found. The bottom bar (gear, Workflow switcher and mode
+        switch, about 530px wide) is `position: fixed` 16px above the bottom of
+        the window, and the mode switch is anchored to the centre. The canvas
+        controls are React Flow's default `<Controls>` stack in the canvas's
+        bottom-left corner. Once the window is narrow enough, or the Step panel
+        pushes the canvas over, the left end of the bar covers that stack. Round
+        1:
+
+
+        ❓ **Q1** - **Where should the canvas controls go?** Options:
+
+        (a) Move the controls to the canvas's top-left (or top-right) corner,
+        away from the bottom bar. This is a small change and it works at every
+        width.
+
+        (b) Keep them bottom-left, but reserve space so they always sit above
+        the bar, e.g. raise them by the bar's height plus a gap.
+
+        (c) Lay the controls out in a horizontal row inside the bottom bar.
+
+
+        ➡️ (b): keep them bottom-left and lift the stack so its lowest button
+        clears the bar (16px + the bar's height + 8px). It keeps where users
+        expect zoom controls, and it doesn't move the bar's anchored mode
+        switch.
+
+
+        ---
+
+
+        ❓ **Q2** - **Lock it in with an e2e check?** Add a Playwright test, next
+        to the one in `e2e/settings.spec.ts` that checks the gear's position,
+        asserting that the canvas controls' bounding box doesn't intersect the
+        gear, the Workflow switcher or the mode switch. It would run in Builder
+        and Run mode, at a normal and a narrow (e.g. 800px) viewport.
+
+
+        ➡️ Yes.
+
+
+        ---
+
+
+        ❓ **Q3** - **Scope: only the canvas controls?** Other floating things
+        sit near the bottom too (e.g. the Run timeline, toasts). Should this
+        change cover only the "+", "−", fit-to-screen and collapse-Steps
+        controls against the gear and mode switch?
+
+
+        ➡️ Yes, only those; anything else is a separate Task.
+      answer: a
+    - question: >-
+        Got it: move the controls to a top corner (Q1 = a). Round 2:
+
+
+        ❓ **Q1** - **Which corner?** Top-left could clash with things already at
+        the canvas's top-left (the Step panel edge and the Workflow-level panels
+        at `left: 15px`). Top-right is usually free in both modes, but Run mode
+        has panels anchored on the right (`right: calc(... +
+        var(--bands-after))`).
+
+
+        ➡️ Top-left, just right of the Step panel. I'll check it clears whatever
+        already sits there in Builder and Run mode, and tell you if it doesn't.
+
+
+        ---
+
+
+        ❓ **Q2** - **e2e check?** Add a Playwright test that the controls don't
+        intersect the gear, the Workflow switcher or the mode switch (or
+        anything else in their new corner), in Builder and Run mode, at a normal
+        and an 800px-wide viewport.
+
+
+        ➡️ Yes.
+
+
+        ---
+
+
+        ❓ **Q3** - **Scope:** only the "+", "−", fit-to-screen and
+        collapse-Steps controls move. Nothing else changes.
+
+
+        ➡️ Yes.
+      answer: yes to all
