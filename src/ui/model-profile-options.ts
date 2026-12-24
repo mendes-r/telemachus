@@ -37,8 +37,8 @@ export function profileWarning(profiles: readonly ModelProfileInfo[], name: stri
   return found && !found.usable ? found.problem : undefined;
 }
 
-/** The Model Profile the Guide answers through: the `picked` one while it can be used, else the first that can. */
-export function guideProfile(profiles: readonly ModelProfileInfo[], picked: string): string {
+/** The Model Profile asked when one was `picked` in this browser: that one while it can be used, else the first that can. */
+export function pickedOrFirstUsable(profiles: readonly ModelProfileInfo[], picked: string): string {
   const found = findModelProfile(profiles, picked);
   return (found?.usable ? found : profiles.find((p) => p.usable))?.name ?? "";
 }

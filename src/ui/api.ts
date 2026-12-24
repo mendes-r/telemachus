@@ -30,6 +30,7 @@ import type {
   PendingApproval,
   Performance,
   ProviderInfo,
+  RetrospectiveChange,
   RetrospectiveRequest,
   RunEvent,
   RunRecord,
@@ -135,45 +136,29 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
     throw new ApiError(res.status, "The answer was cut off before it was finished.");
   }
 
-  /**
-   * Server-sent events of one kind. `onOpen` is called each time the connection opens, again after a drop: the server
-   * does not replay what was missed, so a caller that must not go stale fetches again then. A Run's own stream is not
-   * resumable, so for it an error ends the stream.
-   */
-  function stream<T>(
-    path: string,
-    event: string,
-    listener: (value: T) => void,
-    options: { closeOnError?: boolean; onOpen?: () => void } = {},
-  ) {
-    const source = new EventSource(path);
-    source.addEventListener(event, (e) => listener(JSON.parse((e as MessageEvent<string>).data) as T));
-    if (options.onOpen) source.addEventListener("open", options.onOpen);
-    if (options.closeOnError) source.addEventListener("error", () => source.close());
-    return () => source.close();
-  }
+  const parsed = <T>(e: Event) => JSON.parse((e as MessageEvent<string>).data) as T;
 
   /** The one connection that carries every list of the Workspace, for as long as any is followed. */
-  let lists:
-    { source: StreamSource; open: boolean; followers: Set<{ event: string; hear(e: Event): void }> } | undefined;
+  let lists: Lists | undefined;
 
   /**
    * Follows one of the Workspace's lists. A browser allows six connections to one host over all its windows, so they
-   * share one. `onOpen` is called as in `stream`, also for one who joins when it is open already.
+   * share one. `onOpen` is called each time the connection opens, again after a drop, and for one who joins when it is
+   * open already: the server does not replay what was missed, so a caller that must not go stale fetches again then.
    */
   function followList<T>(event: string, listener: (value: T) => void, onOpen?: () => void) {
     if (!lists) {
-      const joined: Lists = { source: new EventSource("/api/events"), open: false, followers: new Set() };
-      lists = joined;
-      for (const kind of ["open", "inventory", "workflows", "runs", "measurements"])
-        joined.source.addEventListener(kind, (e: Event) => {
-          if (kind === "open") joined.open = true;
-          for (const f of [...joined.followers]) if (f.event === kind) f.hear(e);
+      const opened: Lists = { source: new EventSource("/api/events"), open: false, followers: new Set() };
+      lists = opened;
+      for (const kind of ["open", "inventory", "workflows", "runs", "retrospectives", "measurements"])
+        opened.source.addEventListener(kind, (e: Event) => {
+          if (kind === "open") opened.open = true;
+          for (const f of [...opened.followers]) if (f.event === kind) f.hear(e);
         });
     }
     const joined = lists;
     const mine = [
-      { event, hear: (e: Event) => listener(JSON.parse((e as MessageEvent<string>).data) as T) },
+      { event, hear: (e: Event) => listener(parsed<T>(e)) },
       ...(onOpen ? [{ event: "open", hear: onOpen }] : []),
     ];
     for (const f of mine) joined.followers.add(f);
@@ -284,9 +269,9 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       retrospectives: {
         /** The reports, newest first, and the one being made or the last that failed or was cancelled. */
         list: (id: string) => request<RunRetrospectives>("GET", `/api/runs/${enc(id)}/retrospectives`),
-        /** Calls `listener` with the same at once, then whenever one starts, takes a Turn, ends or is deleted. */
-        subscribe: (id: string, listener: (state: RunRetrospectives) => void, onOpen?: () => void) =>
-          stream(`/api/runs/${enc(id)}/retrospectives/events`, "retrospectives", listener, { onOpen }),
+        /** Calls `listener` whenever one of any Run starts, takes a Turn, ends or is deleted. */
+        subscribe: (listener: (change: RetrospectiveChange) => void, onOpen?: () => void) =>
+          followList("retrospectives", listener, onOpen),
         /** Goes on in the background. Rejects with code `retrospective-active` while one is being made for the Run. */
         start: (id: string, asked: RetrospectiveRequest) =>
           request<{ id: string }>("POST", `/api/runs/${enc(id)}/retrospectives`, asked),
@@ -309,9 +294,13 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Runs the Step again after a subscription limit or its last attempt stopped it. */
       resume: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/resume`)),
       cancel: (id: string) => request<RunRecord>("POST", `/api/runs/${enc(id)}/cancel`),
-      /** Replays the Run's events, then streams new ones. */
-      events: (id: string, listener: (event: RunEvent) => void) =>
-        stream(`/api/runs/${enc(id)}/events`, "message", listener, { closeOnError: true }),
+      /** Replays the Run's events, then streams new ones. Not resumable: an error ends it. */
+      events(id: string, listener: (event: RunEvent) => void) {
+        const source = new EventSource(`/api/runs/${enc(id)}/events`);
+        source.addEventListener("message", (e) => listener(parsed<RunEvent>(e)));
+        source.addEventListener("error", () => source.close());
+        return () => source.close();
+      },
     },
     /** Sharing the branch `telemachus/benchmarks` with the team: the one fetch, push and merge Telemachus makes. */
     benchmarkBranch: {

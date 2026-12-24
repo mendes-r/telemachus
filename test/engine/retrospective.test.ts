@@ -546,17 +546,21 @@ describe("keeping them", () => {
     expect(existsSync(folder(run.id))).toBe(false);
   });
 
-  it("tells those who follow how it goes, starting with how it is", async () => {
+  it("tells of each change which Run it is, with how far it is only while it is being made", async () => {
     await open([{ calls: [{ name: "list_events", args: {} }] }, submit([])]);
     const run = await finishedRun();
     const seen: string[] = [];
-    const off = engine.onRetrospectives(run.id, ({ reports, latest }) =>
-      seen.push(`${latest?.state ?? "none"} ${latest?.turns ?? 0} ${reports.length}`),
-    );
-    await vi.waitFor(() => expect(seen).toEqual(["none 0 0"]));
+    const off = engine.onRetrospectives(({ runId, making }) => {
+      expect(runId).toBe(run.id);
+      seen.push(making ? `${making.state} ${making.turns}` : "look again");
+    });
     await make(run.id);
-    await vi.waitFor(() => expect(seen.at(-1)).toBe("none 0 1"));
-    expect(seen).toContainEqual(expect.stringMatching(/^running/));
+    expect(seen).toEqual(["running 0", "running 1", "running 2", "look again"]);
+    const { reports } = await engine.retrospectives(run.id);
+    await engine.deleteRetrospective(run.id, reports[0]!.id);
+    expect(seen.slice(4)).toEqual(["look again"]);
     off();
+    await engine.startRetrospective(run.id, { model: "examiner" }).then(({ done }) => done);
+    expect(seen).toHaveLength(5);
   });
 });

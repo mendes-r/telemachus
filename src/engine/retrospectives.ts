@@ -63,7 +63,14 @@ export interface RetrospectivesDeps {
   hasBenchmark(workflowId: string): Promise<boolean>;
 }
 
-type Listener = (state: RunRetrospectives) => void;
+/** That the Retrospectives of a Run changed: one was started, took a Turn, ended or was deleted. */
+export interface RetrospectiveChange {
+  runId: string;
+  /** How far the one being made is, after its start and each Turn: nothing else changed. Absent: look again. */
+  making?: RetrospectiveProgress;
+}
+
+type Listener = (change: RetrospectiveChange) => void;
 
 /** One being made, from the moment it is asked for. */
 interface Making {
@@ -77,8 +84,7 @@ export class Retrospectives {
   private readonly latest = new Map<string, RetrospectiveProgress>();
   /** Runs that are being deleted: none is begun for them. */
   private readonly deleting = new Set<string>();
-  private readonly followers = new Map<string, Set<Listener>>();
-  private published = 0;
+  private readonly followers = new Set<Listener>();
   private closed = false;
 
   constructor(private readonly deps: RetrospectivesDeps) {}
@@ -132,10 +138,10 @@ export class Retrospectives {
         turns: 0,
       };
       this.latest.set(runId, progress);
-      this.publish(runId);
+      this.publish({ runId, making: progress });
       const done = this.make(record, progress, signal, unlessStopped).finally(() => {
         release();
-        this.publish(runId);
+        this.publish({ runId });
       });
       return { id: progress.id, done };
     } catch (e) {
@@ -181,8 +187,10 @@ export class Retrospectives {
             ...(question ? { question } : {}),
             signal,
             onTurn: (turn) => {
+              // A host may go on for a while after it was stopped, when another may have been started.
+              if (signal.aborted) return;
               progress.turns = turn;
-              this.publish(runId);
+              this.publish({ runId, making: progress });
             },
           }))(),
       );
@@ -235,7 +243,7 @@ export class Retrospectives {
     await this.existing(runId);
     if (!(await this.deps.store.delete(runId, id)))
       throw new EngineError("unknown-retrospective", `This Run has no Retrospective "${id}"`);
-    this.publish(runId);
+    this.publish({ runId });
   }
 
   /** Deletes a Run's reports with it, and what is being made of it. None can begin meanwhile, or be left behind. */
@@ -246,37 +254,20 @@ export class Retrospectives {
       await this.deps.store.deleteAll(runId);
       await deleteRecord();
       this.latest.delete(runId);
-      this.followers.delete(runId);
     } finally {
       this.deleting.delete(runId);
     }
   }
 
-  /** Calls `listener` with how it stands now, then with every change. Returns an unsubscribe function. */
-  follow(runId: string, listener: Listener): () => void {
-    const listeners = this.followers.get(runId) ?? new Set();
-    this.followers.set(runId, listeners.add(listener));
-    this.publish(runId);
-    return () => {
-      listeners.delete(listener);
-      if (listeners.size === 0 && this.followers.get(runId) === listeners) this.followers.delete(runId);
-    };
+  /** Calls `listener` with every change, of any Run. Returns an unsubscribe function. */
+  follow(listener: Listener): () => void {
+    this.followers.add(listener);
+    return () => void this.followers.delete(listener);
   }
 
-  private readonly newest = new Map<string, number>();
-  private publish(runId: string): void {
-    if (this.closed || !this.followers.has(runId)) return;
-    // Reading the reports takes a while: only what the last change led to is told.
-    const change = ++this.published;
-    this.newest.set(runId, change);
-    void this.list(runId).then(
-      (state) => {
-        if (this.closed || this.newest.get(runId) !== change) return;
-        this.newest.delete(runId);
-        for (const listener of [...(this.followers.get(runId) ?? [])]) listener(state);
-      },
-      () => void this.newest.delete(runId), // the Run is gone
-    );
+  private publish({ runId, making }: RetrospectiveChange): void {
+    if (this.closed) return;
+    for (const listener of [...this.followers]) listener({ runId, ...(making ? { making: { ...making } } : {}) });
   }
 
   /** Stops every one being made. Nothing of them is saved. */

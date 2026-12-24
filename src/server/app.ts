@@ -163,8 +163,9 @@ export function createApp(engine: Engine): Hono {
 
   // Every list of the Workspace that changes, each carried whole by an event of its own: `inventory` when a Resource
   // file changes, `workflows` when a Workflow file does, hand edits included, `runs` when a Run starts, pauses,
-  // finishes, is cancelled or discarded, and `measurements` when a Measurement changes. One connection for all: a
-  // browser allows six to one host over all its windows, and one for each list left a second window none.
+  // finishes, is cancelled or discarded, and `measurements` when a Measurement changes. `retrospectives` only names the
+  // Run whose Retrospectives changed, with how far the one being made is: its reports are fetched. One connection for
+  // all: a browser allows six to one host over all its windows, and one for each list left a second window none.
   app.get("/api/events", (c) =>
     sse(c, (send) => {
       const measurements = send("measurements");
@@ -172,6 +173,7 @@ export function createApp(engine: Engine): Hono {
         engine.onInventoryChange(send("inventory")),
         engine.onWorkflowsChange(send("workflows")),
         engine.onRunsChange(send("runs")),
+        engine.onRetrospectives(send("retrospectives")),
         engine.onMeasurements((runs) => measurements(runs.map(withoutJudgeShown))),
       ];
     }),
@@ -353,14 +355,6 @@ export function createApp(engine: Engine): Hono {
   // A finished Run's Retrospectives: the reports, and the one being made or the last that came to nothing.
   app.get("/api/runs/:id/retrospectives", (c) =>
     guarded(c, async () => c.json(await engine.retrospectives(c.req.param("id")))),
-  );
-  // One `retrospectives` event with the same, at once and per change. Refused for a Run there is not.
-  app.get("/api/runs/:id/retrospectives/events", (c) =>
-    guarded(c, async () => {
-      const id = c.req.param("id");
-      await engine.retrospectives(id);
-      return sse(c, (send) => [engine.onRetrospectives(id, send("retrospectives"))]);
-    }),
   );
   // `{ model, question }`: starts one in the background, through that Model Profile.
   app.post("/api/runs/:id/retrospectives", async (c) => {

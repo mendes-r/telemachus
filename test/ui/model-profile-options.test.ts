@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ModelProfileInfo } from "../../src/engine/index.js";
-import { guideProfile, profileOptions, profileWarning } from "../../src/ui/model-profile-options.js";
+import { pickedOrFirstUsable, profileOptions, profileWarning } from "../../src/ui/model-profile-options.js";
 
 const profile = (name: string, more: Partial<ModelProfileInfo> = {}): ModelProfileInfo => ({
   name,
@@ -52,19 +52,19 @@ describe("profileWarning", () => {
   });
 });
 
-describe("guideProfile", () => {
+describe("pickedOrFirstUsable", () => {
   it("is the one this browser picked, while it can be used", () => {
-    expect(guideProfile([profile("fast"), profile("other")], "Other")).toBe("other");
+    expect(pickedOrFirstUsable([profile("fast"), profile("other")], "Other")).toBe("other");
   });
 
   it("is otherwise the first usable one", () => {
-    expect(guideProfile(profiles, "")).toBe("fast");
-    expect(guideProfile(profiles, "deep")).toBe("fast");
-    expect(guideProfile(profiles, "gone")).toBe("fast");
+    expect(pickedOrFirstUsable(profiles, "")).toBe("fast");
+    expect(pickedOrFirstUsable(profiles, "deep")).toBe("fast");
+    expect(pickedOrFirstUsable(profiles, "gone")).toBe("fast");
   });
 
   it("is none when no Model Profile can be used", () => {
-    expect(guideProfile([signedOut], "deep")).toBe("");
-    expect(guideProfile([], "")).toBe("");
+    expect(pickedOrFirstUsable([signedOut], "deep")).toBe("");
+    expect(pickedOrFirstUsable([], "")).toBe("");
   });
 });

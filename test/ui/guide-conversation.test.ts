@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   canSend,
   newConversation,
-  readChoice,
   reduceConversation,
-  writeChoice,
   type ConversationEvent,
 } from "../../src/ui/guide/conversation.js";
 
@@ -101,31 +99,6 @@ describe("a conversation with the Guide", () => {
 });
 
 describe("the Guide's model", () => {
-  const storage = () => {
-    const items = new Map<string, string>();
-    return {
-      getItem: (k: string) => items.get(k) ?? null,
-      setItem: (k: string, v: string) => void items.set(k, v),
-    };
-  };
-
-  it("is the Model Profile name this browser picked, once it has picked one", () => {
-    const browser = storage();
-    expect(readChoice(browser)).toBe("");
-    writeChoice(browser, "fast");
-    expect(readChoice(browser)).toBe("fast");
-  });
-
-  it("is no choice when what the browser holds can't be read, such as a Provider and model kept before", () => {
-    for (const held of ["not json", "null", "1", '{"provider":"ollama","name":"m"}'])
-      expect(readChoice({ getItem: () => held })).toBe("");
-    const blocked = () => {
-      throw new Error("storage is blocked");
-    };
-    expect(readChoice({ getItem: blocked })).toBe("");
-    expect(() => writeChoice({ setItem: blocked }, "fast")).not.toThrow();
-  });
-
   it("must be a Model Profile before anything is sent", () => {
     expect(canSend("", "How?", false)).toBe(false);
     expect(canSend("fast", "  ", false)).toBe(false);

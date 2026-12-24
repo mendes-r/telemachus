@@ -14,6 +14,7 @@ import {
   placeOfEvent,
   runFeed,
   type CallType,
+  type EventPlace,
   type FeedCall,
   type FeedCalls,
   type FeedItem,
@@ -380,6 +381,8 @@ export function RunPanel({
   // follows a changed prop.
   const [seen, setSeen] = useState<typeof picked>(null);
   const evidence = picked?.event === undefined ? undefined : placeOfEvent(sections, picked.event);
+  /** Whether it is this item of the visit, its Output, or with neither the visit itself. */
+  const isEvidence = (s: FeedSection, item?: EventPlace["item"]) => evidence?.key === s.key && evidence.item === item;
   if (picked !== seen) {
     setSeen(picked);
     const key =
@@ -472,7 +475,7 @@ export function RunPanel({
               </button>
               {isOpen(s) && (
                 <div className="feed-body">
-                  {evidence?.key === s.key && evidence.item === undefined && <Marked />}
+                  {isEvidence(s) && <Marked />}
                   {models?.[s.step] && <p className="feed-model">{modelLabel(models[s.step]!)}</p>}
                   {s.continues && <p className="feed-continues">Continues the context of Step {s.continues}</p>}
                   {laidOut[at]!.map(({ item, key }, i, all) => {
@@ -487,14 +490,14 @@ export function RunPanel({
                         imageUrl={imageUrl}
                       />
                     );
-                    return evidence?.key === s.key && item.kind !== "calls" && item.n === evidence.item ? (
+                    return item.kind !== "calls" && isEvidence(s, item.n) ? (
                       <Marked key={key}>{shownItem}</Marked>
                     ) : (
                       shownItem
                     );
                   })}
                   {s.output !== undefined &&
-                    (evidence?.key === s.key && evidence.item === "output" ? (
+                    (isEvidence(s, "output") ? (
                       <Marked>
                         <Output section={s} />
                       </Marked>

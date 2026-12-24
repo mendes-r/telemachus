@@ -21,7 +21,10 @@ import type { PickedStep } from "../../src/ui/run-panel.js";
 const server = vi.hoisted(() => ({
   runs: {} as Record<string, { record: unknown; events: unknown[] }>,
   state: {} as Record<string, unknown>,
-  followers: {} as Record<string, ((state: never) => void)[]>,
+  /** Who hears of every Run's Retrospectives, over the connection the lists share. */
+  followers: [] as ((change: never) => void)[],
+  /** The Runs whose reports were fetched. */
+  fetched: [] as string[],
   asked: [] as unknown[][],
   answer: (() => Promise.resolve({ id: "new" })) as (...args: unknown[]) => Promise<unknown>,
   profiles: { profiles: [] as unknown[], problem: undefined as string | undefined },
@@ -53,11 +56,14 @@ vi.mock("../../src/ui/api.js", async (original) => {
           return () => {};
         },
         retrospectives: {
-          subscribe(id: string, listener: (state: never) => void) {
-            const followers = (server.followers[id] ??= []);
-            followers.push(listener);
-            if (server.state[id]) listener(server.state[id] as never);
-            return () => void followers.splice(followers.indexOf(listener), 1);
+          async list(id: string) {
+            server.fetched.push(id);
+            return server.state[id];
+          },
+          subscribe(listener: (change: never) => void, onOpen: () => void) {
+            server.followers.push(listener);
+            onOpen();
+            return () => void server.followers.splice(server.followers.indexOf(listener), 1);
           },
           start: ask("start"),
           cancel: ask("cancel"),
@@ -127,7 +133,8 @@ beforeEach(() => {
   (globalThis as { CSS?: unknown }).CSS ??= { escape: (s: string) => s };
   server.runs = { [id]: { record: record(id), events: EVENTS }, other: { record: record("other"), events: EVENTS } };
   server.state = { [id]: { reports: [] }, other: { reports: [] } };
-  server.followers = {};
+  server.followers = [];
+  server.fetched = [];
   server.asked = [];
   server.answer = () => Promise.resolve({ id: "new" });
   server.profiles = { profiles: [profile("fast", "anthropic"), profile("deep", "copilot")], problem: undefined };
@@ -150,7 +157,8 @@ const close = () => act(async () => root.render(null));
 const says = (state: Partial<RunRetrospectives>, runId = id) =>
   act(async () => {
     server.state[runId] = { reports: [], ...state };
-    for (const l of server.followers[runId] ?? []) l(server.state[runId] as never);
+    const making = state.latest?.state === "running" ? { making: state.latest } : {};
+    for (const l of [...server.followers]) l({ runId, ...making } as never);
   });
 const buttons = () => [...host.querySelectorAll("button")].filter((b) => !b.closest("[hidden]"));
 const button = (name: string) => buttons().find((b) => b.textContent === name);
@@ -178,7 +186,7 @@ describe("where it can be asked for", () => {
     await press("Retrospective");
     expect(text()).toContain("once the Run is finished");
     expect(field()).toBeNull();
-    expect(server.followers[id]).toBeUndefined();
+    expect(server.followers).toEqual([]);
   });
 
   it("is not there for a Trial", async () => {
@@ -249,6 +257,7 @@ describe("one being made", () => {
     await says({ latest: progress("new", "running", { turns: 7 }) });
     expect(text()).toContain("Turn 7");
     expect(announced()).toBe(started);
+    expect(server.fetched).toEqual([id]);
     expect(tab().querySelector("[role=status]")).toBeNull();
     await press("Cancel Retrospective");
     expect(server.asked).toEqual([["cancel", id]]);
@@ -261,7 +270,7 @@ describe("one being made", () => {
   it("goes on when the band is closed, and is there on return", async () => {
     await open();
     await close();
-    expect(server.followers[id]).toEqual([]);
+    expect(server.followers).toEqual([]);
     server.state[id] = { reports: [], latest: progress("new", "running") };
     await open();
     await press("Retrospective");
@@ -304,6 +313,62 @@ describe("one being made", () => {
     expect(field()).toBeNull();
     await press("New Retrospective");
     expect(field()!.value).toBe("");
+  });
+
+  it("keeps the form open while its text is cleared, after the band was closed and opened again", async () => {
+    server.state[id] = { reports: [report("old")] };
+    await open();
+    await press("Retrospective");
+    await press("New Retrospective");
+    await type("Why?");
+    await close();
+    await open();
+    await press("Retrospective");
+    expect(field()!.value).toBe("Why?");
+    field()!.focus();
+    await type("");
+    expect(field()).not.toBeNull();
+    expect(document.activeElement).toBe(field());
+    await press("New Retrospective");
+    expect(field()).toBeNull();
+  });
+
+  it("closes the form for its report, also when its making was never heard of", async () => {
+    server.state[id] = { reports: [report("old")] };
+    await open();
+    await press("Retrospective");
+    await press("New Retrospective");
+    await type("Why?");
+    await press("Start Retrospective");
+    await says({ reports: [report("new"), report("old")] });
+    expect(text()).toContain("Answer new");
+    expect(field()).toBeNull();
+  });
+
+  it("leaves a way to start another when the last report is deleted with the form closed by hand", async () => {
+    server.state[id] = { reports: [report("old")] };
+    await open();
+    await press("Retrospective");
+    await press("New Retrospective");
+    await press("New Retrospective");
+    expect(field()).toBeNull();
+    await says({ reports: [] });
+    expect(field()).not.toBeNull();
+  });
+
+  it("leaves the report that was open when it fails before the server has answered the start", async () => {
+    server.state[id] = { reports: [report("old")] };
+    let answers!: (v: unknown) => void;
+    server.answer = () => new Promise((resolve) => (answers = resolve));
+    await open();
+    await press("Retrospective");
+    await press("New Retrospective");
+    await press("Start Retrospective");
+    await says({ reports: [report("old")], latest: progress("quick", "running") });
+    await says({ reports: [report("old")], latest: progress("quick", "failed", { error: "502 from upstream" }) });
+    await act(async () => answers({ id: "quick" }));
+    expect(text()).toContain("Answer old");
+    expect(notices()).toContain("502 from upstream");
   });
 
   it("doesn't take away the report being read when it is made in another window", async () => {
@@ -365,7 +430,7 @@ describe("a report", () => {
       "a sleep of 90 s",
       "It guessed",
       "failure",
-      "Not known",
+      "Its time isn't recorded",
       "Likely",
       "a Measurement can tell",
       "profile-a — Anthropic · m",

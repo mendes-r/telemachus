@@ -415,6 +415,39 @@ describe("where an event of the Run is shown", () => {
     for (const event of [1, 2, 3]) expect(shownAt(asked, event)).toBe("a: Which?");
   });
 
+  it("is its own question for each call, when the same was asked more than once", () => {
+    const at = "2026-01-01T00:00:00Z";
+    const q = { step: "a", attempt: 1, question: "Which?", askedAt: at };
+    const ask = (questionId: string): RunEvent => ({ type: "question-asked", ...q, questionId });
+    const close = (questionId: string, answer: string): RunEvent => ({
+      type: "question-answered",
+      ...q,
+      questionId,
+      answer,
+      outcome: "answered",
+      waitedMs: 5,
+    });
+    const called = (result: string): RunEvent => ({
+      type: "tool-call",
+      step: "a",
+      tool: "ask_operator",
+      args: { question: " Which? " },
+      result,
+    });
+    const answerAt = (events: RunEvent[], event: number) => {
+      const sections = runFeed(reduceRun(events));
+      const { item } = placeOfEvent(sections, event)!;
+      const found = sections[0]!.items.find((i) => i.n === item)!;
+      return "answer" in found ? found.answer : found;
+    };
+    const start: RunEvent = { type: "step-started", step: "a" };
+    const inTurn = [start, ask("1"), close("1", "x"), called("x"), ask("2"), close("2", "y"), called("y")];
+    expect([3, 6].map((e) => answerAt(inTurn, e))).toEqual(["x", "y"]);
+    // Both open at once, and the later one answered first.
+    const crossed = [start, ask("1"), ask("2"), close("2", "y"), called("y"), close("1", "x"), called("x")];
+    expect([4, 6].map((e) => answerAt(crossed, e))).toEqual(["y", "x"]);
+  });
+
   it("is nowhere in a Run without a visit", () => {
     expect(shownAt([{ type: "run-started" }], 0)).toBeUndefined();
   });

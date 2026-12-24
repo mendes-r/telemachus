@@ -1,10 +1,11 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { sameName } from "../engine/model-profile.js";
 import { api, ApiError } from "./api.js";
-import { browser, readChoice, RETROSPECTIVE_CHOICE, writeChoice } from "./guide/conversation.js";
 import { failureOf, type Failure } from "./model-profile-refusal.js";
-import { guideProfile } from "./model-profile-options.js";
-import { followed, viewOf, waitFor, type RetrospectiveView } from "./retrospective-view.js";
+import { readChoice, RETROSPECTIVE_CHOICE, writeChoice } from "./model-profile-choice.js";
+import { pickedOrFirstUsable } from "./model-profile-options.js";
+import { followRetrospectives } from "./retrospective-follower.js";
+import { followed, viewOf, waitFor, waitForNew, type RetrospectiveView } from "./retrospective-view.js";
 import { useModelProfiles } from "./use-live-data.js";
 
 const choiceListeners = new Set<() => void>();
@@ -12,10 +13,10 @@ const choiceListeners = new Set<() => void>();
 let picked: string | undefined;
 /** The Model Profile this browser picked for Retrospectives, apart from the Guide's. */
 export const retrospectiveChoice = {
-  get: () => picked ?? readChoice(browser, RETROSPECTIVE_CHOICE),
+  get: () => picked ?? readChoice(RETROSPECTIVE_CHOICE),
   set(name: string) {
     picked = name;
-    writeChoice(browser, name, RETROSPECTIVE_CHOICE);
+    writeChoice(RETROSPECTIVE_CHOICE, name);
     for (const l of [...choiceListeners]) l();
   },
   rename(from: string, to: string) {
@@ -43,15 +44,20 @@ const dismissed = new Set<string>();
  */
 export function useRetrospectives(runId: string, on: boolean) {
   const [view, setView] = useState<RetrospectiveView>();
-  // The server says how it stands each time the stream opens, so nothing is missed when it was cut.
   useEffect(
-    () => (on ? api.runs.retrospectives.subscribe(runId, (known) => setView((v) => followed(v, known))) : undefined),
+    () =>
+      on
+        ? followRetrospectives(api.runs.retrospectives, runId, (known) => setView((v) => followed(v, known)))
+        : undefined,
     [runId, on],
   );
   const shown = view && viewOf(view);
 
   const profiles = useModelProfiles();
-  const choice = guideProfile(profiles, useSyncExternalStore(retrospectiveChoice.subscribe, retrospectiveChoice.get));
+  const choice = pickedOrFirstUsable(
+    profiles,
+    useSyncExternalStore(retrospectiveChoice.subscribe, retrospectiveChoice.get),
+  );
 
   const [draft, keepDraft] = useState(() => drafts.get(runId));
   const setDraft = (next: Draft | undefined) => {
@@ -61,11 +67,18 @@ export function useRetrospectives(runId: string, on: boolean) {
   };
   // What was asked is answered once its report is there. After a failure or a cancel, it is still in the form.
   const answered = !!draft?.asked && !!shown?.reports.some((r) => r.id === draft.asked);
+  /** Whether the form was opened or closed, until the next one is started. */
+  const [asking, setAsking] = useState<boolean | null>(null);
   if (answered) keepDraft(undefined);
+  if ((answered || shown?.making) && asking !== null) setAsking(null);
   useEffect(() => {
     if (!draft) drafts.delete(runId);
   }, [draft, runId]);
   const question = (answered ? undefined : draft?.text) ?? shown?.ended?.question ?? "";
+
+  // With no report there is nothing else to show. Once open it stays so, also when its text is cleared.
+  const formOpen = !!shown && (shown.reports.length === 0 || (asking ?? (!!shown.ended || question !== "")));
+  if (formOpen && !answered && !shown.making && asking === null) setAsking(true);
 
   const [starting, setStarting] = useState(false);
   /** Why a start, a cancel or a deletion was refused. */
@@ -90,6 +103,8 @@ export function useRetrospectives(runId: string, on: boolean) {
     choose: retrospectiveChoice.set,
     question,
     setQuestion: (text: string) => setDraft({ text }),
+    formOpen,
+    toggleForm: () => setAsking(!formOpen),
     starting,
     async start() {
       if (starting || !choice) return;
@@ -118,7 +133,3 @@ export function useRetrospectives(runId: string, on: boolean) {
     },
   };
 }
-
-/** Waits for the one just started. It may be made already. */
-const waitForNew = (view: RetrospectiveView, id: string) =>
-  waitFor(view, view.known.reports.some((r) => r.id === id) ? id : null);

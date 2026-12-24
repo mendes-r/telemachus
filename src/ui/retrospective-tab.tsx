@@ -19,7 +19,9 @@ import {
   spentOn,
 } from "./retrospective-text.js";
 import { READY } from "./retrospective-view.js";
+import { visitLabel } from "./run-model.js";
 import { useLoadedModelProfiles } from "./use-live-data.js";
+import { useNow } from "./use-now.js";
 import type { useRetrospectives } from "./use-retrospectives.js";
 
 type Retrospectives = ReturnType<typeof useRetrospectives>;
@@ -88,11 +90,7 @@ function Form({ retrospectives }: { retrospectives: Retrospectives }) {
 
 /** How long something has been going on, counted on in whole seconds. */
 function Elapsed({ since }: { since: string }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+  const now = useNow(true);
   return <>{duration(Math.max(0, Math.floor((now - Date.parse(since)) / 1000)) * 1000)}</>;
 }
 
@@ -122,9 +120,6 @@ function Progress({ making, onCancel }: { making: RetrospectiveProgress; onCance
   );
 }
 
-const visitName = ({ step, visit = 1 }: { step?: string; visit?: number }) =>
-  !step ? "the Run" : visit > 1 ? `${step} (visit ${visit})` : step;
-
 /** How much evidence is shown before the rest is folded. */
 const EVIDENCE_SHOWN = 5;
 
@@ -140,7 +135,7 @@ function Evidence({
       <button type="button" className="link" title="Show it in Steps" onClick={() => onEvidence(e.event)}>
         {e.shows.trim() || `Event ${e.event}`}
       </button>{" "}
-      <small>in {visitName(e)}</small>
+      <small>in {e.step ? visitLabel({ id: e.step, visit: e.visit ?? 1 }) : "the Run"}</small>
     </li>
   ));
   const more = items.length - EVIDENCE_SHOWN;
@@ -324,10 +319,7 @@ export function RetrospectiveTab({
   /** Shows an event of the Run in Steps. */
   onEvidence: (event: number) => void;
 }) {
-  const { shown, question, refused, failed } = retrospectives;
-  /** Whether the form was opened or closed by hand, until the next one is started. */
-  const [asking, setAsking] = useState<boolean | null>(null);
-  if (shown?.making && asking !== null) setAsking(null);
+  const { shown, formOpen, refused, failed } = retrospectives;
   const focus = useKeptFocus(`${shown?.making?.id} ${shown?.open} ${shown?.ended?.id}`);
   if (!finished)
     return (
@@ -342,9 +334,8 @@ export function RetrospectiveTab({
         <p>Loading the Retrospectives…</p>
       </div>
     );
-  const { reports, making, ended, open, ready, said } = shown;
+  const { reports, making, open, ready, said } = shown;
   const report = reports.find((r) => r.id === open);
-  const formOpen = asking ?? (reports.length === 0 || !!ended || question !== "");
   return (
     <div className="retrospective" {...focus}>
       {making ? (
@@ -355,7 +346,7 @@ export function RetrospectiveTab({
           {/* That it was cancelled or lost. A failure is told by its Notice, and a report by itself. */}
           {said && said !== READY && <p>{said}</p>}
           {reports.length > 0 && (
-            <button type="button" aria-expanded={formOpen} onClick={() => setAsking(!formOpen)}>
+            <button type="button" aria-expanded={formOpen} onClick={retrospectives.toggleForm}>
               New Retrospective
             </button>
           )}

@@ -1,26 +1,30 @@
 /** What a Retrospective's report says in words, on screen and as Markdown. Pure. */
+import type { Nodes } from "mdast";
+import { fromMarkdown } from "mdast-util-from-markdown";
 import type { Retrospective, RetrospectiveFinding, RunRecord } from "../engine/index.js";
 import { compact, cost, duration, modelLabel } from "./format.js";
 
 const tokens = (input: number, output: number) => `${compact(input)} tokens in and ${compact(output)} out`;
 
+/** Where the record doesn't say all, "at least" stands before each figure that may be more, and before no other. */
 export function costInWords({
-  workMs = 0,
+  workMs,
   waitMs = 0,
   inputTokens = 0,
   outputTokens = 0,
   resultCharacters = 0,
   incomplete,
 }: RetrospectiveFinding["cost"]): string {
+  const least = incomplete ? "at least " : "";
   const parts = [
-    workMs > 0 && `${duration(workMs)} of work`,
-    waitMs > 0 && `${duration(waitMs)} waiting for the Operator`,
-    inputTokens + outputTokens > 0 && tokens(inputTokens, outputTokens),
+    incomplete && workMs === undefined && "Its time isn't recorded",
+    incomplete && workMs === 0 && "Not all of its time is recorded",
+    !!workMs && `${least}${duration(workMs)} of work`,
+    waitMs > 0 && `${least}${duration(waitMs)} waiting for the Operator`,
+    inputTokens + outputTokens > 0 && least + tokens(inputTokens, outputTokens),
     resultCharacters > 0 && `${compact(resultCharacters)} characters of tool results to read`,
-  ].filter((p) => p !== false);
-  if (parts.length === 0)
-    return incomplete ? "Not known: the Run's record doesn't say" : "No time or tokens of its own";
-  return `${incomplete ? "At least " : ""}${parts.join(", ")}`;
+  ].filter((p) => typeof p === "string");
+  return parts.length === 0 ? "No time or tokens of its own" : parts.join(", ").replace(/^at least/, "At least");
 }
 
 export const CERTAINTY: Record<RetrospectiveFinding["certainty"], string> = {
@@ -86,7 +90,44 @@ export function spentOn({ startedAt, finishedAt, turns, usage }: Retrospective):
 
 const WHEN = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const dated = (iso: string) => WHEN.format(new Date(iso));
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** A plain text on one line, with nothing in it taken for Markdown, HTML or a link. */
+const plain = (text: string) =>
+  text
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[\\`*_[\]<>#~|&$@]|:(?=\/\/)|(?<=\bwww)\./gi, "\\$&")
+    // What makes a list or a heading only where the line starts.
+    .replace(/^[-+=]/, "\\$&")
+    .replace(/^(\d+)([.)])/, "$1\\$2");
+
+/** A plain text with its own lines, as a quote. */
+const quoted = (text: string) =>
+  text
+    .trim()
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim().split("\n").map(plain).join("\\\n"))
+    .join("\n\n")
+    .replace(/^/gm, "> ");
+
+/** The Markdown a model wrote, as it is, but with HTML as the text it is on screen, and nothing left open at its end. */
+function modelMarkdown(text: string): string {
+  let shown = "";
+  let from = 0;
+  const visit = (node: Nodes) => {
+    if (node.type === "html") {
+      const { start, end } = node.position!;
+      shown += text.slice(from, start.offset) + text.slice(start.offset, end.offset).replaceAll("<", "\\<");
+      from = end.offset!;
+    } else if ("children" in node) node.children.forEach(visit);
+  };
+  visit(fromMarkdown(text));
+  shown += text.slice(from);
+  // Only a fence of its own takes in what follows: one in a list or a quote ends with that.
+  const last = fromMarkdown(`${shown}\n\nWhat follows`).children.at(-1);
+  const open = last?.type === "code" && /^\s*(`{3,}|~{3,})/.exec(shown.slice(last.position!.start.offset))?.[1];
+  return open ? `${shown}\n${open}` : shown;
+}
 
 /** A text just as it is, in a fence longer than any run of backticks in it. */
 function fenced(text: string): string {
@@ -98,20 +139,22 @@ function fenced(text: string): string {
 function findingMarkdown(finding: RetrospectiveFinding): string[] {
   const { title, effect, cost: spent, cause, certainty, change, evidence } = finding;
   return [
-    `## ${oneLine(title)}`,
+    `## ${plain(title)}`,
     ...(effect === "failure" ? [CAUSED_FAILURE] : []),
     `**Cost:** ${costInWords(spent)}`,
     `**Cause** (${certainty === "shown" ? "shown by the Run" : "likely"})`,
-    cause,
-    `**The change belongs in** ${oneLine(belongsTo(finding))}`,
+    modelMarkdown(cause),
+    `**The change belongs in** ${plain(belongsTo(finding))}`,
     "**Proposed change**",
-    change,
+    modelMarkdown(change),
     ...replacementTexts(finding).flatMap(([name, text]) => [`${name}:`, fenced(text)]),
     "**Evidence**",
     evidence
       .map(({ event, shows, step, visit = 1 }) => {
-        const at = [...(step ? [step] : []), ...(visit > 1 ? [`visit ${visit}`] : []), `event ${event}`].join(", ");
-        return `- ${[oneLine(shows), `(${at})`].filter(Boolean).join(" ")}`;
+        const at = [...(step ? [plain(step)] : []), ...(visit > 1 ? [`visit ${visit}`] : []), `event ${event}`].join(
+          ", ",
+        );
+        return `- ${[plain(shows), `(${at})`].filter(Boolean).join(" ")}`;
       })
       .join("\n"),
   ];
@@ -125,14 +168,14 @@ export function reportMarkdown(
   const { question, answer, findings, model } = report;
   const notes = notesOf(report);
   return [
-    `# Retrospective of ${oneLine(workflowName)}`,
+    `# Retrospective of ${plain(workflowName)}`,
     `The Run started ${dated(startedAt)}.`,
-    ...(question ? [question.replace(/^/gm, "> ")] : []),
-    ...(answer ? [answer] : []),
+    ...(question ? [quoted(question)] : []),
+    ...(answer ? [modelMarkdown(answer)] : []),
     ...(findings.length > 0 ? findings.flatMap(findingMarkdown) : [nothingToChange(report)]),
     ...(notes.length > 0 ? ["## Notes", notes.map((n) => `- ${n}`).join("\n")] : []),
     `---`,
-    `Made ${dated(report.startedAt)} through ${oneLine(modelLabel(model))}: ${spentOn(report)}.`,
+    `Made ${dated(report.startedAt)} through ${plain(modelLabel(model))}: ${spentOn(report)}.`,
   ]
     .join("\n\n")
     .concat("\n");

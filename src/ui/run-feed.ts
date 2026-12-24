@@ -120,6 +120,8 @@ export function runFeed(model: RunModel): FeedSection[] {
   const replies = new Map<FeedSection, FeedReply[][]>();
   /** The block of reasoning each section is streaming. */
   const reasoning = new Map<FeedSection, FeedReasoning>();
+  /** The closed questions of each section whose call is still to come, in the order they were closed. */
+  const uncalled = new Map<FeedSection, FeedQuestion[]>();
   /** How many items each section has been given. */
   const given = new Map<FeedSection, number>();
   /** The place of the event at hand in the Run's record, which has no reasoning, and what shows it. */
@@ -224,9 +226,12 @@ export function runFeed(model: RunModel): FeedSection[] {
       });
     } else if (e.type === "tool-call") {
       const what = callSubject(e.args);
-      const asked =
-        e.tool === ASK_OPERATOR_TOOL && items.find((i) => i.kind === "question" && i.question === what.trim());
-      if (asked) return void (shownBy = asked.n);
+      if (e.tool === ASK_OPERATOR_TOOL) {
+        // A call is recorded once its question is closed, so of the same question asked twice it is the first left.
+        const left = uncalled.get(section) ?? [];
+        const own = left.findIndex((q) => q.question === what.trim());
+        if (own >= 0) return void (shownBy = left.splice(own, 1)[0]!.n);
+      }
       add<FeedCall>(
         section,
         callItem(isMcpTool(e.tool) ? "mcp" : "tool", e.tool.replace("__", "/"), !!(e.failed || e.refused), {
@@ -239,12 +244,13 @@ export function runFeed(model: RunModel): FeedSection[] {
     } else if (e.type === "question-asked") {
       add<FeedQuestion>(section, { kind: "question", id: e.questionId, question: e.question });
     } else if (e.type === "question-answered") {
-      const asked = items.find((i) => i.kind === "question" && !i.outcome && i.id === e.questionId);
+      const asked = items.find((i): i is FeedQuestion => i.kind === "question" && !i.outcome && i.id === e.questionId);
       const closed = { answer: e.answer, outcome: e.outcome, ...(e.images ? { images: e.images } : {}) };
-      if (asked) {
-        Object.assign(asked, closed);
-        shownBy = asked.n;
-      } else add<FeedQuestion>(section, { kind: "question", id: e.questionId, question: e.question, ...closed });
+      const question =
+        asked ?? add<FeedQuestion>(section, { kind: "question", id: e.questionId, question: e.question });
+      Object.assign(question, closed);
+      shownBy = question.n;
+      uncalled.set(section, [...(uncalled.get(section) ?? []), question]);
     } else if (e.type === "attempt-failed") {
       add<FeedNote>(section, { kind: "note", text: `Attempt ${e.attempt} of ${e.maxAttempts} failed` });
     } else if (e.type === "approval-decided") {

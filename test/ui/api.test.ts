@@ -178,13 +178,14 @@ it("follows every list of the Workspace over one connection, open for as long as
     api.inventory.subscribe((v) => heard.push(["inventory", v])),
     api.runs.subscribe((v) => heard.push(["runs", v])),
     api.measurements.subscribe((v) => heard.push(["measurements", v])),
+    api.runs.retrospectives.subscribe((v) => heard.push(["retrospectives", v])),
   ];
   expect(opened).toHaveLength(1);
   opened[0]!.say("runs", [1]);
-  opened[0]!.say("workflows", [2]);
+  opened[0]!.say("retrospectives", { runId: "r" });
   expect(heard).toEqual([
     ["runs", [1]],
-    ["workflows", [2]],
+    ["retrospectives", { runId: "r" }],
   ]);
   stops[2]!();
   opened[0]!.say("runs", [3]);

@@ -46,6 +46,13 @@ export const waitFor = (view: RetrospectiveView, open: string | null): Retrospec
   ready: view.ready === open ? null : view.ready,
 });
 
+/** Waits for the one just started, unless what came of it is known already. */
+export function waitForNew(view: RetrospectiveView, id: string): RetrospectiveView {
+  const { reports, latest } = view.known;
+  if (reports.some((r) => r.id === id)) return waitFor(view, id);
+  return latest?.id === id && latest.state !== "running" ? view : waitFor(view, null);
+}
+
 export const viewOf = ({ known, open, ready, said }: RetrospectiveView) => ({
   reports: known.reports,
   making: madeNow(known),

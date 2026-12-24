@@ -95,7 +95,7 @@ A Step starts from your `AGENTS.md`, its own instruction and skills, and the Out
 
 **6. Run it** in Run mode: press the green triangle beside the Workflow's name and fill in any Run Inputs. The **Run details** band on the left shows a timeline of the Run and follows each Step; answer its questions (with images too, if the model can see them) and approve Outputs there. The Run works on `telemachus/run-<id>` in its own worktree under `.telemachus/worktrees`. When it finishes, review the diff under _Changes_ and merge the branch yourself.
 
-**7. Ask why a Run went as it did.** The **Retrospective** tab of a finished Run has a model explain where its time and tokens went and propose what to change; each finding links to its evidence in the Run. It changes nothing itself. What the Run read and wrote, and the Workspace files the model looks up (never `.env`), go to the Provider of the Model Profile you pick for it, which bills it. Reports are kept in `.telemachus/retrospectives/`, git-ignored, on this machine only, until you delete them or the Run.
+**7. Ask why a Run went as it did.** In the **Retrospective** tab of a finished Run, a model you pick explains where its time and tokens went and proposes what to change. It changes nothing itself. What the Run read and wrote goes to that model's Provider, which bills it ([what is sent and kept](SECURITY.md#what-telemachus-can-reach)).
 
 **8. Measure and compare** (early) in [Benchmark mode](#benchmark-mode): measure the Workflow as it is, change it, measure it again, and compare the two measurements.
 
