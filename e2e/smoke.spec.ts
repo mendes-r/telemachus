@@ -650,6 +650,55 @@ test("the mode switch stays exactly in place across modes and open Dock bands", 
   expect(await toggle.boundingBox()).toEqual(start);
 });
 
+test("an open band's edge is dragged to size it, and to the end for the full width, in every mode", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Judged");
+  const window = page.viewportSize()!;
+  const node = page.locator(".dock-content .react-flow__node").first();
+  for (const [mode, band] of [
+    ["Builder", "Inventory"],
+    ["Run", "Runs"],
+    ["Benchmark", "Settings"],
+  ] as const) {
+    await page.getByRole("button", { name: mode, exact: true }).click();
+    await page.getByRole("complementary", { name: "Dock" }).getByRole("button", { name: band, exact: true }).click();
+    const edge = page.getByRole("separator", { name: `Width of ${band}` });
+    const open = page.locator(".dock-band.open");
+    await expect(open).toHaveCSS("width", "320px");
+    const dragTo = async (x: number) => {
+      const box = (await edge.boundingBox())!;
+      await page.mouse.move(box.x + 4, 300);
+      await page.mouse.down();
+      await page.mouse.move(x, 300, { steps: 5 });
+      await page.mouse.up();
+    };
+    const left = (await open.boundingBox())!.x;
+    await dragTo(700);
+    await expect(open).toHaveCSS("width", `${700 - left}px`);
+    if (mode !== "Benchmark") {
+      // The graph is fitted to what is left beside the bands.
+      await expect.poll(async () => (await node.boundingBox())!.x).toBeGreaterThan(700);
+    }
+
+    await dragTo(window.width - 5);
+    await expect(edge).toHaveAttribute("aria-valuetext", "Full width");
+    expect((await open.boundingBox())!.width).toBe(window.width - 36 * (mode === "Run" ? 1 : 2));
+    // What can be done to the Workflow stays in reach over it.
+    await page.locator(".workflow-title").click({ trial: true });
+
+    await edge.dblclick();
+    await expect(open).toHaveCSS("width", `${700 - left}px`);
+    await page.keyboard.press("Escape");
+    await expect(open).toHaveCount(0);
+  }
+  // The width is remembered.
+  await page.reload();
+  await page.getByRole("button", { name: "Inventory" }).click();
+  await expect(page.locator(".dock-band.open")).toHaveCSS("width", "664px");
+});
+
 test("the canvas controls stay put across modes, and the Workflow's buttons sit beside its name", async ({ page }) => {
   await page.goto("/");
   await createWorkflow(page, "Steady");
@@ -1191,10 +1240,8 @@ async function openBand(page: Page, name: "Measurements" | "Benchmark Cases" | "
 /** Opens the open Workflow's Benchmark Cases at the full width, where they are a table. */
 async function openBenchmark(page: Page, name: string) {
   await openBand(page, "Benchmark Cases");
-  const widen = page
-    .getByRole("region", { name: "Benchmark Cases panel" })
-    .getByRole("button", { name: /^(Use the full width|Narrow the band)$/ });
-  if ((await widen.getAttribute("aria-label")) === "Use the full width") await widen.click();
+  const edge = page.getByRole("separator", { name: "Width of Benchmark Cases" });
+  if ((await edge.getAttribute("aria-valuetext")) !== "Full width") await edge.dblclick();
   return page.getByRole("article", { name: `Benchmark of ${name}` });
 }
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActionBar, ActionCircle } from "./action-bar.js";
+import { useBandSize } from "./band-size.js";
 import { Dock } from "./dock.js";
 import { WorkflowCanvas } from "./editor/canvas.js";
 import { withLayout } from "./editor/geometry.js";
@@ -299,6 +300,7 @@ export function RunMode({
     openRunId ? { id: openRunId, nth: 1 } : null,
   );
   const [band, setBand] = useState<RunBand | null>(openRunId ? "details" : null);
+  const size = useBandSize("run", band);
   /** Shows a Run: its graph, and everything about it in the Run details band. */
   const open = (id: string) => {
     setOpened((o) => ({ id, nth: (o?.nth ?? 0) + 1 }));
@@ -400,6 +402,7 @@ export function RunMode({
         ]}
         openId={band}
         onChange={setBand}
+        size={size}
       />
       {/* Builder mode has one band more. Keeping its width means the graph does not move on a mode switch. */}
       <div className={band ? "dock-spare closed" : "dock-spare"} aria-hidden="true" />

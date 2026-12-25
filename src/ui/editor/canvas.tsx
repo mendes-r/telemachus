@@ -28,6 +28,7 @@ import { workflowWarnings, type WorkflowProblem } from "../../engine/validation.
 import { useModelProfiles } from "../use-live-data.js";
 import type { TransitionRef, Workflow } from "../../engine/workflow-schema.js";
 import { STEP_STATUS } from "../step-status.js";
+import { onFitGraph } from "../fit-graph.js";
 import { BoundWarnings } from "./bound-warnings.js";
 import { DRAG_TYPE, endDrag, readDropped } from "./drag.js";
 import { deleteBound, deleteSteps, deleteTransitions, startsFreshContext } from "./context-bounds.js";
@@ -462,9 +463,18 @@ export function WorkflowCanvas(props: CanvasProps) {
   useEffect(() => {
     if (!flow || !box.current) return;
     const observer = new ResizeObserver(() => void flow.fitView({ maxZoom: 1 }));
-    observer.observe(box.current);
-    const stop = setTimeout(() => observer.disconnect(), 700);
+    let stop: ReturnType<typeof setTimeout>;
+    const settle = () => {
+      clearTimeout(stop);
+      observer.disconnect();
+      observer.observe(box.current!);
+      stop = setTimeout(() => observer.disconnect(), 700);
+    };
+    settle();
+    // Only the graph beside the Dock: one inside a report keeps its room.
+    const off = box.current.closest(".dock-content") ? onFitGraph(settle) : undefined;
     return () => {
+      off?.();
       clearTimeout(stop);
       observer.disconnect();
     };
