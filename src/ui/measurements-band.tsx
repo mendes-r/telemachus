@@ -176,7 +176,7 @@ export function MeasurementsBand({
   workflowName: string;
   /** Whether the Workflow has changed since it was last measured, in words. */
   freshness: { fresh: string; label: string };
-  /** The band takes the full width: each Measurement with its figures. */
+  /** The band has room for more: each Measurement with its figures. */
   wide: boolean;
   onOpenMeasurement(id: string): void;
   onOpenComparison(id: string): void;

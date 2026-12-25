@@ -1829,14 +1829,110 @@ button.icon-only.settings-gear:hover {
   padding: 0;
   overflow: hidden;
 }
-/* The room of the band that Run mode has less than Builder mode. */
+/* The edge of the open band, dragged to size it. */
+.dock-band-edge {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 4;
+  width: 9px;
+  background: linear-gradient(var(--on-frame), var(--on-frame)) center / 3px 44px no-repeat;
+  cursor: col-resize;
+  touch-action: none;
+}
+.dock-band-edge:is(:hover, :focus-visible),
+.dock.dragging .dock-band-edge {
+  background-color: var(--accent);
+}
+.dock .dock-band-edge:focus-visible {
+  outline-offset: -2px;
+}
+.dock.dragging {
+  user-select: none;
+}
+.dock.dragging .dock-band {
+  transition: none;
+}
+/* A band that was dragged, whatever width it is designed for. The graph always keeps some room. */
+.dock-band.sized {
+  --band-max: max(280px, 100vw - 260px);
+}
+.dock-band.sized.open.open {
+  width: min(var(--band-width), var(--band-max));
+}
+.dock-band.sized .dock-panel.dock-panel.dock-panel {
+  width: calc(min(var(--band-width), var(--band-max)) - 1px);
+}
+/*
+ * Full width: the open band lies over the graph, which keeps its place and its size under it. Every band keeps its
+ * place too, so those after the open one are at the right edge of the window. What floats at the top right (the action
+ * bar, the Notice sign) keeps clear of them.
+ */
+.dock-layout:has(> .dock.full) {
+  position: relative;
+  padding-left: 72px;
+}
+.dock-layout:has(> .dock.full > .dock-band:nth-child(3)) {
+  padding-left: 108px;
+}
+.dock-layout > .dock.full {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+.dock.full .dock-band.open.open.open {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+.dock.full .dock-band.open .dock-panel.dock-panel.dock-panel {
+  width: auto;
+}
+.dock.full .dock-band.open .dock-panel:not(:has(.guide-panel, .run-details)) {
+  padding: 0.5rem 2rem 6rem;
+}
+:root:has(.dock.full .dock-band.open + .dock-band) {
+  --bands-after: 36px;
+}
+:root:has(.dock.full .dock-band.open + .dock-band + .dock-band) {
+  --bands-after: 72px;
+}
+.dock.full ~ .dock-content {
+  z-index: auto;
+}
+/* Out of view, so out of the keyboard's way too. */
+.dock.full ~ .dock-content .canvas {
+  visibility: hidden;
+}
+/* Clear of the messages sign, fixed at the top right of the window. */
+.dock.full ~ .dock-content .action-bar-anchor.titled {
+  left: auto;
+  right: calc(96px + var(--bands-after, 0px));
+  z-index: 3;
+}
+.dock.full ~ .dock-content .start-popup {
+  left: auto;
+  right: calc(96px + var(--bands-after, 0px));
+}
+/*
+ * The room of the band that Run mode has less than Builder mode. It looks like canvas, not like a band: the canvas's dots
+ * are drawn on under it.
+ */
 .dock-spare {
   flex: 0 0 36px;
-  background: var(--frame);
   transition: flex-basis var(--slide-ms) ease-in-out;
 }
 .dock-spare.closed {
   flex-basis: 0;
+}
+.dock-spare:not(.closed) + .dock-content :is(.canvas, .react-flow, .react-flow__background) {
+  overflow: visible;
+}
+.dock-spare:not(.closed) + .dock-content .canvas {
+  clip-path: inset(0 0 0 -36px);
+}
+.dock-spare:not(.closed) + .dock-content .react-flow__background rect {
+  x: -36px;
+  width: calc(100% + 36px);
 }
 @media (prefers-reduced-motion: reduce) {
   .dock-spare {
@@ -3072,41 +3168,7 @@ button.primary:disabled:hover {
   margin: calc(var(--dock-head) + 0.5rem) 1.5rem 0;
   max-width: 40rem;
 }
-/*
- * Wide: every band keeps its place, so those after the open one are at the right edge of the window. What floats at the
- * top right (the action bar, the Notice sign) keeps clear of them.
- */
-:root:has(.benchmark-layout.wide .dock-band.open + .dock-band) {
-  --bands-after: 36px;
-}
-:root:has(.benchmark-layout.wide .dock-band.open + .dock-band + .dock-band) {
-  --bands-after: 72px;
-}
-.benchmark-layout.wide .dock {
-  flex: 1;
-}
-.benchmark-layout.wide .dock-band.open {
-  flex: 1;
-  width: auto;
-}
-.benchmark-layout.wide .dock-band.open .dock-panel {
-  width: auto;
-  padding: 0.5rem 2rem 6rem;
-}
-.benchmark-layout.wide .dock-content {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 3;
-  flex: none;
-  padding: 0;
-}
-/* Clear of the messages sign, fixed at the top right of the window. */
-.benchmark-layout.wide .dock-content .action-bar-anchor.titled {
-  left: auto;
-  right: calc(96px + var(--bands-after, 0px));
-}
-.benchmark-layout.wide .dock-content .benchmark-empty {
+.benchmark-layout:has(> .dock.full) .benchmark-empty {
   display: none;
 }
 .benchmark-layout .action-bar .action-pill {
@@ -3121,9 +3183,6 @@ button.primary:disabled:hover {
   gap: 0.5rem;
   margin: -0.5rem 0 0.5rem;
   padding: 0.5rem 0;
-}
-.band-widen {
-  margin-left: auto;
 }
 .benchmark-layout .dock-panel :is(.benchmark-report, .benchmark-cases, .case-panel, .measurements) {
   max-width: 64rem;
@@ -3187,10 +3246,10 @@ button.primary:disabled:hover {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-.benchmark-layout.wide .timeline-run {
+.benchmark-layout.roomy .timeline-run {
   padding: 0.75rem;
 }
-.benchmark-layout.wide .timeline-grade {
+.benchmark-layout.roomy .timeline-grade {
   font-size: var(--text-figure);
 }
 .timeline-between {
@@ -3224,11 +3283,16 @@ button.primary:disabled:hover {
 .band-list small {
   color: var(--text-secondary);
 }
-.benchmark-layout.wide .benchmark-settings {
+.benchmark-layout.roomy .benchmark-settings {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
   gap: 1rem;
   align-items: start;
+}
+/* The note is about all of the settings, so it is not a column of them. */
+.benchmark-layout.roomy .benchmark-settings > .field-note {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 .draft-tag {
   font-weight: 400;
@@ -3453,7 +3517,7 @@ button.quiet-danger {
   color: var(--status-succeeded);
 }
 
-/* The Benchmark Cases band, wide: its Benchmark Cases as a table. */
+/* The Benchmark Cases band, with room: its Benchmark Cases as a table. */
 .case-table {
   width: 100%;
   border-collapse: collapse;

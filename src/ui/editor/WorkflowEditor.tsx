@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SkillResource } from "../../engine/index.js";
 import { ActionBar, ActionCircle } from "../action-bar.js";
+import { useBandSize } from "../band-size.js";
 import { Dock } from "../dock.js";
 import { GuidePanel } from "../guide/guide-panel.js";
 import type { useGuide } from "../guide/use-guide.js";
@@ -81,6 +82,7 @@ export function WorkflowEditor({
     else action();
   };
   const [band, setBand] = useState<string | null>(() => (localStorage.getItem(GUIDE_OPEN) === "true" ? "guide" : null));
+  const size = useBandSize("builder", band);
   useEffect(() => localStorage.setItem(GUIDE_OPEN, String(band === "guide")), [band]);
   // Another Workflow opened from the switcher: a skill left open closes with the old one, unless it has unsaved edits.
   const shownWorkflow = useRef(doc.id);
@@ -270,6 +272,7 @@ export function WorkflowEditor({
         ]}
         openId={band}
         onChange={setBand}
+        size={size}
       />
       <section aria-label="Workflow editor" className="dock-content">
         <h2>Workflow editor</h2>

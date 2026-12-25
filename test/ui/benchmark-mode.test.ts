@@ -64,7 +64,13 @@ const click = async (el: HTMLElement) => {
   await act(async () => {});
 };
 
+const fullWidth = (host: HTMLElement) =>
+  act(async () => {
+    host.querySelector('[role="separator"]')!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  });
+
 beforeEach(() => {
+  localStorage.clear();
   drawn.length = 0;
   cases = [];
   setBenchmarkView(WORKFLOW);
@@ -86,15 +92,15 @@ describe("Benchmark mode", () => {
     expect(host.textContent).toContain("Answer has no Benchmark Cases yet, so it can't be measured.");
   });
 
-  it("lists the Benchmark Cases in their band, as a table once it takes the full width", async () => {
+  it("lists the Benchmark Cases in their band, as a table once it has the room", async () => {
     cases = [kase("forty-two")];
     const host = await show("answer");
     expect(button(host, "Measure").disabled).toBe(false);
     await click(button(host, "Benchmark Cases"));
     expect(host.querySelector('li[aria-label="Benchmark Case forty-two"]')).not.toBeNull();
     expect(host.querySelector(".case-table")).toBeNull();
-    await click(button(host, "Use the full width"));
-    expect(host.querySelector(".benchmark-layout.wide")).not.toBeNull();
+    await fullWidth(host);
+    expect(host.querySelector(".benchmark-layout.roomy .dock.full")).not.toBeNull();
     expect(host.querySelector('tr[aria-label="Benchmark Case forty-two"]')).not.toBeNull();
   });
 
@@ -112,7 +118,7 @@ describe("Benchmark mode", () => {
     expect(line("by-judge", "li")?.getAttribute("title")).toBe("It is complete.");
     expect(line("by-command", "li")?.textContent).toBe("true");
     expect(line("by-field", "li")?.textContent).toBe("verdict");
-    await click(button(host, "Use the full width"));
+    await fullWidth(host);
     expect(line("by-judge", "tr")?.textContent).toBe("It is complete.");
     expect(line("by-command", "tr")?.textContent).toBe("true");
     expect(line("by-field", "tr")?.textContent).toBe("verdict");

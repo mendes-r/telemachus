@@ -150,7 +150,7 @@ export function BenchmarkCases({
   name: string;
   /** Its Workflow's Run Inputs, which are the Benchmark's. */
   inputs: RunInputDecl[];
-  /** The band takes the full width: a table, with every column. */
+  /** The band has room for a table, with every column. */
   wide: boolean;
   /** Opens a Case, in place of the list. */
   onEdit(caseId: string): void;

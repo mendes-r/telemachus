@@ -2,8 +2,8 @@
  * Benchmark mode: the open Workflow, drawn read-only and faded, with three bands over it. Measurements lists how it was
  * measured and the verdicts between them, and opens their reports; Benchmark Cases keeps its Benchmark's Cases,
  * and opens one in place of the list;
- * Settings holds the Benchmark's judges, Simulated Operator and Trial Confinement. A band opens narrow and can take the
- * whole width; a report always does. Measure, beside the Workflow's name, is the one way to measure it.
+ * Settings holds the Benchmark's judges, Simulated Operator and Trial Confinement. A band opens narrow, and its edge
+ * is dragged for more room, up to the whole width; a report opens at the whole width. Measure, beside the Workflow's name, is the one way to measure it.
  */
 import { useEffect, useState, type ReactNode } from "react";
 import type { BenchmarkDraft, StoredComparison, WorkflowEntry } from "../engine/index.js";
@@ -18,6 +18,7 @@ import { SharingNotice } from "./benchmark-sharing.js";
 import { setBenchmarkView, useBenchmarkView, WORKFLOW, type BenchmarkView } from "./benchmark-view.js";
 import { ComparisonReport } from "./comparison-report.js";
 import { CompareSheet } from "./compare-sheet.js";
+import { useBandSize } from "./band-size.js";
 import { Dock } from "./dock.js";
 import { WorkflowCanvas } from "./editor/canvas.js";
 import { withLayout } from "./editor/geometry.js";
@@ -37,28 +38,8 @@ const CasesIcon = svgIcon("M4 4h16v5H4zM4 15h16v5H4z");
 const SettingsIcon = svgIcon("M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6");
 /** A gauge: Measure, beside the Workflow's name as Start is in Run mode. */
 const MeasureIcon = svgIcon("M4 18a8 8 0 1 1 16 0M12 18l4-6");
-const WidenIcon = svgIcon("M4 12h16M14 6l6 6-6 6");
-const NarrowIcon = svgIcon("M20 12H4M10 6l-6 6 6 6");
 
 type Band = "runs" | "cases" | "settings";
-
-/** The top of an open band: what it is showing, and the button that widens or narrows it. */
-function BandHead({ wide, onWide, children }: { wide: boolean; onWide(wide: boolean): void; children?: ReactNode }) {
-  return (
-    <div className="band-head">
-      {children}
-      <button
-        type="button"
-        className="icon-only band-widen"
-        aria-label={wide ? "Narrow the band" : "Use the full width"}
-        title={wide ? "Narrow the band" : "Use the full width"}
-        onClick={() => onWide(!wide)}
-      >
-        {wide ? NarrowIcon : WidenIcon}
-      </button>
-    </div>
-  );
-}
 
 export function BenchmarkMode({
   workflows,
@@ -83,8 +64,6 @@ export function BenchmarkMode({
   const view = useBenchmarkView();
   /** The band open while the view is the Workflow itself: Measurements' list, or Settings. */
   const [listBand, setListBand] = useState<Band | null>(null);
-  /** The bands widened by hand. */
-  const [widened, setWidened] = useState<ReadonlySet<Band>>(new Set());
   /** The Measure sheet is open. */
   const [measuring, setMeasuring] = useState(false);
   /** The Compare sheet is open, with these Measurements preselected. */
@@ -126,14 +105,8 @@ export function BenchmarkMode({
     if (reading) setListBand("runs");
   }, [reading]);
   const band: Band | null = reading ? "runs" : view.kind === "benchmark" ? "cases" : listBand;
-  const wide = band !== null && (reading || widened.has(band));
-  const widen = (which: Band, on: boolean) =>
-    setWidened((was) => {
-      const next = new Set(was);
-      if (on) next.add(which);
-      else next.delete(which);
-      return next;
-    });
+  // A report opens at the full width each time, whatever width its band has.
+  const size = useBandSize("benchmark", band, reading ? { view: `${view.kind} ${view.id}`, startsFull: true } : {});
   const openBand = (next: Band | null) => {
     if (next === "cases" && openId) show({ kind: "benchmark", id: openId });
     else {
@@ -199,7 +172,7 @@ export function BenchmarkMode({
         workflowId={openId}
         workflowName={workflows.find((w) => w.id === openId)?.workflow?.name ?? openId ?? ""}
         freshness={freshness}
-        wide={wide}
+        wide={size.roomy}
         onOpenMeasurement={(id) => show({ kind: "run", id })}
         onOpenComparison={(id) => show({ kind: "comparison", id })}
         onCompare={(ids) => setComparing(ids ? { ids } : {})}
@@ -221,7 +194,7 @@ export function BenchmarkMode({
     draft.error ? <Notice level="error">{draft.error}</Notice> : draft.value ? body(draft.value) : null;
 
   return (
-    <div className={`dock-layout benchmark-layout${wide ? " wide" : ""}`}>
+    <div className={`dock-layout benchmark-layout${size.roomy ? " roomy" : ""}`}>
       {entry?.workflow && (
         <div className="benchmark-backdrop" aria-hidden="true" inert>
           <WorkflowCanvas key={openId} workflow={withLayout(entry.workflow, entry.workflow.layout)} readOnly />
@@ -235,19 +208,13 @@ export function BenchmarkMode({
             icon: RunsIcon,
             panel: (
               <>
-                <BandHead
-                  wide={wide}
-                  onWide={(on) => {
-                    widen("runs", on);
-                    if (!on && reading) show(WORKFLOW);
-                  }}
-                >
-                  {reading && (
+                {reading && (
+                  <div className="band-head">
                     <button type="button" className="link" onClick={() => show(WORKFLOW)}>
                       <span aria-hidden="true">‹ </span>All Measurements
                     </button>
-                  )}
-                </BandHead>
+                  </div>
+                )}
                 {runsBody}
               </>
             ),
@@ -258,13 +225,13 @@ export function BenchmarkMode({
             icon: CasesIcon,
             panel: (
               <>
-                <BandHead wide={wide} onWide={(on) => widen("cases", on)}>
-                  {editing !== undefined && (
+                {editing !== undefined && (
+                  <div className="band-head">
                     <button type="button" className="link" onClick={() => show({ kind: "benchmark", id: benchmarkId })}>
                       <span aria-hidden="true">‹ </span>All Benchmark Cases
                     </button>
-                  )}
-                </BandHead>
+                  </div>
+                )}
                 {benchmarkBody((benchmark) =>
                   editing !== undefined ? (
                     <CasePanel
@@ -279,7 +246,7 @@ export function BenchmarkMode({
                       benchmark={benchmark}
                       name={pageEntry?.workflow?.name ?? benchmark.id}
                       inputs={inputs}
-                      wide={wide}
+                      wide={size.roomy}
                       onEdit={(caseId) => show({ kind: "benchmark", id: benchmark.id, editing: { case: caseId } })}
                       onDeleted={() => show(WORKFLOW)}
                     />
@@ -294,7 +261,6 @@ export function BenchmarkMode({
             icon: SettingsIcon,
             panel: (
               <>
-                <BandHead wide={wide} onWide={(on) => widen("settings", on)} />
                 {benchmarkBody((benchmark) => (
                   <BenchmarkSettings benchmark={benchmark} />
                 ))}
@@ -304,6 +270,7 @@ export function BenchmarkMode({
         ]}
         openId={band}
         onChange={openBand}
+        size={size}
       />
       <section className="dock-content benchmark-view" aria-label="Benchmark view">
         <ActionBar label="Benchmark actions" title={workflowName ?? openId}>
