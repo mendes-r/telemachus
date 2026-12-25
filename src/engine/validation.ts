@@ -1,5 +1,5 @@
 import type { McpServerResource } from "./mcp.js";
-import { connectedPieces, modelChanged } from "./bound-shape.js";
+import { comesBackTo, connectedPieces, modelChanged } from "./bound-shape.js";
 import { resolveModel, type ModelProfile } from "./model-profile.js";
 import {
   decidingField,
@@ -319,6 +319,16 @@ export function validateWorkflow(
 
   for (const p of handsOnProblems(wf)) add(p);
 
+  for (const step of wf.steps) {
+    const bound = step.keepsContext && wf.contextBounds?.find((b) => b.steps.includes(step.id));
+    if (bound)
+      add({
+        rule: "invalid-context-bound",
+        step: step.id,
+        message: `Step "${step.id}" can't have a Kept Context of its own: it is in Context Bound "${bound.name ?? bound.id}", which decides what it remembers`,
+      });
+  }
+
   // A Step in two bounds is said once, though each of its bounds finds it.
   const told = new Set<string>();
   for (const bound of wf.contextBounds ?? [])
@@ -374,28 +384,53 @@ export function validateWorkflow(
   return problems;
 }
 
-/** A non-blocking note on a Step: the Workflow can still run. */
-export interface WorkflowWarning {
-  step: string;
-  message: string;
-}
+/** A non-blocking note on a Step, or on a whole Context Bound (its id): the Workflow can still run. */
+export type WorkflowWarning = { message: string } & (
+  { step: string; bound?: undefined } | { bound: string; step?: undefined }
+);
 
 export const MODEL_CHANGE_WARNING =
   "Different model from the previous Step in this Context Bound: it re-reads the whole context.";
+export const MODEL_CHANGE_ON_RETURN_WARNING =
+  "When the Run comes back into this Context Bound here, the Step that ran last in it may have used a different model: this Step then re-reads the whole context.";
 
 /** What is worth knowing about a Workflow that does not stop it running. Pure, and fine on a Workflow with problems. */
 export function workflowWarnings(wf: Workflow, profiles: readonly ModelProfile[]): WorkflowWarning[] {
   const warnings: WorkflowWarning[] = [];
   const model = (id: string) => resolveModel(profiles, wf.steps.find((s) => s.id === id)?.model);
-  for (const bound of wf.contextBounds ?? [])
+  for (const bound of wf.contextBounds ?? []) {
+    /** Whether `step`, running right after `last`, changes the model. */
+    const changesAfter = (last: string, step: string) => {
+      const [before, own] = [model(last), model(step)];
+      return !!before && !!own && modelChanged(before, own);
+    };
     for (const step of bound.steps) {
-      const own = model(step);
-      const changed = wf.transitions.some((t) => {
-        const before = t.to === step && t.from !== step && bound.steps.includes(t.from) ? model(t.from) : undefined;
-        return !!own && !!before && modelChanged(before, own);
-      });
-      if (changed && !warnings.some((w) => w.step === step)) warnings.push({ step, message: MODEL_CHANGE_WARNING });
+      if (warnings.some((w) => w.step === step)) continue;
+      const inside = wf.transitions.filter((t) => t.to === step && bound.steps.includes(t.from));
+      if (inside.some((t) => changesAfter(t.from, step))) warnings.push({ step, message: MODEL_CHANGE_WARNING });
+      else if (
+        bound.keepsContext &&
+        bound.steps.some(
+          (last) => changesAfter(last, step) && comesBackTo(wf.transitions, bound.steps, [last]).includes(step),
+        )
+      )
+        warnings.push({ step, message: MODEL_CHANGE_ON_RETURN_WARNING });
     }
+  }
+  const keeps = "keeps its context between Visits, but no loop";
+  for (const { id, keepsContext } of wf.steps)
+    if (
+      keepsContext &&
+      !wf.contextBounds?.some((b) => b.steps.includes(id)) &&
+      comesBackTo(wf.transitions, [id]).length === 0
+    )
+      warnings.push({ step: id, message: `Step "${id}" ${keeps} leads back to it, so this has no effect.` });
+  for (const { id, name, keepsContext, steps } of wf.contextBounds ?? [])
+    if (keepsContext && comesBackTo(wf.transitions, steps).length === 0)
+      warnings.push({
+        bound: id,
+        message: `Context Bound "${name || id}" ${keeps} leaves it and comes back, so this has no effect.`,
+      });
   return warnings;
 }
 

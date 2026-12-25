@@ -13,8 +13,9 @@ steps:
   - id: draft
     instruction: >-
       DRAFT release notes from the gathered changes, following the release-style skill.
-      If a reviewer left feedback, address it.
+      If a reviewer left feedback, change your draft to address it.
     model: writer
+    keepsContext: true
     skills: { required: [release-style] }
   - id: review
     instruction: >-
@@ -41,6 +42,6 @@ steps:
 transitions:
   - { from: gather, to: draft }
   - { from: draft, to: review }
-  - { from: review, to: draft, when: [revise] }
+  - { from: review, to: draft, when: [revise], handsOn: [feedback] }
   - { from: review, to: publish, when: [pass], guard: { type: operator-approval } }
   - { from: publish, to: remember }

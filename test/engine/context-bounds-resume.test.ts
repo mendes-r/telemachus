@@ -229,3 +229,50 @@ it("Copilot: a resume that fails falls back to the transcript and the Run contin
   expect(copilot.sessions[1]!.prompts[0]).toContain("PLAN-OUT");
   expect(copilot.deleted).toContain("s1");
 });
+
+// ---- A Kept Context ----
+
+it("Claude Code: a Step with a Kept Context resumes its own session on its next Visit, and none is left after the Run", async () => {
+  const model = "{ provider: claude-code, name: m }";
+  ws = workflow(`name: W
+steps:
+  - { id: a, instruction: Draft it., model: ${model}, keepsContext: true }
+  - id: b
+    instruction: Review it.
+    model: ${model}
+    output: { fields: [{ name: verdict, type: choice, options: [pass, revise] }] }
+    decidedBy: verdict
+  - { id: z, instruction: End., model: ${model} }
+transitions:
+  - { from: a, to: b }
+  - { from: b, to: a, when: [revise] }
+  - { from: b, to: z, when: [pass] }
+`);
+  const seen: string[] = [];
+  const says = (text: string): FakeScript =>
+    async function* (claude) {
+      seen.push(await claude.nextUser());
+      yield* claudeReply({ text });
+      yield result();
+    };
+  const decides = (verdict: string): FakeScript =>
+    async function* (claude) {
+      seen.push(await claude.nextUser());
+      yield* claudeReply({ text: "Reviewed.", toolUses: [{ name: "mcp__tm__extract", input: { verdict } }] });
+      await claude.call("extract", { verdict }, "msg_x_0");
+      yield result();
+    };
+  const deleted: string[] = [];
+  const claude = await claudeEngine(
+    [says("DRAFT-1"), decides("revise"), says("DRAFT-2"), decides("pass"), says("END")],
+    deleted,
+  );
+  const record = await (await engine!.startRun("w", {})).done;
+  expect(record.error).toBeUndefined();
+  expect(claude.sessions.map((s) => s.options.resume)).toEqual([undefined, undefined, "sess-1", undefined, undefined]);
+  expect(seen[2]).not.toContain("DRAFT-1");
+  expect(seen[2]).toContain("revise");
+  // A resumed session keeps its id, so the drafter has one. The other Steps' sessions are never kept.
+  expect(claude.sessions.map((s) => s.options.persistSession !== false)).toEqual([true, false, true, false, false]);
+  expect(deleted).toEqual(["sess-1"]);
+});

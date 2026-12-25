@@ -52,6 +52,7 @@ describe("panel edits round-trip through the Workflow file", () => {
     w = form.patchStep(w, "b", {
       model: "Local llama",
       shell: true,
+      keepsContext: true,
     });
     w = form.toggleSkill(w, "b", "required", "lint", true);
     w = form.toggleSkill(w, "b", "available", "deploy", true);

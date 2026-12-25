@@ -67,6 +67,9 @@ function useUnfoldedSteps(workflow: string) {
   return [steps, set] as const;
 }
 
+/** What the second border around a Step or a Context Bound says, as a tooltip and to a screen reader. */
+const KEEPS_CONTEXT = "Keeps its context between Visits";
+
 type StepNodeData = {
   label: string;
   instruction: string;
@@ -77,6 +80,8 @@ type StepNodeData = {
   status?: StepStatus;
   /** The Step differs from the other side of a Comparison. */
   changed?: boolean;
+  /** The Step has a Kept Context of its own. */
+  keepsContext: boolean;
   waitingLabel?: string;
   /** The Step may ask the Operator questions. */
   questions: boolean;
@@ -179,8 +184,8 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
     <div
       ref={box}
       data-testid={`step-${data.label}`}
-      title={data.instruction}
-      className={`step-node${data.problems.length ? " has-problems" : ""}${selected ? " selected" : ""}${data.status ? ` step-status-${data.status}` : ""}${data.collapsed ? " collapsed" : ""}${data.changed ? " step-changed" : ""}`}
+      title={data.keepsContext ? `${KEEPS_CONTEXT}\n\n${data.instruction}` : data.instruction}
+      className={`step-node${data.problems.length ? " has-problems" : ""}${selected ? " selected" : ""}${data.status ? ` step-status-${data.status}` : ""}${data.collapsed ? " collapsed" : ""}${data.changed ? " step-changed" : ""}${data.keepsContext ? " keeps-context" : ""}`}
     >
       <Handle type="target" position={Position.Left} aria-label="Input" />
       {(data.questions || data.asking) && (
@@ -223,6 +228,7 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
           )}{" "}
           {data.label}
         </strong>
+        {data.keepsContext && <span className="visually-hidden">{KEEPS_CONTEXT}</span>}
         <button
           type="button"
           className="step-collapse nodrag"
@@ -276,6 +282,7 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
 }
 type BoundNodeData = {
   label?: string;
+  keepsContext: boolean;
   /** The corners of the hull to draw, relative to the node's own corner. */
   points: Point[];
   width: number;
@@ -284,6 +291,9 @@ type BoundNodeData = {
   labelAt: Point;
 };
 
+/** How far the second line of a Context Bound with a Kept Context stands off its outline. */
+const KEPT_GAP = 6;
+
 /**
  * The outline of a Context Bound: one dashed, rounded shape around all its Steps, so a Step beside it does not look like
  * a member. It sits behind the Steps; clicking it selects the bound.
@@ -291,12 +301,20 @@ type BoundNodeData = {
 function BoundNode({ id, data, selected }: NodeProps<Node<BoundNodeData>>) {
   const { width, height } = data;
   const path = hullPath(data.points, BOUND_PAD);
+  const keeps = data.keepsContext;
   return (
-    <div className={`context-bound${selected ? " selected" : ""}`} data-testid={`context-bound-${boundIdOf(id)}`}>
+    <div
+      className={`context-bound${selected ? " selected" : ""}${keeps ? " keeps-context" : ""}`}
+      data-testid={`context-bound-${boundIdOf(id)}`}
+    >
       <svg width={width} height={height} overflow="visible" aria-hidden="true">
-        <path className="context-bound-fill" data-testid={`context-bound-hull-${boundIdOf(id)}`} d={path} />
+        <path className="context-bound-fill" data-testid={`context-bound-hull-${boundIdOf(id)}`} d={path}>
+          {keeps && <title>{KEEPS_CONTEXT}</title>}
+        </path>
         <path className="context-bound-line" d={path} />
+        {keeps && <path className="context-bound-kept" d={hullPath(data.points, BOUND_PAD + KEPT_GAP)} />}
       </svg>
+      {keeps && <span className="visually-hidden">{KEEPS_CONTEXT}</span>}
       {data.label && (
         <span className="context-bound-name" style={{ left: data.labelAt.x, top: data.labelAt.y }}>
           {data.label}
@@ -457,7 +475,7 @@ export function WorkflowCanvas(props: CanvasProps) {
   // Each Context Bound is a box derived from where its Steps are drawn now; nothing of it is stored.
   const profiles = useModelProfiles();
   const warnings = readOnly ? [] : workflowWarnings(workflow, profiles);
-  const warningsOf = (steps: string[]) => warnings.filter((w) => steps.includes(w.step));
+  const keepers = new Set(workflow.contextBounds?.filter((b) => b.keepsContext).map((b) => b.id));
   const boundNodes: Node<BoundNodeData>[] = boundGeometries(workflow, positions, sizes).map((b) => ({
     id: boundNodeId(b.id),
     type: "bound",
@@ -472,7 +490,14 @@ export function WorkflowCanvas(props: CanvasProps) {
     focusable: false,
     deletable: !readOnly,
     connectable: false,
-    data: { label: b.name, width: b.width, height: b.height, labelAt: b.labelAt, points: b.points },
+    data: {
+      label: b.name,
+      keepsContext: keepers.has(b.id),
+      width: b.width,
+      height: b.height,
+      labelAt: b.labelAt,
+      points: b.points,
+    },
   }));
   const stepNodes: Node<StepNodeData>[] = workflow.steps.map((s) => ({
     id: s.id,
@@ -489,6 +514,7 @@ export function WorkflowCanvas(props: CanvasProps) {
       problems: problems.filter((p) => p.step === s.id).map((p) => p.message),
       status: props.stepStatus?.[s.id],
       changed: props.changedSteps?.includes(s.id),
+      keepsContext: !!s.keepsContext,
       waitingLabel: props.waitingLabel,
       questions: !!s.questions,
       asking: props.askingStep === s.id,
@@ -691,7 +717,7 @@ export function WorkflowCanvas(props: CanvasProps) {
         <ViewportPortal>
           {(workflow.contextBounds ?? []).map((b) => {
             const node = boundNodes.find((n) => n.id === boundNodeId(b.id));
-            const own = warningsOf(b.steps);
+            const own = warnings.filter((w) => (w.step ? b.steps.includes(w.step) : w.bound === b.id));
             if (!node || own.length === 0) return null;
             return (
               <BoundWarnings

@@ -20,6 +20,7 @@ First release.
 - Model Profiles: names the Workspace gives to a Provider's model, which Steps and the Guide pick. They, and this machine's Connections, are edited in the settings view.
 - Connections: per-machine, non-secret Provider values (such as `GH_HOST`) in `~/.telemachus/settings.json`. Every Provider reads the shell, then Connections, then the Workspace `.env`.
 - Context Bounds, so connected Steps can share one model context. A bound is drawn as one rounded outline around its Steps, and Steps outside it are kept out of it.
+- Kept Context: with **Keep context between Visits** on, a Step, or a whole Context Bound, continues from its earlier Visits when a loop comes back to it, instead of starting fresh. It is off to start with. A second border marks it on the canvas, and a warning says when no loop leads back, so it has no effect. The demo's draft Step and the Review loop template now use it: the reviewer hands back only its feedback.
 - Transitions are drawn as smooth curves, in rounded bends when a Step is in the way; they keep to their own lanes and hop where they cross.
 - A Step starts folded to its title and model, and can be unfolded to show its skills and tools, one by one or all at once; folded Steps are all the same height.
 - The Outline, in Builder mode, lists everything in the Workflow; what you select opens in its place in the list, with its settings under its name.

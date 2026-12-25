@@ -31,9 +31,13 @@ export class DemoModel extends BaseChatModel {
     const call = (name: string, args: object) =>
       new AIMessage({ content: "", tool_calls: [{ name, args, id: `${name}-${messages.length}` }] });
     const toolResult = messages.findLast((m) => m instanceof ToolMessage);
-    // The latest Output of an earlier Step that this Step was given.
-    const output = (step: string) =>
-      all.split(`Output of Step "${step}":\n`).slice(1).at(-1)?.split('Output of Step "')[0] ?? "";
+    // The latest Output of an earlier Step that this Step was given. It ends with its message at the latest: with a Kept
+    // Context, this Step's own earlier drafts follow.
+    const output = (step: string) => {
+      const heading = `Output of Step "${step}":\n`;
+      const given = messages.map(text).findLast((t) => t.includes(heading));
+      return given?.split(heading).at(-1)?.split('Output of Step "')[0] ?? "";
+    };
     const version = field(messages, "version") || "x.y.z";
     // The approved notes, as the review Step's Output carries them.
     const approved = () =>

@@ -49,7 +49,10 @@ export type RunStatus = "running" | "paused" | "succeeded" | "failed" | "cancell
  */
 export type RunEvent =
   | { type: "run-started"; at?: string }
-  /** `continues` names the Step whose Context Bound context this Step carries on from; absent when it starts fresh. */
+  /**
+   * `continues` names the Step whose context this Step carries on from (itself, for its own Kept Context); absent when
+   * it starts fresh.
+   */
   | { type: "step-started"; step: string; continues?: string; at?: string }
   /**
    * A Turn of the Step's current attempt has started; `turn` counts from 1. It ends when the attempt's next Turn starts

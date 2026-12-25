@@ -19,6 +19,7 @@ import {
   type SubscriptionLimit,
 } from "./host.js";
 import type { ModelSpec } from "./providers.js";
+import { endedEarly } from "./transcript.js";
 import { fail, setUsage, type Telemetry } from "./telemetry.js";
 
 /** Where a unit's spans go: children of `span`. */
@@ -325,6 +326,8 @@ export async function runTurns(req: TurnsRequest): Promise<TurnsResult> {
       if (ended !== undefined) {
         output = ended;
         usable = true;
+        const added = session?.transcript?.().map((m) => ({ ...m, ...imageRefs(m) }));
+        transcript = added && [...before, ...endedEarly(added, ender!.name, ended)];
       } else if (e instanceof LimitReachedError) limited = { reason: e.message, resetsAt: e.resetsAt };
       // Nothing was asked of the model yet, so the failure is the resume's: the transcript is the way back. A refused
       // image is not: the transcript holds it too.

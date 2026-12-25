@@ -91,6 +91,7 @@ export function toFileForm(wf: Workflow): Record<string, unknown> {
     if (s.files) out.files = s.files;
     if (s.shell) out.shell = true;
     if (s.questions) out.questions = true;
+    if (s.keepsContext) out.keepsContext = true;
     if (s.skills.required.length || s.skills.available.length) out.skills = s.skills;
     if (s.mcpTools.length) out.mcpTools = s.mcpTools;
     if (s.output.fields.length) out.output = { fields: s.output.fields.map(fieldForm) };
@@ -104,7 +105,8 @@ export function toFileForm(wf: Workflow): Record<string, unknown> {
   if (wf.layout && Object.keys(wf.layout).length) out.layout = wf.layout;
   out.steps = wf.steps.map(step);
   if (wf.transitions.length) out.transitions = wf.transitions;
-  if (wf.contextBounds?.length) out.contextBounds = wf.contextBounds;
+  if (wf.contextBounds?.length)
+    out.contextBounds = wf.contextBounds.map(({ keepsContext, ...b }) => (keepsContext ? { ...b, keepsContext } : b));
   return out;
 }
 

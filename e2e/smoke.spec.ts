@@ -522,6 +522,79 @@ test("a Step whose model differs inside a Context Bound is warned about, on the 
   await expect(await messages(page)).toContainText(warning);
 });
 
+/** The second border around a Step with a Kept Context, as the browser draws it. */
+const secondBorder = (step: Locator) =>
+  step.evaluate((el) => {
+    const { content, borderTopStyle, borderTopColor, pointerEvents, top } = getComputedStyle(el, "::after");
+    return content === "none" ? null : { borderTopStyle, borderTopColor, pointerEvents, top };
+  });
+
+test("a Step with a Kept Context has a second border that changes neither its size nor its other marks, and a Run says when it goes on", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Remembering");
+  const draft = page.getByTestId("step-draft");
+  const details = page.getByRole("region", { name: "Outline panel" });
+  const keep = details.getByRole("button", { name: "Keep context between Visits" });
+  await expect(draft).toHaveAttribute("title", "Keeps its context between Visits\n\nDraft it.");
+  expect(await secondBorder(page.getByTestId("step-review"))).toBeNull();
+  const plain = await secondBorder(draft);
+  expect(plain).toMatchObject({ borderTopStyle: "solid", pointerEvents: "none" });
+
+  // Selected, it is the same line. Turned off, the Step is as large as it was.
+  await draft.click();
+  await expect(draft).toHaveClass(/selected/);
+  expect(await secondBorder(draft)).toEqual(plain);
+  const size = await draft.evaluate((el: HTMLElement) => [el.offsetWidth, el.offsetHeight]);
+  await keep.click();
+  expect(await secondBorder(draft)).toBeNull();
+  expect(await draft.evaluate((el: HTMLElement) => [el.offsetWidth, el.offsetHeight])).toEqual(size);
+
+  // A warning, whether or not its settings are open, once no loop leads back.
+  await page.getByTestId("step-publish").click();
+  await keep.click();
+  await page.getByLabel("Workflow canvas").click({ position: { x: 5, y: 5 } });
+  await message(page, 'Step "publish" keeps its context between Visits, but no loop leads back to it');
+
+  // The file still has it on for draft, and Run mode draws it beside the Step's status.
+  await page.reload();
+  await openWorkflow(page, "Remembering");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await startRun(page, "Remembering");
+  const runView = page.getByRole("region", { name: "Run view" });
+  await expect(runView.locator("strong").first()).toHaveText("succeeded");
+  const ran = runView.getByTestId("step-draft");
+  await expect(ran).toHaveClass(/step-status-succeeded/);
+  expect(await secondBorder(ran)).toMatchObject({ borderTopStyle: "solid", pointerEvents: "none" });
+  const feed = page.getByRole("complementary", { name: "Run panel" });
+  await feed.getByRole("button", { name: /^draft \(visit 2\)/ }).click();
+  await expect(feed.getByText("Continues the context of its own earlier Visits")).toBeVisible();
+});
+
+test("a Context Bound with a Kept Context has a second line around its outline, and a split says who lost it", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkflow(page, "Together");
+  const bound = page.getByTestId("context-bound-shared");
+  await expect(bound).toContainText("Keeps its context between Visits");
+  const line = bound.locator(".context-bound-kept");
+  await expect(line).toHaveCSS("stroke-dasharray", "none");
+  await expect(line).toHaveCSS("pointer-events", "none");
+  const outer = (await line.boundingBox())!;
+  const outline = (await bound.locator(".context-bound-line").boundingBox())!;
+  expect(outer.x).toBeLessThan(outline.x);
+  expect(outer.width).toBeGreaterThan(outline.width);
+
+  await page.getByTestId("step-plan").click();
+  await page
+    .getByRole("region", { name: "Outline panel" })
+    .getByRole("button", { name: "Remove from Context Bound" })
+    .click();
+  await message(page, 'Steps "plan", "write" no longer have a Kept Context: they are in no Context Bound now.');
+});
+
 test("Run mode fills the screen with the open Workflow, with Steps where Builder mode left them", async ({ page }) => {
   await page.goto("/");
   await createWorkflow(page, "Moved");

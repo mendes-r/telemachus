@@ -283,7 +283,7 @@ export function addResource(
     case "files":
       return setFiles(wf, stepId, { write: dropped.write, paths: step.files?.paths ?? [] });
     case "shell":
-      return step.shell ? wf : patchStep(wf, stepId, { shell: true });
+      return setFlag(wf, stepId, "shell", true);
     case "skill": {
       if (step.skills[skillKind].includes(dropped.name)) return wf;
       const other: SkillKind = skillKind === "required" ? "available" : "required";
@@ -297,22 +297,25 @@ export function removeSkill(wf: Workflow, stepId: string, name: string): Workflo
   return toggleSkill(toggleSkill(wf, stepId, "required", name, false), stepId, "available", name, false);
 }
 
-/** Takes the Shell tool off a Step. */
-export function removeShell(wf: Workflow, stepId: string): Workflow {
+/** Turns a yes/no setting of a Step on or off. Off is stored as no field. */
+function setFlag(wf: Workflow, stepId: string, flag: "shell" | "questions" | "keepsContext", on: boolean): Workflow {
   const step = wf.steps.find((s) => s.id === stepId);
-  if (!step?.shell) return wf;
-  const { shell: _drop, ...rest } = step;
+  if (!step || !!step[flag] === on) return wf;
+  if (on) return patchStep(wf, stepId, { [flag]: true });
+  const { [flag]: _drop, ...rest } = step;
   return { ...wf, steps: wf.steps.map((s) => (s.id === stepId ? rest : s)) };
 }
 
-/** Lets a Step ask Operator Questions, or stops it. Off is stored as no `questions` field, like Shell. */
-export function setQuestions(wf: Workflow, stepId: string, on: boolean): Workflow {
-  const step = wf.steps.find((s) => s.id === stepId);
-  if (!step || !!step.questions === on) return wf;
-  if (on) return patchStep(wf, stepId, { questions: true });
-  const { questions: _drop, ...rest } = step;
-  return { ...wf, steps: wf.steps.map((s) => (s.id === stepId ? rest : s)) };
-}
+/** Takes the Shell tool off a Step. */
+export const removeShell = (wf: Workflow, stepId: string): Workflow => setFlag(wf, stepId, "shell", false);
+
+/** Lets a Step ask Operator Questions, or stops it. */
+export const setQuestions = (wf: Workflow, stepId: string, on: boolean): Workflow =>
+  setFlag(wf, stepId, "questions", on);
+
+/** Gives a Step a Kept Context, or takes it away. */
+export const setKeepsContext = (wf: Workflow, stepId: string, on: boolean): Workflow =>
+  setFlag(wf, stepId, "keepsContext", on);
 
 /** The Workflow with every Step that names the Model Profile `from` naming `to` instead. */
 export function renameModelProfile(wf: Workflow, from: string, to: string): Workflow {
@@ -356,7 +359,19 @@ export function removeInput(wf: Workflow, index: number): Workflow {
 export const PANEL_FIELDS = {
   workflow: ["name", "inputs", "layout", "steps", "transitions", "contextBounds", "maxAttempts", "maxTurns"],
   input: ["name", "type", "description", "required"],
-  step: ["files", "shell", "questions", "id", "instruction", "mcpTools", "output", "decidedBy", "model", "skills"],
+  step: [
+    "files",
+    "shell",
+    "questions",
+    "keepsContext",
+    "id",
+    "instruction",
+    "mcpTools",
+    "output",
+    "decidedBy",
+    "model",
+    "skills",
+  ],
   field: ["name", "type", "description", "required", "options", "fields"],
   files: ["write", "paths"],
   mcpTool: ["server", "tool"],

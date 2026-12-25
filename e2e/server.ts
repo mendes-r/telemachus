@@ -64,6 +64,42 @@ transitions:
 contextBounds:
   - { id: shared, steps: [plan, build] }
 `,
+  // Its first Step has a Kept Context, and is sent back to once.
+  ".telemachus/workflows/remembering.yaml": `
+name: Remembering
+steps:
+  - { id: draft, instruction: Draft it., keepsContext: true, questions: true, model: { name: m-remembers } }
+  - id: review
+    instruction: Review it.
+    model: { name: m-reviews }
+    output: { fields: [{ name: verdict, type: choice, options: [pass, revise] }] }
+    decidedBy: verdict
+  - { id: publish, instruction: Publish it., model: { name: m-remembers } }
+transitions:
+  - { from: draft, to: review }
+  - { from: review, to: draft, when: [revise] }
+  - { from: review, to: publish, when: [pass] }
+`,
+  // The same loop, around a Context Bound with a Kept Context.
+  ".telemachus/workflows/together.yaml": `
+name: Together
+steps:
+  - { id: plan, instruction: Plan it., model: { name: m } }
+  - { id: write, instruction: Write it., model: { name: m } }
+  - id: check
+    instruction: Check it.
+    model: { name: m }
+    output: { fields: [{ name: verdict, type: choice, options: [pass, revise] }] }
+    decidedBy: verdict
+  - { id: ship, instruction: Ship it., model: { name: m } }
+transitions:
+  - { from: plan, to: write }
+  - { from: write, to: check }
+  - { from: check, to: plan, when: [revise] }
+  - { from: check, to: ship, when: [pass] }
+contextBounds:
+  - { id: shared, name: Shared plan, steps: [plan, write], keepsContext: true }
+`,
   ".telemachus/workflows/approved.yaml": `
 name: Approved
 steps:
@@ -202,6 +238,12 @@ const model = new ScriptedChatModel([new AIMessage("Draft v1"), new AIMessage("p
 const fixed = new ScriptedChatModel([new AIMessage("Fixed.")]);
 const plain = new ScriptedChatModel([new AIMessage("Done.")]);
 const bounded = new ScriptedChatModel([new AIMessage("The plan."), new AIMessage("The build.")]);
+const remembers = new ScriptedChatModel(["Draft 1.", "Draft 2.", "Published."].map((text) => new AIMessage(text)));
+const reviews = new ScriptedChatModel(
+  ["revise", "pass"].map(
+    (verdict) => new AIMessageChunk({ content: "", tool_calls: [{ name: "extract", args: { verdict }, id: "v" }] }),
+  ),
+);
 const stuck = new ScriptedChatModel([
   new AIMessageChunk({ content: "", tool_calls: [{ name: "extract", args: { title: 42 }, id: "t" }] }),
 ]);
@@ -374,6 +416,8 @@ const engine = await openEngine({
       "m-examiner": examiner,
       "m-stuck": stuck,
       "m-bounded": bounded,
+      "m-remembers": remembers,
+      "m-reviews": reviews,
       "m-plain": plain,
       "m-shown": fixed,
       "m-reasons": reasons,

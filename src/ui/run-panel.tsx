@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { QuestionOutcome, RunPause, RunRecord } from "../engine/index.js";
+import { lastingContextOf } from "../engine/bound-shape.js";
 import { handedOn } from "../engine/output-fields.js";
 import type { StepStatus } from "../engine/run-state.js";
 import type { Workflow } from "../engine/workflow-schema.js";
@@ -219,6 +220,10 @@ function StatusMark({ status }: { status: FeedSection["status"] }) {
     </span>
   );
 }
+
+/** Whether a Step has a Kept Context of its own. In a Context Bound, its context holds what other Steps did too. */
+const ownContext = (workflow: Workflow | null | undefined, step: string) =>
+  !!workflow && lastingContextOf(workflow, step)?.steps.length === 1;
 
 const itemKey = ({ key }: { key: string }, { n }: { n: number }) => `${key}:item:${n}`;
 
@@ -477,7 +482,14 @@ export function RunPanel({
                 <div className="feed-body">
                   {isEvidence(s) && <Marked />}
                   {models?.[s.step] && <p className="feed-model">{modelLabel(models[s.step]!)}</p>}
-                  {s.continues && <p className="feed-continues">Continues the context of Step {s.continues}</p>}
+                  {s.continues && (
+                    <p className="feed-continues">
+                      Continues the context of{" "}
+                      {s.continues === s.step && ownContext(workflow, s.step)
+                        ? "its own earlier Visits"
+                        : `Step ${s.continues}`}
+                    </p>
+                  )}
                   {laidOut[at]!.map(({ item, key }, i, all) => {
                     const shownItem = (
                       <Item

@@ -1,6 +1,7 @@
 import { connectedPieces } from "../../engine/bound-shape.js";
 import type { ModelProfile } from "../../engine/model-profile.js";
 import { boundProblems } from "../../engine/validation.js";
+import { setKeepsContext } from "./form-state.js";
 import type { ContextBound, TransitionRef, Workflow } from "../../engine/workflow-schema.js";
 
 /**
@@ -42,8 +43,10 @@ export function shareContextProblem(wf: Workflow, ids: string[], profiles: reado
 }
 
 /** Makes a bound of `ids`, in the order the Steps are listed. */
-export function shareContext(wf: Workflow, ids: string[], profiles: readonly ModelProfile[]): Workflow {
-  return shareContextProblem(wf, ids, profiles) ? wf : withNewBound(wf, ids).workflow;
+export function shareContext(wf: Workflow, ids: string[], profiles: readonly ModelProfile[]): Edited {
+  if (shareContextProblem(wf, ids, profiles)) return { workflow: wf, notes: [] };
+  const { workflow, bound } = withNewBound(wf, ids);
+  return withoutOwnContext(workflow, bound.steps, bound);
 }
 
 /** The bounds a Step in none can be added to: those a Transition joins it to, and that validation would allow it in. */
@@ -68,16 +71,15 @@ export function addStepToBound(
   boundId: string,
   stepId: string,
   profiles: readonly ModelProfile[],
-): Workflow {
-  if (!joinableBounds(wf, stepId, profiles).some((b) => b.id === boundId)) return wf;
-  return withBounds(
+): Edited {
+  const into = joinableBounds(wf, stepId, profiles).find((b) => b.id === boundId);
+  if (!into) return { workflow: wf, notes: [] };
+  const joined = { ...into, steps: wf.steps.map((s) => s.id).filter((id) => id === stepId || into.steps.includes(id)) };
+  const workflow = withBounds(
     wf,
-    (wf.contextBounds ?? []).map((b) =>
-      b.id === boundId
-        ? { ...b, steps: wf.steps.map((s) => s.id).filter((id) => id === stepId || b.steps.includes(id)) }
-        : b,
-    ),
+    (wf.contextBounds ?? []).map((b) => (b.id === boundId ? joined : b)),
   );
+  return withoutOwnContext(workflow, [stepId], joined);
 }
 
 /** An empty name takes the name off. */
@@ -92,6 +94,41 @@ export function renameBound(wf: Workflow, boundId: string, name: string): Workfl
   );
 }
 
+/** Gives a bound a Kept Context, or takes it away. Off is stored as no `keepsContext` field. */
+export function setBoundKeepsContext(wf: Workflow, boundId: string, on: boolean): Workflow {
+  return withBounds(
+    wf,
+    (wf.contextBounds ?? []).map((b) => {
+      if (b.id !== boundId) return b;
+      const { keepsContext: _drop, ...rest } = b;
+      return on ? { ...rest, keepsContext: true } : rest;
+    }),
+  );
+}
+
+/** The words of a message about the Steps `ids`, for one of them or for several. */
+const wordsFor = (ids: string[]) => {
+  const names = ids.map((id) => `"${id}"`).join(", ");
+  return ids.length > 1
+    ? { noLongerHave: `Steps ${names} no longer have`, their: "their", they: "they", are: "they are", share: "share" }
+    : { noLongerHave: `Step ${names} no longer has`, their: "its", they: "it", are: "it is", share: "shares" };
+};
+
+/** Steps that join a bound lose a Kept Context of their own: the bound decides what they remember. */
+function withoutOwnContext(wf: Workflow, ids: string[], bound: ContextBound): Edited {
+  const had = wf.steps.filter((s) => s.keepsContext && ids.includes(s.id)).map((s) => s.id);
+  if (had.length === 0) return { workflow: wf, notes: [] };
+  const { noLongerHave, their, they, are, share } = wordsFor(had);
+  return {
+    workflow: had.reduce((w, id) => setKeepsContext(w, id, false), wf),
+    notes: [
+      bound.keepsContext
+        ? `${noLongerHave} a Kept Context of ${their} own: ${they} now ${share} that of ${label(bound)}.`
+        : `${noLongerHave} a Kept Context: ${label(bound)}, which ${are} now in, has none.`,
+    ],
+  };
+}
+
 /** Takes the bound away. Its Steps and Transitions stay as they are. */
 export function deleteBound(wf: Workflow, boundId: string): Workflow {
   return withBounds(
@@ -102,9 +139,10 @@ export function deleteBound(wf: Workflow, boundId: string): Workflow {
 
 /**
  * Splits each bound into the connected pieces its Steps now form, and drops any piece of fewer than two Steps. The
- * first piece keeps the bound's id and name; the others get new ids.
+ * first piece keeps the bound's id and name; the others get new ids. Says which Steps lost the Kept Context of the
+ * bound they were in `before`.
  */
-export function repairBounds(wf: Workflow): Edited {
+export function repairBounds(wf: Workflow, before = wf): Edited {
   if (!wf.contextBounds) return { workflow: wf, notes: [] };
   const exists = new Set(wf.steps.map((s) => s.id));
   const taken = new Set(wf.contextBounds.map((b) => b.id));
@@ -130,7 +168,13 @@ export function repairBounds(wf: Workflow): Edited {
       return { ...b, id: `${b.id}-${n}`, steps };
     });
   });
-  return { workflow: withBounds(wf, bounds), notes };
+  const workflow = withBounds(wf, bounds);
+  const lost = wf.steps.map((s) => s.id).filter((id) => boundOf(before, id)?.keepsContext && !boundOf(workflow, id));
+  if (lost.length) {
+    const { noLongerHave, are } = wordsFor(lost);
+    notes.push(`${noLongerHave} a Kept Context: ${are} in no Context Bound now.`);
+  }
+  return { workflow, notes };
 }
 
 /** Deletes Steps and their Transitions, then repairs the bounds they were in. */
@@ -152,16 +196,12 @@ export function deleteTransitions(wf: Workflow, edges: TransitionRef[]): Edited 
 
 /** Takes a Step out of its bound. A bound left with one Step is removed; one it no longer holds together is split. */
 export function removeStepFromBound(wf: Workflow, stepId: string): Edited {
-  return repairBounds(
-    withBounds(
-      wf,
-      (wf.contextBounds ?? []).map((b) => ({ ...b, steps: b.steps.filter((id) => id !== stepId) })),
-    ),
-  );
+  const without = (wf.contextBounds ?? []).map((b) => ({ ...b, steps: b.steps.filter((id) => id !== stepId) }));
+  return repairBounds(withBounds(wf, without), wf);
 }
 
-/** Whether the Transition enters a bound from a Step outside it, so the Step it enters starts a fresh context. */
+/** Whether the Transition enters a bound from a Step outside it, so the Step it enters starts a fresh context. Not said of a bound with a Kept Context. */
 export function startsFreshContext(wf: Workflow, t: TransitionRef): boolean {
   const into = boundOf(wf, t.to);
-  return !!into && !into.steps.includes(t.from);
+  return !!into && !into.keepsContext && !into.steps.includes(t.from);
 }
