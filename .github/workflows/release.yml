@@ -1,29 +1,100 @@
-# Publishes a release when you push a version tag (v0.1.0). Nothing here bumps the version, writes the changelog,
-# merges or pushes a branch: you do those, then tag. See docs/releasing.md.
+# Releases Telemachus. See docs/releasing.md.
+#
+# - "Run workflow" on main with patch, minor or major: `prepare` bumps the version, moves the changelog's Unreleased
+#   notes under it, commits to main, tags, and starts this workflow again on the tag.
+# - A version tag (v0.1.0), from `prepare` or pushed by hand: `release` runs the checks and creates the GitHub Release.
+#
+# Nothing is published to npm.
 name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Part of the version to bump (ignored when run on a tag)
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
-  contents: write # create the GitHub Release
-  id-token: write # npm trusted publishing and provenance
+  contents: read
+env:
+  HUSKY: "0" # no local git hooks: the steps below run the checks themselves
 jobs:
-  publish:
+  prepare:
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the release commit and tag
+      actions: write # start the release run on the tag
+    steps:
+      - name: Releases are cut from main
+        run: test "$GITHUB_REF_NAME" = main
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # every version tag
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      # Trial Confinement on Linux is bubblewrap, and Ubuntu 24.04 keeps it from making user namespaces.
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update && sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - run: npm ci
+      - name: Bump the version and the changelog
+        id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          version=$(node scripts/release.mjs "$BUMP")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: npx prettier --check .
+      - run: npm run check
+        env:
+          TELEMACHUS_REQUIRE_CONFINEMENT: "1"
+      - run: npm run smoke:packed
+      # Atomic: if main has moved on since this run started, neither the commit nor the tag is pushed.
+      - name: Commit, tag, push and release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Release v$VERSION" package.json package-lock.json CHANGELOG.md
+          git tag -a "v$VERSION" -m "v$VERSION"
+          git push --atomic origin HEAD:main "v$VERSION"
+          # A tag pushed with the workflow's own token starts no run, so start it here.
+          gh workflow run release.yml --ref "v$VERSION"
+
+  release:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the GitHub Release
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 24 # npm 11.5 or newer, for trusted publishing
-          registry-url: https://registry.npmjs.org
+          node-version: 24
           cache: npm
       - name: The tag names the version in package.json
         run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
       - name: CHANGELOG.md has a section for this version
         run: grep -q "^## \[${GITHUB_REF_NAME#v}\]" CHANGELOG.md
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update && sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: npm ci
       - run: npm run check
-      - run: npm publish --provenance --access public
+        env:
+          TELEMACHUS_REQUIRE_CONFINEMENT: "1"
       - name: GitHub Release with the changelog section as notes
         env:
           GH_TOKEN: ${{ github.token }}

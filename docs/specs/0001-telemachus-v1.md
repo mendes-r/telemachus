@@ -130,7 +130,7 @@ Its core idea: **the graph decides, the model works.** Telemachus, not a model, 
 - **Resources are read in place.** Only Workflows and runtime state live under `.telemachus` (ADR 0002).
 - **Workflows are declarative YAML files** under `.telemachus/workflows/`. An interpreter builds a LangGraph `StateGraph` from them on every Run. No graph code is generated. Custom logic comes later as named plugin functions referenced from the YAML (ADR 0003).
 - **Telemetry is OpenTelemetry GenAI spans**, with Langfuse as the default backend and no dependency on LangSmith (ADR 0004).
-- The product ships as a single package started with `npx telemachus` from the Workspace root. It runs a local server and serves the UI on localhost.
+- The product is a single package, built from a checkout (it is not published to npm) and started from the Workspace root. It runs a local server and serves the UI on localhost.
 
 ### Modules
 
