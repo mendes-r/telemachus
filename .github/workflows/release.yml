@@ -2,8 +2,9 @@
 #
 # - "Run workflow" on main with patch, minor or major: `prepare` bumps the version, moves the changelog's Unreleased
 #   notes under it, commits to main, tags, and starts this workflow again on the tag.
-# - A version tag (v0.1.0), from `prepare` or pushed by hand: `publish` publishes it to npm and creates the GitHub
-#   Release.
+# - A version tag (v0.1.0), from `prepare` or pushed by hand: `release` runs the checks and creates the GitHub Release.
+#
+# Nothing is published to npm.
 name: Release
 on:
   push:
@@ -28,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # push the release commit and tag
-      actions: write # start the publish run on the tag
+      actions: write # start the release run on the tag
     steps:
       - name: Releases are cut from main
         run: test "$GITHUB_REF_NAME" = main
@@ -58,7 +59,7 @@ jobs:
           TELEMACHUS_REQUIRE_CONFINEMENT: "1"
       - run: npm run smoke:packed
       # Atomic: if main has moved on since this run started, neither the commit nor the tag is pushed.
-      - name: Commit, tag, push and publish
+      - name: Commit, tag, push and release
         env:
           VERSION: ${{ steps.version.outputs.version }}
           GH_TOKEN: ${{ github.token }}
@@ -71,18 +72,16 @@ jobs:
           # A tag pushed with the workflow's own token starts no run, so start it here.
           gh workflow run release.yml --ref "v$VERSION"
 
-  publish:
+  release:
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the GitHub Release
-      id-token: write # npm trusted publishing and provenance
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 24 # npm 11.5 or newer, for trusted publishing
-          registry-url: https://registry.npmjs.org
+          node-version: 24
           cache: npm
       - name: The tag names the version in package.json
         run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
@@ -96,15 +95,6 @@ jobs:
       - run: npm run check
         env:
           TELEMACHUS_REQUIRE_CONFINEMENT: "1"
-      # Skipped if the version is already on npm, so a failed run can be re-run, and so the hand-published first
-      # version still gets its GitHub Release.
-      - name: Publish to npm
-        run: |
-          if [ -n "$(npm view "telemachus@${GITHUB_REF_NAME#v}" version 2>/dev/null)" ]; then
-            echo "Already on npm"
-          else
-            npm publish --provenance --access public
-          fi
       - name: GitHub Release with the changelog section as notes
         env:
           GH_TOKEN: ${{ github.token }}

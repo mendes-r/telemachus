@@ -49,7 +49,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
 
-  # Installs the packed tarball into an empty folder and starts it, as `npx telemachus` would.
+  # Installs the packed tarball into an empty folder and starts it.
   # Windows runs only this: the test suite assumes a POSIX shell, which the spec requires for the shell tool.
   packed-install:
     strategy:
