@@ -4,6 +4,8 @@ Notable changes for people who use Telemachus. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-26
+
 First release.
 
 - A Transition out of a branching Step can hand on only the Output Fields you tick under **Handed on**; the others are kept from the next Step. A field handed on is filled in when that Transition is taken, even if optional, and a Run waiting for approval marks which fields go on. The Review loop template now hands on the draft.
