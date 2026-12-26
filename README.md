@@ -49,13 +49,11 @@ Requires Node 22.12 or newer, and Node 24 or newer for the sample MCP servers, w
 
 ## Use it on a real Workspace
 
-**1. Get Telemachus.** It needs Node 22.12 or newer. No version is on npm yet, so build a checkout:
+**1. Get Telemachus.** It needs Node 22.12 or newer. It is not published to npm, so build a checkout:
 
 ```sh
 npm install && npm run build
 ```
-
-Once published, `npx telemachus` will run the latest release with nothing to install.
 
 **2. Prepare the Workspace.** It must be a git repository with at least one commit. Your `AGENTS.md`, skills and MCP configs are picked up where they are. A Run starts local MCP servers in its own worktree, so commit any script they name by a relative path.
 
@@ -84,7 +82,7 @@ Model lists are fetched on the server, so keys never reach the browser; `azure-o
 
 ```sh
 cd /path/to/your/workspace
-node /path/to/telemachus/dist/cli.js     # npx telemachus, once published
+node /path/to/telemachus/dist/cli.js
 ```
 
 It serves the UI on a free local port and opens your browser. You can pass the Workspace path instead of changing into it, and `--help` lists the options. Set `PORT` to fix the port, or `TELEMACHUS_NO_OPEN=1` to keep the browser closed. It refuses a folder that is not a git repository with a commit, and says why. From a checkout, `make run /path/to/your/workspace` builds and starts in one go (`make run REPO=...` if the path has spaces).

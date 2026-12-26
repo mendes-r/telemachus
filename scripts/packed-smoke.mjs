@@ -1,4 +1,4 @@
-// Installs Telemachus the way a user does, from the packed tarball into an empty folder, and starts it on a fresh
+// Installs Telemachus from the packed tarball into an empty folder, and starts it on a fresh
 // Workspace: the bin answers --version, the UI and API are served, and a request for another hostname is refused.
 // Run with `npm run smoke:packed`. Cross-platform: CI runs it on Linux, macOS and Windows.
 import { execFileSync, spawn } from "node:child_process";
