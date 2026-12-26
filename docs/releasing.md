@@ -15,5 +15,3 @@ If a check fails, or `main` moves during the run, nothing is pushed: run it agai
 The push to `main` uses the workflow's own token. A branch rule that requires pull requests on `main` would refuse it.
 
 You can still release by hand: change the version and changelog yourself, merge, then `git tag vx.y.z && git push origin vx.y.z`.
-
-Not verified: no release has been made yet, so this workflow has not run on GitHub.
