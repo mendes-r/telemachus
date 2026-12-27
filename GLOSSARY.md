@@ -75,6 +75,14 @@ A skill a **Step** may load on demand. Skills the **Step** doesn't declare can't
 A directed edge between two **Steps**, and the only way a **Run** can move from one to the other. Out of a branching **Step** it names the deciding values that take it, and may name the **Output Fields** it hands on. It may carry a **Guard**.
 _Avoid_: Edge, link, connection
 
+**Parallel Path**:
+One of several lines of **Steps** that a **Run** works through at the same time, from a **Transition** out of the **Step** that started them all to the **Joining Step**. It may hold choices and loops, but the only way out of it is into the **Joining Step**.
+_Avoid_: Branch, fork, thread, lane
+
+**Joining Step**:
+The one **Step** where **Parallel Paths** meet. It starts once every **Parallel Path** that was started has reached it, receives their **Outputs**, and works on their file changes brought together.
+_Avoid_: Merge step, join node, barrier
+
 **Output**:
 What a **Step** hands on when it finishes: free text, or the **Output Fields** it declares. Only the **Steps** that a **Transition** leads to can read it, and only the **Output Fields** that **Transition** hands on: all of them, unless it names some.
 _Avoid_: Result, answer, artifact
