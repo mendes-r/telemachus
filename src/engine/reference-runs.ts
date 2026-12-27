@@ -12,6 +12,7 @@ import type { LabelGrade } from "./calibration.js";
 import { changedFiles } from "./changed-files.js";
 import { gradeResult } from "./grading.js";
 import { withoutDefaults } from "./grader-kinds.js";
+import { durationOf } from "./measurements.js";
 import { findModelProfile, resolvedProfile } from "./model-profile.js";
 import { loadModelProfiles } from "./model-profiles-file.js";
 import type { ProviderCatalog } from "./provider-catalog.js";
@@ -174,7 +175,7 @@ export async function freezeReference(
         estimatedCostUsd: total.estimatedCostUsd,
         credits: total.credits,
         turns: total.turns,
-        latencyMs: total.latencyMs,
+        latencyMs: durationOf(found.measurements),
         visits: total.visits,
       },
       questions: found.questions.flatMap((q) =>

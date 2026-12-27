@@ -652,10 +652,10 @@ describe("in a Trial, where nobody decides", () => {
     const { trials } = await (await measureOne(engine, request)).done;
     return { trial: trials[0]!, run: (await engine.getRun(trials[0]!.runId!))! };
   }
-  const scripts = { a: [say("A")], b: [say("B")], c: [say("C")], d: [say("D")] };
+  const scripts = () => ({ a: [say("A")], b: [say("B")], c: [say("C")], d: [say("D")] });
 
   it("every Guard that waits is approved, without a pause", async () => {
-    const { run } = await trial({ ...scripts, e: [submit({ n: 1 })] });
+    const { run } = await trial({ ...scripts(), e: [submit({ n: 1 })] });
     expect(run).toMatchObject({ status: "succeeded", outputs: { b: "B", c: "C", d: "D" } });
     expect(run.approvals.map((a) => [a.step, a.decision, a.by]).sort()).toEqual([
       ["b", "approved", "benchmark-run"],
@@ -666,10 +666,58 @@ describe("in a Trial, where nobody decides", () => {
 
   it("another wait leaves no Guard unanswered, also when it came first, and is what ends the Trial", async () => {
     const slow = () => new Promise<AIMessage>((resolve) => setTimeout(() => resolve(say("B")), 50));
-    const { trial: ended, run } = await trial({ ...scripts, b: [slow], e: [submit({ n: "one" })] });
+    const { trial: ended, run } = await trial({ ...scripts(), b: [slow], e: [submit({ n: "one" })] });
     expect(run.approvals.map((a) => a.step).sort()).toEqual(["b", "c"]);
     expect(run.events.filter((e) => e.type === "run-paused").map((e) => e.step)).toEqual(["e"]);
     expect(run.events.at(-2)).toMatchObject({ type: "paths-stopped" });
     expect(ended.error).toContain("ran out of attempts");
+  });
+});
+
+describe("the elapsed time", () => {
+  const after = (ms: number, text: string) => () =>
+    new Promise<AIMessage>((resolve) => setTimeout(() => resolve(say(text)), ms));
+
+  it("of a Run whose Steps overlapped is shorter than their times added up", async () => {
+    const { engine } = await open(flow("a b c d", DIAMOND), {
+      a: [say("A")],
+      b: [after(300, "B")],
+      c: [after(300, "C")],
+      d: [say("D")],
+    });
+    const { measurements, id } = await (await engine.startRun("w", {})).done;
+    expect(measurements.elapsedMs).toBeGreaterThanOrEqual(290);
+    expect(measurements.elapsedMs).toBeLessThan(measurements.total.latencyMs - 200);
+    expect((await engine.getRun(id))!.measurements).toEqual(measurements);
+  });
+
+  it("leaves out a path's wait, but not what another path worked meanwhile", async () => {
+    const { engine } = await open(guarded(flow("a b c d", DIAMOND), "b d"), {
+      a: [say("A")],
+      b: [after(50, "B")],
+      c: [after(300, "C")],
+      d: [say("D")],
+    });
+    const run = await engine.startRun("w", {});
+    const paused = await run.done;
+    expect(paused.status).toBe("paused");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const { measurements } = await (await engine.approveRun(run.id, "b")).done;
+    expect(measurements.elapsedMs).toBeGreaterThanOrEqual(290);
+    expect(measurements.elapsedMs).toBeLessThan(measurements.total.latencyMs);
+    // Only D came after the wait.
+    expect(measurements.elapsedMs! - paused.measurements.elapsedMs!).toBeLessThan(200);
+  });
+
+  it("of a Run without Parallel Paths is the sum of its Steps' times", async () => {
+    const { engine } = await open(flow("a b c", ["a b", "b c"]), {
+      a: [after(60, "A")],
+      b: [after(60, "B")],
+      c: [after(60, "C")],
+    });
+    const { measurements } = await (await engine.startRun("w", {})).done;
+    // The two are rounded to a millisecond apart from each other, for each Visit.
+    expect(measurements.total.latencyMs - measurements.elapsedMs!).toBeGreaterThanOrEqual(0);
+    expect(measurements.total.latencyMs - measurements.elapsedMs!).toBeLessThanOrEqual(6);
   });
 });

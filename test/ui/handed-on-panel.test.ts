@@ -181,7 +181,7 @@ describe("a pending approval", () => {
             kind: "approval",
             step: "review",
             output: JSON.stringify({ verdict: "pass", draft: "Draft v1" }),
-            to: "publish",
+            to: ["publish"],
           },
         } as unknown as RunModel,
         workflow: w,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { costOfEvents, examineRun, timesKept } from "../../src/engine/run-times.js";
+import { costOfEvents, examineRun, timesKept, visitAt } from "../../src/engine/run-times.js";
 import { emptyMeasure } from "../../src/engine/measurements.js";
 import type { RunEvent } from "../../src/engine/index.js";
 
@@ -250,6 +250,158 @@ describe("what named events cost", () => {
 
     it("gives what is known of a visit that was never measured", () => {
       expect(cut([started(0), turn(1, 1), call(2, 9), stopped], 0)).toEqual({ workMs: 9_000, incomplete: true });
+    });
+  });
+});
+
+describe("Visits that overlap, in Parallel Paths", () => {
+  /** The same event, of another Step. */
+  const of = (step: string, event: RunEvent) => ({ ...event, step }) as RunEvent;
+  const measuredAt = (step: string, at: number, more = {}) => ({ ...of(step, measured(10, 1)), at: s(at), ...more });
+  const events: RunEvent[] = [
+    { type: "run-started", at: s(0) },
+    started(0, "b"), // 1
+    started(0, "c"), // 2
+    of("b", turn(1, 2)), // 3
+    of("c", turn(1, 3)), // 4
+    { type: "question-asked", step: "c", attempt: 1, question: "Which?", askedAt: s(5), questionId: "q" }, // 5
+    of("b", call(4, 10)), // 6
+    of("b", ended(20)), // 7
+    of("b", output(20)),
+    measuredAt("b", 20),
+    { type: "run-paused", kind: "approval", step: "b", reason: "r", output: "o", at: s(20) }, // 10
+    of("c", answered(5, 50)), // 11
+    of("c", call(52, 58)), // 12
+    of("c", ended(60)),
+    of("c", output(60)),
+    measuredAt("c", 60), // 15
+    { type: "approval-decided", step: "b", decision: "approved", at: s(100) }, // 16
+    finished(100),
+  ];
+  const run = examineRun(events);
+
+  it("have each their own time, split by their own events", () => {
+    const [b, c] = run.visits;
+    expect(b!.time).toEqual({
+      totalMs: 100_000,
+      startingMs: 2_000,
+      modelMs: 12_000,
+      toolsMs: 6_000,
+      operatorMs: 0,
+      pausedMs: 80_000,
+      otherMs: 0,
+    });
+    expect(c!.time).toEqual({
+      totalMs: 60_000,
+      startingMs: 3_000,
+      modelMs: 6_000,
+      toolsMs: 6_000,
+      operatorMs: 45_000,
+      pausedMs: 0,
+      otherMs: 0,
+    });
+  });
+
+  it("have each their own events", () => {
+    expect(run.visits.map((v) => [v.step, v.events])).toEqual([
+      ["b", [1, 3, 6, 7, 8, 9, 10, 16]],
+      ["c", [2, 4, 5, 11, 12, 13, 14, 15]],
+    ]);
+    expect([4, 10, 12, 16, 17].map((i) => visitAt(run, i)?.step)).toEqual(["c", "b", "c", "b", undefined]);
+  });
+
+  it("cost together the time in which either worked, and the wait in which neither did", () => {
+    expect(costOfEvents(run, [2])).toMatchObject({ workMs: 15_000, waitMs: 45_000 });
+    expect(costOfEvents(run, [1, 2])).toMatchObject({ workMs: 30_000, waitMs: 70_000 });
+    // While c waited for its answer, b's call was at work.
+    expect(costOfEvents(run, [6])).toEqual({ workMs: 6_000, resultCharacters: 2 });
+  });
+
+  it("end when a failure in one stopped the others, not once the Run had put its work away", () => {
+    const { visits } = examineRun([
+      started(0, "b"),
+      started(0, "c"),
+      of("b", turn(1, 1)),
+      of("c", turn(1, 1)),
+      of("c", ended(10)),
+      measuredAt("c", 10, { stopped: true }),
+      of("b", ended(10)),
+      measuredAt("b", 10, { failed: true }),
+      { type: "run-finished", status: "failed", error: "model down", at: s(14) },
+    ]);
+    expect(visits.map((v) => [v.step, v.time.totalMs, v.time.modelMs, v.spendLost, v.stopped])).toEqual([
+      ["b", 10_000, 9_000, true, undefined],
+      ["c", 10_000, 9_000, true, true],
+    ]);
+  });
+
+  it("end where they waited when the Run failed, though it never paused for them", () => {
+    const { visits } = examineRun([
+      started(0, "b"),
+      started(0, "c"),
+      of("b", turn(1, 0)),
+      of("c", turn(1, 0)),
+      of("b", ended(10)),
+      measuredAt("b", 10, { partial: true }),
+      of("c", ended(30)),
+      measuredAt("c", 30, { failed: true }),
+      { type: "run-finished", status: "failed", error: "model down", at: s(30) },
+    ]);
+    expect(visits[0]!.time).toMatchObject({ totalMs: 10_000, modelMs: 10_000, otherMs: 0 });
+  });
+
+  describe("when the Operator decides while another path works", () => {
+    const waiting = [
+      started(0, "b"), // 0
+      started(0, "c"),
+      of("c", turn(1, 0)),
+      of("b", turn(1, 0)),
+      of("b", ended(10)),
+      of("b", output(10)),
+      measuredAt("b", 10),
+      { type: "run-paused", kind: "approval", step: "b", reason: "r", output: "o", at: s(10), othersGoOn: true }, // 7
+    ] as RunEvent[];
+    const otherEnds = [of("c", ended(60)), of("c", output(60)), measuredAt("c", 60)];
+    const decided = (decision: "approved" | "rejected"): RunEvent => ({
+      type: "approval-decided",
+      step: "b",
+      decision,
+      at: s(30),
+      held: true,
+    });
+    const applied: RunEvent = { type: "decision-applied", step: "b", at: s(60) };
+
+    it("the wait ends there, and the Step starts again only once that takes effect", () => {
+      const run = examineRun([
+        ...[...waiting, decided("rejected"), ...otherEnds, applied],
+        ...[of("b", turn(1, 62)), of("b", ended(70)), of("b", output(70)), measuredAt("b", 70)],
+        finished(70),
+      ]);
+      expect(run.visits[0]!.time).toEqual({
+        totalMs: 70_000,
+        startingMs: 2_000,
+        modelMs: 18_000,
+        toolsMs: 0,
+        operatorMs: 0,
+        pausedMs: 20_000,
+        heldMs: 30_000,
+        otherMs: 0,
+      });
+      // Waiting for the other path is neither the Step's work nor the Operator's wait.
+      expect(costOfEvents(run, [0])).toMatchObject({ workMs: 20_000, waitMs: 20_000 });
+      expect(costOfEvents(run, [7])).toEqual({ workMs: 0, waitMs: 20_000 });
+    });
+
+    it("an approval ends the Visit, and so does the Run's end before a decision takes effect", () => {
+      const approved = examineRun([...waiting, decided("approved"), ...otherEnds, applied, finished(60)]);
+      expect(approved.visits[0]!.time).toMatchObject({ totalMs: 30_000, pausedMs: 20_000, otherMs: 0 });
+      const cancelled = examineRun([
+        ...waiting,
+        decided("rejected"),
+        { type: "run-finished", status: "cancelled", at: s(50) },
+      ]);
+      expect(cancelled.visits[0]!.time).toMatchObject({ totalMs: 30_000, pausedMs: 20_000, otherMs: 0 });
+      expect(cancelled.visits[0]!.time).not.toHaveProperty("heldMs");
     });
   });
 });

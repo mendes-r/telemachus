@@ -3,7 +3,7 @@ import type { Measure, RunRecord } from "../engine/index.js";
 import { compact, cost, duration, modelLabel, num, when } from "./format.js";
 import { CallDetails, Readable } from "./readable.js";
 import { runLog, type LogProblem, type RunLog } from "./run-log.js";
-import { runDetails, type RunModel } from "./run-model.js";
+import { runDetails, type RunDetails, type RunModel } from "./run-model.js";
 import type { PickedStep } from "./run-panel.js";
 import { usePerformance } from "./use-live-data.js";
 import { VersionBadge } from "./version-badge.js";
@@ -30,9 +30,9 @@ function Figures({ figures, large }: { figures: [string, string][]; large?: bool
   );
 }
 
-const headline = (m: Measure): [string, string][] => [
+const headline = ({ total: m, durationMs }: RunDetails): [string, string][] => [
   ["Cost", cost(m)],
-  ["Time", duration(m.latencyMs)],
+  ["Time", duration(durationMs)],
   ["Tokens", `${compact(m.inputTokens)} in · ${compact(m.outputTokens)} out`],
 ];
 
@@ -97,7 +97,8 @@ function Steps({
   return (
     <ul className="perf-steps perf-log" aria-label="Step figures">
       {steps.map(({ step, calls, output }) => {
-        const { measured, total: m } = runDetails(model, step);
+        const details = runDetails(model, step);
+        const { measured, total: m } = details;
         const result = output !== undefined && (
           <details>
             <summary>Output</summary>
@@ -113,7 +114,7 @@ function Steps({
             {models?.[step] && <small className="perf-model">{modelLabel(models[step])}</small>}
             {measured.length > 0 && (
               <>
-                <Figures figures={[...headline(m), ...detail(m, true)]} />
+                <Figures figures={[...headline(details), ...detail(m, true)]} />
               </>
             )}
             {calls.length === 0 ? (
@@ -166,7 +167,8 @@ export function RunFigures({
 }) {
   // Only the Langfuse links come from the Run store's figures; they exist once the Run is saved.
   const stored = usePerformance()?.runs.find((r) => r.runId === run?.id);
-  const { total, measured } = runDetails(model, null);
+  const details = runDetails(model, null);
+  const { total, measured } = details;
   const { problems, steps } = runLog(model);
   const figures = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -192,7 +194,7 @@ export function RunFigures({
         <p>Figures appear as each Step finishes.</p>
       ) : (
         <>
-          <Figures large figures={headline(total)} />
+          <Figures large figures={headline(details)} />
           <Figures figures={detail(total)} />
         </>
       )}

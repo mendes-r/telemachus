@@ -90,7 +90,7 @@ referenceRun:
   grade: 1 # what its Grader gave
   reasoning: ... # what the Grader printed or said
   label: pass # your grade, if you gave one
-  measurements: { turns: 4, latencyMs: 31200, visits: 1, costUsd: 0.21 }
+  measurements: { turns: 4, latencyMs: 31200, visits: 1, costUsd: 0.21 } # latencyMs is its duration
   questions: # the Operator Questions it asked, and what you answered
     - { question: Which number?, answer: Forty-two }
 ```
@@ -249,6 +249,8 @@ A small Benchmark detects only large effects, and the form states the figure bef
 ## Guardrails
 
 The report sets cost, Turns, duration and Visits per Run beside each other, each with the paired difference of the per-Case means and its 95% interval. Every graded Trial counts, the failed ones too; a Trial with no grade does not, and nor does a Run that a retry replaced, after an infrastructure failure or a subscription limit.
+
+**Duration** is a Run's elapsed time: the time in which at least one of its Steps was working. Steps that worked at the same time, in Parallel Paths, count once, so it can be shorter than their times added up. Waits for the Operator (or the Simulated Operator), at a Guard or for an answer, are left out unless another Step was working meanwhile, and so is the time between Steps. A Step's own duration is the time it worked. A Run or Measurement recorded before elapsed time was kept uses the sum of its Steps' times, which is the same to within some milliseconds when nothing overlapped, so the two can be compared. Like the rest of what a Run measured, it leaves out a Step the Run was cancelled in, such as at the time limit.
 
 Money charged, a subscription's estimate and Copilot AI credits are kept apart. Sides billed in different units are not set against each other. If a Step of any Trial called a model and no cost was counted, because Telemachus has no price for it, no cost is given at all. The command-line `telemachus` sets no prices, so the API Providers (`anthropic`, `openai`, `azure-openai`, `ollama`) have no cost figure.
 

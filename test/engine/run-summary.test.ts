@@ -300,3 +300,36 @@ describe("the list of events", () => {
     expect(eventsPage(events, { containing: "nowhere" })).toMatch(/no events/i);
   });
 });
+
+describe("Visits that overlap", () => {
+  const of = (step: string, ...events: RunEvent[]) => events.map((e) => ({ ...e, step }) as RunEvent);
+  const measured = (more = {}): RunEvent => ({ type: "step-measured", step: "", measure: emptyMeasure(), ...more });
+  const text = summary(
+    record(
+      [
+        ...of("b", { type: "step-started", step: "", at: s(0) }),
+        ...of("c", { type: "step-started", step: "", at: s(0) }),
+        ...of("b", { type: "turn", step: "", turn: 1, at: s(0) }, call(1, 2, "FROM B", "")),
+        ...of("c", { type: "turn", step: "", turn: 1, at: s(0) }, call(1, 3, "FROM C", "")),
+        ...of("b", measured({ failed: true, at: s(9) })),
+        ...of("c", measured({ stopped: true, at: s(9) })),
+        { type: "run-finished", status: "failed", error: "model down", at: s(9) },
+      ],
+      { status: "failed" },
+    ),
+  );
+  const [, b, c] = text.split(/^## /m);
+
+  it("are told each by its own events", () => {
+    expect(b).toContain('Visit 1 of Step "b" (events 0 to 6; not all of them its own)');
+    expect(b).toContain("FROM B");
+    expect(b).not.toContain("FROM C");
+    expect(c).toContain("FROM C");
+    expect(c).not.toContain("FROM B");
+  });
+
+  it("say which of them only ended because another failed the Run", () => {
+    expect(b).not.toContain("was stopped");
+    expect(c).toContain("was stopped");
+  });
+});
