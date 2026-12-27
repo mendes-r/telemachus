@@ -144,9 +144,9 @@ export interface InterpreterDeps {
   runId: string;
   /** Absolute path of the Run's worktree; file tools are confined to it, or to that of their Parallel Path. */
   worktreeDir: string;
-  /** Makes a worktree for each Parallel Path that could change files. Without it, as in a Trial, all share `worktreeDir`. */
+  /** Makes a worktree for each Parallel Path that could change files. Without it, all share `worktreeDir`. */
   pathWorktrees?: Pick<PathWorktrees, "has" | "start" | "dir" | "host" | "arrived" | "join">;
-  /** How a Trial's processes are launched. An ordinary Run's are started as they are. */
+  /** How a Trial's processes are launched, by the folder they work in. An ordinary Run's are started as they are. */
   launch?: Confinement["wrap"];
   /** Path of the POSIX shell used by Steps that grant the shell tool. */
   shellPath?: string;

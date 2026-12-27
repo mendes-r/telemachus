@@ -4,8 +4,9 @@ Notable changes for people who use Telemachus. The format follows [Keep a Change
 
 ## [Unreleased]
 
-- Parallel Paths: a Step can start several lines of Steps, all of them or those its Output picks, which run at the same time and meet at one Joining Step. A path that may change files works in a git worktree of its own, and Telemachus merges the paths for the Joining Step, which settles conflicts; this needs git 2.38 or newer. Run mode shows every Step at work, with the timeline side by side, and what waits for you one at a time, with "1 of 3" and a way between them. A decision made while another path works says that it takes effect later. If a Run ends before its paths join, what each changed is shown beside the Run's own changes. Measurements refuse such a Workflow for now.
+- Parallel Paths: a Step can start several lines of Steps, all of them or those its Output picks, which run at the same time and meet at one Joining Step. A path that may change files works in a git worktree of its own, and Telemachus merges the paths for the Joining Step, which settles conflicts; this needs git 2.38 or newer. Run mode shows every Step at work, with the timeline side by side, and what waits for you one at a time, with "1 of 3" and a way between them. A decision made while another path works says that it takes effect later. If a Run ends before its paths join, what each changed is shown beside the Run's own changes. A Measurement runs such a Workflow too: in a Trial each path is confined to a copy of the files of its own.
 - **Choices**, an Output Field type that holds one or more of its options.
+- A Step that removes the `.git` of its Run's worktree can no longer make Telemachus commit in, or switch the branch of, the Workspace itself.
 
 ## [0.1.0] - 2026-12-26
 

@@ -19,7 +19,6 @@ import { GraderFieldset } from "./grader-fields.js";
 import { graderForm, graderOf } from "./grader-form.js";
 import { typedInputs } from "./run-inputs.js";
 import { when } from "./format.js";
-import { allParallelPaths } from "../engine/parallel-paths.js";
 import { useFetched } from "./use-fetched.js";
 import { useLoadedRuns, useLoadedWorkflows } from "./use-live-data.js";
 import { onWorkflowChosen } from "./workflow-switcher.js";
@@ -129,12 +128,6 @@ function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) =
                 When it ends it is graded by these criteria, and you can freeze it into a Benchmark Case. It runs like
                 any other Run.
               </p>
-              {entry?.workflow && allParallelPaths(entry.workflow).length > 0 && (
-                <Notice level="warning">
-                  This Workflow starts Parallel Paths, which a Measurement can't run yet. You can still freeze this Run
-                  into a Benchmark Case, and measure a version of the Workflow without them on it.
-                </Notice>
-              )}
               {noJudge && (
                 <Notice level="warning">
                   This Benchmark names no judge, so a judge Grader can't grade this Run. Name one under Settings in

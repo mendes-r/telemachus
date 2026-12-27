@@ -3,13 +3,13 @@
  * range, and a Setup that is not a Workflow or does not match the Benchmark. It is measured as the working copy has
  * it, committed or not, or as a commit has it.
  */
-import { incompatibilities } from "./benchmark-compatibility.js";
+import { incompatibilities, mergesPaths } from "./benchmark-compatibility.js";
 import type { MeasureRequest, SetupSource } from "./measurement-record.js";
 import type { Benchmark } from "./benchmarks.js";
 import { EngineError } from "./runs.js";
 import { readSetup, setupAt, type Setup } from "./setup.js";
 import type { WorkflowEntry } from "./workflows.js";
-import type { WorkspaceGit } from "./workspace-git.js";
+import { GIT_TOO_OLD, type WorkspaceGit } from "./workspace-git.js";
 
 const DEFAULT_K = 5;
 const DEFAULT_CONCURRENCY = 2;
@@ -55,12 +55,20 @@ export async function readSource(
 }
 
 /** Every way in which a Workflow doesn't match the Benchmark, each naming the Workflow. */
-const mismatchesOf = (benchmark: Benchmark, { workflowId }: SetupSource, setup: Setup) =>
-  incompatibilities(benchmark, workflowId, setup).map((problem) => `Workflow "${workflowId}": ${problem}`);
+async function mismatchesOf(git: WorkspaceGit, benchmark: Benchmark, { workflowId }: SetupSource, setup: Setup) {
+  const problems = incompatibilities(benchmark, workflowId, setup);
+  if (mergesPaths(workflowId, setup) && !(await git.canMerge())) problems.push(GIT_TOO_OLD);
+  return problems.map((problem) => `Workflow "${workflowId}": ${problem}`);
+}
 
 /** Refuses the start with every way in which the Setup's Workflow doesn't match the Benchmark. */
-export function checkSetup(benchmark: Benchmark, source: SetupSource, setup: Setup): void {
-  const mismatched = mismatchesOf(benchmark, source, setup);
+export async function checkSetup(
+  { git }: SetupEvidence,
+  benchmark: Benchmark,
+  source: SetupSource,
+  setup: Setup,
+): Promise<void> {
+  const mismatched = await mismatchesOf(git, benchmark, source, setup);
   if (mismatched.length > 0)
     throw new EngineError(
       "incompatible-measurement",
@@ -77,7 +85,7 @@ export async function setupMismatches(
 ): Promise<{ setup?: Setup; mismatches: string[] }> {
   try {
     const setup = await readSource(evidence, source);
-    return { setup, mismatches: mismatchesOf(benchmark, source, setup) };
+    return { setup, mismatches: await mismatchesOf(evidence.git, benchmark, source, setup) };
   } catch (e) {
     if (!(e instanceof EngineError)) throw e;
     return { mismatches: [`Workflow "${source.workflowId}": ${e.message}`] };

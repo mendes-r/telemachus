@@ -5,7 +5,7 @@
  */
 import type { Benchmark, BenchmarkCase, OutputFieldGrader } from "./benchmarks.js";
 import { expectedValue } from "./output-field-grader.js";
-import { parallelPathsFrom } from "./parallel-paths.js";
+import { allParallelPaths, needsWorktree } from "./parallel-paths.js";
 import { transitionsFrom } from "./output-fields.js";
 import { validateInputs } from "./runs.js";
 import { workflowOf, type Setup } from "./setup.js";
@@ -55,23 +55,16 @@ export function incompatibilities(benchmark: Benchmark, workflowId: string, setu
   if (source === undefined) return [`its Setup has no ${setup.workflowFile}`];
   const { valid, workflow, problems = [] } = parseWorkflow(workflowId, source, profiles);
   if (!valid || !workflow) return problems.map((problem) => `it can't be run: ${problem}`);
-  const parallel = parallelRefusal(workflow);
-  if (parallel) return [parallel];
   const { benchmark: fits, excluded } = fitting(benchmark, workflowId, setup);
   if (fits.cases.length === 0 && excluded.length > 0)
     return excluded.map((e) => `Benchmark Case "${e.case}" can't be given its Run Inputs: ${e.problems.join("; ")}`);
   return fieldMismatches(fits.cases, workflow);
 }
 
-/**
- * Why a Workflow that starts Parallel Paths can't be measured: a Trial's repository has no worktrees for them yet.
- */
-function parallelRefusal(workflow: Workflow): string | undefined {
-  const starting = workflow.steps.find((s) => parallelPathsFrom(workflow, s.id));
-  return (
-    starting &&
-    `a Measurement can't run Parallel Paths yet, and Step "${starting.id}" starts them. It can still be run in Run mode`
-  );
+/** Whether Trials of a Setup's Workflow have Parallel Paths to merge, which needs a git that can. */
+export function mergesPaths(workflowId: string, setup: Setup): boolean {
+  const workflow = workflowIn(workflowId, setup);
+  return !!workflow && allParallelPaths(workflow).some((path) => needsWorktree(workflow, path));
 }
 
 /** The Steps a Run can end on: those no Transition leaves. */

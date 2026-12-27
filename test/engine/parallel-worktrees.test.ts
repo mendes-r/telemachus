@@ -566,6 +566,16 @@ describe("what a Step does with git in its worktree", () => {
     expect(["a.txt", "b.txt", "c.txt"].map((f) => existsSync(inRun(run, f)))).toEqual([false, true, true]);
   });
 
+  it("can't make Telemachus work on the Workspace instead, by removing the worktree's own", async () => {
+    const { engine } = await open(diamond({ a: SHELL, b: SHELL }), {
+      a: [sh("rm .git; echo a > a.txt"), say("A")],
+    });
+    const run = await (await engine.startRun("w", {})).done;
+    expect(run.status).toBe("failed");
+    expect(git("branch", "--show-current")).toBe("main");
+    expect(git("status", "--porcelain")).toBe("");
+  });
+
   it("may be a repository of its own, which is in the Run's worktree afterwards", async () => {
     const make =
       "git init -q nested && cd nested && echo n > n && git add n && git -c user.name=s -c user.email=s@s commit -qm n";

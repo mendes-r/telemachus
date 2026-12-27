@@ -29,7 +29,7 @@ import { fail, type Telemetry } from "./telemetry.js";
 import type { SkillDef } from "./interpreter.js";
 import type { RunStore } from "./run-store.js";
 import { KeptSessions } from "./kept-sessions.js";
-import type { RunWorktree, WorkspaceGit } from "./workspace-git.js";
+import { GIT_TOO_OLD, type RunWorktree, type WorkspaceGit } from "./workspace-git.js";
 import type { SkillResource } from "./resources.js";
 import { ANSWERING_BY_DEFAULT, type RunInputDecl, type Workflow } from "./workflow-schema.js";
 import type { WorkflowEntry } from "./workflows.js";
@@ -37,6 +37,8 @@ import { resolveModel, sameName, type ModelProfile, type ResolvedModel } from ".
 import type { WorkspaceProfiles } from "./model-profiles-file.js";
 import type { Confinement } from "./confinement.js";
 import { trialLaunch } from "./trial-repository.js";
+import { TrialPathGit } from "./trial-paths.js";
+import { readConfigs } from "./mcp.js";
 import { versionOf } from "./draft-detection.js";
 import { unusableProfileText } from "./validation.js";
 import type { Judgement } from "./measurement-record.js";
@@ -356,8 +358,12 @@ export interface TrialStart {
   measurementId: string;
   /** The Trial repository, relative to the Workspace root. */
   repository: string;
+  /** The commit its repository's branch starts at. */
+  baseCommit: string;
   /** What its processes are launched through. Absent in an unconfined Measurement. */
   confinement?: Confinement;
+  /** Confines a Parallel Path of it to a folder of its own, by absolute path. Absent in an unconfined Measurement. */
+  confine?(repository: string): Promise<Confinement>;
   /**
    * Answers its Operator Questions in place of a person. Absent when nothing in the Trial may ask: then nobody answers.
    * A failure of it fails the Trial as an infrastructure failure.
@@ -475,14 +481,14 @@ export function drivenElsewhere(pid: number | undefined): boolean {
 
 /**
  * The Parallel Paths of a Workflow that work in a worktree of their own. One that has a worktree keeps it, also when the
- * Workflow was changed while the Run was paused. A Trial's all work in its Trial repository.
+ * Workflow was changed while the Run was paused.
  */
 const pathsApart = (
   workflow: Workflow,
-  { trial, pathWorktrees = [] }: Pick<RunRecord, "trial" | "pathWorktrees"> = {},
+  { pathWorktrees = [] }: Pick<RunRecord, "pathWorktrees"> = {},
 ): ParallelPath[] => {
   const has = (path: ParallelPath) => pathWorktrees.some((p) => p.first === path.first && !p.merged);
-  return trial ? [] : allParallelPaths(workflow).filter((path) => has(path) || needsWorktree(workflow, path));
+  return allParallelPaths(workflow).filter((path) => has(path) || needsWorktree(workflow, path));
 };
 
 /**
@@ -721,7 +727,7 @@ export class Runs {
     const source = this.deps.source();
     const { entry, workflow, shellPath, profiles } = await this.prepare(source, workflowId, inputs);
     if (pathsApart(workflow).length > 0 && !(await this.deps.git.canMerge()))
-      throw new EngineError("git-too-old", "Parallel Paths that change files need git 2.38 or newer");
+      throw new EngineError("git-too-old", GIT_TOO_OLD);
     const record: RunRecord = {
       ...this.newRecord(randomUUID(), workflowId, workflow, profiles, entry.file, inputs),
       ...(await versionOf(this.deps, { file: entry.file, workflow, profiles })),
@@ -748,7 +754,7 @@ export class Runs {
       trial: { benchmarkRunId: trial.measurementId, repository: trial.repository },
     };
     const host = await this.startHost(record, workflow, source, trial.confinement);
-    return this.drive(record, workflow, host, shellPath, undefined, trial.confinement, trial.operator);
+    return this.drive(record, workflow, host, shellPath, undefined, trial);
   }
 
   /** Checks a Workflow and its Run Inputs against where the Run reads from. */
@@ -823,7 +829,7 @@ export class Runs {
     try {
       const apart = pathsApart(workflow, record).flatMap((p) => p.steps);
       const here = workflow.steps.filter((s) => !apart.includes(s.id));
-      return await startMcpHost(dir, this.deps.env, here, workDir, confinement);
+      return await startMcpHost(() => readConfigs(dir), this.deps.env, here, workDir, confinement);
     } catch (e) {
       if (created) await this.deps.git.discard(created).catch(() => {});
       if (e instanceof McpUsageError) throw new EngineError(e.code, e.message, e.problems);
@@ -846,10 +852,7 @@ export class Runs {
     shellPath: string | undefined,
     /** What the Operator decided about one of its pauses. */
     resume?: DecisionEvent,
-    /** A confined Trial's. */
-    confinement?: Confinement,
-    /** A Trial's: answers its Operator Questions. */
-    answerer?: TrialStart["operator"],
+    trial?: TrialStart,
   ): RunHandle {
     const listeners = new Set<Listener>();
     const abort = new AbortController();
@@ -862,7 +865,7 @@ export class Runs {
       answering: record.answering ?? ANSWERING_BY_DEFAULT,
       signal: abort.signal,
       ...(images ? { images } : {}),
-      ...(answerer ? { answerer } : {}),
+      ...(trial?.operator ? { answerer: trial.operator } : {}),
     });
     const calls = new RunningCalls((event) => emit(event));
     const entry: LiveRun = { record, questions, calls, listeners, abort, emit: (event) => emit(event) };
@@ -898,6 +901,7 @@ export class Runs {
       let ending: { status: "failed" | "cancelled"; error?: string; infrastructureFailure?: true } | undefined;
       let paused = false;
       let pathWorktrees: PathWorktrees | undefined;
+      let trialPaths: TrialPathGit | undefined;
       try {
         emit(resume ?? { type: "run-started" });
         if (startsNotAnswering) emit({ type: "answering-changed", answering: false });
@@ -908,16 +912,31 @@ export class Runs {
         }
         await this.deps.store.save(record);
         const apart = pathsApart(workflow, record).map((p) => p.first);
-        if (apart.length > 0)
+        if (apart.length > 0) {
+          if (trial)
+            trialPaths = new TrialPathGit({ ...trial, workspaceDir: this.deps.workspaceDir, signal: abort.signal });
+          // A Trial's configuration is read before any Step of it runs, which could make it a link to somewhere else.
+          const configs = trial && (await readConfigs(source.dir));
           pathWorktrees = new PathWorktrees({
-            git: this.deps.git,
-            record: record as RunRecord & RunWorktree,
+            git: trialPaths ?? this.deps.git,
+            record: trialPaths?.record ?? (record as RunRecord & RunWorktree),
             all: allParallelPaths(workflow).map((p) => p.first),
             apart,
-            save: () => this.deps.store.save(record),
-            startHost: (steps, dir) => startMcpHost(source.dir, this.deps.env, steps, async () => dir),
+            // A Trial's paths don't outlive it, so its record lists none.
+            save: async () => {
+              if (!trial) await this.deps.store.save(record);
+            },
+            startHost: (steps, dir) =>
+              startMcpHost(
+                async () => configs ?? readConfigs(source.dir),
+                this.deps.env,
+                steps,
+                async () => dir,
+                trialPaths?.confinementOf(dir),
+              ),
             signal: abort.signal,
           });
+        }
         const graph = buildGraph(workflow, {
           models: record.models!,
           hostFor: (spec) => this.deps.catalog.adapterFor(spec),
@@ -934,7 +953,7 @@ export class Runs {
             ? join(this.deps.workspaceDir, record.trial.repository)
             : this.deps.git.absolute(wt!.worktree),
           ...(pathWorktrees ? { pathWorktrees } : {}),
-          ...(record.trial ? { launch: trialLaunch(confinement) } : {}),
+          ...(record.trial ? { launch: trialPaths?.launch ?? trialLaunch(trial?.confinement) } : {}),
           shellPath,
           checkpointer: this.checkpointer(),
           signal: abort.signal,
@@ -1013,7 +1032,8 @@ export class Runs {
       // What a cancelled Run was making or merging is let finish first, so that nothing changes a branch after this.
       await pathWorktrees?.settled();
       if (wt) await this.deps.git.commitWork(wt, `Run ${record.id}`).catch(() => {});
-      await pathWorktrees?.stop({ paused: paused && !ending && !abort.signal.aborted }).catch(() => {});
+      if (trialPaths) await trialPaths.end().catch(() => {});
+      else await pathWorktrees?.stop({ paused: paused && !ending && !abort.signal.aborted }).catch(() => {});
       if (paused && !ending && !abort.signal.aborted) {
         // Not finished: the pause is already announced by "run-paused"; the checkpoint keeps the Run's state.
         await this.deps.store.save(record);

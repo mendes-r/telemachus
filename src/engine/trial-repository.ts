@@ -396,29 +396,41 @@ export async function moveOutOfReach(workspaceDir: string, repository: TrialRepo
   return { ...repository, path };
 }
 
-/** Removes a Trial repository, wherever it was moved to, and what it has beside it. */
+/** Removes a Trial repository, wherever it was moved to, what it has beside it, and what its Parallel Paths left. */
 export async function removeTrialRepository(workspaceDir: string, path: string): Promise<void> {
   const id = trialId(path);
+  for (const target of [runWorktree(id), join(TRIALS_DIR, id)]) await removeTrialFolder(workspaceDir, target);
+  await removePathClones(workspaceDir, path);
+}
+
+/** Removes a folder a Trial could write to, given relative to the Workspace root. */
+export async function removeTrialFolder(workspaceDir: string, target: string): Promise<void> {
   // What a Trial or its Grader left running could go on writing into it, so that it is never empty.
   const aside = join(workspaceDir, TRIALS_DIR);
   await mkdir(aside, { recursive: true });
-  for (const target of [runWorktree(id), join(TRIALS_DIR, id)]) {
-    let folder = join(workspaceDir, target);
-    // The old path of a moved repository is a link, which is removed and not followed.
-    if ((await lstat(folder).catch(() => undefined))?.isSymbolicLink()) {
-      await rm(folder, { force: true });
-      continue;
-    }
-    const doomed = fresh(join(aside, ".removing"));
-    if (
-      await rename(folder, doomed).then(
-        () => true,
-        () => false,
-      )
+  let folder = join(workspaceDir, target);
+  // The old path of a moved repository is a link, which is removed and not followed.
+  if ((await lstat(folder).catch(() => undefined))?.isSymbolicLink()) return rm(folder, { force: true });
+  const doomed = fresh(join(aside, ".removing"));
+  if (
+    await rename(folder, doomed).then(
+      () => true,
+      () => false,
     )
-      folder = doomed;
-    // A Trial or a Grader can leave folders read-only, in its HOME too: Go's module cache is so.
-    await makeWritable(folder).catch(() => {});
-    await rm(folder, { recursive: true, force: true });
-  }
+  )
+    folder = doomed;
+  // A Trial or a Grader can leave folders read-only, in its HOME too: Go's module cache is so.
+  await makeWritable(folder).catch(() => {});
+  await rm(folder, { recursive: true, force: true });
+}
+
+/**
+ * Removes the clones of a Trial's Parallel Paths (trial-paths.ts) that are left: of one that ended before they joined, or
+ * that Telemachus stopped during. `repository` is where its Trial repository is.
+ */
+export async function removePathClones(workspaceDir: string, repository: string): Promise<void> {
+  const prefix = `${basename(runWorktree(trialId(repository)))}-path-`;
+  const names = await readdir(join(workspaceDir, WORKTREES_DIR)).catch(() => []);
+  for (const name of names)
+    if (name.startsWith(prefix)) await removeTrialFolder(workspaceDir, join(WORKTREES_DIR, name));
 }

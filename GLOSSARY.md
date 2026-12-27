@@ -194,7 +194,7 @@ The repository made for one **Trial**: the history of the **Workspace** up to th
 _Avoid_: Sandbox, clone
 
 **Trial Confinement**:
-What the operating system holds a **Trial**'s tools and its **Grader** to: only its own **Trial repository** and hidden files, only the network hosts and environment its **Benchmark** names, and a time limit. A **Measurement** without it is marked unconfined.
+What the operating system holds a **Trial**'s tools and its **Grader** to: only its own **Trial repository** (a **Parallel Path** that could change files, only its own copy of it) and hidden files, only the network hosts and environment its **Benchmark** names, and a time limit. A **Measurement** without it is marked unconfined.
 _Avoid_: Sandbox, container, jail
 
 ### Messages

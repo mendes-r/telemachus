@@ -9,12 +9,6 @@ import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixtur
 import { decides, flow } from "../support/flow.js";
 import { ScriptedChatModel, type ScriptItem } from "../support/scripted-chat-model.js";
 
-// Until ticket 08 a Measurement refuses a Workflow with Parallel Paths. What its Trials do is tested here already.
-vi.mock("../../src/engine/benchmark-compatibility.js", async (original) => ({
-  ...(await original<object>()),
-  incompatibilities: () => [],
-}));
-
 let ws: FixtureWorkspace | undefined;
 let engine: Engine | undefined;
 afterEach(async () => {

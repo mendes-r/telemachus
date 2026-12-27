@@ -6,11 +6,11 @@ A Trial works in a confined clone of its own, and Telemachus reads it with a git
 
 **Blocked by:** 07
 
-**Status:** open
+**Status:** resolved
 
-- [ ] The choice above is recorded in ADR 0017 or 0025.
-- [ ] Each path's processes reach only that path's files, under the Trial's one time limit.
-- [ ] Nothing a Trial writes in a git configuration, hook or attribute runs outside the sandbox during a merge.
-- [ ] The Grader sees the joined result.
-- [ ] Measurements of such Workflows are no longer refused.
-- [ ] A Benchmark of the same work in sequence and in parallel shows the difference in duration.
+- [x] The choice above is recorded in ADR 0017 or 0025.
+- [x] Each path's processes reach only that path's files, under the Trial's one time limit.
+- [x] Nothing a Trial writes in a git configuration, hook or attribute runs outside the sandbox during a merge.
+- [x] The Grader sees the joined result.
+- [x] Measurements of such Workflows are no longer refused.
+- [x] A Benchmark of the same work in sequence and in parallel shows the difference in duration.

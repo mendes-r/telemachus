@@ -1,7 +1,14 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { DynamicStructuredTool } from "@langchain/core/tools";
 import type { Confinement } from "./confinement.js";
-import { canonical, createTransport, readConfigs, resolveSecrets, START_TIMEOUT_MS, type Definition } from "./mcp.js";
+import {
+  canonical,
+  createTransport,
+  resolveSecrets,
+  START_TIMEOUT_MS,
+  type Definition,
+  type readConfigs,
+} from "./mcp.js";
 import type { Env } from "./providers.js";
 import { offeredToolName } from "./tool-names.js";
 import type { Step } from "./workflow-schema.js";
@@ -45,7 +52,8 @@ const resultText = (result: unknown): string => {
  * missing secrets, undeclared tools) is checked first, so a bad Run starts no processes at all where possible.
  */
 export async function startMcpHost(
-  root: string,
+  /** Reads the MCP configuration. Asked only when a Step uses a server. */
+  configs: () => Promise<Pick<Awaited<ReturnType<typeof readConfigs>>, "found">>,
   env: Env,
   steps: Step[],
   /** Where stdio servers start. Asked for only once the configuration is found good, just before the first starts. */
@@ -57,7 +65,7 @@ export async function startMcpHost(
   if (refs.length === 0) return NO_HOST;
   const wanted = [...new Set(refs.map((r) => r.server))];
 
-  const { found } = await readConfigs(root);
+  const { found } = await configs();
   const resolved = new Map<string, Definition>();
   const problems: string[] = [];
   let firstCode: McpUsageErrorCode | undefined;

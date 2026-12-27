@@ -2,8 +2,8 @@
  * What Parallel Paths changed in ways that don't go together (ADR 0025): how Telemachus settles it for the merge, what
  * the Joining Step is told, and whether it left a conflict marker behind.
  */
-import { lstat, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, readFile, realpath } from "node:fs/promises";
+import { join, sep } from "node:path";
 import type { RunWorktree, UnmergedFile, WorkspaceGit } from "./workspace-git.js";
 
 export interface PathConflict {
@@ -95,12 +95,16 @@ export function conflictsText(conflicts: readonly PathConflict[]): string | unde
     .join("\n\n");
 }
 
-/** Where a conflict marker is left in the worktree, in words. */
+/** Where a conflict marker is left in the worktree, in words. A file that a link has put outside it is not looked at. */
 export async function markersLeft(dir: string, conflicts: readonly PathConflict[]): Promise<string[]> {
   const left: string[] = [];
-  for (const path of new Set(conflicts.filter((c) => c.markers.length > 0).map((c) => c.path))) {
-    const file = join(dir, path);
-    if (!(await lstat(file).catch(() => undefined))?.isFile()) continue;
+  const marked = new Set(conflicts.filter((c) => c.markers.length > 0).map((c) => c.path));
+  if (marked.size === 0) return left;
+  const root = await realpath(dir);
+  for (const path of marked) {
+    if (!(await lstat(join(dir, path)).catch(() => undefined))?.isFile()) continue;
+    const file = await realpath(join(dir, path)).catch(() => undefined);
+    if (!file?.startsWith(root + sep)) continue;
     const markers = new Set(conflicts.filter((c) => c.path === path).flatMap((c) => c.markers));
     const lines = linesOf(await readFile(file, "latin1")).flatMap((line, i) => (markers.has(line) ? [i + 1] : []));
     if (lines.length > 0)

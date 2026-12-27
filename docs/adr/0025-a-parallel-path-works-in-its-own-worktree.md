@@ -4,6 +4,8 @@
 
 Telemachus still never merges or pushes a branch of the user's. It merges only a **Run**'s own path branches into that **Run**'s own branch.
 
+In a **Trial** each path works in a separate clone instead of a linked worktree, and is merged by a git inside the **Trial**'s sandbox: [ADR 0017](0017-trial-confinement-by-the-operating-system.md) says why.
+
 ## Considered Options
 
 - **One shared worktree, with at most one path that may write**: much simpler, and enough for parallel reviews. It rules out parallel implementation, and can't hold a path that has the shell, since a command can write anything.

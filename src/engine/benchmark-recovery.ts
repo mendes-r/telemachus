@@ -1,7 +1,7 @@
 /** What becomes of the Measurements of a Telemachus that stopped before they were over. */
 import type { MeasurementStore } from "./measurement-store.js";
 import { drivenElsewhere } from "./runs.js";
-import { removeTrialRepository } from "./trial-repository.js";
+import { removePathClones, removeTrialRepository } from "./trial-repository.js";
 import { validityNotes } from "./validity-notes.js";
 
 const STOPPED = "Telemachus stopped while this Measurement was going";
@@ -15,6 +15,7 @@ export async function recoverMeasurements(workspaceDir: string, store: Measureme
       trial.status = "ungraded";
       trial.errorKind = "infrastructure";
       trial.error = STOPPED;
+      if (trial.repository) await removePathClones(workspaceDir, trial.repository);
       if (trial.repository && !record.keepTrialRepositories) {
         await removeTrialRepository(workspaceDir, trial.repository);
         delete trial.repository;

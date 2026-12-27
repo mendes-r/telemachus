@@ -3,9 +3,6 @@
  * and kept when the Run ends before that. They are listed in the Run's record from before each is made until it is gone,
  * so that whatever stops Telemachus leaves none it doesn't know of.
  */
-import { constants } from "node:fs";
-import { chmod, copyFile, lstat, mkdir, readdir, readlink, realpath, symlink, utimes } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { McpHost } from "./mcp-host.js";
 import { mergeSides, type PathConflict, type Side } from "./path-conflicts.js";
 import type { RunRecord } from "./runs.js";
@@ -75,8 +72,7 @@ export class PathWorktrees {
         await git.addPathWorktree(wt);
         made.push(wt);
       }
-      const from = git.absolute(record.worktree);
-      for (const wt of made) await copyIgnored(ignored, from, git.absolute(wt.worktree), signal);
+      for (const wt of made) await git.copyInto(wt, record, ignored, signal);
     });
   }
 
@@ -205,67 +201,4 @@ export async function discardPaths(git: WorkspaceGit, record: RecordWithWorktree
       record.pathWorktrees!.filter((p) => p !== path),
     );
   }
-}
-
-/** How many files are copied at once. */
-const COPIES = 32;
-
-/**
- * Copies files and folders that git ignores from the Run's worktree into a path's, as clones where the file system can
- * make them. Left out are what Telemachus keeps for itself, worktrees of git's, which would share their state with the
- * copy, and what is not a file, such as a socket.
- */
-async function copyIgnored(paths: readonly string[], from: string, to: string, signal: AbortSignal): Promise<void> {
-  // The Workspace's own path may lead through a link, and a program names a file by the path behind it.
-  const roots = [from, await realpath(from)];
-  let free = COPIES;
-  const waiting: (() => void)[] = [];
-  const inTurn = async (copy: () => Promise<void>) => {
-    if (free > 0) free--;
-    else await new Promise<void>((resolve) => waiting.push(resolve));
-    try {
-      await copy();
-    } finally {
-      const next = waiting.shift();
-      if (next) next();
-      else free++;
-    }
-  };
-  const copy = async (path: string): Promise<void> => {
-    signal.throwIfAborted();
-    if (basename(path) === ".telemachus") return;
-    const [source, target] = [join(from, path), join(to, path)];
-    const found = await lstat(source).catch(() => undefined);
-    // Gone since it was listed: a temporary file of something still running.
-    if (!found) return;
-    if (found.isSymbolicLink()) return copyLink(source, target, roots, to);
-    const mode = found.mode & 0o7777;
-    if (found.isDirectory()) {
-      const names = await readdir(source);
-      if (names.includes(".git") && !(await lstat(join(source, ".git"))).isDirectory()) return;
-      // Written into before it gets its own mode, which may forbid that.
-      await mkdir(target, { recursive: true, mode: mode | 0o700 });
-      const copied = await Promise.allSettled(names.map((name) => copy(join(path, name))));
-      const failed = copied.find((c) => c.status === "rejected");
-      if (failed) throw failed.reason;
-      await chmod(target, mode);
-    } else if (found.isFile())
-      await inTurn(async () => {
-        await copyFile(source, target, constants.COPYFILE_FICLONE);
-        // Tools that build only what is out of date go by the times.
-        await utimes(target, found.atime, found.mtime);
-      });
-  };
-  for (const path of paths) {
-    if (path.split("/").includes(".telemachus")) continue;
-    await mkdir(dirname(join(to, path)), { recursive: true });
-    await copy(path);
-  }
-}
-
-/** Copies a link as a link. One that leads into the Run's worktree by its full path leads to the same place in the copy. */
-async function copyLink(source: string, target: string, roots: readonly string[], to: string): Promise<void> {
-  const leads = await readlink(source);
-  const root = isAbsolute(leads) ? roots.find((r) => leads === r || leads.startsWith(r + sep)) : undefined;
-  await symlink(root === undefined ? leads : join(to, relative(root, leads)), target);
 }
