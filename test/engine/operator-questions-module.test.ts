@@ -196,7 +196,7 @@ describe("not answering", () => {
     expect(closed(t.events)).toEqual([expect.objectContaining({ outcome: "no-operator", waitedMs: 0 })]);
     // A reply that is no answer is not kept for later attempts.
     expect(finish()).toEqual({ answers: [], questions: 1, waitedMs: 0 });
-    expect(reduceRun(t.events).question).toBeUndefined();
+    expect(reduceRun(t.events).waits).toEqual([]);
   });
 
   it("refuses a second ask in the same attempt, counted and recorded as refused; a new attempt may ask again", async () => {

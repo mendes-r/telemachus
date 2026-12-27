@@ -72,7 +72,7 @@ A skill a **Step** loads into context before it begins.
 A skill a **Step** may load on demand. Skills the **Step** doesn't declare can't be loaded at all.
 
 **Transition**:
-A directed edge between two **Steps**, and the only way a **Run** can move from one to the other. Out of a branching **Step** it names the deciding values that take it, and may name the **Output Fields** it hands on. It may carry a **Guard**.
+A directed edge between two **Steps**, and the only way a **Run** can move from one to the other. Of several out of one **Step**, a **Run** takes all, or those that name a deciding value the **Output** holds; two or more taken together each start a **Parallel Path**. Each of several may name the **Output Fields** it hands on. It may carry a **Guard**.
 _Avoid_: Edge, link, connection
 
 **Parallel Path**:
@@ -88,7 +88,7 @@ What a **Step** hands on when it finishes: free text, or the **Output Fields** i
 _Avoid_: Result, answer, artifact
 
 **Output Field**:
-One named value a **Step** declares its **Output** holds: a text, a number, a yes/no, a choice among options, or a list. A declared field is always checked. When several **Transitions** leave a **Step**, one required choice or yes/no field decides which is taken: the **Designer** says which values take which **Transition**.
+One named value a **Step** declares its **Output** holds: a text, a number, a yes/no, a choice of one or of several among options, or a list. A declared field is always checked. When several **Transitions** leave a **Step**, one required choice, choices or yes/no field may decide which are taken: the **Designer** says which values take which **Transition**. Without one, all are.
 _Avoid_: Schema, property, parameter, variable
 
 **Context Bound**:
@@ -100,7 +100,7 @@ The context of a **Step** or a **Context Bound** that the **Designer** lets last
 _Avoid_: Session, memory, history, persistent context
 
 **Guard**:
-An optional fact that must be true before a **Transition** can be taken: an **Operator** approving the **Output**. It does not decide which **Transition** is taken. A model claiming that it is done is never a **Guard**.
+An optional fact that must be true before a **Transition** can be taken: an **Operator** approving the **Output**. One approval covers every **Transition** the **Output** takes. It does not decide which **Transition** is taken. A model claiming that it is done is never a **Guard**.
 _Avoid_: Condition, rule, check
 
 **Operator Question**:

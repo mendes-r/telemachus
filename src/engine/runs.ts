@@ -1084,8 +1084,11 @@ export class Runs {
     );
   }
 
-  /** Gives the Operator's answer to the question a Step is waiting on, the oldest first. */
-  async answer(id: string, text: string, given: readonly string[] = []): Promise<void> {
+  /**
+   * Gives the Operator's answer to a question a Step is waiting on: the one `questionId` names, else the oldest. One that
+   * is closed by now is refused, never given to another.
+   */
+  async answer(id: string, text: string, given: readonly string[] = [], questionId?: string): Promise<void> {
     const live = this.live.get(id);
     if (!live) {
       if (!(await this.deps.store.get(id))) throw new EngineError("unknown-run", `No Run "${id}"`);
@@ -1093,7 +1096,7 @@ export class Runs {
     }
     const answer = text.trim();
     if (!answer && given.length === 0) throw new EngineError("answer-required", "An answer can't be empty");
-    const { waiting } = live.questions;
+    const waiting = live.questions.waiting(questionId);
     if (!waiting) throw new EngineError("not-awaiting-answer", `Run "${id}" is not waiting for an answer`);
     const held = this.images.get(id);
     let refs: ImageRef[] = [];
@@ -1105,7 +1108,7 @@ export class Runs {
       held!.add(read.images);
       refs = imageRefs({ text: answer, images: read.images }).images ?? [];
     }
-    live.questions.answer(answer, refs);
+    live.questions.answer(answer, refs, waiting.id);
   }
 
   /** An image of one of the Run's Answers, while the Run is unfinished and Telemachus has not been restarted since. */

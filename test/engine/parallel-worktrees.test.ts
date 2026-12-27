@@ -46,7 +46,6 @@ async function open(
     workspaceDir: join(ws.dir, workspace),
     env: { ANTHROPIC_API_KEY: "k" },
     chatModelFactory: (spec) => models[spec.model] ?? new ScriptedChatModel([]),
-    allowParallelPaths: true,
   });
   return {
     engine,

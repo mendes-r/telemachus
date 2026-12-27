@@ -405,7 +405,7 @@ export interface Engine {
    * Answers the Operator Question a running Run's Step is waiting on, with text, images (each its file as base64) or
    * both. Throws EngineError if it is not waiting for one, or an image can't be given; the question then goes on waiting.
    */
-  answerRun(id: string, answer: string, images?: string[]): Promise<void>;
+  answerRun(id: string, answer: string, images?: string[], questionId?: string): Promise<void>;
   /** An image of an Answer of an unfinished Run. Undefined once the Run has finished, or Telemachus restarted. */
   answerImage(id: string, image: string): HostImage | undefined;
   /** Says whether the Operator is answering the Run's Operator Questions; off answers waiting ones at once. Throws EngineError if the Run is not running or paused. */
@@ -557,11 +557,6 @@ export interface EngineOptions {
   clock?: Clock;
   /** What confines a Measurement's Trials. Defaults to the operating system's sandbox. */
   sandbox?: Sandbox;
-  /**
-   * For tests only: accepts Workflows that start Parallel Paths, and checks the shape of these. Everyone else has them
-   * refused as not supported yet, until Run mode can show them.
-   */
-  allowParallelPaths?: boolean;
 }
 
 async function findAgentsMd(root: string, rel = ""): Promise<string[]> {
@@ -754,7 +749,6 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
         unusableProfiles: await unusableProfiles(wf, profiles),
       },
       profiles,
-      { allowParallelPaths: options.allowParallelPaths },
     );
     const { problems: _p, issues: _i, ...rest } = entry;
     return issues.length === 0
@@ -1020,7 +1014,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     pendingApprovals: async () => pendingApprovals(await runs.list()),
     approveRun: (id, step) => runs.approve(id, step),
     resumeRun: (id, step) => runs.resume(id, step),
-    answerRun: (id, answer, images) => runs.answer(id, answer, images),
+    answerRun: (id, answer, images, questionId) => runs.answer(id, answer, images, questionId),
     answerImage: (id, image) => runs.image(id, image),
     setRunAnswering: (id, answering) => runs.setAnswering(id, answering),
     rejectRun: (id, comment, step) => runs.reject(id, comment, step),

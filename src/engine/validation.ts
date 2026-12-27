@@ -23,7 +23,6 @@ export type ProblemRule =
   | "loop-without-exit"
   | "undecided-branch"
   | "invalid-parallel-paths"
-  | "unsupported-parallel-paths"
   | "unknown-handed-on-field"
   | "invalid-input"
   | "unknown-skill"
@@ -191,21 +190,6 @@ function branchProblems(wf: Workflow, step: Step): WorkflowProblem[] {
   return problems;
 }
 
-/** Why Parallel Paths are refused while a Run can't start them, and how to do without. */
-function unsupportedPaths(step: Step): WorkflowProblem {
-  const field = decidingField(step);
-  const instead = !field
-    ? "choose the Choice or Yes/no field that decides which one is taken"
-    : field.type === "choices"
-      ? "decide with a Choice or Yes/no field, which picks one"
-      : `send each value of ${field.name} to one Transition only`;
-  return {
-    rule: "unsupported-parallel-paths",
-    step: step.id,
-    message: `Step "${step.id}" can take several Transitions at once, and Parallel Paths are not supported yet: ${instead}`,
-  };
-}
-
 /** `"a"`, `"a" and "b"`, `"a", "b" and "c"`. */
 function named(ids: string[]): string {
   const quoted = ids.map((id) => `"${id}"`);
@@ -347,14 +331,12 @@ function modelProblems(step: Step, inventory: ValidationInventory): WorkflowProb
 
 /**
  * Checks everything about a Workflow that can be known before it runs. Pure: never starts anything. `profiles` say
- * what the Steps' Model Profiles stand for, for the rules that compare models. A Workflow that starts Parallel Paths is
- * refused unless `allowParallelPaths` is set, which only tests do.
+ * what the Steps' Model Profiles stand for, for the rules that compare models.
  */
 export function validateWorkflow(
   wf: Workflow,
   inventory?: ValidationInventory,
   profiles: readonly ModelProfile[] = inventory?.modelProfiles ?? [],
-  { allowParallelPaths = false }: { allowParallelPaths?: boolean } = {},
 ): WorkflowProblem[] {
   const problems: WorkflowProblem[] = [];
   const add = (p: WorkflowProblem) => problems.push(p);
@@ -432,11 +414,9 @@ export function validateWorkflow(
 
   // Paths through a Step that isn't there, or is there twice, lead nowhere that can be judged.
   const sound = !problems.some((p) => p.rule === "unknown-step" || p.rule === "duplicate-step");
-  for (const step of wf.steps) {
+  for (const step of sound ? wf.steps : []) {
     const parallel = parallelPathsFrom(wf, step.id);
-    if (!parallel) continue;
-    if (!allowParallelPaths) add(unsupportedPaths(step));
-    else if (sound) for (const p of parallelProblems(wf, parallel)) add(p);
+    if (parallel) for (const p of parallelProblems(wf, parallel)) add(p);
   }
 
   for (const p of handsOnProblems(wf)) add(p);

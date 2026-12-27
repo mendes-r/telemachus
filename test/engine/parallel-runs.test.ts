@@ -35,7 +35,6 @@ async function open(yaml: string, scripts: Record<string, ScriptItem[]>, claudeC
     env: { ANTHROPIC_API_KEY: "k" },
     chatModelFactory: (spec) => models[spec.model] ?? new ScriptedChatModel([]),
     ...(claudeCode ? { hosts: { "claude-code": claudeCode } } : {}),
-    allowParallelPaths: true,
   });
   return { engine, sent: (step: string, call: number) => sent(models[`m-${step}`]!, call) };
 }
@@ -643,7 +642,6 @@ describe("in a Trial, where nobody decides", () => {
       workflows: { w: TRIAL },
       cases: { one: { yaml: "grader: { type: command, run: 'false' }\n" } },
       options: {
-        allowParallelPaths: true,
         chatModelFactory: ({ model }) => new ScriptedChatModel(scripts[model.slice(2)] ?? []),
       },
     });

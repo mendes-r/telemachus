@@ -56,9 +56,9 @@ it("accepts a branching Step whose every value leads to one Transition", async (
   expect(result?.problems).toEqual([]);
 });
 
-it("refuses a branching Step with no deciding field, which would take every Transition", async () => {
+it("refuses a Step that takes every Transition when they never meet again", async () => {
   const result = await validate(branch("", "  - { from: a, to: b }\n  - { from: a, to: c }\n"));
-  expect(result?.problems).toEqual([expect.objectContaining({ rule: "unsupported-parallel-paths", step: "a" })]);
+  expect(result?.problems).toEqual([expect.objectContaining({ rule: "invalid-parallel-paths", step: "a" })]);
 });
 
 it("reports a value that leads nowhere and a Transition that is never taken", async () => {
@@ -75,7 +75,7 @@ it("reports a value two Transitions claim, and one the field can't be", async ()
   );
   expect(result?.problems.map((p) => p.message)).toEqual([
     'Transition a -> c names "maybe", which verdict can\'t be',
-    'Step "a" can take several Transitions at once, and Parallel Paths are not supported yet: send each value of verdict to one Transition only',
+    'Step "a" starts Parallel Paths at "b" and "c" that meet at no Step: every way out of each must lead to the same Joining Step',
   ]);
 });
 

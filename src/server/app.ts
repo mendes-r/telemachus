@@ -355,6 +355,10 @@ export function createApp(engine: Engine): Hono {
   app.get("/api/runs/:id/diff", (c) =>
     guarded(c, async () => c.json({ diff: await engine.runDiff(c.req.param("id")) })),
   );
+  // What one Parallel Path changed, named by its first Step, when its work is not on the Run's branch.
+  app.get("/api/runs/:id/paths/:first/diff", (c) =>
+    guarded(c, async () => c.json({ diff: await engine.runPathDiff(c.req.param("id"), c.req.param("first")) })),
+  );
   // A finished Run's Retrospectives: the reports, and the one being made or the last that came to nothing.
   app.get("/api/runs/:id/retrospectives", (c) =>
     guarded(c, async () => c.json(await engine.retrospectives(c.req.param("id")))),
@@ -572,17 +576,23 @@ export function createApp(engine: Engine): Hono {
       return c.json({ id }, 202);
     });
   });
-  // `{ answer, images }`: text, images (each its file as base64), or both. It is held in memory whole, so it is bounded.
+  // `{ answer, images, questionId }`: text, images (each its file as base64), or both, to that question or else the
+  // oldest. It is held in memory whole, so it is bounded.
   const answerLimit = bodyLimit({
     maxSize: MAX_ANSWER_BYTES,
     onError: (c) => c.json({ code: "invalid-image", error: "These images are too large to send." }, 413),
   });
   app.post("/api/runs/:id/answer", answerLimit, async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { answer?: unknown; images?: unknown };
+    const body = (await c.req.json().catch(() => ({}))) as {
+      answer?: unknown;
+      images?: unknown;
+      questionId?: unknown;
+    };
     const answer = typeof body.answer === "string" ? body.answer : "";
     const images = Array.isArray(body.images) ? body.images.map(String) : [];
     return guarded(c, async () => {
-      await engine.answerRun(c.req.param("id"), answer, images);
+      const question = typeof body.questionId === "string" ? body.questionId : undefined;
+      await engine.answerRun(c.req.param("id"), answer, images, question);
       return c.json({ ok: true }, 202);
     });
   });

@@ -112,7 +112,6 @@ it("says which of several waiting Steps is meant, and streams on while another p
   engine = await openEngine({
     workspaceDir: ws.dir,
     env: { ANTHROPIC_API_KEY: "k" },
-    allowParallelPaths: true,
     chatModelFactory: ({ model }) =>
       new ScriptedChatModel([model === "m-e" ? () => reached.then(() => new AIMessage("E")) : new AIMessage(model)]),
   });
@@ -134,4 +133,47 @@ it("says which of several waiting Steps is meant, and streams on while another p
   expect(await status(app, id)).toBe("paused");
   expect((await post(app, `/api/runs/${id}/approve`, { step: "b" })).status).toBe(202);
   await waitFor(async () => (await status(app, id)) === "succeeded");
+});
+
+it("gives an answer to the question it names, and shows what a path kept of a Run that ended before joining", async () => {
+  ws = createFixtureWorkspace({
+    ".telemachus/workflows/p.yaml": flow("a b c d", ["a b", "a c", "b d", "c d"], {
+      b: "questions: true, files: { write: true }",
+      c: "questions: true",
+    }),
+  });
+  const call = (name: string, args: Record<string, unknown>) =>
+    new AIMessage({ content: "", tool_calls: [{ name, args, id: name, type: "tool_call" }] });
+  const scripts: Record<string, () => ScriptedChatModel> = {
+    "m-b": () =>
+      new ScriptedChatModel([
+        call("write_file", { path: "b.txt", content: "B\n" }),
+        call("ask_operator", { question: "From b?" }),
+      ]),
+    "m-c": () => new ScriptedChatModel([call("ask_operator", { question: "From c?" }), new AIMessage("C")]),
+  };
+  engine = await openEngine({
+    workspaceDir: ws.dir,
+    env: { ANTHROPIC_API_KEY: "k" },
+    chatModelFactory: ({ model }) => scripts[model]?.() ?? new ScriptedChatModel([new AIMessage(model)]),
+  });
+  const app = createApp(engine);
+  const { id } = (await (await post(app, "/api/runs", { workflowId: "p" })).json()) as { id: string };
+  const events = async () => (await engine!.getRun(id))!.events;
+  const questionOf = async (step: string) =>
+    (await events()).flatMap((e) => (e.type === "question-asked" && e.step === step ? [e.questionId] : []))[0];
+  await waitFor(async () => !!(await questionOf("b")) && !!(await questionOf("c")));
+
+  // Whichever was asked first, c gets its own answer.
+  const questionId = await questionOf("c");
+  expect((await post(app, `/api/runs/${id}/answer`, { answer: "Yes", questionId })).status).toBe(202);
+  await waitFor(async () => (await events()).some((e) => e.type === "step-output" && e.step === "c"));
+  expect((await events()).filter((e) => e.type === "question-answered")).toMatchObject([{ step: "c", answer: "Yes" }]);
+  // Sent again it is refused, and not given to b.
+  expect((await post(app, `/api/runs/${id}/answer`, { answer: "Yes", questionId })).status).toBe(409);
+
+  await post(app, `/api/runs/${id}/cancel`);
+  const diff = await app.request(`/api/runs/${id}/paths/b/diff`);
+  expect(((await diff.json()) as { diff: string }).diff).toContain("+B");
+  expect((await app.request(`/api/runs/${id}/paths/c/diff`)).status).toBe(404);
 });

@@ -3,7 +3,7 @@ import { decidingField, handedOn, pickedValues, routeFor } from "../engine/outpu
 import type { StepStatus, Visit } from "../engine/run-state.js";
 import { ASK_OPERATOR_TOOL, isMcpTool } from "../engine/tool-names.js";
 import type { Workflow } from "../engine/workflow-schema.js";
-import { compact } from "./format.js";
+import { compact, joined } from "./format.js";
 import { callSubject } from "./run-log.js";
 import { visitLabel, type RunModel } from "./run-model.js";
 import { sameData, structured } from "./structured-text.js";
@@ -74,7 +74,10 @@ export interface FeedSection {
   status: StepStatus | "stopped";
   /** Its last item is a reply the model is still writing. */
   replying: boolean;
-  /** Open unless the Operator says otherwise: a visit is closed once it has its Output and another has started. */
+  /**
+   * Open unless the Operator says otherwise: a visit is closed once it has its Output, another has started and nothing
+   * of it waits on the Operator.
+   */
   open: boolean;
   items: FeedItem[];
   /** The Step whose context this visit continues, itself when it ran last in it: its own part is all the section shows. */
@@ -122,6 +125,10 @@ export function runFeed(model: RunModel): FeedSection[] {
   const reasoning = new Map<FeedSection, FeedReasoning>();
   /** The closed questions of each section whose call is still to come, in the order they were closed. */
   const uncalled = new Map<FeedSection, FeedQuestion[]>();
+  /** The sections with an Output. */
+  const answered = new Set<FeedSection>();
+  /** The sections with an Output that another visit has started since. */
+  const passed = new Set<FeedSection>();
   /** How many items each section has been given. */
   const given = new Map<FeedSection, number>();
   /** The place of the event at hand in the Run's record, which has no reasoning, and what shows it. */
@@ -140,6 +147,8 @@ export function runFeed(model: RunModel): FeedSection[] {
     if (block) block.streaming = false;
     reasoning.delete(section);
   };
+  /** The Steps whose last decision has yet to take effect. */
+  const held = new Set(model.decided.map((d) => d.step));
   const follow = (e: RunEvent) => {
     if (e.type === "step-started") {
       const visit = model.visits[sections.length];
@@ -149,16 +158,18 @@ export function runFeed(model: RunModel): FeedSection[] {
         name: visitLabel(visit),
         status: visitStatus(visit),
         replying: false,
-        open: visit.state !== "done",
+        open: true,
         items: [],
         events: [],
         ...(e.continues ? { continues: e.continues } : {}),
       };
+      for (const earlier of answered) passed.add(earlier);
       sections.push(section);
       current.set(e.step, section);
       return;
     }
-    if (e.type === "run-paused" || e.type === "run-finished") {
+    // Where one Parallel Path waits, the others go on.
+    if ((e.type === "run-paused" && !e.othersGoOn) || e.type === "run-finished") {
       sections.forEach(endReasoning);
       return;
     }
@@ -191,6 +202,8 @@ export function runFeed(model: RunModel): FeedSection[] {
       return;
     }
     if (e.type === "step-output") {
+      answered.add(section);
+      passed.delete(section);
       const said = replies.get(section) ?? [];
       shownBy = "output";
       if (structured(e.output)) {
@@ -256,7 +269,8 @@ export function runFeed(model: RunModel): FeedSection[] {
     } else if (e.type === "approval-decided") {
       const decided = e.decision === "approved" ? "Approved" : "Rejected";
       const verdict = e.by === "benchmark-run" ? `${decided} by the Measurement` : decided;
-      add<FeedNote>(section, { kind: "note", text: e.comment ? `${verdict}: ${e.comment}` : verdict });
+      const waits = e.held && held.has(e.step) ? " (takes effect later)" : "";
+      add<FeedNote>(section, { kind: "note", text: `${verdict}${waits}${e.comment ? `: ${e.comment}` : ""}` });
     }
   };
   for (const e of model.events) {
@@ -268,11 +282,14 @@ export function runFeed(model: RunModel): FeedSection[] {
     section?.events.push({ event, type: e.type, ...(shownBy === undefined ? {} : { item: shownBy }) });
   }
   for (const s of sections) s.replying = s.status === "running" && replying.has(s) && s.items.at(-1)?.kind === "reply";
-  const waiting = current.get(model.question?.step ?? model.pause?.step ?? "");
-  if (waiting) waiting.status = "waiting";
-  // The newest visit stays open after its Output, to be read until the next one starts.
-  const newest = sections.at(-1);
-  if (newest) newest.open = true;
+  // One sent back to work or resumed waits too, until that takes effect.
+  const again = model.decided.filter((d) => d.decision !== "approved");
+  for (const { step } of [...model.waits, ...again]) {
+    const section = current.get(step);
+    if (section) section.status = "waiting";
+  }
+  // A visit stays open after its Output, to be read until the next one starts.
+  for (const s of sections) s.open = s.status !== "succeeded" || !passed.has(s);
   return sections;
 }
 
@@ -363,31 +380,42 @@ export function callsLabel(calls: FeedCall[]): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
+/** What one Step was handed of a set of Output Fields, in a sentence. */
+function handedOnText(workflow: Workflow, from: string, to: string, several: boolean): string {
+  const fields = handedOn(workflow, from, to);
+  const target = several ? ` to ${to}` : "";
+  if (!fields) return `Its whole Output was handed on${target}.`;
+  return fields.length === 0
+    ? `None of its Output was handed on${target}.`
+    : `Handed on${target}: ${fields.join(", ")}.`;
+}
+
 /**
- * Which way a branching Step went once the next visit has started: the Step, the value that decided it, and what was
- * handed on. Nothing for a Step with one way out, whose next Step is no choice.
+ * Which way a Step with several Transitions went, once a visit that followed has started: the Steps, the values that
+ * decided it, and what each was handed. Nothing for a Step with one way out, whose next Step is no choice.
  */
 export function branchTaken(
   workflow: Workflow | null | undefined,
-  section: FeedSection,
-  next: FeedSection | undefined,
+  sections: FeedSection[],
+  at: number,
 ): string | undefined {
+  const section = sections[at]!;
   const step = workflow?.steps.find((s) => s.id === section.step);
-  if (!workflow || !step || !next || section.output === undefined) return undefined;
+  if (!workflow || !step || !section.events.some((e) => e.type === "step-output")) return undefined;
+  if (workflow.transitions.filter((t) => t.from === step.id).length < 2) return undefined;
+  const later = sections.slice(at + 1);
+  const again = later.findIndex((s) => s.step === step.id);
+  // Other Parallel Paths have visits of their own among those that follow.
+  const followed = new Set((again < 0 ? later : later.slice(0, again + 1)).map((s) => s.step));
+  // An Output the last reply already shows is free text, which decides nothing.
+  const output = section.output ?? "";
+  const taken = routeFor(workflow, step, output);
+  if (!taken.some((to) => followed.has(to))) return undefined;
   const field = decidingField(step);
-  const [to, ...others] = routeFor(workflow, step, section.output);
-  if (
-    !field ||
-    to !== next.step ||
-    others.length > 0 ||
-    workflow.transitions.filter((t) => t.from === step.id).length < 2
-  )
-    return undefined;
-  const fields = handedOn(workflow, step.id, to);
-  const given = !fields
-    ? "Its whole Output was handed on."
-    : fields.length === 0
-      ? "None of its Output was handed on."
-      : `Handed on: ${fields.join(", ")}.`;
-  return `Went to ${to} because ${field.name} is ${pickedValues(step, section.output).join(", ")}. ${given}`;
+  const why = field ? ` because ${field.name} is ${pickedValues(step, output).join(", ")}` : "";
+  const several = taken.length > 1;
+  const went = several ? `Started ${joined(taken)} together` : `Went to ${taken[0]}`;
+  const handed = taken.map((to) => handedOnText(workflow, step.id, to, several));
+  // Of a Step with free text there are no fields to choose from.
+  return [`${went}${why}.`, ...(step.output.fields.length > 0 ? handed : [])].join(" ");
 }

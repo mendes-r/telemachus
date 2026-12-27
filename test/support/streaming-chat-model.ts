@@ -2,8 +2,11 @@ import { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { AIMessageChunk, type BaseMessage } from "@langchain/core/messages";
 import { ChatGenerationChunk, type ChatResult } from "@langchain/core/outputs";
 
-/** Writes one reply piece by piece, reasoning included; `signal` is the one the engine gave the model call. */
-export type Writing = (messages: BaseMessage[], signal: AbortSignal) => AsyncIterable<string | { reasoning: string }>;
+/** A piece of a reply: text, reasoning or a tool call. */
+type Piece = string | { reasoning: string } | { call: { name: string; args: Record<string, unknown> } };
+
+/** Writes one reply piece by piece; `signal` is the one the engine gave the model call. */
+export type Writing = (messages: BaseMessage[], signal: AbortSignal) => AsyncIterable<Piece>;
 
 /** A chat model that streams its reply in the pieces, and at the pace, a test chooses. */
 export class StreamingChatModel extends BaseChatModel {
@@ -15,7 +18,7 @@ export class StreamingChatModel extends BaseChatModel {
     return "streaming";
   }
 
-  /** It never calls a tool, so what it is offered makes no difference. */
+  /** What it calls is written by the test, so what it is offered makes no difference. */
   bindTools() {
     return this;
   }
@@ -29,7 +32,10 @@ export class StreamingChatModel extends BaseChatModel {
       const text = typeof piece === "string" ? piece : "";
       const message = new AIMessageChunk({
         content: text,
-        ...(typeof piece === "string" ? {} : { additional_kwargs: { reasoning_content: piece.reasoning } }),
+        ...(typeof piece !== "string" && "reasoning" in piece
+          ? { additional_kwargs: { reasoning_content: piece.reasoning } }
+          : {}),
+        ...(typeof piece !== "string" && "call" in piece ? { tool_calls: [{ ...piece.call, id: "call" }] } : {}),
       });
       yield new ChatGenerationChunk({ text, message });
     }

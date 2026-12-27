@@ -263,6 +263,9 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       workflow: (id: string) => request<RunWorkflow>("GET", `/api/runs/${enc(id)}/workflow`),
       /** The unified diff of a finished Run's branch. Rejects with code `run-discarded` once the branch is discarded. */
       diff: async (id: string) => (await request<{ diff: string }>("GET", `/api/runs/${enc(id)}/diff`)).diff,
+      /** The same of one Parallel Path the Run ended before joining, named by its first Step. */
+      pathDiff: async (id: string, first: string) =>
+        (await request<{ diff: string }>("GET", `/api/runs/${enc(id)}/paths/${enc(first)}/diff`)).diff,
       /** Takes a finished Run out of history, keeping its branch. */
       remove: async (id: string) => void (await request("DELETE", `/api/runs/${enc(id)}`)),
       discard: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/discard`)),
@@ -285,9 +288,16 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       /** Rejects the Output with a comment, which the Step receives as feedback. */
       reject: async (id: string, comment: string, step?: string) =>
         void (await request("POST", `/api/runs/${enc(id)}/reject`, { comment, step })),
-      /** Answers the Operator Question a running Run's Step is waiting on, with text, images (as base64) or both. */
-      answer: async (id: string, answer: string, images: string[] = []) =>
-        void (await request("POST", `/api/runs/${enc(id)}/answer`, { answer, ...(images.length ? { images } : {}) })),
+      /**
+       * Answers an Operator Question a running Run's Step is waiting on, with text, images (as base64) or both.
+       * `questionId` says which; without it, the oldest is.
+       */
+      answer: async (id: string, answer: string, images: string[] = [], questionId?: string) =>
+        void (await request("POST", `/api/runs/${enc(id)}/answer`, {
+          answer,
+          ...(images.length ? { images } : {}),
+          ...(questionId === undefined ? {} : { questionId }),
+        })),
       /** Where an Answer's image is served, until its Run finishes or Telemachus restarts. */
       imageUrl: (id: string, image: string) => `/api/runs/${enc(id)}/images/${enc(image)}`,
       /** Says whether the Operator is answering the Run's Operator Questions. */

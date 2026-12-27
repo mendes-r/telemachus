@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActionBar, ActionCircle } from "./action-bar.js";
 import { useBandSize } from "./band-size.js";
 import { Dock } from "./dock.js";
@@ -19,6 +19,7 @@ import { GraderFieldset } from "./grader-fields.js";
 import { graderForm, graderOf } from "./grader-form.js";
 import { typedInputs } from "./run-inputs.js";
 import { when } from "./format.js";
+import { allParallelPaths } from "../engine/parallel-paths.js";
 import { useFetched } from "./use-fetched.js";
 import { useLoadedRuns, useLoadedWorkflows } from "./use-live-data.js";
 import { onWorkflowChosen } from "./workflow-switcher.js";
@@ -128,6 +129,12 @@ function useStartRun(entry: WorkflowEntry | undefined, onStarted: (id: string) =
                 When it ends it is graded by these criteria, and you can freeze it into a Benchmark Case. It runs like
                 any other Run.
               </p>
+              {entry?.workflow && allParallelPaths(entry.workflow).length > 0 && (
+                <Notice level="warning">
+                  This Workflow starts Parallel Paths, which a Measurement can't run yet. You can still freeze this Run
+                  into a Benchmark Case, and measure a version of the Workflow without them on it.
+                </Notice>
+              )}
               {noJudge && (
                 <Notice level="warning">
                   This Benchmark names no judge, so a judge Grader can't grade this Run. Name one under Settings in
@@ -296,26 +303,34 @@ export function RunMode({
   // The Workflow open is the one shared by every mode.
   const selected = openWorkflowId;
   // `nth` counts the openings, so a Run opened again is read afresh: a finished one then shows all its details.
-  const [opened, setOpened] = useState<{ id: string; nth: number; picked?: PickedStep | null } | null>(
-    openRunId ? { id: openRunId, nth: 1 } : null,
-  );
+  const [opened, setOpened] = useState<{
+    id: string;
+    nth: number;
+    waitsAt?: string;
+    picked?: PickedStep | null;
+  } | null>(openRunId ? { id: openRunId, nth: 1 } : null);
   const [band, setBand] = useState<RunBand | null>(openRunId ? "details" : null);
   const size = useBandSize("run", band);
-  /** Shows a Run: its graph, and everything about it in the Run details band. */
-  const open = (id: string) => {
-    setOpened((o) => ({ id, nth: (o?.nth ?? 0) + 1 }));
+  /** What the open Run was last known to wait on the Operator for, by key. */
+  const known = useRef<string[]>([]);
+  /** Shows a Run: its graph, and everything about it in the Run details band. `waitsAt` is the Step to decide first. */
+  const open = (id: string, waitsAt?: string) => {
+    known.current = [];
+    setOpened((o) => ({ id, nth: (o?.nth ?? 0) + 1, waitsAt }));
     setBand("details");
   };
   const pick = (picked: PickedStep | null) => {
     setOpened((o) => o && { ...o, picked });
     if (picked) setBand("details");
   };
-  /** Whether the open Run waits on the Operator. */
-  const [waitsOnYou, setWaitsOnYou] = useState(false);
+  /** How many Steps of the open Run wait on the Operator. */
+  const [waitsOnYou, setWaitsOnYou] = useState(0);
   // Something new to answer, approve or resume opens the band, at that rather than at what was picked before.
-  const onWaiting = useCallback((waiting: string | null) => {
-    setWaitsOnYou(!!waiting);
-    if (!waiting) return;
+  const onWaiting = useCallback((waiting: string[]) => {
+    setWaitsOnYou(waiting.length);
+    const more = waiting.some((key) => !known.current.includes(key));
+    known.current = waiting;
+    if (!more) return;
     setOpened((o) => o && { ...o, picked: null });
     setBand("details");
   }, []);
@@ -357,7 +372,7 @@ export function RunMode({
           <ul className="run-approvals">
             {approvals.map((a) => (
               <li key={`${a.runId}:${a.step}`}>
-                <button onClick={() => open(a.runId)}>
+                <button onClick={() => open(a.runId, a.step)}>
                   {a.workflowName}: approve {a.step}
                   <small>Started {when(a.startedAt)}</small>
                 </button>
@@ -391,10 +406,16 @@ export function RunMode({
             id: "details",
             label: "Run details",
             icon: DetailsIcon,
-            badge: opened && waitsOnYou ? 1 : 0,
+            badge: opened ? waitsOnYou : 0,
             badgeLabel: "waiting for you",
             panel: opened ? (
-              <RunDetails key={opened.nth} runId={opened.id} picked={opened.picked ?? null} onPick={pick} />
+              <RunDetails
+                key={opened.nth}
+                runId={opened.id}
+                waitsAt={opened.waitsAt}
+                picked={opened.picked ?? null}
+                onPick={pick}
+              />
             ) : (
               <p>Start a Run, or open one from Runs, to follow it here.</p>
             ),

@@ -122,7 +122,7 @@ describe("runState", () => {
     const s = runState([started("draft"), asked, approval, { type: "run-finished", status: "cancelled" }]);
     expect(s.status).toBe("cancelled");
     expect(s.pauses).toEqual([]);
-    expect(s.question).toBeUndefined();
+    expect(s.asking).toEqual([]);
   });
 
   it("reads a pause saved before pauses had a kind", () => {

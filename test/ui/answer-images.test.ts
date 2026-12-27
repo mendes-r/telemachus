@@ -102,7 +102,7 @@ describe("the answer box", () => {
     // The keyboard is not left nowhere.
     expect(document.activeElement).toBe(box());
     await click(send());
-    expect(answer).toHaveBeenCalledWith("", [PNG.toString("base64"), JPEG.toString("base64")]);
+    expect(answer).toHaveBeenCalledWith("", [PNG.toString("base64"), JPEG.toString("base64")], "q");
   });
 
   it("says why a file is refused, by its content, and keeps the others", async () => {

@@ -121,11 +121,11 @@ describe("an Operator Question", () => {
     await waitForQuestions(engine, id);
     const view = reduceRun(await events(engine, id));
     expect(view.phase).toBe("live");
-    expect(view.question).toMatchObject({ step: "a", question: "Which version?" });
+    expect(view.waits).toMatchObject([{ step: "a", question: { question: "Which version?" } }]);
     expect(view.stepStatus.a).toBe("waiting");
     await engine.answerRun(id, "x");
     const record = await done;
-    expect(reduceRun(record.events).question).toBeUndefined();
+    expect(reduceRun(record.events).waits).toEqual([]);
   });
 });
 

@@ -20,6 +20,7 @@ function setup(record: Partial<RunRecord> = {}) {
     record: { id: "r1", workflowName: "W", ...record } as RunRecord,
     diff: async (): Promise<string> => "+42",
     approve: async (): Promise<void> => {},
+    pathDiff: async (first: string): Promise<string> => `+${first}`,
   };
   let workflowsChanged = () => {};
   const runs = {
@@ -31,6 +32,7 @@ function setup(record: Partial<RunRecord> = {}) {
     get: async () => (calls.push("get"), server.record),
     workflow: async () => (calls.push("workflow"), { workflow: null, changedSince: calls.length > 2 }),
     diff: () => (calls.push("diff"), server.diff()),
+    pathDiff: (_id: string, first: string) => (calls.push("pathDiff"), server.pathDiff(first)),
     approve: () => server.approve(),
     reject: async () => {},
     resume: async () => {},
@@ -176,6 +178,36 @@ describe("a finished Run", () => {
     expect(run.get().run?.branch).toBe("telemachus/run-r1");
     expect(run.get().branch).toEqual({ discarded: false, diff: "+42" });
     expect(count("diff")).toBe(1);
+  });
+
+  it("has the changes of each path it ended before joining, until its branch is discarded", async () => {
+    const { followers, streams, server, count } = setup();
+    server.pathDiff = async (first) => {
+      if (first === "c") throw new ApiError(500, "git failed");
+      return "+B";
+    };
+    const run = followers.of("r1");
+    run.subscribe(() => {});
+    const path = (first: string) => ({ first, branch: `run-path-${first}`, worktree: first, baseCommit: "0" });
+    server.record = { ...server.record, pathWorktrees: [path("b"), path("c")] };
+    streams[0]!.send(started);
+    await flush();
+    // They still work.
+    expect(count("pathDiff")).toBe(0);
+    server.record = { ...server.record, finishedAt: "2026-01-01" };
+    streams[0]!.send({ type: "run-finished", status: "failed" });
+    await flush();
+    expect(run.get().branch).toEqual({
+      discarded: false,
+      diff: "+42",
+      paths: [
+        { first: "b", branch: "run-path-b", diff: "+B" },
+        { first: "c", branch: "run-path-c", error: "git failed" },
+      ],
+    });
+    expect(count("pathDiff")).toBe(2);
+    await run.discardBranch();
+    expect(run.get().branch).toEqual({ discarded: true });
   });
 
   it("has no branch when it is a Trial", async () => {

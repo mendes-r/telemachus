@@ -64,8 +64,8 @@ export interface RunState {
   approvals: ApprovalRecord[];
   /** The Operator Questions closed so far, in order. */
   questions: OperatorQuestion[];
-  /** The question a Step is waiting on the Operator for: the oldest one still open. Never set once the Run is over. */
-  question?: Of<"question-asked">;
+  /** The questions Steps are waiting on the Operator for, the oldest first. Empty once the Run is over. */
+  asking: Of<"question-asked">[];
   /** Whether the Operator is answering Operator Questions: the last switch in the events, on by default. */
   answering: boolean;
   /** The OpenTelemetry span of each Step's last attempt, by Step id. */
@@ -244,7 +244,7 @@ export function runState(events: readonly RunEvent[]): RunState {
     measurements: measurementsOf(events),
     approvals,
     questions,
-    ...(!over && open[0] ? { question: open[0] } : {}),
+    asking: over ? [] : open,
     answering,
     stepSpans,
     visits,

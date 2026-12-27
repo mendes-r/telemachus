@@ -286,6 +286,7 @@ The model's own process is never confined, so a Subscription Provider's login wo
 
 **What it does not do yet, or at all:**
 
+- A Workflow that starts Parallel Paths is refused: a Trial repository has no worktrees for them. A Reference Run of one can still be frozen into a Case, on which a version without Parallel Paths can be measured.
 - On macOS a process that detaches itself (a daemon a command or an MCP server leaves behind) is not ended with its Trial. It stays inside its sandbox, without the Trial repository once the Trial's Run has ended, and goes on using the machine until it ends by itself.
 - While a Trial runs, the file tools work outside the sandbox. They refuse a path that leads out of the Trial repository, but a command or MCP server still running could swap a link between that check and the use of the file.
 - On macOS a command can't listen on, or connect to, a port of this machine, so a test that starts a local server fails. On Linux the sandbox has a loopback of its own.

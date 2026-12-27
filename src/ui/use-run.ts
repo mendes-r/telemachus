@@ -10,10 +10,9 @@ export interface RunActions {
   reject(step: string, comment: string): Promise<boolean>;
   resume(step: string): Promise<boolean>;
   /**
-   * Answers the Operator Question a Step is waiting on, with text, images (as base64) or both. `refused` is why its
-   * images were, which is shown beside them and not as `actionError`.
+   * Answers an Operator Question, by its id, with text, images (as base64) or both. `refused` is why its images were, which is shown beside them and not as `actionError`.
    */
-  answer(text: string, images: string[]): Promise<{ sent: boolean; refused?: string }>;
+  answer(text: string, images: string[], questionId?: string): Promise<{ sent: boolean; refused?: string }>;
   cancel(): Promise<boolean>;
 }
 
@@ -48,10 +47,10 @@ export function useRun(runId: string) {
     }
   }
   const actions: RunActions = {
-    async answer(text, images) {
+    async answer(text, images, questionId) {
       let refused: string | undefined;
       const sent = await act(
-        follower.answer(text, images).catch((e: unknown) => {
+        follower.answer(text, images, questionId).catch((e: unknown) => {
           if (!(e instanceof ApiError) || e.code !== "invalid-image") throw e;
           refused = e.message;
         }),

@@ -474,10 +474,10 @@ export interface CanvasProps {
   /** The id of the selected Context Bound. */
   selectedBound?: string | null;
   selectedTransition?: string | null;
-  /** The Step a Run is waiting on an Operator's answer from. */
-  askingStep?: string | null;
-  /** What a Step marked `waiting` waits for, other than an answer: an approval, unless the Run says otherwise. */
-  waitingLabel?: string;
+  /** The Steps of a Run that wait for an Operator's answer. */
+  askingSteps?: string[];
+  /** By Step, what one marked `waiting` waits for, other than an answer. Without an entry it is an approval. */
+  waitingLabels?: Record<string, string>;
   /** Status of each Step, shown on the Step when given (a Run's graph). */
   stepStatus?: Record<string, StepStatus>;
   onChange?: (workflow: Workflow) => void;
@@ -572,9 +572,9 @@ export function WorkflowCanvas(props: CanvasProps) {
       changed: props.changedSteps?.includes(s.id),
       keepsContext: !!s.keepsContext,
       joins: marks.joining.get(s.id),
-      waitingLabel: props.waitingLabel,
+      waitingLabel: props.waitingLabels?.[s.id],
       questions: !!s.questions,
-      asking: props.askingStep === s.id,
+      asking: !!props.askingSteps?.includes(s.id),
       collapsed: !unfolded.has(s.id),
       onToggleCollapsed: () =>
         setUnfolded((was) => {

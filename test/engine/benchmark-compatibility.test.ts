@@ -269,3 +269,26 @@ steps:
     ),
   );
 });
+
+it("refuses a Workflow that starts Parallel Paths, which only Run mode can run yet", async () => {
+  const step = (id: string) => `  - { id: ${id}, instruction: Do it., model: { name: m }, files: { write: true } }`;
+  const made = await workspace({
+    workflows: {
+      writer: [
+        "name: Writer",
+        "inputs: [{ name: text, type: string }]",
+        "steps:",
+        ...["triage", "security", "style", "report"].map(step),
+        "transitions:",
+        "  - { from: triage, to: security }",
+        "  - { from: triage, to: style }",
+        "  - { from: security, to: report }",
+        "  - { from: style, to: report }",
+      ].join("\n"),
+    },
+  });
+
+  expect(await refused(made)).toEqual([
+    'Workflow "writer": a Measurement can\'t run Parallel Paths yet, and Step "triage" starts them. It can still be run in Run mode',
+  ]);
+});

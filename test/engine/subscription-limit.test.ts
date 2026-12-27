@@ -173,7 +173,7 @@ describe("the Run view of a limit pause", () => {
     const { record } = await start(hitInB);
     const view = reduceRun(record.events);
     expect(view.phase).toBe("paused");
-    expect(view.pause).toMatchObject({ kind: "limit", resetsAt: RESETS });
+    expect(view.waits).toMatchObject([{ pause: { kind: "limit", resetsAt: RESETS } }]);
     expect(view.stepStatus.b).toBe("waiting");
     const resumed = reduceRun([...record.events, { type: "run-resumed", step: "b" }]);
     expect(resumed.phase).toBe("live");

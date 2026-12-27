@@ -1,4 +1,4 @@
-import type { RunModel } from "./run-model.js";
+import { resumable, type RunModel } from "./run-model.js";
 
 export interface LogCall {
   tool: string;
@@ -93,7 +93,7 @@ export function runLog(model: RunModel): RunLog {
       problems.push({ title: "Run failed", reason: e.error, fix: /Turns/.test(e.error) ? TURNS : undefined });
     }
   }
-  if (model.pause && model.pause.kind !== "approval")
-    problems.push({ step: model.pause.step, title: "Run paused", reason: model.pause.reason });
+  for (const { step, pause, inPath } of model.waits.flatMap((w) => resumable(w) ?? []))
+    problems.push({ step, title: inPath ? "Parallel Path paused" : "Run paused", reason: pause.reason });
   return { problems, steps: [...steps.values()] };
 }

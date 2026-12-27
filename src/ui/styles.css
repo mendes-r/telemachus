@@ -1655,6 +1655,45 @@ button.icon-only.settings-gear:hover {
   padding: 0.75rem var(--panel-inset) 1rem;
   border-top: 2px solid var(--frame-muted);
 }
+.feed-panel-pinned[hidden] {
+  display: none;
+}
+/* Above what waits: what was decided and has yet to take effect, and which of several is shown. */
+.run-panel-held {
+  flex-shrink: 0;
+  padding: 0.6rem var(--panel-inset);
+  border-top: 2px solid var(--frame-muted);
+}
+.run-panel-held p {
+  margin: 0;
+}
+.run-panel-held p + p {
+  margin-top: 0.35rem;
+}
+.run-panel-waits {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem var(--panel-inset) 0;
+  border-top: 2px solid var(--status-waiting);
+}
+.run-panel-waits p {
+  margin: 0 auto 0 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* No box of its own: what it holds is sized by the panel. */
+.run-panel-all-waits {
+  display: contents;
+}
+.run-panel-waiting h3:focus {
+  outline: none;
+}
+.run-panel-waits ~ .run-panel-waiting {
+  padding-top: 0.35rem;
+  border-top: 0;
+}
 .feed-panel-pinned > p {
   margin: 0;
 }
@@ -2185,6 +2224,41 @@ button.icon-only.settings-gear:hover {
   border: 0;
   background: none;
   text-align: left;
+}
+/* Visits that overlap, side by side. One that is narrow says how long it took under its name. */
+.visit-timeline[data-lanes] {
+  flex-basis: 300px;
+  overflow-x: auto;
+}
+.visit-timeline-lanes {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  column-gap: 3px;
+}
+.visit-timeline .visit-timeline-lanes button {
+  display: grid;
+  grid-template-rows: subgrid;
+}
+.visit-timeline-lanes .visit-timeline-part {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 0 0.4rem;
+  min-height: 48px;
+}
+.visit-timeline-lanes .visit-timeline-part strong {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+.visit-timeline-lanes .visit-timeline-length {
+  flex-basis: 100%;
+  margin-left: 0;
+}
+/* Decided, and waiting for the other Parallel Paths: nothing happens, and nothing is asked. */
+.visit-timeline-part[data-kind="held"] {
+  --part: var(--status-waiting);
+  border-left-style: dashed;
+  background: var(--frame);
 }
 .visit-timeline li button:focus-visible {
   outline-offset: -2px;

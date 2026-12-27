@@ -17,19 +17,17 @@ afterEach(async () => {
   ws?.cleanup();
 });
 
-async function setup(yaml: string, models: Record<string, ScriptedChatModel> = {}, allowParallelPaths = true) {
+async function setup(yaml: string, models: Record<string, ScriptedChatModel> = {}) {
   ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": yaml });
   engine = await openEngine({
     workspaceDir: ws.dir,
     env: { ANTHROPIC_API_KEY: "k" },
     chatModelFactory: (spec) => models[spec.model]!,
-    ...(allowParallelPaths ? { allowParallelPaths } : {}),
   });
   return engine;
 }
 
-const problems = async (yaml: string, allowed = true) =>
-  (await (await setup(yaml, {}, allowed)).validateWorkflow("w"))!.problems;
+const problems = async (yaml: string) => (await (await setup(yaml)).validateWorkflow("w"))!.problems;
 const messages = async (yaml: string) => (await problems(yaml)).map((p) => p.message);
 const read = async (yaml: string): Promise<Workflow> => (await (await setup(yaml)).workflows())[0]!.workflow!;
 
@@ -319,23 +317,9 @@ describe("what the Transitions taken together hand on", () => {
   });
 });
 
-it("refuses to run a Workflow that starts Parallel Paths, saying how to do without", async () => {
-  const refusal = (instead: string) => [
-    {
-      rule: "unsupported-parallel-paths",
-      step: "a",
-      message: `Step "a" can take several Transitions at once, and Parallel Paths are not supported yet: ${instead}`,
-    },
-  ];
-  expect(await problems(flow("a b c d", DIAMOND), false)).toEqual(
-    refusal("choose the Choice or Yes/no field that decides which one is taken"),
-  );
-  await expect(engine!.startRun("w", {})).rejects.toMatchObject({ code: "invalid-workflow" });
+it("a Workflow that starts Parallel Paths is valid, however they are started", async () => {
+  expect(await problems(flow("a b c d", DIAMOND))).toEqual([]);
   const picked = ["a b [x]", "a c [x, y]", "b d", "c d"];
-  expect(await problems(flow("a b c d", picked, { a: decides("choice", ["x", "y"]) }), false)).toEqual(
-    refusal("send each value of pick to one Transition only"),
-  );
-  expect(await problems(flow("a b c d", picked, { a: decides("choices", ["x", "y"]) }), false)).toEqual(
-    refusal("decide with a Choice or Yes/no field, which picks one"),
-  );
+  for (const type of ["choice", "choices"])
+    expect(await problems(flow("a b c d", picked, { a: decides(type, ["x", "y"]) }))).toEqual([]);
 });

@@ -2,6 +2,17 @@ import type { RunEvent, RunRecord, RunWorkflow } from "../engine/index.js";
 import { ApiError, errorMessage, type Api } from "./api.js";
 import { followStream, reduceRun, type RunModel, type RunStream } from "./run-model.js";
 
+/** The changes of a Parallel Path that the Run ended before joining. */
+export interface PathChanges {
+  /** Its first Step, which names it. */
+  first: string;
+  branch: string;
+  /** The unified diff, once it has been read. */
+  diff?: string;
+  /** Why the diff can't be read. */
+  error?: string;
+}
+
 /** What is left of a finished Run's branch. A Trial has none. */
 export interface RunBranch {
   /** The unified diff, once it has been read. */
@@ -9,6 +20,8 @@ export interface RunBranch {
   discarded: boolean;
   /** Why the diff can't be read. */
   error?: string;
+  /** What Parallel Paths changed that is not on the Run's branch. */
+  paths?: PathChanges[];
 }
 
 /** What is known of one Run so far. */
@@ -30,8 +43,8 @@ export interface RunFollower {
   reject(step: string, comment: string): Promise<void>;
   resume(step: string): Promise<void>;
   cancel(): Promise<void>;
-  /** Answers the Operator Question a Step is waiting on. */
-  answer(text: string, images?: string[]): Promise<void>;
+  /** Answers an Operator Question, the oldest unless `questionId` says which. */
+  answer(text: string, images?: string[], questionId?: string): Promise<void>;
   discardBranch(): Promise<void>;
 }
 
@@ -84,6 +97,7 @@ export function createRunFollowers(
       (run) => {
         changed({ run });
         readBranch();
+        readPaths(run);
       },
     );
     const drawn = latest(
@@ -92,13 +106,13 @@ export function createRunFollowers(
     );
     const diff = latest(
       () => api.runs.diff(runId),
-      (text) => changed({ branch: { discarded: false, diff: text } }),
+      (text) => changed({ branch: { ...known.branch, discarded: false, diff: text } }),
       (e) =>
         changed({
           branch:
             e instanceof ApiError && e.code === "run-discarded"
               ? { discarded: true }
-              : { discarded: false, error: errorMessage(e) },
+              : { ...known.branch, discarded: false, error: errorMessage(e) },
         }),
     );
     /** Once, when the Run is known to have finished and to be no Trial. */
@@ -106,6 +120,23 @@ export function createRunFollowers(
       if (branchRead || !finished || !known.run || known.run.trial) return;
       branchRead = true;
       diff.read();
+    }
+    /** Of each path the record lists, once, when the Run has finished. */
+    function readPaths(run: RunRecord) {
+      if (known.branch.paths || !run.finishedAt || run.discarded || !run.pathWorktrees?.length) return;
+      const at = opened;
+      const set = (paths: PathChanges[]) => changed({ branch: { ...known.branch, paths } });
+      set(run.pathWorktrees.map(({ first, branch }) => ({ first, branch })));
+      for (const { first } of run.pathWorktrees) {
+        const add = (more: Partial<PathChanges>) => {
+          if (at === opened && known.branch.paths && !known.branch.discarded)
+            set(known.branch.paths.map((p) => (p.first === first ? { ...p, ...more } : p)));
+        };
+        api.runs.pathDiff(runId, first).then(
+          (text) => add({ diff: text }),
+          (e: unknown) => add({ error: errorMessage(e) }),
+        );
+      }
     }
 
     function open() {
@@ -169,7 +200,7 @@ export function createRunFollowers(
       resume: (step) => act(api.runs.resume(runId, step)),
       cancel: () => act(api.runs.cancel(runId)),
       // Answering needs no new stream: the Run's own is still open and carries what follows.
-      answer: (text, images) => api.runs.answer(runId, text, images),
+      answer: (text, images, questionId) => api.runs.answer(runId, text, images, questionId),
       async discardBranch() {
         await api.runs.discard(runId);
         diff.drop();

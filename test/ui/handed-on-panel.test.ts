@@ -6,7 +6,7 @@ import { WorkflowSchema, type Workflow } from "../../src/engine/workflow-schema.
 import { OutputSection } from "../../src/ui/editor/output-fields.js";
 import { TransitionPanel } from "../../src/ui/editor/panels.js";
 import { RunPanel } from "../../src/ui/run-panel.js";
-import type { RunModel } from "../../src/ui/run-model.js";
+import { reduceRun } from "../../src/ui/run-model.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -174,16 +174,17 @@ describe("a pending approval", () => {
   const approval = (w: Workflow) =>
     render(
       createElement(RunPanel, {
-        model: {
-          events: [],
-          steps: {},
-          pause: {
+        model: reduceRun([
+          { type: "step-started", step: "review" },
+          {
+            type: "run-paused",
             kind: "approval",
             step: "review",
+            reason: "waiting",
             output: JSON.stringify({ verdict: "pass", draft: "Draft v1" }),
             to: ["publish"],
           },
-        } as unknown as RunModel,
+        ]),
         workflow: w,
         picked: null,
         actions: {} as never,
