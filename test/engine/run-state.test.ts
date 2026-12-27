@@ -24,6 +24,7 @@ describe("runState", () => {
     expect(runState([{ type: "run-started" }])).toEqual({
       status: "running",
       pauses: [],
+      asking: [],
       decided: [],
       outputs: {},
       measurements: { steps: {}, total: expect.objectContaining({ turns: 0 }) },

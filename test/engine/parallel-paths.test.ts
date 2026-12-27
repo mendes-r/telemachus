@@ -155,7 +155,7 @@ describe("Parallel Paths that could not run", () => {
         rule: "invalid-parallel-paths",
         step: "a",
         message:
-          'Step "a" starts Parallel Paths at "b" and "c" that meet at no Step: every way out of each must lead to the same Joining Step',
+          'Step "a" starts Parallel Paths at "b" and "c" that meet at no Step: every way out of each must lead to the same Joining Step. To take only one of them, choose the field that decides',
       },
     ]);
   });

@@ -207,12 +207,14 @@ function parallelProblems(wf: Workflow, { from, paths, joining }: ParallelPaths)
   const pathsWith = (id: string) => paths.filter((p) => p.steps.includes(id)).map((p) => p.first);
   const inPaths = wf.steps.filter((s) => pathsWith(s.id).length > 0);
 
-  if (joining === undefined)
+  if (joining === undefined) {
+    // Several Transitions with nothing to decide between them may also be a branch that isn't finished.
+    const decided = wf.steps.some((s) => s.id === from && decidingField(s));
     add(
       from,
-      `Step "${from}" starts Parallel Paths at ${named(firsts)} that meet at no Step: every way out of each must lead to the same Joining Step`,
+      `Step "${from}" starts Parallel Paths at ${named(firsts)} that meet at no Step: every way out of each must lead to the same Joining Step${decided ? "" : ". To take only one of them, choose the field that decides"}`,
     );
-  else
+  } else
     for (const { first, steps } of paths) {
       for (const id of steps)
         if (transitionsFrom(wf, id).length === 0)
