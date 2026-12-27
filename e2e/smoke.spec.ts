@@ -1687,6 +1687,81 @@ transitions:
   await expect.poll(() => readFileSync(file, "utf8")).not.toContain("handsOn");
 });
 
+test("a second Transition starts all, and Next Step changes which are taken together, marked on the canvas", async ({
+  page,
+}) => {
+  const file = join(workspaceDir(), ".telemachus/workflows/parallel.yaml");
+  writeFileSync(
+    file,
+    `name: Parallel
+steps:
+  - { id: triage, instruction: Sort it., model: { name: m } }
+  - { id: security, instruction: Review it., model: { name: m } }
+  - { id: style, instruction: Review it., model: { name: m } }
+  - { id: report, instruction: Report., model: { name: m } }
+transitions:
+  - { from: triage, to: security }
+  - { from: security, to: report }
+  - { from: style, to: report }
+layout:
+  triage: { x: 0, y: 120 }
+  security: { x: 400, y: 0 }
+  style: { x: 400, y: 240 }
+  report: { x: 800, y: 120 }
+`,
+  );
+  await page.goto("/");
+  await openWorkflow(page, "Parallel");
+  const canvas = page.getByLabel("Workflow canvas");
+  const chips = canvas.getByText("Parallel Path", { exact: true });
+  const waits = page.getByTestId("step-report").getByText("Waits for all", { exact: true });
+  await expect(page.getByTestId("step-report")).toBeVisible();
+  await expect(chips).toHaveCount(0);
+
+  await page.getByTestId("step-triage").click();
+  const nextStep = page.getByRole("region", { name: "Next Step" });
+  await expect(nextStep).toHaveCount(0);
+  const middle = async (handle: Locator) => {
+    const box = (await handle.boundingBox())!;
+    return [box.x + box.width / 2, box.y + box.height / 2] as const;
+  };
+  // Tried again while the graph is still being fitted to the room beside the band.
+  await expect(async () => {
+    await page.mouse.move(...(await middle(page.getByTestId("step-triage").getByLabel("Output", { exact: true }))));
+    await page.mouse.down();
+    await page.mouse.move(...(await middle(page.getByTestId("step-style").getByLabel("Input", { exact: true }))), {
+      steps: 10,
+    });
+    await page.mouse.up();
+    await expect(chips).toHaveCount(2, { timeout: 1000 });
+  }).toPass();
+  await expect(waits).toBeVisible();
+  await expect(
+    canvas.getByLabel("Transition from triage to style. Starts a Parallel Path, together with security"),
+  ).toHaveCount(1);
+  // It can be drawn, not run.
+  await expect(await messages(page)).toContainText("Parallel Paths are not supported yet");
+
+  await page.getByTestId("step-triage").click();
+  await expect(nextStep.getByRole("radio", { name: "Start all" })).toBeChecked();
+  await nextStep.getByRole("radio", { name: "One value decides" }).check();
+  await expect(chips).toHaveCount(0);
+  await expect(waits).toHaveCount(0);
+  const security = nextStep.getByRole("group", { name: "When decision is security, go to" });
+  await expect(security.getByRole("checkbox", { name: "security" })).toBeChecked();
+  await security.getByRole("checkbox", { name: "style" }).check();
+  await expect(security.getByRole("checkbox", { name: "security" })).toBeChecked();
+  await expect(chips).toHaveCount(2);
+
+  await nextStep.getByRole("radio", { name: "Several choices decide" }).check();
+  await expect(page.getByRole("region", { name: "Output", exact: true })).toContainText("Choices");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(said(page)).toContainText("Saved.");
+  const saved = readFileSync(file, "utf8");
+  expect(saved).toContain("type: choices");
+  expect(saved).toContain("decidedBy: decision");
+});
+
 /** Runs the Answer Workflow to its end, with its Run details open. */
 async function finishAnswerRun(page: Page) {
   await page.goto("/");

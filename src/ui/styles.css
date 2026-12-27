@@ -869,6 +869,24 @@ button.remove:focus-visible {
 .step-node {
   position: relative;
 }
+/* On the top border of a Joining Step, at the left: the question tag has the right corner. */
+.joining-tag {
+  position: absolute;
+  top: -13px;
+  left: 12px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--work-area);
+  color: var(--text);
+  font-size: var(--text-meta);
+  line-height: 1.4;
+  white-space: nowrap;
+}
 .question-tag {
   position: absolute;
   top: -13px;
@@ -2705,6 +2723,11 @@ button.primary:disabled:hover {
   line-height: 1.4;
   white-space: nowrap;
 }
+.edge-label .parallel-path {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 .edge-label.has-problems span {
   color: var(--status-failed);
   border-color: var(--status-failed);
@@ -2944,7 +2967,8 @@ button.primary:disabled:hover {
   gap: 4px;
   font-size: var(--text-small);
 }
-.details-form label.route-row {
+.details-form label.route-row,
+.details-form .route-value {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   align-items: center;
@@ -2952,6 +2976,17 @@ button.primary:disabled:hover {
   margin-top: 4px;
   font-size: var(--text-small);
   overflow-wrap: anywhere;
+}
+.details-form .route-value {
+  align-items: start;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.route-value label.field-required {
+  margin: 0 0 2px;
+}
+.next-step-ways {
+  margin-bottom: 0.4rem;
 }
 .route-row select {
   width: 100%;
