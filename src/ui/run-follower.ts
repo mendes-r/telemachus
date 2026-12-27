@@ -25,10 +25,10 @@ export interface FollowedRun {
 export interface RunFollower {
   get(): FollowedRun;
   subscribe(listener: () => void): () => void;
-  /** What the Operator can do to the Run. Each rejects when the server refuses it. */
-  approve(): Promise<void>;
-  reject(comment: string): Promise<void>;
-  resume(): Promise<void>;
+  /** What the Operator can do to the Run. Each rejects when the server refuses it. `step` says which pause is meant. */
+  approve(step: string): Promise<void>;
+  reject(step: string, comment: string): Promise<void>;
+  resume(step: string): Promise<void>;
   cancel(): Promise<void>;
   /** Answers the Operator Question a Step is waiting on. */
   answer(text: string, images?: string[]): Promise<void>;
@@ -164,9 +164,9 @@ export function createRunFollowers(
           });
         };
       },
-      approve: () => act(api.runs.approve(runId)),
-      reject: (comment) => act(api.runs.reject(runId, comment)),
-      resume: () => act(api.runs.resume(runId)),
+      approve: (step) => act(api.runs.approve(runId, step)),
+      reject: (step, comment) => act(api.runs.reject(runId, comment, step)),
+      resume: (step) => act(api.runs.resume(runId, step)),
       cancel: () => act(api.runs.cancel(runId)),
       // Answering needs no new stream: the Run's own is still open and carries what follows.
       answer: (text, images) => api.runs.answer(runId, text, images),

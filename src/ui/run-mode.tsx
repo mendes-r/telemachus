@@ -356,7 +356,7 @@ export function RunMode({
           <h3>Pending approvals</h3>
           <ul className="run-approvals">
             {approvals.map((a) => (
-              <li key={a.runId}>
+              <li key={`${a.runId}:${a.step}`}>
                 <button onClick={() => open(a.runId)}>
                   {a.workflowName}: approve {a.step}
                   <small>Started {when(a.startedAt)}</small>

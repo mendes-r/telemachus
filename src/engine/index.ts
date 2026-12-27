@@ -179,7 +179,7 @@ export type {
 } from "./measurement-service.js";
 export type { Guardrail, GuardrailLimits, GuardrailMeasure, GuardrailName, Reliability } from "./verdict.js";
 export type { CaseGrades, Comparison, Verdict, Wins } from "./verdict.js";
-export type { PendingApproval, RunPause, RunState } from "./run-state.js";
+export type { DecidedPause, PendingApproval, RunPause, RunState } from "./run-state.js";
 export type { WorkflowEntry } from "./workflows.js";
 export type { WorkflowChange, WorkflowVersion } from "./workflow-versions.js";
 export type { ProblemRule, ValidationResult, WorkflowProblem } from "./validation.js";
@@ -384,12 +384,15 @@ export interface Engine {
    * running or paused.
    */
   deleteRun(id: string): Promise<void>;
-  /** Paused Runs waiting for the Operator, with the Step Output to decide on. */
+  /** The approvals Runs wait for, with the Step Output to decide on: several of one Run when Parallel Paths wait. */
   pendingApprovals(): Promise<PendingApproval[]>;
-  /** Approves the Output a paused Run waits on; the Run continues. Throws EngineError if the Run is not waiting for approval. */
-  approveRun(id: string): Promise<RunHandle>;
+  /**
+   * Approves the Output a Run waits on; the Run continues, or does so once no other Parallel Path is running. `step` says
+   * whose Output. Throws EngineError if it is not waiting for approval, or if several Steps are and `step` is left out.
+   */
+  approveRun(id: string, step?: string): Promise<RunHandle>;
   /** Rejects the Output with a comment; the Run goes back into the Step with the comment as feedback. */
-  rejectRun(id: string, comment: string): Promise<RunHandle>;
+  rejectRun(id: string, comment: string, step?: string): Promise<RunHandle>;
   /**
    * Answers the Operator Question a running Run's Step is waiting on, with text, images (each its file as base64) or
    * both. Throws EngineError if it is not waiting for one, or an image can't be given; the question then goes on waiting.
@@ -400,7 +403,7 @@ export interface Engine {
   /** Says whether the Operator is answering the Run's Operator Questions; off answers waiting ones at once. Throws EngineError if the Run is not running or paused. */
   setRunAnswering(id: string, answering: boolean): Promise<void>;
   /** Re-runs the Step a subscription limit interrupted. Throws EngineError for any other pause or status. */
-  resumeRun(id: string): Promise<RunHandle>;
+  resumeRun(id: string, step?: string): Promise<RunHandle>;
   /** Run store figures for the Performance screen: per Run and Step, across Workflow Versions, and approval rejection rates. */
   performance(): Promise<Performance>;
   /** Cancels a running or paused Run and stops its MCP servers. Returns the Run as it ended. */
@@ -1006,12 +1009,12 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     deleteRetrospective: (id, retrospective) => retrospectives.remove(id, retrospective),
     onRetrospectives: (listener) => retrospectives.follow(listener),
     pendingApprovals: async () => pendingApprovals(await runs.list()),
-    approveRun: (id) => runs.approve(id),
-    resumeRun: (id) => runs.resume(id),
+    approveRun: (id, step) => runs.approve(id, step),
+    resumeRun: (id, step) => runs.resume(id, step),
     answerRun: (id, answer, images) => runs.answer(id, answer, images),
     answerImage: (id, image) => runs.image(id, image),
     setRunAnswering: (id, answering) => runs.setAnswering(id, answering),
-    rejectRun: (id, comment) => runs.reject(id, comment),
+    rejectRun: (id, comment, step) => runs.reject(id, comment, step),
     performance: async () => aggregatePerformance(await runs.list(), { langfuseBaseUrl: env.LANGFUSE_BASE_URL }),
     cancelRun: (id) => runs.cancel(id),
     idle: async () => {

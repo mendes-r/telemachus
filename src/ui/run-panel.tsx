@@ -272,7 +272,7 @@ function Question({
 
 /** The Step Output a paused Run waits on, with Approve and Reject. */
 function Approval({
-  pause: { step, output, to: next },
+  pause: { step, output, to = [] },
   workflow,
   actions,
 }: {
@@ -283,6 +283,7 @@ function Approval({
 }) {
   const [comment, setComment] = useState("");
   const source = workflow?.steps.find((s) => s.id === step);
+  const next = to.length === 1 ? to[0] : undefined;
   const hasFields = !!source?.output.fields.length;
   // Undefined when the next Step is handed everything.
   const narrowed = workflow && next ? handedOn(workflow, step, next) : undefined;
@@ -308,7 +309,7 @@ function Approval({
       <Composer label="Comment (required to reject)" value={comment} onChange={setComment}>
         <button
           type="button"
-          onClick={() => void actions.reject(comment).then((ok) => ok && setComment(""))}
+          onClick={() => void actions.reject(step, comment).then((ok) => ok && setComment(""))}
           disabled={comment.trim() === ""}
         >
           Reject
@@ -316,7 +317,7 @@ function Approval({
         <button
           type="button"
           className="primary"
-          onClick={() => void actions.approve().then((ok) => ok && setComment(""))}
+          onClick={() => void actions.approve(step).then((ok) => ok && setComment(""))}
         >
           Approve
         </button>

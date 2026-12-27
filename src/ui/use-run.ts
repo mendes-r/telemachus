@@ -6,9 +6,9 @@ import { live } from "./use-live-data.js";
 
 /** What the Operator can do to a Run. Each resolves true when it worked; on failure the reason is `actionError`. */
 export interface RunActions {
-  approve(): Promise<boolean>;
-  reject(comment: string): Promise<boolean>;
-  resume(): Promise<boolean>;
+  approve(step: string): Promise<boolean>;
+  reject(step: string, comment: string): Promise<boolean>;
+  resume(step: string): Promise<boolean>;
   /**
    * Answers the Operator Question a Step is waiting on, with text, images (as base64) or both. `refused` is why its
    * images were, which is shown beside them and not as `actionError`.
@@ -58,9 +58,9 @@ export function useRun(runId: string) {
       );
       return refused === undefined ? { sent } : { sent: false, refused };
     },
-    approve: () => act(follower.approve()),
-    reject: (comment) => act(follower.reject(comment)),
-    resume: () => act(follower.resume()),
+    approve: (step) => act(follower.approve(step)),
+    reject: (step, comment) => act(follower.reject(step, comment)),
+    resume: (step) => act(follower.resume(step)),
     cancel: () => act(follower.cancel()),
   };
 

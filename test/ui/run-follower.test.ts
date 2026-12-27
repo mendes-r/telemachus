@@ -92,7 +92,7 @@ describe("following a Run", () => {
     expect(run.get().model.phase).toBe("paused");
     const read = count("get");
 
-    await run.approve();
+    await run.approve("a");
     expect(streams).toHaveLength(2);
     expect(streams[0]!.closed).toBe(true);
     // A resumed Run may name another Model Profile, which the record holds.
@@ -115,7 +115,7 @@ describe("following a Run", () => {
       run.subscribe(() => {});
       const thinks: RunEvent = { type: "reasoning", step: "a", text: "Hmm." };
       for (const e of [started, step, thinks, paused]) streams[0]!.send(e);
-      await run[action]("text");
+      await (action === "answer" ? run.answer("text") : run[action]("a", "text"));
       const [again] = streams.slice(1);
       for (const e of [started, step, paused]) again?.send(e);
       streams.at(-1)!.send(approved);
@@ -137,7 +137,7 @@ describe("following a Run", () => {
     };
     const run = followers.of("r1");
     run.subscribe(() => {});
-    await expect(run.approve()).rejects.toThrow("Not waiting");
+    await expect(run.approve("a")).rejects.toThrow("Not waiting");
     expect(streams).toHaveLength(1);
   });
 

@@ -1,11 +1,19 @@
+import { readFileSync } from "node:fs";
 import { AIMessage, AIMessageChunk } from "@langchain/core/messages";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { openEngine, type Engine, type RunEvent } from "../../src/engine/index.js";
 import { runState } from "../../src/engine/run-state.js";
+import { benchmarkWorkspace, measureOne } from "../support/benchmark-fixture.js";
 import { FakeHost } from "../support/fake-host.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 import { decides, flow } from "../support/flow.js";
 import { ScriptedChatModel, type ScriptItem } from "../support/scripted-chat-model.js";
+
+// Until ticket 08 a Measurement refuses a Workflow with Parallel Paths. What its Trials do is tested here already.
+vi.mock("../../src/engine/benchmark-compatibility.js", async (original) => ({
+  ...(await original<object>()),
+  incompatibilities: () => [],
+}));
 
 let ws: FixtureWorkspace | undefined;
 let engine: Engine | undefined;
@@ -259,7 +267,7 @@ describe("a Parallel Path that waits on the Operator", () => {
       c2: [say("C2")],
     });
     const paused = await (await engine.startRun("w", {})).done;
-    expect(paused).toMatchObject({ status: "paused", pendingApproval: { step: "b", output: "B" } });
+    expect(paused).toMatchObject({ status: "paused", pauses: [{ step: "b", output: "B" }] });
     expect(paused.outputs).toEqual({ a: "A", b: "B", c: "C", c2: "C2" });
 
     const reopened = await open(APPROVE_B, { b2: [say("B2")], d: [say("D")] });
@@ -284,7 +292,7 @@ describe("a Parallel Path that waits on the Operator", () => {
     const { id, done } = await engine.startRun("w", {});
     await done;
     const again = await (await engine.rejectRun(id, "Shorter")).done;
-    expect(again).toMatchObject({ status: "paused", pendingApproval: { step: "b", output: "B-2" } });
+    expect(again).toMatchObject({ status: "paused", pauses: [{ step: "b", output: "B-2" }] });
     expect(sent("b", 1)).toContain("Shorter");
     const record = await (await engine.approveRun(id)).done;
     expect(record).toMatchObject({ status: "succeeded", measurements: { steps: { b: { attempts: 2, visits: 1 } } } });
@@ -298,22 +306,36 @@ describe("a Parallel Path that waits on the Operator", () => {
       d: [say("D")],
     });
     const paused = await (await engine.startRun("w", {})).done;
-    expect(paused).toMatchObject({ status: "paused", pendingApproval: { step: "b" } });
+    expect(paused).toMatchObject({ status: "paused", pauses: [{ step: "b" }] });
     expect(course(paused.events)).not.toContain("started d");
     expect((await (await engine.approveRun(paused.id)).done).status).toBe("succeeded");
   });
 
-  it("is told of after another one that waits, and each decision reaches its own", async () => {
+  it("waits beside another, and each decision reaches its own, also after a restart", async () => {
     const yaml = guarded(flow("a b c d", DIAMOND), "b d", "c d");
     const first = await open(yaml, { a: [say("A")], b: [say("B")], c: [say("C-1")] });
     const paused = await (await first.engine.startRun("w", {})).done;
-    expect(paused.pendingApproval?.step).toBe("b");
-    const second = await (await first.engine.approveRun(paused.id)).done;
-    expect(second).toMatchObject({ status: "paused", pendingApproval: { step: "c", output: "C-1" } });
+    expect(paused).toMatchObject({
+      status: "paused",
+      pauses: [
+        { step: "b", to: ["d"] },
+        { step: "c", to: ["d"] },
+      ],
+    });
+    expect(await first.engine.pendingApprovals()).toMatchObject([
+      { runId: paused.id, step: "b", output: "B" },
+      { runId: paused.id, step: "c", output: "C-1" },
+    ]);
+    await expect(first.engine.approveRun(paused.id)).rejects.toMatchObject({ code: "step-required" });
+    await expect(first.engine.approveRun(paused.id, "a")).rejects.toMatchObject({ code: "not-awaiting-approval" });
+    const second = await (await first.engine.approveRun(paused.id, "b")).done;
+    // The one that still waits is not announced again.
+    expect(second.events.filter((e) => e.type === "run-paused").map((e) => e.step)).toEqual(["b", "c"]);
+    expect(second).toMatchObject({ status: "paused", pauses: [{ step: "c", output: "C-1" }] });
 
     const { engine, sent } = await open(yaml, { c: [say("C-2")], d: [say("D")] });
     const third = await (await engine.rejectRun(paused.id, "Again")).done;
-    expect(third).toMatchObject({ status: "paused", pendingApproval: { step: "c", output: "C-2" } });
+    expect(third).toMatchObject({ status: "paused", pauses: [{ step: "c", output: "C-2" }] });
     const record = await (await engine.approveRun(paused.id)).done;
     expect(record.status).toBe("succeeded");
     expect(record.approvals.map((a) => `${a.step} ${a.decision}`)).toEqual(["b approved", "c rejected", "c approved"]);
@@ -334,11 +356,129 @@ describe("a Parallel Path that waits on the Operator", () => {
       host,
     );
     const { id, done } = await engine.startRun("w", {});
-    expect(await done).toMatchObject({ status: "paused", pendingResume: { step: "b", reason: "Limit reached" } });
-    const second = await (await engine.resumeRun(id)).done;
-    expect(second).toMatchObject({ status: "paused", outputs: { b: "B" }, pendingResume: { step: "c" } });
+    expect(await done).toMatchObject({ status: "paused", error: "Limit reached" });
+    expect((await engine.getRun(id))!.pauses).toMatchObject([
+      { kind: "limit", step: "b", reason: "Limit reached" },
+      { kind: "exhausted", step: "c" },
+    ]);
+    const second = await (await engine.resumeRun(id, "b")).done;
+    expect(second).toMatchObject({ status: "paused", outputs: { b: "B" } });
+    expect(second.pauses).toMatchObject([{ step: "c" }]);
     const record = await (await engine.resumeRun(id)).done;
     expect(record).toMatchObject({ status: "succeeded", measurements: { steps: { c: { attempts: 4 } } } });
+  });
+
+  describe("while another one works", () => {
+    const waitsFor = async (engine: Engine, id: string, step: string) =>
+      vi.waitFor(async () => expect((await engine.getRun(id))!.pauses?.map((p) => p.step) ?? []).toContain(step));
+    const timely = (events: RunEvent[], type: RunEvent["type"]) => events.findIndex((e) => e.type === type);
+
+    it("is announced once, with the Run still running, which is paused when the other has arrived", async () => {
+      const go = signal();
+      const { engine } = await open(APPROVE_B, {
+        a: [say("A")],
+        b: [say("B")],
+        c: [() => go.reached.then(() => say("C"))],
+        c2: [say("C2")],
+      });
+      let changes = 0;
+      engine.onRunsChange(() => changes++);
+      const run = await engine.startRun("w", {});
+      await waitsFor(engine, run.id, "b");
+      expect((await engine.getRun(run.id))!.status).toBe("running");
+      expect(await engine.pendingApprovals()).toMatchObject([{ runId: run.id, step: "b", output: "B", to: ["b2"] }]);
+      expect(changes).toBeGreaterThan(1);
+      go.done();
+      const paused = await run.done;
+      expect(paused.status).toBe("paused");
+      expect(paused.events.at(-1)).toMatchObject({ type: "paths-stopped", at: expect.any(String) });
+      expect(paused.events.filter((e) => e.type === "run-paused")).toMatchObject([
+        { step: "b", othersGoOn: true, at: expect.any(String) },
+      ]);
+    });
+
+    it("keeps its decision until the other has stopped, and then goes on without a pause", async () => {
+      const go = signal();
+      const { engine } = await open(APPROVE_B, {
+        a: [say("A")],
+        b: [say("B-1"), say("B-2")],
+        b2: [say("B2")],
+        c: [() => go.reached.then(() => say("C"))],
+        c2: [say("C2")],
+        d: [say("D")],
+      });
+      const run = await engine.startRun("w", {});
+      await waitsFor(engine, run.id, "b");
+      await engine.rejectRun(run.id, "Shorter", "b");
+      const held = (await engine.getRun(run.id))!;
+      expect(held).toMatchObject({ status: "running", approvals: [{ step: "b", decision: "rejected" }] });
+      expect(runState(held.events)).toMatchObject({ pauses: [], decided: [{ step: "b", comment: "Shorter" }] });
+      expect(await engine.pendingApprovals()).toEqual([]);
+      await expect(engine.approveRun(run.id, "b")).rejects.toMatchObject({ code: "not-awaiting-approval" });
+      // It is in the saved record too.
+      expect(JSON.parse(readFileSync(`${ws!.dir}/.telemachus/runs/${run.id}.json`, "utf8")).approvals).toHaveLength(1);
+      go.done();
+      const again = await run.done;
+      expect(again).toMatchObject({ status: "paused", outputs: { b: "B-2", c2: "C2" }, pauses: [{ step: "b" }] });
+      expect(timely(again.events, "decision-applied")).toBeGreaterThan(
+        again.events.findIndex((e) => e.type === "step-output" && e.step === "c2"),
+      );
+      expect(again.events.slice(0, timely(again.events, "decision-applied")).map((e) => e.type)).not.toContain(
+        "paths-stopped",
+      );
+      expect((await (await engine.approveRun(run.id)).done).status).toBe("succeeded");
+    });
+
+    it("takes a decision for a second path as the first one's decision has it running", async () => {
+      const yaml = guarded(flow("a b b2 c c2 d", ["a b", "b b2", "b2 d", "a c", "c c2", "c2 d"]), "b b2", "c c2");
+      const go = signal();
+      const { engine } = await open(yaml, {
+        a: [say("A")],
+        b: [say("B")],
+        b2: [() => go.reached.then(() => say("B2"))],
+        c: [say("C")],
+        c2: [say("C2")],
+        d: [say("D")],
+      });
+      const { id, done } = await engine.startRun("w", {});
+      await done;
+      // Both at once: neither is lost.
+      const [first] = await Promise.all([engine.approveRun(id, "b"), engine.approveRun(id, "c")]);
+      expect((await engine.getRun(id))!.status).toBe("running");
+      go.done();
+      const record = await first.done;
+      expect(record).toMatchObject({ status: "succeeded", outputs: { b2: "B2", c2: "C2" } });
+      expect(record.events.filter((e) => e.type === "approval-decided").map((e) => !!e.held)).toEqual([false, true]);
+    });
+
+    it("is resumed at once after a limit, and runs when the other has stopped", async () => {
+      const go = signal();
+      const { engine } = await open(
+        flow("a b c d", DIAMOND).replace("name: m-b", "provider: claude-code, name: m-b"),
+        { a: [say("A")], c: [() => go.reached.then(() => say("C"))], d: [say("D")] },
+        new FakeHost([{ limit: { reason: "Limit reached" } }, { text: "B" }]),
+      );
+      const run = await engine.startRun("w", {});
+      await waitsFor(engine, run.id, "b");
+      expect((await engine.getRun(run.id))!.error).toBeUndefined();
+      await engine.resumeRun(run.id);
+      go.done();
+      expect(await run.done).toMatchObject({ status: "succeeded", outputs: { b: "B", c: "C", d: "D" } });
+    });
+
+    it("is cancelled with the Run", async () => {
+      const { engine } = await open(APPROVE_B, {
+        a: [say("A")],
+        b: [say("B")],
+        c: [() => new Promise<never>(() => {})],
+      });
+      const run = await engine.startRun("w", {});
+      await waitsFor(engine, run.id, "b");
+      const record = await engine.cancelRun(run.id);
+      expect(record.status).toBe("cancelled");
+      expect(record.pauses).toBeUndefined();
+      expect(await engine.pendingApprovals()).toEqual([]);
+    });
   });
 
   it("is not what failed the Run when another path does", async () => {
@@ -363,10 +503,10 @@ it("one approval covers every path the starting Step's Output starts, and none s
   });
   const { id, done } = await engine.startRun("w", {});
   const paused = await done;
-  expect(paused).toMatchObject({ status: "paused", pendingApproval: { step: "a", output: "A-1" } });
+  expect(paused).toMatchObject({ status: "paused", pauses: [{ step: "a", output: "A-1", to: ["b", "c"] }] });
   expect(course(paused.events)).toEqual(["started a", "finished a"]);
   const again = await (await engine.rejectRun(id, "No")).done;
-  expect(again).toMatchObject({ status: "paused", pendingApproval: { output: "A-2" } });
+  expect(again).toMatchObject({ status: "paused", pauses: [{ output: "A-2" }] });
   const record = await (await engine.approveRun(id)).done;
   expect(record.status).toBe("succeeded");
   expect(course(record.events).filter((x) => x.startsWith("started"))).toEqual([
@@ -487,4 +627,49 @@ it("a cancelled Run ends what every path was doing", async () => {
   expect(record.status).toBe("cancelled");
   expect(record.events.flatMap((e) => (e.type === "turn-ended" ? [e.step] : [])).sort()).toEqual(["a", "b", "c"]);
   expect(runState(record.events).stepStatus).toMatchObject({ b: "not-started", c: "not-started" });
+});
+
+describe("in a Trial, where nobody decides", () => {
+  /** Paths b and c end at a Guard, and e at none. */
+  const TRIAL = guarded(
+    flow("a b c e d", ["a b", "a c", "a e", "b d", "c d", "e d"], {
+      e: "output: { fields: [{ name: n, type: number }] }",
+    }).replace("name: W", "name: W\nmaxAttempts: 1"),
+    "b d",
+    "c d",
+  );
+  async function trial(scripts: Record<string, ScriptItem[]>) {
+    const made = await benchmarkWorkspace({
+      workflows: { w: TRIAL },
+      cases: { one: { yaml: "grader: { type: command, run: 'false' }\n" } },
+      options: {
+        allowParallelPaths: true,
+        chatModelFactory: ({ model }) => new ScriptedChatModel(scripts[model.slice(2)] ?? []),
+      },
+    });
+    ({ ws, engine } = made);
+    const request = { setup: await made.side("w"), k: 1, concurrency: 1, keepTrialRepositories: true };
+    const { trials } = await (await measureOne(engine, request)).done;
+    return { trial: trials[0]!, run: (await engine.getRun(trials[0]!.runId!))! };
+  }
+  const scripts = { a: [say("A")], b: [say("B")], c: [say("C")], d: [say("D")] };
+
+  it("every Guard that waits is approved, without a pause", async () => {
+    const { run } = await trial({ ...scripts, e: [submit({ n: 1 })] });
+    expect(run).toMatchObject({ status: "succeeded", outputs: { b: "B", c: "C", d: "D" } });
+    expect(run.approvals.map((a) => [a.step, a.decision, a.by]).sort()).toEqual([
+      ["b", "approved", "benchmark-run"],
+      ["c", "approved", "benchmark-run"],
+    ]);
+    expect(run.events.map((e) => e.type)).not.toContain("run-paused");
+  });
+
+  it("another wait leaves no Guard unanswered, also when it came first, and is what ends the Trial", async () => {
+    const slow = () => new Promise<AIMessage>((resolve) => setTimeout(() => resolve(say("B")), 50));
+    const { trial: ended, run } = await trial({ ...scripts, b: [slow], e: [submit({ n: "one" })] });
+    expect(run.approvals.map((a) => a.step).sort()).toEqual(["b", "c"]);
+    expect(run.events.filter((e) => e.type === "run-paused").map((e) => e.step)).toEqual(["e"]);
+    expect(run.events.at(-2)).toMatchObject({ type: "paths-stopped" });
+    expect(ended.error).toContain("ran out of attempts");
+  });
 });

@@ -6,12 +6,12 @@ LangGraph gives its interrupts only when the whole graph has stopped, so a waiti
 
 **Blocked by:** 02
 
-**Status:** open
+**Status:** resolved
 
-- [ ] `RunState` holds a list of pauses, and the record, the pending approvals and the server API say which one is meant.
-- [ ] The Run is `paused` only when every path has arrived or waits.
-- [ ] A decision made while another path runs is kept, shown as made, and takes effect when the graph stops.
-- [ ] Deciding one pause leaves the others waiting, also after Telemachus is restarted.
-- [ ] One approval covers a starting Step's whole Output; its rejection starts no path.
-- [ ] A Run paused by an earlier version can still be resumed.
-- [ ] A Trial's Guards are all approved, not only the first.
+- [x] `RunState` holds a list of pauses, and the record, the pending approvals and the server API say which one is meant.
+- [x] The Run is `paused` only when every path has arrived or waits.
+- [x] A decision made while another path runs is kept, shown as made, and takes effect when the graph stops.
+- [x] Deciding one pause leaves the others waiting, also after Telemachus is restarted.
+- [x] One approval covers a starting Step's whole Output; its rejection starts no path.
+- [x] A Run paused by an earlier version can still be resumed.
+- [x] A Trial's Guards are all approved, not only the first.

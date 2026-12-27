@@ -312,7 +312,8 @@ it("the Run record, approval request and rejection feedback keep the whole Outpu
     "m-f": finish,
   });
   const paused = await (await e.startRun("p", {})).done;
-  expect(JSON.parse(paused.pendingApproval!.output)).toEqual(PASS);
+  const [waiting] = await e.pendingApprovals();
+  expect(JSON.parse(waiting!.output)).toEqual(PASS);
   expect(JSON.parse(paused.outputs.review!)).toEqual(PASS);
   await (
     await e.rejectRun(paused.id, "again")

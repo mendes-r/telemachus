@@ -14,7 +14,7 @@ import {
   type RunEvent,
 } from "../engine/index.js";
 import { MAX_IMAGES, MAX_IMAGE_MB } from "../engine/answer-image-rules.js";
-import { streamIsOver } from "../engine/run-state.js";
+import { mayEndStream, streamIsOver } from "../engine/run-state.js";
 import { storedWorkflow } from "../engine/setup.js";
 
 /** HTTP status of every typed engine error. Adding an error code without a status is a compile error. */
@@ -46,6 +46,7 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "missing-shell": 400,
   "confinement-unavailable": 409,
   "comment-required": 400,
+  "step-required": 400,
   "answer-required": 400,
   "invalid-image": 400,
   "answering-required": 400,
@@ -553,13 +554,21 @@ export function createApp(engine: Engine): Hono {
   });
   app.get("/api/performance", async (c) => c.json(await engine.performance()));
   app.get("/api/approvals", async (c) => c.json(await engine.pendingApprovals()));
+  // Deciding a pause: `{ step }` says which, and is needed only when the Run waits at several Steps.
+  const stepOf = async (c: Context) => {
+    const body = (await c.req.json().catch(() => ({}))) as { step?: unknown } | null;
+    return typeof body?.step === "string" ? body.step : undefined;
+  };
   app.post("/api/runs/:id/approve", (c) =>
-    guarded(c, async () => c.json({ id: (await engine.approveRun(c.req.param("id"))).id }, 202)),
+    guarded(c, async () => c.json({ id: (await engine.approveRun(c.req.param("id"), await stepOf(c))).id }, 202)),
   );
   app.post("/api/runs/:id/reject", async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { comment?: unknown };
     const comment = typeof body.comment === "string" ? body.comment : "";
-    return guarded(c, async () => c.json({ id: (await engine.rejectRun(c.req.param("id"), comment)).id }, 202));
+    return guarded(c, async () => {
+      const { id } = await engine.rejectRun(c.req.param("id"), comment, await stepOf(c));
+      return c.json({ id }, 202);
+    });
   });
   // `{ answer, images }`: text, images (each its file as base64), or both. It is held in memory whole, so it is bounded.
   const answerLimit = bodyLimit({
@@ -594,7 +603,7 @@ export function createApp(engine: Engine): Hono {
     });
   });
   app.post("/api/runs/:id/resume", (c) =>
-    guarded(c, async () => c.json({ id: (await engine.resumeRun(c.req.param("id"))).id }, 202)),
+    guarded(c, async () => c.json({ id: (await engine.resumeRun(c.req.param("id"), await stepOf(c))).id }, 202)),
   );
   app.post("/api/runs/:id/cancel", (c) => guarded(c, async () => c.json(await engine.cancelRun(c.req.param("id")))));
   app.get("/api/runs/:id/events", async (c) => {
@@ -608,7 +617,7 @@ export function createApp(engine: Engine): Hono {
       let replaying = true;
       const unsubscribe = await engine.subscribe(id, (event: RunEvent) => {
         chain = chain.then(() => stream.writeSSE({ data: JSON.stringify(event) }));
-        if (!replaying && (event.type === "run-finished" || event.type === "run-paused")) chain.then(finish);
+        if (!replaying && mayEndStream(event)) chain.then(finish);
       });
       replaying = false;
       // Over once paused or finished: the Run's status is the fold of its events, so it changes only with them.

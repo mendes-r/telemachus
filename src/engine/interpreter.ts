@@ -9,6 +9,7 @@ import {
   StateGraph,
   interrupt,
   type BaseCheckpointSaver,
+  isGraphInterrupt,
   type LangGraphRunnableConfig,
 } from "@langchain/langgraph";
 import { isSpanContextValid, type Span } from "@opentelemetry/api";
@@ -134,6 +135,11 @@ export interface InterpreterDeps {
   /** Path of the POSIX shell used by Steps that grant the shell tool. */
   shellPath?: string;
   emit(event: RunEvent): void;
+  /**
+   * Told what a Parallel Path waits for, as it begins to: the graph gives its pauses only once every path has stopped.
+   * Told again whenever the graph goes on with it still undecided.
+   */
+  onPathWaiting?(pause: PauseRequest): void;
   /** Where graph state (including retry and pause state) is checkpointed. In memory for now. */
   checkpointer?: BaseCheckpointSaver;
   /** Aborted when the Run is cancelled. */
@@ -448,11 +454,8 @@ export interface ApprovalRequest {
   kind: "approval";
   step: string;
   output: string;
-  /**
-   * The Step the Transition leads to: where approving takes the Run. Absent when the Output starts several Parallel
-   * Paths, which one approval lets go.
-   */
-  to?: string;
+  /** Where approving takes the Run: several Steps when the Output starts Parallel Paths, which one approval lets go. */
+  to: string[];
 }
 
 const noSpend = () => ({
@@ -502,7 +505,7 @@ interface GraphPart {
   steps: Step[];
   /** The node that a Transition to a Step leads to. */
   nodeFor(target: string): string;
-  /** Aborted when the part's Steps must stop because the Run failed elsewhere. */
+  /** For a Parallel Path: aborted when its Steps must stop because the Run failed elsewhere. */
   stopped?: AbortSignal;
 }
 
@@ -912,16 +915,25 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
     });
   };
   const id = (s: string) => s as typeof START;
+  /** Waits for the Operator and returns what they decided. A Parallel Path that begins to wait says so at once. */
+  const waitFor = (request: PauseRequest, { stopped }: GraphPart): unknown => {
+    try {
+      return interrupt(request);
+    } catch (e) {
+      if (stopped && !stopped.aborted && isGraphInterrupt(e)) deps.onPathWaiting?.(request);
+      throw e;
+    }
+  };
   /** Where a Step waits for the Operator once a limit or its last attempt stopped it, and is gone back into from. */
-  const addPauses = (graph: ReturnType<typeof newGraph>, step: Step) => {
+  const addPauses = (graph: ReturnType<typeof newGraph>, step: Step, part: GraphPart) => {
     graph.addNode(limitId(step.id), async (state: typeof State.State) => {
-      interrupt({ kind: "limit", ...state.limit! } satisfies LimitRequest);
+      waitFor({ kind: "limit", ...state.limit! }, part);
       return {};
     });
     graph.addEdge(id(limitId(step.id)), id(step.id));
     // Resuming gives the Step a fresh set of attempts.
     graph.addNode(exhaustedId(step.id), async (state: typeof State.State) => {
-      interrupt(state.exhausted!);
+      waitFor(state.exhausted!, part);
       return { forgiven: { [step.id]: state.attempts[step.id] ?? 0 } };
     });
     graph.addEdge(id(exhaustedId(step.id)), id(step.id));
@@ -933,12 +945,10 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
   const addGate = (graph: ReturnType<typeof newGraph>, from: string, to: string | undefined, part: GraphPart) => {
     const gate = to === undefined ? pathsGateId(from) : gateId(from, to);
     graph.addNode(gate, async (state: typeof State.State) => {
-      const decision = interrupt({
-        kind: "approval",
-        step: from,
-        output: state.outputs[from],
-        ...(to === undefined ? {} : { to }),
-      } satisfies ApprovalRequest) as ApprovalDecision;
+      const decision = waitFor(
+        { kind: "approval", step: from, output: state.outputs[from]!, to: to === undefined ? state.next! : [to] },
+        part,
+      ) as ApprovalDecision;
       if (decision.approved)
         return {
           attempts: { [from]: 0 },
@@ -1000,7 +1010,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
     const graph = newGraph();
     for (const step of part.steps) {
       addStep(graph, step, part);
-      addPauses(graph, step);
+      addPauses(graph, step, part);
       addWaysOut(graph, step, part);
     }
     for (const t of approvals) if (part.steps.some((s) => s.id === t.from)) addGate(graph, t.from, t.to, part);

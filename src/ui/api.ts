@@ -279,10 +279,12 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
         remove: async (id: string, retrospective: string) =>
           void (await request("DELETE", `/api/runs/${enc(id)}/retrospectives/${enc(retrospective)}`)),
       },
-      approve: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/approve`)),
+      /** `step` says whose Output, here and below: it is needed when several Steps of the Run wait. */
+      approve: async (id: string, step?: string) =>
+        void (await request("POST", `/api/runs/${enc(id)}/approve`, { step })),
       /** Rejects the Output with a comment, which the Step receives as feedback. */
-      reject: async (id: string, comment: string) =>
-        void (await request("POST", `/api/runs/${enc(id)}/reject`, { comment })),
+      reject: async (id: string, comment: string, step?: string) =>
+        void (await request("POST", `/api/runs/${enc(id)}/reject`, { comment, step })),
       /** Answers the Operator Question a running Run's Step is waiting on, with text, images (as base64) or both. */
       answer: async (id: string, answer: string, images: string[] = []) =>
         void (await request("POST", `/api/runs/${enc(id)}/answer`, { answer, ...(images.length ? { images } : {}) })),
@@ -292,7 +294,8 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       setAnswering: async (id: string, answering: boolean) =>
         void (await request("POST", `/api/runs/${enc(id)}/answering`, { answering })),
       /** Runs the Step again after a subscription limit or its last attempt stopped it. */
-      resume: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/resume`)),
+      resume: async (id: string, step?: string) =>
+        void (await request("POST", `/api/runs/${enc(id)}/resume`, { step })),
       cancel: (id: string) => request<RunRecord>("POST", `/api/runs/${enc(id)}/cancel`),
       /** Replays the Run's events, then streams new ones. Not resumable: an error ends it. */
       events(id: string, listener: (event: RunEvent) => void) {

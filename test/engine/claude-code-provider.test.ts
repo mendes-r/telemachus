@@ -307,16 +307,14 @@ describe("a Claude subscription limit", () => {
       failure(error, limitEvent("rejected", seconds), limitEvent("allowed", seconds + 999)),
     ]);
     expect(record.status).toBe("paused");
-    expect(record.pendingResume).toEqual({
-      step: "a",
-      reason: `API said ${error}`,
-      resetsAt: "2030-01-01T10:00:00.000Z",
-    });
+    expect(record.pauses).toEqual([
+      { kind: "limit", step: "a", reason: `API said ${error}`, resetsAt: "2030-01-01T10:00:00.000Z" },
+    ]);
   });
 
   it("pauses without a reset time when none was reported", async () => {
     const { record } = await run(step(), [failure("rate_limit")]);
-    expect(record.pendingResume).toEqual({ step: "a", reason: "API said rate_limit" });
+    expect(record.pauses).toEqual([{ kind: "limit", step: "a", reason: "API said rate_limit" }]);
   });
 
   it("fails the Step on any other error", async () => {

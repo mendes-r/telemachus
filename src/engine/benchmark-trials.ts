@@ -210,7 +210,9 @@ async function runOnce(
     let run: RunRecord = await handle.done;
     ended.abort();
     await timing;
-    const pausedIn = run.status === "paused" ? runState(run.events).pause : undefined;
+    const { pauses } = runState(run.events);
+    // Of several, a limit: what it stopped is unmeasured, so the Trial is run again whatever else happened in it.
+    const pausedIn = run.status === "paused" ? (pauses.find((p) => p.kind === "limit") ?? pauses[0]) : undefined;
     // Nothing will ever resume a Trial.
     if (run.status === "paused") run = await runs.cancel(runId);
     trial.measurements = run.measurements;

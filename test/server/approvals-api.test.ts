@@ -3,6 +3,7 @@ import { afterEach, expect, it } from "vitest";
 import { openEngine, type Engine } from "../../src/engine/index.js";
 import { createApp } from "../../src/server/app.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
+import { flow } from "../support/flow.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
 let ws: FixtureWorkspace;
@@ -98,4 +99,39 @@ it("an event stream opened after a resume keeps streaming until the Run pauses o
     .map((l) => JSON.parse(l.slice(5)).type);
   expect(types.at(-1)).toBe("run-finished");
   expect(types).toContain("approval-decided");
+});
+
+it("says which of several waiting Steps is meant, and streams on while another path works", async () => {
+  ws = createFixtureWorkspace({
+    ".telemachus/workflows/p.yaml": flow("a b c e d", ["a b", "a c", "a e", "b d", "c d", "e d"])
+      .replace("from: b, to: d", "$&, guard: { type: operator-approval }")
+      .replace("from: c, to: d", "$&, guard: { type: operator-approval }"),
+  });
+  let go!: () => void;
+  const reached = new Promise<void>((resolve) => (go = resolve));
+  engine = await openEngine({
+    workspaceDir: ws.dir,
+    env: { ANTHROPIC_API_KEY: "k" },
+    allowParallelPaths: true,
+    chatModelFactory: ({ model }) =>
+      new ScriptedChatModel([model === "m-e" ? () => reached.then(() => new AIMessage("E")) : new AIMessage(model)]),
+  });
+  const app = createApp(engine);
+  const { id } = (await (await post(app, "/api/runs", { workflowId: "p" })).json()) as { id: string };
+  const stream = (async () => (await app.request(`/api/runs/${id}/events`)).text())();
+  const pending = async () => (await (await app.request("/api/approvals")).json()) as { step: string }[];
+  await waitFor(async () => (await pending()).length === 2);
+  expect(await status(app, id)).toBe("running");
+  const refused = await post(app, `/api/runs/${id}/approve`);
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toMatchObject({ code: "step-required" });
+  expect((await post(app, `/api/runs/${id}/approve`, { step: "c" })).status).toBe(202);
+  expect((await pending()).map((p) => p.step)).toEqual(["b"]);
+  expect((await post(app, `/api/runs/${id}/reject`, { step: "c", comment: "No" })).status).toBe(409);
+  go();
+  // The stream went on past the pauses of single paths: it ends once the Run is paused.
+  expect(await stream).toMatch(/"paths-stopped"[^\n]*\n\n$/);
+  expect(await status(app, id)).toBe("paused");
+  expect((await post(app, `/api/runs/${id}/approve`, { step: "b" })).status).toBe(202);
+  await waitFor(async () => (await status(app, id)) === "succeeded");
 });

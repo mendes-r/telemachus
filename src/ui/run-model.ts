@@ -73,13 +73,14 @@ export function followStream(stream: RunStream | undefined, key: string, event: 
 
 export function reduceRun(events: RunEvent[]): RunModel {
   // Where the Run stands is the engine's own fold of the same events, so Run mode and the Run record always agree.
-  const { status, pause, question, answering, visits, stepStatus } = runState(events);
+  const { status, pauses, question, answering, visits, stepStatus } = runState(events);
   const finished = events.find((e) => e.type === "run-finished");
-  const paused = !!pause;
+  // One at a time, and only once no Parallel Path is running.
+  const pause = status === "paused" ? pauses[0] : undefined;
 
   return {
     events,
-    phase: events.length === 0 ? "loading" : finished ? "finished" : paused ? "paused" : "live",
+    phase: events.length === 0 ? "loading" : finished ? "finished" : pause ? "paused" : "live",
     status,
     finished,
     ...(pause ? { pause } : {}),

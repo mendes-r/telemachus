@@ -39,7 +39,7 @@ it("publishes the Run list as a Run starts, pauses for approval, resumes and fin
   const { latest } = await open([say("Draft v1")], [say("published")]);
   const paused = await (await engine.startRun("a", {})).done;
   await vi.waitFor(() => expect(latest()).toMatchObject({ id: paused.id, status: "paused" }));
-  expect(latest()?.pendingApproval).toEqual({ step: "draft", output: "Draft v1" });
+  expect(latest()?.pauses).toMatchObject([{ kind: "approval", step: "draft", output: "Draft v1" }]);
 
   await (
     await engine.approveRun(paused.id)

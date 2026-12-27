@@ -191,7 +191,7 @@ transitions:
     await engine.answerRun(id, "Yes, proceed to the next Step.");
     const record = await done;
     expect(record.status).toBe("paused");
-    expect(record.pendingApproval).toEqual({ step: "a", output: "Proceeding." });
+    expect(record.pauses).toMatchObject([{ kind: "approval", step: "a", output: "Proceeding." }]);
     expect(record.outputs.b).toBeUndefined();
   });
 
@@ -289,7 +289,7 @@ transitions:
     await engine.answerRun(id, "2.4.0");
     expect((await done).status).toBe("paused");
     const again = await (await engine.rejectRun(id, "Too long")).done;
-    expect(again.pendingApproval?.output).toBe("v2");
+    expect(again.pauses).toMatchObject([{ output: "v2" }]);
     const retry = told(host.sessions[1].sent[0]);
     expect(retry).toContain("Too long");
     expect(retry).toContain("2.4.0");

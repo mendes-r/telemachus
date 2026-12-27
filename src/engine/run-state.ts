@@ -4,14 +4,17 @@ import { ANSWERING_BY_DEFAULT } from "./workflow-schema.js";
 
 type Of<T extends RunEvent["type"]> = Extract<RunEvent, { type: T }>;
 
-/** What a paused Run waits on the Operator for. */
+/** What a Run waits on the Operator for. A Step waits for one thing at a time, so the Step says which is meant. */
 export type RunPause =
-  /** A Step's Output at an approval Guard. `to` is the Step approving leads to; absent in Runs saved before it was kept. */
-  | { kind: "approval"; step: string; output: string; to?: string }
+  /** A Step's Output at an approval Guard. `to` are the Steps approving leads to; absent in Runs saved before it was kept. */
+  | { kind: "approval"; step: string; output: string; to?: string[] }
   /** A subscription limit stopped the Step; resuming runs it again. */
   | { kind: "limit"; step: string; reason: string; resetsAt?: string }
   /** The Step ran out of attempts; resuming gives it a fresh set. */
   | { kind: "exhausted"; step: string; reason: string };
+
+/** A pause the Operator decided while another Parallel Path was running. `at` is when. */
+export type DecidedPause = RunPause & { decision: "approved" | "rejected" | "resumed"; comment?: string; at?: string };
 
 /** The Operator's decision at an approval Guard. */
 export interface ApprovalRecord {
@@ -45,12 +48,17 @@ export type StepStatus = "not-started" | "running" | "waiting" | "succeeded" | "
  */
 export interface RunState {
   status: RunStatus;
-  /** Why the Run failed, or why it is paused at a limit or out of attempts. */
+  /** Why the Run failed, or why it is paused at a limit or out of attempts: the longest such wait, if several. */
   error?: string;
   /** Set when a Trial's Run failed through no doing of its Workflow: its Measurement retries it. */
   infrastructureFailure?: true;
-  /** The pause the Run waits in. Never set unless `status` is "paused". */
-  pause?: RunPause;
+  /**
+   * What the Run waits on the Operator for, the longest wait first. Several when Parallel Paths wait. While the Run is
+   * running, those of paths that wait as another goes on. Empty once it is over.
+   */
+  pauses: RunPause[];
+  /** The decisions that take effect once no Parallel Path is running, in the order they were made. */
+  decided: DecidedPause[];
   outputs: Record<string, string>;
   measurements: Measurements;
   approvals: ApprovalRecord[];
@@ -85,14 +93,16 @@ function pauseOf(e: Of<"run-paused">, before: RunEvent | undefined): RunPause {
     ? { kind: "limit", step: e.step, reason: e.reason, resetsAt: e.resetsAt }
     : { kind: "exhausted", step: e.step, reason: e.reason };
 }
-const to = (t: string | undefined) => (t !== undefined ? { to: t } : {});
+const to = (t: string | string[] | undefined) => (t !== undefined ? { to: [t].flat() } : {});
 const resets = (r: string | undefined) => (r !== undefined ? { resetsAt: r } : {});
 
 export function runState(events: readonly RunEvent[]): RunState {
-  let status: RunStatus = "running";
+  // Not narrowed to its first value: it is set where the events are gone through.
+  let status = "running" as RunStatus;
   let error: string | undefined;
   let infrastructureFailure: true | undefined;
-  let pause: RunPause | undefined;
+  let pauses: RunPause[] = [];
+  let decided: DecidedPause[] = [];
   let answering = ANSWERING_BY_DEFAULT;
   const outputs: Record<string, string> = {};
   const approvals: ApprovalRecord[] = [];
@@ -105,6 +115,24 @@ export function runState(events: readonly RunEvent[]): RunState {
   /** The visits that a failure ended, and whether it was their own. */
   const ended = new Map<Visit, "failed" | "stopped">();
   const seen: Record<string, number> = {};
+  /** The Operator decided a Step's pause: the Run goes on, or was going on and takes it up later. */
+  const decide = (e: Of<"approval-decided"> | Of<"run-resumed">, decision: DecidedPause["decision"]) => {
+    const pause = pauses.find((p) => p.step === e.step);
+    pauses = pauses.filter((p) => p !== pause);
+    if (!e.held) status = "running";
+    else if (pause)
+      decided.push({
+        ...pause,
+        decision,
+        ...("comment" in e && e.comment !== undefined ? { comment: e.comment } : {}),
+        ...(e.at !== undefined ? { at: e.at } : {}),
+      });
+  };
+  /** The rejected Output is not the Step's last word: it works again, or the Run ends there. */
+  const reopen = (step: string) => {
+    const v = visitOf(step);
+    if (v) v.state = "active";
+  };
   let finishedStatus: RunStatus | undefined;
   events.forEach((e, i) => {
     switch (e.type) {
@@ -119,16 +147,15 @@ export function runState(events: readonly RunEvent[]): RunState {
         break;
       }
       case "run-paused":
+        pauses.push(pauseOf(e, events[i - 1]));
+        if (!e.othersGoOn) status = "paused";
+        break;
+      case "paths-stopped":
         status = "paused";
-        pause = pauseOf(e, events[i - 1]);
-        error = pause.kind === "approval" ? undefined : pause.reason;
         break;
       case "approval-decided": {
-        if (e.decision === "rejected") {
-          // The rejected Output is not the Step's last word: it works again, or the Run ends there.
-          const v = visitOf(e.step);
-          if (v) v.state = "active";
-        }
+        if (e.decision === "rejected" && !e.held) reopen(e.step);
+        decide(e, e.decision);
         approvals.push({
           step: e.step,
           decision: e.decision,
@@ -136,21 +163,20 @@ export function runState(events: readonly RunEvent[]): RunState {
           at: e.at ?? "",
           ...(e.by ? { by: e.by } : {}),
         });
-        // A decision sets the Run going again, like a resume.
-        status = "running";
-        pause = undefined;
-        error = undefined;
         break;
       }
       case "run-resumed":
-        status = "running";
-        pause = undefined;
-        error = undefined;
+        decide(e, "resumed");
+        break;
+      case "decision-applied":
+        if (decided.some((d) => d.step === e.step && d.decision === "rejected")) reopen(e.step);
+        decided = decided.filter((d) => d.step !== e.step);
         break;
       case "run-finished":
         status = e.status;
         finishedStatus = e.status;
-        pause = undefined;
+        pauses = [];
+        decided = [];
         error = e.error;
         infrastructureFailure = e.infrastructureFailure;
         break;
@@ -187,9 +213,14 @@ export function runState(events: readonly RunEvent[]): RunState {
     ...asked.filter((e) => !e.questionId).slice(closedWithoutId),
     ...asked.filter((e) => e.questionId && !closedIds.has(e.questionId)),
   ];
-  const over = status !== "running" && status !== "paused";
+  const over = isFinished(status);
+  const paused = status === "paused";
+  if (paused) error = pauses.flatMap((p) => (p.kind === "approval" ? [] : [p.reason]))[0];
+  /** Steps that do nothing until the Operator decides, or until what they decided takes effect. */
+  const waiting = new Set([...pauses, ...decided.filter((d) => d.decision !== "approved")].map((p) => p.step));
   // Whether a Step is at work is only known once the Run's end is: with the Run paused or over, it is stopped.
-  if (streamIsOver({ status })) for (const v of visits) if (v.state === "active") v.state = "stopped";
+  for (const v of visits)
+    if (v.state === "active" && (streamIsOver({ status }) || waiting.has(v.id))) v.state = "stopped";
   // Which visit failed the Run is said only where a Step did: otherwise it is whichever was at work.
   if (finishedStatus === "failed")
     for (const v of visits)
@@ -201,13 +232,14 @@ export function runState(events: readonly RunEvent[]): RunState {
     else if (finishedStatus) stepStatus[v.id] = "not-started";
     else stepStatus[v.id] = "running";
   }
-  if (pause) stepStatus[pause.step] = "waiting";
+  for (const step of waiting) stepStatus[step] = "waiting";
   if (!over) for (const { step } of open) stepStatus[step] = "waiting";
   return {
     status,
     ...(error !== undefined ? { error } : {}),
     ...(infrastructureFailure ? { infrastructureFailure } : {}),
-    ...(pause ? { pause } : {}),
+    pauses,
+    decided,
     outputs,
     measurements: measurementsOf(events),
     approvals,
@@ -227,31 +259,33 @@ export const isFinished = (status: RunStatus) => status !== "running" && status 
 export const isWaitingToBeFrozen = ({ status, reference }: Pick<RunRecord, "status" | "reference">) =>
   reference?.state === "waiting" && (status === "succeeded" || status === "failed");
 
+/** Whether an event may leave the Run paused or finished: what its stream then says no more after. */
+export const mayEndStream = (e: RunEvent) =>
+  e.type === "run-finished" || e.type === "paths-stopped" || (e.type === "run-paused" && !e.othersGoOn);
+
 /** Whether a Run's event stream has nothing more to send until the Operator acts: the Run is paused or finished. */
 export const streamIsOver = (state: Pick<RunState, "status">) => state.status !== "running";
 
-/** A Run waiting at an approval Guard, as the list of pending approvals names it. */
+/** An approval a Run waits for, as the list of pending approvals names it: its Run and its Step say which it is. */
 export interface PendingApproval {
   runId: string;
   workflowName: string;
   startedAt: string;
   step: string;
   output: string;
+  /** The Steps approving leads to; absent in Runs saved before it was kept. */
+  to?: string[];
 }
 
-/** The Runs waiting at an approval Guard. */
+/** The approvals that Runs wait for, by Run. */
 export function pendingApprovals(
-  runs: readonly {
-    id: string;
-    workflowName: string;
-    startedAt: string;
-    status: RunStatus;
-    pendingApproval?: { step: string; output: string };
-  }[],
+  runs: readonly Pick<RunRecord, "id" | "workflowName" | "startedAt" | "status" | "pauses">[],
 ): PendingApproval[] {
-  return runs.flatMap((r) =>
-    r.status === "paused" && r.pendingApproval
-      ? [{ runId: r.id, workflowName: r.workflowName, startedAt: r.startedAt, ...r.pendingApproval }]
-      : [],
+  return runs.flatMap(({ id, workflowName, startedAt, status, pauses = [] }) =>
+    pauses.flatMap((p) => {
+      if (isFinished(status) || p.kind !== "approval") return [];
+      const { kind: _kind, ...approval } = p;
+      return [{ runId: id, workflowName, startedAt, ...approval }];
+    }),
   );
 }

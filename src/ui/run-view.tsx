@@ -101,7 +101,7 @@ export function RunView({
         )}
         {/* A subscription limit or a Step out of attempts can be resumed; an approval is decided instead. */}
         {live && !question && stopped && (
-          <button type="button" onClick={() => void actions.resume()}>
+          <button type="button" onClick={() => void actions.resume(stopped.step)}>
             Resume
           </button>
         )}

@@ -175,7 +175,7 @@ describe("the Run history, approvals and performance", () => {
     expect(streams.runs.open).toBe(1);
     const afterLoad = announced;
 
-    const waiting = run("r1", { status: "paused", pendingApproval: { step: "draft", output: "v1" } });
+    const waiting = run("r1", { status: "paused", pauses: [{ kind: "approval", step: "draft", output: "v1" }] });
     streams.runs.push([waiting, run("r0")]);
     expect(live.approvals.get()).toEqual([
       { runId: "r1", workflowName: "W", startedAt: "r1", step: "draft", output: "v1" },
@@ -245,7 +245,14 @@ transitions:
 
     const waiting = await (await engine.startRun("a", {})).done;
     expect(await engine.pendingApprovals()).toEqual([
-      { runId: waiting.id, workflowName: "Approved", startedAt: waiting.startedAt, step: "draft", output: "Draft" },
+      {
+        runId: waiting.id,
+        workflowName: "Approved",
+        startedAt: waiting.startedAt,
+        step: "draft",
+        output: "Draft",
+        to: ["publish"],
+      },
     ]);
 
     await (

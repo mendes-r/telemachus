@@ -1,5 +1,5 @@
 import { AIMessage } from "@langchain/core/messages";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -52,16 +52,16 @@ it("reaching an approval Guard pauses the Run with the Step's Output pending for
   expect(record.error).toBeUndefined();
   expect(record.status).toBe("paused");
   expect(record.finishedAt).toBeUndefined();
-  expect(record.pendingApproval).toEqual({ step: "draft", output: "Draft v1" });
+  expect(record.pauses).toEqual([{ kind: "approval", step: "draft", output: "Draft v1", to: ["publish"] }]);
   expect(publish.calls).toHaveLength(0);
   // One event announces the pause, the Output it waits on, and where approving leads.
   expect(record.events.at(-1)).toMatchObject({
     type: "run-paused",
     kind: "approval",
     output: "Draft v1",
-    to: "publish",
+    to: ["publish"],
   });
-  expect((await engine.getRun(record.id))?.pendingApproval?.output).toBe("Draft v1");
+  expect((await engine.getRun(record.id))?.pauses).toMatchObject([{ output: "Draft v1" }]);
 });
 
 const text = (m: ScriptedChatModel, i: number) => m.calls[i].messages.map((x) => String(x.content)).join("\n---\n");
@@ -74,7 +74,7 @@ it("approving continues along the Transition and stores the decision with the Ru
 
   const record = await (await engine.approveRun(paused.id)).done;
   expect(record.status).toBe("succeeded");
-  expect(record.pendingApproval).toBeUndefined();
+  expect(record.pauses).toBeUndefined();
   expect(record.outputs.publish).toBe("published");
   expect(text(publish, 0)).toContain("Draft v1");
   expect(draft.calls).toHaveLength(1);
@@ -90,7 +90,7 @@ it("rejecting with a comment sends the Run back into the Step with the comment a
 
   const again = await (await engine.rejectRun(paused.id, "Too long")).done;
   expect(again.status).toBe("paused");
-  expect(again.pendingApproval).toEqual({ step: "draft", output: "Draft v2" });
+  expect(again.pauses).toMatchObject([{ step: "draft", output: "Draft v2" }]);
   expect(text(draft, 1)).toContain("Too long");
   expect(text(draft, 1)).toContain("Draft v1");
   expect(again.measurements.steps.draft.attempts).toBe(2);
@@ -112,9 +112,36 @@ it("rejections don't count as attempts, however many there are", async () => {
   const paused = await (await engine.startRun("a", {})).done;
   for (const comment of ["no", "still no", "again"]) {
     const record = await (await engine.rejectRun(paused.id, comment)).done;
-    expect(record.pendingApproval).toBeDefined();
+    expect(record.pauses).toBeDefined();
   }
   expect((await (await engine.approveRun(paused.id)).done).status).toBe("succeeded");
+});
+
+it("a Run paused by an earlier Telemachus is still listed, and goes on when it is approved", async () => {
+  const first = await open({
+    "m-draft": new ScriptedChatModel([say("Draft v1")]),
+    "m-publish": new ScriptedChatModel([]),
+  });
+  const { id } = await (await first.startRun("a", {})).done;
+  await first.close();
+  // Its record had one pause at most, and an approval led to one Step.
+  const file = join(ws.dir, `.telemachus/runs/${id}.json`);
+  const { pauses: _, ...old } = JSON.parse(readFileSync(file, "utf8"));
+  old.pendingApproval = { step: "draft", output: "Draft v1" };
+  old.events.at(-1).to = "publish";
+  writeFileSync(file, JSON.stringify(old));
+
+  const second = await openEngine({
+    workspaceDir: ws.dir,
+    env: { ANTHROPIC_API_KEY: "k" },
+    chatModelFactory: () => new ScriptedChatModel([say("published")]),
+  });
+  expect(await second.pendingApprovals()).toMatchObject([
+    { runId: id, step: "draft", output: "Draft v1", to: ["publish"] },
+  ]);
+  const record = await (await second.approveRun(id)).done;
+  expect(record).toMatchObject({ status: "succeeded", outputs: { publish: "published" } });
+  expect(record).not.toHaveProperty("pendingApproval");
 });
 
 it("a paused Run survives a restart of the engine and resumes with the Operator's decision", async () => {
@@ -128,7 +155,7 @@ it("a paused Run survives a restart of the engine and resumes with the Operator'
   const publish = new ScriptedChatModel([say("published")]);
   const draft = new ScriptedChatModel([]);
   const second = await open({ "m-draft": draft, "m-publish": publish }, true);
-  expect((await second.getRun(paused.id))?.pendingApproval?.output).toBe("Draft v1");
+  expect((await second.getRun(paused.id))?.pauses).toMatchObject([{ output: "Draft v1" }]);
   const record = await (await second.approveRun(paused.id)).done;
   expect(record.status).toBe("succeeded");
   expect(text(publish, 0)).toContain("Draft v1");
@@ -202,7 +229,7 @@ it("the Operator can cancel a paused Run", async () => {
   const record = await engine.cancelRun(paused.id);
   expect(record.status).toBe("cancelled");
   expect(record.finishedAt).toBeDefined();
-  expect(record.pendingApproval).toBeUndefined();
+  expect(record.pauses).toBeUndefined();
   expect(record.events.at(-1)).toMatchObject({ type: "run-finished", status: "cancelled" });
   await expect(engine.approveRun(paused.id)).rejects.toMatchObject({ code: "not-awaiting-approval" });
 });
