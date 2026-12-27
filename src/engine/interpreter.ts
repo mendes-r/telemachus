@@ -9,6 +9,7 @@ import {
   StateGraph,
   interrupt,
   type BaseCheckpointSaver,
+  type LangGraphRunnableConfig,
 } from "@langchain/langgraph";
 import { isSpanContextValid, type Span } from "@opentelemetry/api";
 import type { Cost, Usage } from "./provider-catalog.js";
@@ -17,6 +18,8 @@ import { createFileTools } from "./file-tools.js";
 import { createShellTool } from "./shell-tool.js";
 import type { Confinement } from "./confinement.js";
 import { lastingContextOf } from "./bound-shape.js";
+import { parallelPathsFrom, type ParallelPath } from "./parallel-paths.js";
+import { RunningPaths, unlessAborted } from "./running-paths.js";
 import { missingHandedOn, neededFields, objectSchema, outputHandedOn, routeFor } from "./output-fields.js";
 import type { KeptSessions } from "./kept-sessions.js";
 import { HeldImages } from "./held-images.js";
@@ -42,7 +45,7 @@ import {
   type OperatorQuestions,
 } from "./operator-questions.js";
 import type { RunEvent } from "./runs.js";
-import type { RunningCalls } from "./running-calls.js";
+import { STOPPED_CALL_TEXT, type RunningCalls } from "./running-calls.js";
 import { fail, setTurns, setUsage, type Telemetry } from "./telemetry.js";
 import { isMcpTool } from "./tool-names.js";
 import { type Step, type Workflow } from "./workflow-schema.js";
@@ -95,7 +98,7 @@ export interface StepContext {
   trace?: { telemetry: Telemetry; span: Span };
   /** Built-in file tools the Step is granted; the only built-in tools it is offered. */
   fileTools?: StructuredToolInterface[];
-  /** Aborted when the Run is cancelled: the Step makes no further model or tool calls. */
+  /** Aborted when the Run is cancelled, or fails in another Parallel Path: the Step makes no further model or tool calls. */
   signal?: AbortSignal;
   /** Absolute path of the Run's worktree. */
   cwd: string;
@@ -445,8 +448,11 @@ export interface ApprovalRequest {
   kind: "approval";
   step: string;
   output: string;
-  /** The Step the Transition leads to: where approving takes the Run. */
-  to: string;
+  /**
+   * The Step the Transition leads to: where approving takes the Run. Absent when the Output starts several Parallel
+   * Paths, which one approval lets go.
+   */
+  to?: string;
 }
 
 const noSpend = () => ({
@@ -485,9 +491,30 @@ const limitId = (step: string) => `${step}~limit`;
 
 const gateId = (from: string, to: string) => `${from}~approve~${to}`;
 
+/** The node where an Output that starts several Parallel Paths waits for its one approval. */
+const pathsGateId = (from: string) => `${from}~approve`;
+
+/** The node of the Parallel Path that begins at a Step. */
+const pathId = (first: string) => `${first}~path`;
+
+/** One graph's share of the Workflow: a Parallel Path, or all that lies outside them. */
+interface GraphPart {
+  steps: Step[];
+  /** The node that a Transition to a Step leads to. */
+  nodeFor(target: string): string;
+  /** Aborted when the part's Steps must stop because the Run failed elsewhere. */
+  stopped?: AbortSignal;
+}
+
+/** The entries of `record` with one of these keys. */
+const only = <T>(record: Record<string, T> | undefined, keys: readonly string[]): Record<string, T> =>
+  Object.fromEntries(Object.entries(record ?? {}).filter(([key]) => keys.includes(key)));
+
 /**
  * Graph interpreter: turns a Workflow into a LangGraph StateGraph on every Run.
  * The graph's edges are exactly the Workflow's Transitions; Steps are never tools the model can call.
+ * Each Parallel Path is a graph of its own inside one node, so that it goes at its own pace (ADR 0024). The Joining Step
+ * waits for those that were started because LangGraph finishes every node it started before it starts another.
  */
 export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
   // Retry state lives in graph state, so a checkpointer carries it across a pause and restart.
@@ -537,24 +564,43 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
     }),
     /** The Step that ran last: what says whether the next one continues its Context Bound. */
     previous: Annotation<string | undefined>({ reducer: (_a, b) => b, default: () => undefined }),
-    next: Annotation<string | undefined>({ reducer: (_a, b) => b, default: () => undefined }),
+    /** The Steps that the Step that ran last leads to: several when it starts Parallel Paths. */
+    next: Annotation<string[] | undefined>({ reducer: (_a, b) => b, default: () => undefined }),
+    /** By Joining Step, the first Steps of the Parallel Paths started for it last. */
+    startedPaths: Annotation<Record<string, string[]>>({ reducer: (a, b) => ({ ...a, ...b }), default: () => ({}) }),
     /** The subscription limit that interrupted a Step; it stays set until the resumed Step has run again. */
     limit: Annotation<(LimitHit & { step: string }) | null>({ reducer: (_, b) => b, default: () => null }),
   });
-  const graph = new StateGraph(State);
+  const parallel = workflow.steps.flatMap((s) => parallelPathsFrom(workflow, s.id) ?? []);
+  const allPaths = parallel.flatMap((p) => p.paths);
+  const paths = new RunningPaths(() => {
+    // The other Steps are stopped as when the Run is cancelled: what they have open ends first.
+    deps.questions?.cancel();
+    deps.calls.cancel(STOPPED_CALL_TEXT);
+  });
   const targets = (id: string) => workflow.transitions.filter((t) => t.from === id).map((t) => t.to);
   const approvals = workflow.transitions.filter((t) => t.guard?.type === "operator-approval");
+  /** One approval covers all that an Output leads to, whichever of its Transitions asks for it. */
+  const needsApproval = (from: string, next: string[]) => approvals.some((t) => t.from === from && next.includes(t.to));
   const sources = (id: string) => workflow.transitions.filter((t) => t.to === id).map((t) => t.from);
-  workflow.steps.forEach((step, i) => {
+  /** Whether a Step's Output is there for another to read. The Joining Step reads only the paths started this time. */
+  const delivered = (state: typeof State.State, from: string, to: string) => {
+    if (state.outputs[from] === undefined) return false;
+    const path = parallel.filter((p) => p.joining === to).flatMap((p) => p.paths.filter((x) => x.steps.includes(from)));
+    return path.length === 0 || path.some((p) => !!state.startedPaths?.[to]?.includes(p.first));
+  };
+  const addStep = (graph: ReturnType<typeof newGraph>, step: Step, { stopped }: GraphPart) => {
+    const signal = stopped && deps.signal ? AbortSignal.any([deps.signal, stopped]) : (stopped ?? deps.signal);
     const branches = targets(step.id).length > 1;
     graph.addNode(step.id, async (state: typeof State.State) => {
+      stopped?.throwIfAborted();
       const attempt = (state.attempts[step.id] ?? 0) + 1;
       // An attempt the subscription limit interrupted is run again, not counted, and its Step already started.
       const resumed = state.limit?.step === step.id;
       const { provider, model } = deps.models[step.id]!;
       const spec = { provider, model };
       const host = deps.hostFor(spec);
-      const upstreamIds = sources(step.id).filter((id) => state.outputs[id] !== undefined);
+      const upstreamIds = sources(step.id).filter((id) => delivered(state, id, step.id));
       // A Step reached from a Step of its own bound continues that bound's transcript. Any other way in starts afresh,
       // unless the bound, or the Step on its own, has a Kept Context.
       const lasting = lastingContextOf(workflow, step.id);
@@ -614,52 +660,63 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             : (await kept.end(lasting.id), undefined);
       const lastOfContext = !!lasting && !lasting.kept && lasting.steps[lasting.steps.length - 1] === step.id;
       let result: Awaited<ReturnType<typeof runStep>>;
+      let inTurn = false;
+      /** Set once the Step was stopped: a host that goes on regardless says nothing more. */
+      let over = false;
+      const emit = (event: RunEvent) => {
+        if (over) return;
+        if (event.type === "turn" || event.type === "turn-ended") inTurn = event.type === "turn";
+        deps.emit(event);
+      };
       try {
-        result = await runStep(
-          step,
-          {
-            model: spec,
-            workspaceContext: deps.workspaceContext,
-            skills: lasting ? await deps.skillsNow() : deps.skills,
-            tools: deps.toolsFor?.(step),
-            fileTools: [
-              ...(step.files ? createFileTools(deps.worktreeDir, step.files) : []),
-              ...(step.shell && deps.shellPath
-                ? [createShellTool(deps.worktreeDir, deps.shellPath, { signal: deps.signal, trial: deps.launch })]
-                : []),
-            ],
-            // A Step that continues its bound's context already holds the Run Inputs, which its first Step was given.
-            ...(i === 0 && !continuing ? { runInputs: deps.runInputs } : {}),
-            ...(earlier.length > 0 ? { answers: [...earlier] } : {}),
-            ...(deps.images ? { images: deps.images } : {}),
-            needed: neededFields(workflow, step),
-            upstream: upstreamIds.flatMap((id) => {
-              if (alreadyRead[id] !== undefined && alreadyRead[id] === read[id]) return [];
-              const output = outputHandedOn(workflow, id, step.id, state.outputs[id]!);
-              return output === undefined ? [] : [{ step: id, output }];
-            }),
-            ...(state.feedback[step.id] ? { feedback: state.feedback[step.id]! } : {}),
-            trace: { telemetry: deps.telemetry, span },
-            signal: deps.signal,
-            cwd: deps.worktreeDir,
-            maxTurns: workflow.maxTurns,
-            calls: deps.calls,
-            ...(lasting
-              ? {
-                  lasting: {
-                    prior,
-                    inside: inherited.filter(holdsOutput).map((p) => p.step),
-                    loaded: Object.assign({}, ...inherited.map((p) => p.skills ?? {})),
-                    ...(taken ? { resume: taken } : {}),
-                    // A retry's session holds the feedback on a rejected attempt, which the transcript leaves out.
-                    ...(kept && !lastOfContext && mayKeep && !state.feedback[step.id] ? { keep: true } : {}),
-                  },
-                }
-              : {}),
-            ...(asking ? { questions: asking } : {}),
-          },
-          host,
-          deps.emit,
+        const skills = lasting ? await deps.skillsNow() : deps.skills;
+        result = await unlessAborted(stopped, () =>
+          runStep(
+            step,
+            {
+              model: spec,
+              workspaceContext: deps.workspaceContext,
+              skills,
+              tools: deps.toolsFor?.(step),
+              fileTools: [
+                ...(step.files ? createFileTools(deps.worktreeDir, step.files) : []),
+                ...(step.shell && deps.shellPath
+                  ? [createShellTool(deps.worktreeDir, deps.shellPath, { signal, trial: deps.launch })]
+                  : []),
+              ],
+              // A Step that continues its bound's context already holds the Run Inputs, which its first Step was given.
+              ...(step === workflow.steps[0] && !continuing ? { runInputs: deps.runInputs } : {}),
+              ...(earlier.length > 0 ? { answers: [...earlier] } : {}),
+              ...(deps.images ? { images: deps.images } : {}),
+              needed: neededFields(workflow, step),
+              upstream: upstreamIds.flatMap((id) => {
+                if (alreadyRead[id] !== undefined && alreadyRead[id] === read[id]) return [];
+                const output = outputHandedOn(workflow, id, step.id, state.outputs[id]!);
+                return output === undefined ? [] : [{ step: id, output }];
+              }),
+              ...(state.feedback[step.id] ? { feedback: state.feedback[step.id]! } : {}),
+              trace: { telemetry: deps.telemetry, span },
+              signal,
+              cwd: deps.worktreeDir,
+              maxTurns: workflow.maxTurns,
+              calls: deps.calls,
+              ...(lasting
+                ? {
+                    lasting: {
+                      prior,
+                      inside: inherited.filter(holdsOutput).map((p) => p.step),
+                      loaded: Object.assign({}, ...inherited.map((p) => p.skills ?? {})),
+                      ...(taken ? { resume: taken } : {}),
+                      // A retry's session holds the feedback on a rejected attempt, which the transcript leaves out.
+                      ...(kept && !lastOfContext && mayKeep && !state.feedback[step.id] ? { keep: true } : {}),
+                    },
+                  }
+                : {}),
+              ...(asking ? { questions: asking } : {}),
+            },
+            host,
+            emit,
+          ),
         );
         setUsage(span, result.usage);
       } catch (e) {
@@ -671,6 +728,10 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
               )
             : e;
         fail(span, error);
+        // Another path failed the Run, which stopped this Step.
+        const wasStopped = !!stopped?.aborted;
+        if (wasStopped && inTurn) emit({ type: "turn-ended", step: step.id });
+        over = wasStopped;
         // The Step fails the Run (or the Run was cancelled under it) and is never measured again, so measure it now.
         // What the failing attempt spent is lost with the throw: only its time, and what earlier attempts spent, count.
         const { questions, waitedMs } = asking?.finish() ?? { questions: 0, waitedMs: 0 };
@@ -693,7 +754,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             attempts: attempt,
             visits: 1,
           },
-          failed: true,
+          ...(wasStopped ? { stopped: true } : { failed: true }),
         });
         await kept?.drop(host, taken);
         throw error;
@@ -753,12 +814,11 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         };
       }
       const errors = validateOutput(step, output);
-      // Only one is taken so far: a Workflow that starts Parallel Paths is refused before a Run.
-      // A branching Step's deciding value picks the Transition. One that takes none is retried like any mismatch.
-      const chosen = branches ? routeFor(workflow, step, output)[0] : undefined;
-      if (branches && chosen === undefined && errors.length === 0)
+      // A branching Step's deciding value picks the Transitions. One that takes none is retried like any mismatch.
+      const next = [...new Set(routeFor(workflow, step, output))];
+      if (branches && next.length === 0 && errors.length === 0)
         errors.push(`"${step.decidedBy}" has a value that takes no Transition`);
-      if (chosen !== undefined) errors.push(...missingHandedOn(workflow, step, output));
+      if (branches && next.length > 0) errors.push(...missingHandedOn(workflow, step, output));
       if (errors.length === 0) {
         deps.emit({ type: "step-output", step: step.id, output });
         measure();
@@ -773,8 +833,8 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
             await kept.drop(host, result.sessionHandle);
           }
         }
-        const target = chosen ?? targets(step.id)[0];
-        const keep = approvals.some((t) => t.from === step.id && t.to === target);
+        const keep = needsApproval(step.id, next);
+        const starts = parallel.find((p) => p.from === step.id);
         return {
           outputs: { [step.id]: output },
           produced: { [step.id]: (state.produced[step.id] ?? 0) + 1 },
@@ -800,7 +860,14 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
               }
             : {}),
           previous: step.id,
-          next: chosen,
+          next,
+          ...(starts?.joining
+            ? {
+                startedPaths: {
+                  [starts.joining]: starts.paths.map((p) => p.first).filter((first) => next.includes(first)),
+                },
+              }
+            : {}),
           feedback: { [step.id]: null },
           // An approval rejection can still bring the Run back into this visit, so its answers stay until approval.
           answers: { [step.id]: keep ? answers : [] },
@@ -829,10 +896,10 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       // The pause is a node of its own, as for a limit.
       return { ...again, retry: null, exhausted: { kind: "exhausted" as const, step: step.id, reason } };
     });
-  });
+  };
   const id = (s: string) => s as typeof START;
-  // Where a limit-interrupted Step waits for the Operator; resuming goes straight back into the Step.
-  for (const step of workflow.steps) {
+  /** Where a Step waits for the Operator once a limit or its last attempt stopped it, and is gone back into from. */
+  const addPauses = (graph: ReturnType<typeof newGraph>, step: Step) => {
     graph.addNode(limitId(step.id), async (state: typeof State.State) => {
       interrupt({ kind: "limit", ...state.limit! } satisfies LimitRequest);
       return {};
@@ -844,64 +911,127 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       return { forgiven: { [step.id]: state.attempts[step.id] ?? 0 } };
     });
     graph.addEdge(id(exhaustedId(step.id)), id(step.id));
-  }
-  // An approval Guard is a node of its own on the Transition, so resuming it re-runs nothing but the decision.
-  for (const t of approvals) {
-    graph.addNode(gateId(t.from, t.to), async (state: typeof State.State) => {
+  };
+  /**
+   * An approval Guard is a node of its own, so resuming it re-runs nothing but the decision. It stands on the Transition
+   * to `to`, or, without one, before all the Parallel Paths the Output starts.
+   */
+  const addGate = (graph: ReturnType<typeof newGraph>, from: string, to: string | undefined, part: GraphPart) => {
+    const gate = to === undefined ? pathsGateId(from) : gateId(from, to);
+    graph.addNode(gate, async (state: typeof State.State) => {
       const decision = interrupt({
         kind: "approval",
-        step: t.from,
-        output: state.outputs[t.from],
-        to: t.to,
+        step: from,
+        output: state.outputs[from],
+        ...(to === undefined ? {} : { to }),
       } satisfies ApprovalRequest) as ApprovalDecision;
       if (decision.approved)
         return {
-          attempts: { [t.from]: 0 },
-          forgiven: { [t.from]: 0 },
-          spent: { [t.from]: noSpend() },
-          feedback: { [t.from]: null },
-          answers: { [t.from]: [] },
+          attempts: { [from]: 0 },
+          forgiven: { [from]: 0 },
+          spent: { [from]: noSpend() },
+          feedback: { [from]: null },
+          answers: { [from]: [] },
           retry: null,
         };
       // The rejected attempt is gone from the shared context too: the Step starts again from what it inherited.
-      const rejected = lastingContextOf(workflow, t.from);
+      const rejected = lastingContextOf(workflow, from);
       const kept = (rejected && state.contexts?.[rejected.id]) || [];
       // The last part is an earlier visit's when the rejected one left none.
       const last = kept.at(-1);
-      const left = last?.step === t.from && (last.output === undefined || last.output === state.produced[t.from]);
+      const left = last?.step === from && (last.output === undefined || last.output === state.produced[from]);
       const dropped = rejected && left ? { contexts: { [rejected.id]: kept.slice(0, -1) } } : {};
       // A person decided this, so it does not count: the Step starts again with all its attempts.
       return {
-        forgiven: { [t.from]: state.attempts[t.from] ?? 0 },
-        feedback: { [t.from]: { output: state.outputs[t.from], errors: [], operatorComment: decision.comment ?? "" } },
+        forgiven: { [from]: state.attempts[from] ?? 0 },
+        feedback: { [from]: { output: state.outputs[from], errors: [], operatorComment: decision.comment ?? "" } },
         ...dropped,
-        retry: t.from,
+        retry: from,
       };
     });
+    const onward = to === undefined ? targets(from) : [to];
     graph.addConditionalEdges(
-      id(gateId(t.from, t.to)),
-      (state: typeof State.State) => (state.retry === t.from ? t.from : t.to),
-      [t.from, t.to] as never,
+      id(gate),
+      (state: typeof State.State) =>
+        state.retry === from ? from : (to === undefined ? state.next! : [to]).map(part.nodeFor),
+      [from, ...new Set(onward.map(part.nodeFor))] as never,
     );
-  }
-  graph.addEdge(START, id(workflow.steps[0].id));
-  for (const step of workflow.steps) {
+  };
+  const addWaysOut = (graph: ReturnType<typeof newGraph>, step: Step, part: GraphPart) => {
     const to = targets(step.id);
-    const route = (state: typeof State.State) => {
-      if (state.limit?.step === step.id) return limitId(step.id);
-      if (state.exhausted?.step === step.id) return exhaustedId(step.id);
-      if (state.retry === step.id) return step.id;
-      const target = to.length === 0 ? END : to.length === 1 ? to[0] : (state.next as string);
-      return approvals.some((t) => t.from === step.id && t.to === target) ? gateId(step.id, target) : target;
-    };
     const gates = approvals.filter((t) => t.from === step.id).map((t) => gateId(t.from, t.to));
-    graph.addConditionalEdges(id(step.id), route, [
-      step.id,
-      limitId(step.id),
-      exhaustedId(step.id),
-      ...(to.length ? to : [END]),
-      ...gates,
-    ] as never);
+    if (gates.length > 0 && parallel.some((p) => p.from === step.id)) gates.push(pathsGateId(step.id));
+    graph.addConditionalEdges(
+      id(step.id),
+      (state: typeof State.State) => {
+        if (state.limit?.step === step.id) return limitId(step.id);
+        if (state.exhausted?.step === step.id) return exhaustedId(step.id);
+        if (state.retry === step.id) return step.id;
+        const next = state.next ?? [];
+        if (next.length === 0) return END;
+        if (!needsApproval(step.id, next)) return next.map(part.nodeFor);
+        return next.length > 1 ? pathsGateId(step.id) : gateId(step.id, next[0]!);
+      },
+      [
+        step.id,
+        limitId(step.id),
+        exhaustedId(step.id),
+        ...new Set(to.length ? to.map(part.nodeFor) : [END]),
+        ...gates,
+      ] as never,
+    );
+  };
+  const newGraph = () => new StateGraph(State);
+  const buildPart = (part: GraphPart, start: string) => {
+    const graph = newGraph();
+    for (const step of part.steps) {
+      addStep(graph, step, part);
+      addPauses(graph, step);
+      addWaysOut(graph, step, part);
+    }
+    for (const t of approvals) if (part.steps.some((s) => s.id === t.from)) addGate(graph, t.from, t.to, part);
+    graph.addEdge(START, id(start));
+    return graph;
+  };
+  /**
+   * What a path hands back to the Run's state: only what its own Steps changed. The rest of its copy is as old as its
+   * start, and would undo what the other paths did meanwhile.
+   */
+  const handBack = ({ steps }: ParallelPath, state: typeof State.State) => ({
+    outputs: only(state.outputs, steps),
+    produced: only(state.produced, steps),
+    spent: only(state.spent, steps),
+    attempts: only(state.attempts, steps),
+    forgiven: only(state.forgiven, steps),
+    feedback: only(state.feedback, steps),
+    answers: only(state.answers, steps),
+    contexts: only(
+      state.contexts,
+      steps.flatMap((step) => lastingContextOf(workflow, step)?.id ?? []),
+    ),
+    previous: state.previous,
+  });
+
+  const outside: GraphPart = {
+    steps: workflow.steps.filter((s) => !allPaths.some((p) => p.steps.includes(s.id))),
+    nodeFor: (target) => (allPaths.some((p) => p.first === target) ? pathId(target) : target),
+  };
+  const graph = buildPart(outside, workflow.steps[0].id);
+  for (const { from, paths: own, joining } of parallel) {
+    if (joining === undefined) continue;
+    for (const path of own) {
+      const inside: GraphPart = {
+        steps: workflow.steps.filter((s) => path.steps.includes(s.id)),
+        nodeFor: (target) => (target === joining ? END : target),
+        stopped: paths.stopped,
+      };
+      const compiled = buildPart(inside, path.first).compile();
+      graph.addNode(pathId(path.first), (state: typeof State.State, config: LangGraphRunnableConfig) =>
+        paths.run(async () => handBack(path, (await compiled.invoke(state, config)) as typeof State.State)),
+      );
+      graph.addEdge(id(pathId(path.first)), id(joining));
+    }
+    if (approvals.some((t) => t.from === from)) addGate(graph, from, undefined, outside);
   }
   return graph.compile({ checkpointer: deps.checkpointer ?? new MemorySaver() });
 }

@@ -70,7 +70,7 @@ export interface FeedSection {
   key: string;
   step: string;
   name: string;
-  /** `stopped` when the Run was cancelled or paused part-way through it. */
+  /** `stopped` when the Run ended or paused part-way through it, and it is not what failed the Run. */
   status: StepStatus | "stopped";
   /** Its last item is a reply the model is still writing. */
   replying: boolean;
@@ -102,11 +102,11 @@ const callItem = (type: CallType, name: string, failed: boolean, ran?: FeedCall[
   ...(ran ? { ran } : {}),
 });
 
-/** How a visit stands: `stopped` when the Run was cancelled or paused part-way through it. */
-export const visitStatus = (visit: Visit, model: RunModel): FeedSection["status"] => {
+/** How a visit stands: `stopped` when the Run ended or paused part-way through it, and it is not what failed the Run. */
+export const visitStatus = (visit: Visit): FeedSection["status"] => {
   if (visit.state === "done") return "succeeded";
   if (visit.state === "active") return "running";
-  return model.finished?.status === "failed" ? "failed" : "stopped";
+  return visit.failed ? "failed" : "stopped";
 };
 
 /** The Run as a feed: what happened in each visit, in order. Derived from the events alone, like the RunModel. */
@@ -147,7 +147,7 @@ export function runFeed(model: RunModel): FeedSection[] {
         key: `${visit.id}:${visit.visit}`,
         step: visit.id,
         name: visitLabel(visit),
-        status: visitStatus(visit, model),
+        status: visitStatus(visit),
         replying: false,
         open: visit.state !== "done",
         items: [],

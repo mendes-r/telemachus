@@ -49,6 +49,34 @@ describe("runState", () => {
     ]);
   });
 
+  it("matches what Steps in Parallel Paths do to their own visits, however it is mixed", () => {
+    const turn = (step: string, n: number): RunEvent => ({ type: "turn", step, turn: n });
+    const out = (step: string): RunEvent => ({ type: "step-output", step, output: step.toUpperCase() });
+    const asked = (step: string): RunEvent => ({
+      type: "question-asked",
+      step,
+      attempt: 1,
+      question: "Why?",
+      askedAt: "t",
+      questionId: step,
+    });
+    const mixed = [started("b"), started("c"), turn("b", 1), turn("c", 1), turn("b", 2)];
+    const s = runState([...mixed, out("b"), started("b2")]);
+    expect(s.visits).toEqual([
+      { id: "b", visit: 1, state: "done", output: "B", turn: 2 },
+      { id: "c", visit: 1, state: "active", turn: 1 },
+      { id: "b2", visit: 1, state: "active" },
+    ]);
+    expect(s.stepStatus).toEqual({ b: "succeeded", c: "running", b2: "running" });
+    expect(runState([...mixed, asked("c"), asked("b")]).stepStatus).toEqual({ b: "waiting", c: "waiting" });
+  });
+
+  it("says which Step failed the Run, which is the one at work in a record that doesn't mark it", () => {
+    const old = runState([started("a"), { type: "run-finished", status: "failed", error: "no" }]);
+    expect(old.stepStatus).toEqual({ a: "failed" });
+    expect(old.visits).toEqual([{ id: "a", visit: 1, state: "stopped", failed: true }]);
+  });
+
   it("is paused at an approval Guard with the Output and where approving leads", () => {
     const s = runState([started("draft"), { type: "step-output", step: "draft", output: "v1" }, approval]);
     expect(s).toMatchObject({ status: "paused", outputs: { draft: "v1" } });

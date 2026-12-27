@@ -169,6 +169,8 @@ export type RunEvent =
       partial?: boolean;
       /** The Step failed the Run, or the Run was cancelled during it: it is never measured again. */
       failed?: boolean;
+      /** A Step in another Parallel Path failed the Run, which stopped this one: it is never measured again. */
+      stopped?: boolean;
     }
   | {
       type: "run-finished";
@@ -551,11 +553,26 @@ function stamp(event: RunEvent): void {
   }
 }
 
-/** The Step whose Turn is still under way. None when that Turn has no time: it was saved before Turns had an end. */
-function stepInTurn(events: RunEvent[]): string | undefined {
-  const last = events.findLast((e) => e.type === "turn" || e.type === "turn-ended");
-  return last?.type === "turn" && last.at ? last.step : undefined;
+/**
+ * The Steps whose Turn is still under way, several in Parallel Paths. A Turn without a time is left out: it was saved
+ * before Turns had an end.
+ */
+function stepsInTurn(events: RunEvent[]): string[] {
+  const inTurn = new Set<string>();
+  for (const e of events)
+    if (e.type === "turn" && e.at) inTurn.add(e.step);
+    else if (e.type === "turn" || e.type === "turn-ended") inTurn.delete(e.step);
+  return [...inTurn];
 }
+
+type PendingPause = { id?: string; value: PauseRequest };
+
+/**
+ * What a paused graph is resumed with to give `value` to one of the `pending` pauses. When it is one of several, only it
+ * goes on: the others are still pending once the graph stops again.
+ */
+const resumption = (pending: PendingPause[], decided: PendingPause | undefined, value: unknown) =>
+  pending.length > 1 && decided?.id ? { [decided.id]: value } : value;
 
 /** Keeps an event, with its time, in the Run's record and the record's fields in step with it. */
 function keepEvent(record: RunRecord, event: RunEvent): void {
@@ -573,7 +590,7 @@ function pauseEvent(pause: PauseRequest): Extract<RunEvent, { type: "run-paused"
       step: pause.step,
       reason: `Waiting for the Operator to approve Step "${pause.step}"`,
       output: pause.output,
-      to: pause.to,
+      ...(pause.to !== undefined ? { to: pause.to } : {}),
     };
   return {
     type: "run-paused",
@@ -763,7 +780,7 @@ export class Runs {
     host: McpHost,
     shellPath: string | undefined,
     /** The event announcing what the Operator did, and the value the paused graph resumes with. */
-    resume?: { event: RunEvent; value: unknown },
+    resume?: { event: Extract<RunEvent, { step: string }>; value: unknown },
     /** A confined Trial's. */
     confinement?: Confinement,
     /** A Trial's: answers its Operator Questions. */
@@ -787,8 +804,10 @@ export class Runs {
     record.pid = process.pid;
     this.live.set(record.id, entry);
     this.deps.changed?.();
+    /** Set once the graph has failed: the work it stopped may go on for a while. */
+    let failed = false;
     const emit: Listener = (event) => {
-      if (abort.signal.aborted) return; // a cancelled Run's lingering work says nothing more
+      if (abort.signal.aborted || failed) return; // a cancelled or failed Run's lingering work says nothing more
       if (event.type !== "reasoning") keepEvent(record, event);
       for (const l of listeners) l(event);
     };
@@ -853,20 +872,29 @@ export class Runs {
           }),
         );
         cancelled.catch(() => {});
-        let input = resume ? new Command({ resume: resume.value }) : {};
+        const config = { configurable: { thread_id: record.id } };
+        let input: Parameters<typeof graph.invoke>[0] = {};
+        if (resume) {
+          const pending = (await graph.getState(config)).tasks.flatMap((t) => t.interrupts as PendingPause[]);
+          const decided = pending.find((p) => p.value.step === resume.event.step);
+          input = new Command({ resume: resumption(pending, decided, resume.value) });
+        }
         for (;;) {
-          const invoking = graph.invoke(input, { configurable: { thread_id: record.id }, signal: abort.signal });
+          const invoking = graph.invoke(input, { ...config, signal: abort.signal });
           invoking.catch(() => {});
-          const result = (await Promise.race([invoking, cancelled])) as { __interrupt__?: { value: PauseRequest }[] };
-          paused = result.__interrupt__?.[0]?.value;
+          const result = (await Promise.race([invoking, cancelled])) as { __interrupt__?: PendingPause[] };
+          // Several paths may wait: they are announced and decided one at a time.
+          const pending = result.__interrupt__ ?? [];
+          paused = pending[0]?.value;
           if (!record.trial || paused?.kind !== "approval") break;
           // Nobody watches a Trial: its Guard is approved at once, without a pause, and the record says by whom.
           const at = new Date().toISOString();
           emit({ type: "approval-decided", step: paused.step, decision: "approved", at, by: "benchmark-run" });
-          input = new Command({ resume: { approved: true } });
+          input = new Command({ resume: resumption(pending, pending[0], { approved: true }) });
         }
         if (paused) emit(pauseEvent(paused));
       } catch (e) {
+        failed = true;
         if (abort.signal.aborted) ending = { status: "cancelled" };
         else {
           ending = { status: "failed", error: e instanceof Error ? e.message : String(e) };
@@ -934,7 +962,7 @@ export class Runs {
     return this.continuePaused(id, "not-awaiting-approval", `Run "${id}" is not waiting for approval`, (record) => {
       if (!record.pendingApproval) return undefined;
       const { step } = record.pendingApproval;
-      const event: RunEvent = {
+      const event: Extract<RunEvent, { type: "approval-decided" }> = {
         type: "approval-decided",
         step,
         decision: decision.approved ? "approved" : "rejected",
@@ -1017,7 +1045,7 @@ export class Runs {
     id: string,
     code: EngineErrorCode,
     refusal: string,
-    plan: (record: RunRecord) => { event: RunEvent; value: unknown } | undefined,
+    plan: (record: RunRecord) => { event: Extract<RunEvent, { step: string }>; value: unknown } | undefined,
   ): Promise<RunHandle> {
     const refused = () => new EngineError(code, refusal);
     return this.changingAlone(id, refused, async () => {
@@ -1078,12 +1106,11 @@ export class Runs {
     const live = this.live.get(id);
     if (live?.done) {
       // The Run's lingering work says nothing once aborted, so what is under way ends first: the open questions, the
-      // tool calls, then the Turn that holds them. A Run that is paused, and saving that, has nothing under way.
+      // tool calls, then the Turns that hold them. A Run that is paused, and saving that, has nothing under way.
       live.questions.cancel();
       if (live.record.status === "running") {
         live.calls.cancel();
-        const step = stepInTurn(live.record.events);
-        if (step !== undefined) live.emit({ type: "turn-ended", step });
+        for (const step of stepsInTurn(live.record.events)) live.emit({ type: "turn-ended", step });
       }
       live.abort.abort();
       const settled = await live.done;

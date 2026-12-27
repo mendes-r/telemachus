@@ -9,11 +9,11 @@ Each path is a LangGraph subgraph. Two traps:
 
 **Blocked by:** 01
 
-**Status:** open
+**Status:** resolved
 
-- [ ] A fast path's second Step starts while a slow path's first is still running.
-- [ ] Only the paths the Output picked start, and the Joining Step waits for no other.
-- [ ] In a loop around the parallel part, the Joining Step never receives an earlier round's Output from a path not started this time.
-- [ ] A Step that fails the Run stops the others at once; they are measured, and are not shown as failed.
-- [ ] `runState` matches each event to its own Step's Visit, not to the last one, and old records fold as before.
-- [ ] A Kept Context and a Context Bound inside a path work as they do outside.
+- [x] A fast path's second Step starts while a slow path's first is still running.
+- [x] Only the paths the Output picked start, and the Joining Step waits for no other.
+- [x] In a loop around the parallel part, the Joining Step never receives an earlier round's Output from a path not started this time.
+- [x] A Step that fails the Run stops the others at once; they are measured, and are not shown as failed.
+- [x] `runState` matches each event to its own Step's Visit, not to the last one, and old records fold as before.
+- [x] A Kept Context and a Context Bound inside a path work as they do outside.

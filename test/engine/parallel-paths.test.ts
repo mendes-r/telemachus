@@ -5,6 +5,7 @@ import { objectSchema, routeFor } from "../../src/engine/output-fields.js";
 import { parallelPathsFrom } from "../../src/engine/parallel-paths.js";
 import type { Workflow } from "../../src/engine/workflow-schema.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
+import { decides, flow } from "../support/flow.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
 let ws: FixtureWorkspace;
@@ -26,25 +27,6 @@ async function setup(yaml: string, models: Record<string, ScriptedChatModel> = {
   });
   return engine;
 }
-
-/** A Workflow of `transitions` such as "a b" or "a c [x, y]", whose Steps are named in order. `extra` adds to a Step. */
-function flow(steps: string, transitions: string[], extra: Record<string, string> = {}, bounds: string[] = []) {
-  const step = (id: string) =>
-    `  - { id: ${id}, instruction: Do ${id}., model: { name: m-${id} }${extra[id] ? `, ${extra[id]}` : ""} }`;
-  const transition = (t: string) => {
-    const [, from, to, when] = /^(\S+) (\S+)(?: (\[.*\]))?$/.exec(t)!;
-    return `  - { from: ${from}, to: ${to}${when ? `, when: ${when}` : ""} }`;
-  };
-  return [
-    "name: W",
-    "steps:",
-    ...steps.split(" ").map(step),
-    ...(transitions.length ? ["transitions:", ...transitions.map(transition)] : []),
-    ...(bounds.length ? ["contextBounds:", ...bounds.map((b, i) => `  - { id: g${i + 1}, steps: [${b}] }`)] : []),
-  ].join("\n");
-}
-const decides = (type: string, options: string[], more = "") =>
-  `output: { fields: [{ name: pick, type: ${type}, options: [${options.join(", ")}] }${more}] }, decidedBy: pick`;
 
 const problems = async (yaml: string, allowed = true) =>
   (await (await setup(yaml, {}, allowed)).validateWorkflow("w"))!.problems;

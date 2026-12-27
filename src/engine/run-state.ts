@@ -32,6 +32,8 @@ export interface Visit {
   output?: string;
   /** The Turn the Step's latest attempt is on, or ended on. */
   turn?: number;
+  /** The Run failed in it. Of the visits that were going on then in other Parallel Paths, which were stopped, it is not set. */
+  failed?: true;
 }
 
 /** What a Step shows on the graph of a Run. */
@@ -64,8 +66,8 @@ export interface RunState {
   visits: Visit[];
   /**
    * The status each visited Step shows on the graph. A Step that never produced Output is running, waiting at its
-   * approval or question, or, once the Run has finished, failed only if the Run itself failed. A cancelled Run stopped
-   * it, so it counts as not started.
+   * approval or question, or, once the Run has finished, failed only if it is what failed the Run. One that a cancelled
+   * Run, or a failure in another Parallel Path, stopped counts as not started.
    */
   stepStatus: Record<string, StepStatus>;
 }
@@ -98,6 +100,10 @@ export function runState(events: readonly RunEvent[]): RunState {
   const stepSpans: Record<string, string> = {};
   const asked: Of<"question-asked">[] = [];
   const visits: Visit[] = [];
+  /** The Step's latest visit: Steps in Parallel Paths take turns in the events, so it need not be the Run's latest. */
+  const visitOf = (step: string) => visits.findLast((v) => v.id === step);
+  /** The visits that a failure ended, and whether it was their own. */
+  const ended = new Map<Visit, "failed" | "stopped">();
   const seen: Record<string, number> = {};
   let finishedStatus: RunStatus | undefined;
   events.forEach((e, i) => {
@@ -108,8 +114,8 @@ export function runState(events: readonly RunEvent[]): RunState {
         break;
       case "turn": {
         // A Turn after the Step's Output means the Operator rejected it and the Step is at work again.
-        const v = visits.at(-1);
-        if (v && v.id === e.step) Object.assign(v, { state: "active", turn: e.turn });
+        const v = visitOf(e.step);
+        if (v) Object.assign(v, { state: "active", turn: e.turn });
         break;
       }
       case "run-paused":
@@ -120,7 +126,7 @@ export function runState(events: readonly RunEvent[]): RunState {
       case "approval-decided": {
         if (e.decision === "rejected") {
           // The rejected Output is not the Step's last word: it works again, or the Run ends there.
-          const v = visits.findLast((x) => x.id === e.step);
+          const v = visitOf(e.step);
           if (v) v.state = "active";
         }
         approvals.push({
@@ -150,13 +156,16 @@ export function runState(events: readonly RunEvent[]): RunState {
         break;
       case "step-output": {
         outputs[e.step] = e.output;
-        const v = visits.at(-1);
-        if (v && v.id === e.step) Object.assign(v, { state: "done", output: e.output });
+        const v = visitOf(e.step);
+        if (v) Object.assign(v, { state: "done", output: e.output });
         break;
       }
-      case "step-measured":
+      case "step-measured": {
         if (e.spanId) stepSpans[e.step] = e.spanId;
+        const v = visitOf(e.step);
+        if (v && (e.failed || e.stopped)) ended.set(v, e.failed ? "failed" : "stopped");
         break;
+      }
       case "answering-changed":
         answering = e.answering;
         break;
@@ -181,15 +190,19 @@ export function runState(events: readonly RunEvent[]): RunState {
   const over = status !== "running" && status !== "paused";
   // Whether a Step is at work is only known once the Run's end is: with the Run paused or over, it is stopped.
   if (streamIsOver({ status })) for (const v of visits) if (v.state === "active") v.state = "stopped";
+  // Which visit failed the Run is said only where a Step did: otherwise it is whichever was at work.
+  if (finishedStatus === "failed")
+    for (const v of visits)
+      if (v.state === "stopped" && (ended.size === 0 || ended.get(v) === "failed")) v.failed = true;
   const stepStatus: Record<string, StepStatus> = {};
   for (const v of visits) {
     if (v.state === "done") stepStatus[v.id] = "succeeded";
-    else if (finishedStatus === "failed") stepStatus[v.id] = "failed";
+    else if (v.failed) stepStatus[v.id] = "failed";
     else if (finishedStatus) stepStatus[v.id] = "not-started";
     else stepStatus[v.id] = "running";
   }
   if (pause) stepStatus[pause.step] = "waiting";
-  if (!over && open[0]) stepStatus[open[0].step] = "waiting";
+  if (!over) for (const { step } of open) stepStatus[step] = "waiting";
   return {
     status,
     ...(error !== undefined ? { error } : {}),

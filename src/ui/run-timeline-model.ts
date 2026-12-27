@@ -64,7 +64,7 @@ export function runTimeline(model: RunModel): RunTimeline | undefined {
         key: `${visit.id}:${visit.visit}`,
         step: visit.id,
         visit: visit.visit,
-        status: visitStatus(visit, model),
+        status: visitStatus(visit),
         parts: [{ kind: "work", start: at }],
       });
     } else if (e.type === "question-asked") {
