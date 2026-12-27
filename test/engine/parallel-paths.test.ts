@@ -1,4 +1,3 @@
-import { AIMessage, AIMessageChunk } from "@langchain/core/messages";
 import { afterEach, describe, expect, it } from "vitest";
 import { openEngine, type Engine } from "../../src/engine/index.js";
 import { objectSchema, routeFor } from "../../src/engine/output-fields.js";
@@ -6,6 +5,7 @@ import { parallelPathsFrom } from "../../src/engine/parallel-paths.js";
 import type { Workflow } from "../../src/engine/workflow-schema.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 import { decides, flow } from "../support/flow.js";
+import { say, submit } from "../support/parallel-runs.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
 let ws: FixtureWorkspace;
@@ -31,9 +31,7 @@ const problems = async (yaml: string) => (await (await setup(yaml)).validateWork
 const messages = async (yaml: string) => (await problems(yaml)).map((p) => p.message);
 const read = async (yaml: string): Promise<Workflow> => (await (await setup(yaml)).workflows())[0]!.workflow!;
 
-const submit = (args: Record<string, unknown>) => () =>
-  new AIMessageChunk({ content: "", tool_calls: [{ name: "extract", args, id: "t" }] });
-const says = (text: string) => new ScriptedChatModel([new AIMessage(text)]);
+const says = (text: string) => new ScriptedChatModel([say(text)]);
 
 const DIAMOND = ["a b", "a c", "b d", "c d"];
 

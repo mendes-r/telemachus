@@ -9,6 +9,8 @@ Notable changes for people who use Telemachus. The format follows [Keep a Change
 - A Step that removes the `.git` of its Run's worktree can no longer make Telemachus commit in, or switch the branch of, the Workspace itself.
 - Security: a Step that may write files, but has no shell, could change the configuration of a git repository nested in its worktree, and so have Telemachus's git run a command of its choice outside any sandbox. The file tools now refuse every `.git`, at any depth, in any letter case and through links, and Telemachus's git no longer looks into a nested repository.
 - Security: a skill read again during a Trial, for a Step that keeps its context, could be swapped for a link just before it was read, which gave the Step a file from outside its Trial repository. The file that is checked is now the one that is read.
+- What a Parallel Path changes in a git repository nested in the Workspace, a submodule for example, is brought into the Run's worktree, where it was lost before. When two paths change the same one, both are kept side by side, and the Joining Step and Run mode say where.
+- A Workflow edited while its Run is paused in Parallel Paths no longer fails the Run when the edit lets a path write files. An edit that takes away the place a paused Run would go on from is refused with what to put back; before, the Run ended as succeeded with Steps left out.
 - A repository without a commit, made in a Run's worktree, no longer keeps the rest of the Run's changes from its branch.
 
 ## [0.1.0] - 2026-12-26

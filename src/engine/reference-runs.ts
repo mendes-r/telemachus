@@ -18,7 +18,7 @@ import { loadModelProfiles } from "./model-profiles-file.js";
 import type { ProviderCatalog } from "./provider-catalog.js";
 import { isWaitingToBeFrozen } from "./run-state.js";
 import { EngineError, type ReferenceGrade, type ReferenceState, type RunRecord } from "./runs.js";
-import { git as runGit } from "./workspace-git.js";
+import { git as runGit } from "./worktree-git.js";
 
 /** What grading, freezing and discarding a Reference Run need of the engine. */
 export interface ReferenceDeps {

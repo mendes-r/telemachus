@@ -206,7 +206,9 @@ function visitInFull(record: RunRecord, visit: ExaminedVisit, { calls, output: o
       "failed attempts",
     ),
     ...some(
-      inside.filter((x) => ["skill-loaded", "skill-refused", "compacted", "image-left-out"].includes(x.event.type)),
+      inside.filter((x) =>
+        ["skill-loaded", "skill-refused", "compacted", "image-left-out", "kept-aside"].includes(x.event.type),
+      ),
       each,
       ({ index, event }) => `- event ${index}: ${described(event)}`,
       "such events",
@@ -391,6 +393,8 @@ function described(e: RunEvent): string {
       return `the Provider compacted the context${e.tokensBefore ? ` from ${number(e.tokensBefore)}` : ""}${e.tokensAfter ? ` to ${number(e.tokensAfter)}` : ""} tokens`;
     case "image-left-out":
       return `an image was not read: ${oneLine(e.why, 200)}`;
+    case "kept-aside":
+      return `the version of the git repository ${name(e.path)} of the Parallel Path from ${name(e.from)} was kept in ${name(e.at)}`;
     case "attempt-failed":
       return `attempt ${e.attempt} of ${e.maxAttempts} failed its checks: ${oneLine(e.errors.join("; "), 300)}`;
     case "run-paused":

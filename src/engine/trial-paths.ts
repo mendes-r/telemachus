@@ -15,12 +15,12 @@ import { join } from "node:path";
 import type { Confinement } from "./confinement.js";
 import { WorkflowFailure } from "./host.js";
 import type { RecordWithWorktree } from "./path-worktrees.js";
-import { DRAIN_MS, killGroup, running } from "./shell-tool.js";
+import { DRAIN_MS, killGroup, kills } from "./shell-tool.js";
 import { readShipped } from "./shipped.js";
-import type { copyFiles } from "./shipped/copy-files.js";
+import type * as shipped from "./shipped/copy-files.js";
 import { removePathClones, removeTrialFolder, trialLaunch } from "./trial-repository.js";
-import { AS_TELEMACHUS, OURS_ALONE, runBranch, withinIt, WorkspaceGit } from "./workspace-git.js";
-import type { GitOptions, RunWorktree } from "./workspace-git.js";
+import { AS_TELEMACHUS, OURS_ALONE, runBranch, withinIt, WorktreeGit } from "./worktree-git.js";
+import type { GitOptions, NestedPlace, RunWorktree } from "./worktree-git.js";
 
 /** The most git may print here in one command, whatever is asked of it: a Trial can make it print without end. */
 const MAX_PRINTED = 256 * 1024 * 1024;
@@ -32,7 +32,7 @@ const MAX_PRINTED = 256 * 1024 * 1024;
 class GitFailure extends WorkflowFailure {
   constructor(
     message: string,
-    /** The exit code, and what it printed: what `WorkspaceGit` looks at. */
+    /** The exit code, and what it printed: what `WorktreeGit` looks at. */
     readonly code: number | null,
     readonly stdout: string,
   ) {
@@ -52,8 +52,8 @@ interface TrialPaths {
   signal: AbortSignal;
 }
 
-/** Workspace git for a Trial: what is asked of the Workspace's repository is asked of the Trial's. */
-export class TrialPathGit extends WorkspaceGit {
+/** git for a Trial's Parallel Paths: what is asked of the Workspace's repository is asked of the Trial's. */
+export class TrialPathGit extends WorktreeGit {
   /** What PathWorktrees keeps the paths in. It is never saved: `removePathClones` finds what a crash leaves. */
   readonly record: RecordWithWorktree;
   private readonly repository: string;
@@ -102,9 +102,13 @@ export class TrialPathGit extends WorkspaceGit {
     cwd: string,
     command: string,
     args: string[],
-    { input, env, reads }: { input?: Buffer; env?: Record<string, string>; reads?: string[] },
+    {
+      input,
+      env,
+      reads,
+      signal = this.trial.signal,
+    }: { input?: Buffer; env?: Record<string, string>; reads?: string[]; signal?: AbortSignal },
   ): Promise<{ code: number | null; printed: Buffer; said: string }> {
-    const { signal } = this.trial;
     signal.throwIfAborted();
     const launch = this.launch(command, args, { cwd, ...(env ? { env } : {}), ...(reads ? { reads } : {}) });
     return new Promise((done, failed) => {
@@ -126,7 +130,7 @@ export class TrialPathGit extends WorkspaceGit {
       // A command that reads no input may be gone before it is written; its exit says what went wrong.
       child.stdin.on("error", () => {});
       child.stdin.end(input);
-      running.add(kill);
+      kills.add(kill);
       signal.addEventListener("abort", kill, { once: true });
       // What it left behind, a hook's say, goes with it, and is not waited for.
       child.on("exit", () => {
@@ -137,7 +141,7 @@ export class TrialPathGit extends WorkspaceGit {
         }, DRAIN_MS).unref();
       });
       const over = () => {
-        running.delete(kill);
+        kills.delete(kill);
         signal.removeEventListener("abort", kill);
       };
       child.on("error", (e) => {
@@ -153,19 +157,31 @@ export class TrialPathGit extends WorkspaceGit {
     });
   }
 
-  /** Copies files into a folder from inside its confinement, which may read what it copies from and nothing more. */
-  private async copy(into: string, what: Parameters<typeof copyFiles>[0]): Promise<void> {
+  /** Has a function of copy-files.js done inside the confinement of a folder, which may then read `reads` too. */
+  private async inside<F extends keyof typeof shipped>(
+    dir: string,
+    does: F,
+    what: Parameters<(typeof shipped)[F]>[0],
+    { reads, signal }: { reads?: string[]; signal?: AbortSignal } = {},
+  ): Promise<Awaited<ReturnType<(typeof shipped)[F]>>> {
     const script = `${await readShipped("copy-files.js")}
 let given = "";
 for await (const part of process.stdin.setEncoding("utf8")) given += part;
-await copyFiles(JSON.parse(given));
+process.stdout.write(JSON.stringify((await ${does}(JSON.parse(given))) ?? null));
 `;
-    const { code, said } = await this.process(into, process.execPath, ["--input-type=module", "-e", script], {
+    const { code, said, printed } = await this.process(dir, process.execPath, ["--input-type=module", "-e", script], {
       input: Buffer.from(JSON.stringify(what)),
-      reads: what.copies.map(({ from }) => from),
+      reads,
+      signal,
     });
     // Not the Workflow's doing as far as can be told: a full disk, most likely.
     if (code !== 0) throw new Error(`Files could not be copied for a Parallel Path: ${said.trim()}`);
+    return JSON.parse(printed.toString("utf8"));
+  }
+
+  /** Copies files into a folder from inside its confinement, which may read what it copies from and nothing more. */
+  private copy(into: string, what: Parameters<typeof shipped.copyFiles>[0], signal?: AbortSignal): Promise<void> {
+    return this.inside(into, "copyFiles", what, { reads: what.copies.map(({ from }) => from), signal });
   }
 
   /** The real path of the repository or a clone, as it was before anything ran in it. */
@@ -194,7 +210,7 @@ await copyFiles(JSON.parse(given));
             ]
           : []),
       ],
-      folders: (await this.linkedRepositories(this.record)).map((path) => join(this.real(dir), path)),
+      folders: (await this.nestedIn(this.record)).map((path) => join(this.real(dir), path)),
     });
     const ref = `refs/heads/${wt.branch}`;
     await this.git(dir, ...OURS_ALONE, "update-ref", ref, wt.baseCommit);
@@ -203,19 +219,23 @@ await copyFiles(JSON.parse(given));
     await this.git(dir, "checkout-index", "-a", "-f", "-u");
   }
 
-  override async copyInto(to: RunWorktree, from: RunWorktree, paths: readonly string[]): Promise<void> {
-    await this.copyBetween(to, from, { paths });
+  override async copyInto(to: RunWorktree, from: RunWorktree, paths: readonly string[], signal: AbortSignal) {
+    if (paths.length === 0) return;
+    const [into, source] = [this.absolute(to.worktree), this.absolute(from.worktree)];
+    await this.copy(into, { copies: [{ from: this.real(source), to: this.real(into), paths }] }, signal);
   }
 
-  private async copyBetween(
-    to: RunWorktree,
-    from: RunWorktree,
-    what: { paths: readonly string[]; repositories?: true },
-  ) {
-    if (what.paths.length === 0) return;
-    const { paths, ...how } = what;
-    const [into, source] = [this.absolute(to.worktree), this.absolute(from.worktree)];
-    await this.copy(into, { copies: [{ from: this.real(source), to: this.real(into), paths }], ...how });
+  override async nestedStates(wt: RunWorktree, paths: readonly string[]): Promise<Record<string, string>> {
+    if (paths.length === 0) return {};
+    const dir = this.absolute(wt.worktree);
+    return this.inside(dir, "fingerprints", { root: this.real(dir), paths });
+  }
+
+  override async placeNested(from: RunWorktree, to: RunWorktree, folders: readonly NestedPlace[]): Promise<void> {
+    if (folders.length === 0) return;
+    const [source, into] = [this.absolute(from.worktree), this.absolute(to.worktree)];
+    const what = { from: this.real(source), to: this.real(into), folders };
+    await this.inside(into, "placeNested", what, { reads: [this.real(source)] });
   }
 
   /** Commits the work of a path in its clone, and brings the commit into the Trial repository. */
@@ -234,11 +254,6 @@ await copyFiles(JSON.parse(given));
     if (!folders) return super.withIndex(work);
     // It goes with the confinement.
     return work({ GIT_INDEX_FILE: join(folders.tmp, `index-${randomBytes(16).toString("hex")}`) });
-  }
-
-  /** Copied, not moved: no confinement may write to two paths' files. */
-  override async moveNestedRepositories(from: RunWorktree, to: RunWorktree): Promise<void> {
-    await this.copyBetween(to, from, { paths: await this.linkedRepositories(from), repositories: true });
   }
 
   /** Removes the clone of a path. Its branch is in there. */

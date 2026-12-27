@@ -29,7 +29,8 @@ import { isGitName } from "./git-name.js";
 import { MODEL_PROFILES_FILE } from "./model-profiles-file.js";
 import type { SetupFile } from "./setup.js";
 import { declaredBy, skillFilesByName, skillFolder } from "./workflow-versions.js";
-import { runBranch, runWorktree, WORKTREES_DIR, type TreeFile, type WorkspaceGit } from "./workspace-git.js";
+import type { TreeFile, WorkspaceGit } from "./workspace-git.js";
+import { runBranch, runWorktree, WORKTREES_DIR } from "./worktree-git.js";
 
 /** What a Trial keeps beside its repository, out of its reach: Telemachus's own git directory. */
 export const TRIALS_DIR = ".telemachus/trials";

@@ -18,6 +18,7 @@ import {
   type RunPause,
   type RunState,
 } from "./run-state.js";
+import { whyNotResumable, type PathsUnderWay } from "./edited-workflow.js";
 import { OperatorQuestions } from "./operator-questions.js";
 import { RunningCalls } from "./running-calls.js";
 import { allParallelPaths, needsWorktree, type ParallelPath } from "./parallel-paths.js";
@@ -26,10 +27,11 @@ import { McpUsageError, startMcpHost, type McpHost, type McpUsageErrorCode } fro
 import type { ProviderCatalog } from "./provider-catalog.js";
 import type { Env } from "./providers.js";
 import { fail, type Telemetry } from "./telemetry.js";
-import type { SkillDef } from "./interpreter.js";
+import type { SkillDef } from "./run-step.js";
 import type { RunStore } from "./run-store.js";
 import { KeptSessions } from "./kept-sessions.js";
-import { GIT_TOO_OLD, type RunWorktree, type WorkspaceGit } from "./workspace-git.js";
+import { GIT_TOO_OLD, type WorkspaceGit } from "./workspace-git.js";
+import type { RunWorktree } from "./worktree-git.js";
 import type { SkillResource } from "./resources.js";
 import { ANSWERING_BY_DEFAULT, type RunInputDecl, type Workflow } from "./workflow-schema.js";
 import type { WorkflowEntry } from "./workflows.js";
@@ -79,6 +81,11 @@ export type RunEvent =
    * to see any. `why` says which, in words that follow "was not read: ".
    */
   | { type: "image-left-out"; step: string; why: string }
+  /**
+   * For a Joining Step: a git repository at `path` that several paths changed, or that something else was in the way of,
+   * is in the folder `at` of the Run's worktree as the path that begins at `from` left it.
+   */
+  | { type: "kept-aside"; step: string; path: string; from: string; at: string }
   /** Loaded on demand, or refused, it stands for the tool call that asked for it, which takes no time worth keeping. */
   | { type: "skill-loaded"; step: string; skill: string; how: "required" | "on-demand"; at?: string }
   | { type: "skill-refused"; step: string; skill: string; at?: string }
@@ -418,6 +425,7 @@ export type EngineErrorCode =
   | "invalid-calibration-label"
   | "missing-shell"
   | "git-too-old"
+  | "workflow-changed"
   | "unknown-parallel-path"
   | "confinement-unavailable"
   | "not-awaiting-approval"
@@ -492,10 +500,11 @@ const pathsApart = (
 };
 
 /**
- * How many nodes a Run's graph may go through without a pause: LangGraph's own limit is 25. A round of paths with
- * worktrees goes through five instead of three, so the same loops are allowed.
+ * How many nodes the graph of a Run with Parallel Paths may go through without a pause: LangGraph's own limit is 25. A
+ * round of paths goes through five where it would be three without those that start and join them, so the same loops are
+ * allowed.
  */
-const NODES_WITH_WORKTREES = 42;
+const NODES_WITH_PATHS = 42;
 
 /** Why a Workflow that is not valid can't run: its unusable Model Profiles, each once, or all of its problems. */
 function notRunnable(workflowId: string, entry: WorkflowEntry | undefined): EngineError {
@@ -726,8 +735,7 @@ export class Runs {
   ): Promise<RunHandle> {
     const source = this.deps.source();
     const { entry, workflow, shellPath, profiles } = await this.prepare(source, workflowId, inputs);
-    if (pathsApart(workflow).length > 0 && !(await this.deps.git.canMerge()))
-      throw new EngineError("git-too-old", GIT_TOO_OLD);
+    await this.checkGit(workflow);
     const record: RunRecord = {
       ...this.newRecord(randomUUID(), workflowId, workflow, profiles, entry.file, inputs),
       ...(await versionOf(this.deps, { file: entry.file, workflow, profiles })),
@@ -755,6 +763,11 @@ export class Runs {
     };
     const host = await this.startHost(record, workflow, source, trial.confinement);
     return this.drive(record, workflow, host, shellPath, undefined, trial);
+  }
+
+  private async checkGit(workflow: Workflow): Promise<void> {
+    if (pathsApart(workflow).length > 0 && !(await this.deps.git.canMerge()))
+      throw new EngineError("git-too-old", GIT_TOO_OLD);
   }
 
   /** Checks a Workflow and its Run Inputs against where the Run reads from. */
@@ -911,8 +924,8 @@ export class Runs {
           Object.assign(record, wt);
         }
         await this.deps.store.save(record);
-        const apart = pathsApart(workflow, record).map((p) => p.first);
-        if (apart.length > 0) {
+        const all = allParallelPaths(workflow).map((p) => p.first);
+        if (all.length > 0) {
           if (trial)
             trialPaths = new TrialPathGit({ ...trial, workspaceDir: this.deps.workspaceDir, signal: abort.signal });
           // A Trial's configuration is read before any Step of it runs, which could make it a link to somewhere else.
@@ -920,8 +933,8 @@ export class Runs {
           pathWorktrees = new PathWorktrees({
             git: trialPaths ?? this.deps.git,
             record: trialPaths?.record ?? (record as RunRecord & RunWorktree),
-            all: allParallelPaths(workflow).map((p) => p.first),
-            apart,
+            all,
+            apart: pathsApart(workflow, record).map((p) => p.first),
             // A Trial's paths don't outlive it, so its record lists none.
             save: async () => {
               if (!trial) await this.deps.store.save(record);
@@ -978,7 +991,7 @@ export class Runs {
         cancelled.catch(() => {});
         const config = {
           configurable: { thread_id: record.id },
-          ...(pathWorktrees ? { recursionLimit: NODES_WITH_WORKTREES } : {}),
+          ...(pathWorktrees ? { recursionLimit: NODES_WITH_PATHS } : {}),
         };
         let input: Parameters<typeof graph.invoke>[0] = {};
         if (resume) {
@@ -1028,9 +1041,9 @@ export class Runs {
         await host.stop();
       }
       runSpan.end();
-      // The branch carries the Run's work, so the Operator can diff it.
       // What a cancelled Run was making or merging is let finish first, so that nothing changes a branch after this.
       await pathWorktrees?.settled();
+      // The branch carries the Run's work, so the Operator can diff it.
       if (wt) await this.deps.git.commitWork(wt, `Run ${record.id}`).catch(() => {});
       if (trialPaths) await trialPaths.end().catch(() => {});
       else await pathWorktrees?.stop({ paused: paused && !ending && !abort.signal.aborted }).catch(() => {});
@@ -1195,6 +1208,16 @@ export class Runs {
       const source = this.deps.source(record.trial?.repository);
       const entry = await source.workflow(record.workflowId);
       if (!entry?.valid || !entry.workflow) throw notRunnable(record.workflowId, entry);
+      const saved = await this.checkpointer().getTuple({ configurable: { thread_id: id } });
+      const underWay = saved?.checkpoint.channel_values["underWay"] as PathsUnderWay | null | undefined;
+      const problems = whyNotResumable(entry.workflow, record.pauses ?? [], underWay);
+      if (problems.length > 0)
+        throw new EngineError(
+          "workflow-changed",
+          `This Run can't go on, because its Workflow was changed. ${problems.join(". ")}. Undo that change, then try again.`,
+          problems,
+        );
+      await this.checkGit(entry.workflow);
       const shellPath = this.preflight(entry.workflow);
       record.models = resolveModels(entry.workflow, (await source.modelProfiles()).profiles, record.models);
       const host = await this.startHost(record, entry.workflow, source);

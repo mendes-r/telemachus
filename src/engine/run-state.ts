@@ -16,6 +16,13 @@ export type RunPause =
 /** A pause the Operator decided while another Parallel Path was running. `at` is when. */
 export type DecidedPause = RunPause & { decision: "approved" | "rejected" | "resumed"; comment?: string; at?: string };
 
+/**
+ * The Steps that wait: for the Operator, by `waits`, or for a decision of theirs to take effect that has the Step run
+ * again. One whose Output was approved is done.
+ */
+export const waitingSteps = (waits: readonly { step: string }[], decided: readonly DecidedPause[]): Set<string> =>
+  new Set([...waits, ...decided.filter((d) => d.decision !== "approved")].map((w) => w.step));
+
 /** The Operator's decision at an approval Guard. */
 export interface ApprovalRecord {
   step: string;
@@ -217,7 +224,7 @@ export function runState(events: readonly RunEvent[]): RunState {
   const paused = status === "paused";
   if (paused) error = pauses.flatMap((p) => (p.kind === "approval" ? [] : [p.reason]))[0];
   /** Steps that do nothing until the Operator decides, or until what they decided takes effect. */
-  const waiting = new Set([...pauses, ...decided.filter((d) => d.decision !== "approved")].map((p) => p.step));
+  const waiting = waitingSteps(pauses, decided);
   // Whether a Step is at work is only known once the Run's end is: with the Run paused or over, it is stopped.
   for (const v of visits)
     if (v.state === "active" && (streamIsOver({ status }) || waiting.has(v.id))) v.state = "stopped";

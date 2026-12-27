@@ -1,86 +1,34 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { AIMessage, AIMessageChunk } from "@langchain/core/messages";
-import { afterEach, describe, expect, it } from "vitest";
-import { makeWritable } from "../../src/engine/confinement.js";
-import { openEngine, type Engine, type RunRecord } from "../../src/engine/index.js";
-import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
+import { AIMessageChunk } from "@langchain/core/messages";
+import { describe, expect, it } from "vitest";
+import type { RunRecord } from "../../src/engine/index.js";
+import { createFixtureWorkspace } from "../support/fixture-workspace.js";
 import { decides, flow } from "../support/flow.js";
-import { ScriptedChatModel, type ScriptItem } from "../support/scripted-chat-model.js";
+import { call, guarded, parallelRuns, say, sh, signal, submit, write } from "../support/parallel-runs.js";
 
-let ws: FixtureWorkspace | undefined;
-let engine: Engine | undefined;
-afterEach(async () => {
-  await engine?.idle();
-  await engine?.close();
-  engine = undefined;
-  // A Step may have made folders read-only.
-  if (ws) await makeWritable(ws.dir);
-  ws?.cleanup();
-  ws = undefined;
-});
+const { open, workspace, use } = parallelRuns();
 
 const git = (...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
-    cwd: ws!.dir,
+    cwd: workspace().dir,
     encoding: "utf8",
     stdio: "pipe",
   }).trim();
 const branches = (pattern: string) => git("branch", "--format=%(refname:short)", "--list", pattern);
 
-/**
- * Opens the engine on a Workspace of `files`, or on the same one again: as after a restart. The Model of a Step is
- * `m-<step>`. `workspace` is the Workspace's folder in the repository.
- */
-async function open(
-  yaml: string,
-  scripts: Record<string, ScriptItem[]>,
-  files: Record<string, string> = {},
-  workspace = "",
-) {
-  await engine?.close();
-  ws ??= createFixtureWorkspace({ [join(workspace, ".telemachus/workflows/w.yaml")]: yaml, ...files });
-  const models = Object.fromEntries(Object.entries(scripts).map(([id, s]) => [`m-${id}`, new ScriptedChatModel(s)]));
-  engine = await openEngine({
-    workspaceDir: join(ws.dir, workspace),
-    env: { ANTHROPIC_API_KEY: "k" },
-    chatModelFactory: (spec) => models[spec.model] ?? new ScriptedChatModel([]),
-  });
-  return {
-    engine,
-    sent: (step: string, call: number) =>
-      models[`m-${step}`]!.calls[call]!.messages.map((x) => String(x.content)).join("\n"),
-  };
-}
-
-const say = (text: string) => new AIMessage(text);
-const call = (name: string, args: Record<string, unknown>) => () =>
-  new AIMessageChunk({ content: "", tool_calls: [{ name, args, id: "t" }] });
-const write = (path: string, content: string) => call("write_file", { path, content });
 const read = (path: string) => call("read_file", { path });
-const sh = (command: string) => call("run_command", { command });
-const submit = (args: Record<string, unknown>) => call("extract", args);
 /** What the Step's calls of a tool answered. */
 const results = (run: RunRecord, step: string) =>
   run.events.flatMap((e) => (e.type === "tool-call" && e.step === step ? [e.result] : []));
-const guarded = (yaml: string, ...transitions: string[]) =>
-  transitions.reduce((y, t) => {
-    const [from, to] = t.split(" ");
-    return y.replace(`from: ${from}, to: ${to}`, `$&, guard: { type: operator-approval }`);
-  }, yaml);
-function signal() {
-  let done!: () => void;
-  const reached = new Promise<void>((resolve) => (done = resolve));
-  return { reached, done: () => done() };
-}
 
 const DIAMOND = ["a b", "a c", "b d", "c d"];
 const WRITES = "files: { write: true }";
 const SHELL = "shell: true";
 /** a starts b and c, which meet at d. */
 const diamond = (grants: Record<string, string>) => flow("a b c d", DIAMOND, { d: WRITES, ...grants });
-const inRun = (run: RunRecord, path: string) => join(ws!.dir, run.worktree!, path);
+const inRun = (run: RunRecord, path: string) => join(workspace().dir, run.worktree!, path);
 
 describe("paths that could change files", () => {
   it("work apart from each other on what the Run had changed, and their work is brought together", async () => {
@@ -108,7 +56,7 @@ describe("paths that could change files", () => {
     for (const file of ["shared.txt", "b.txt", "c.txt"]) expect(diff).toContain(`+++ b/${file}`);
     // Merged, they are gone, and so is their place in the record.
     expect(branches("telemachus/*")).toBe(run.branch);
-    expect(readdirSync(join(ws!.dir, ".telemachus/worktrees")).sort()).toEqual([".gitignore", `run-${run.id}`]);
+    expect(readdirSync(join(workspace().dir, ".telemachus/worktrees")).sort()).toEqual([".gitignore", `run-${run.id}`]);
     expect(run.pathWorktrees).toBeUndefined();
   });
 });
@@ -169,7 +117,7 @@ describe("where a path works", () => {
     );
     const paused = await (await engine.startRun("w", {})).done;
     expect(paused.status).toBe("paused");
-    const at = (n: number) => realpathSync(join(ws!.dir, `.telemachus/worktrees/run-${paused.id}-path-${n}`));
+    const at = (n: number) => realpathSync(join(workspace().dir, `.telemachus/worktrees/run-${paused.id}-path-${n}`));
     expect(results(paused, "b")[0]).toContain(`${at(1)}\n`);
     expect(results(paused, "c")[0]).toContain(`${at(2)}\n`);
     // The path that has arrived waits for the other, its work kept.
@@ -368,7 +316,7 @@ describe("a Run that ends before its paths have joined", () => {
 
     await engine.discardRun(run.id);
     expect(branches("telemachus/*")).toBe("");
-    expect(readdirSync(join(ws!.dir, ".telemachus/worktrees"))).toEqual([".gitignore"]);
+    expect(readdirSync(join(workspace().dir, ".telemachus/worktrees"))).toEqual([".gitignore"]);
     expect((await engine.getRun(run.id))!.pathWorktrees).toBeUndefined();
   });
 
@@ -386,7 +334,7 @@ describe("a Run that ends before its paths have joined", () => {
     expect(await engine.runPathDiff(run.id, "b")).toContain("+B");
     await engine.deleteRun(run.id);
     expect(branches("telemachus/*").split("\n")).toHaveLength(2);
-    expect(readdirSync(join(ws!.dir, ".telemachus/worktrees"))).toEqual([".gitignore"]);
+    expect(readdirSync(join(workspace().dir, ".telemachus/worktrees"))).toEqual([".gitignore"]);
   });
 
   it("is not left half merged when it is cancelled as the last path arrives", async () => {
@@ -423,7 +371,7 @@ describe("a Run that ends before its paths have joined", () => {
     });
     const run = await engine.startRun("w", {});
     await c.here;
-    const file = join(ws!.dir, `.telemachus/runs/${run.id}.json`);
+    const file = join(workspace().dir, `.telemachus/runs/${run.id}.json`);
     const during = JSON.parse(readFileSync(file, "utf8")) as RunRecord;
     const ended = await engine.cancelRun(run.id);
     await engine.close();
@@ -510,7 +458,7 @@ describe("what a Step does with git in its worktree", () => {
       e: SHELL,
       d: WRITES,
     });
-    ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": yaml, f: "old\n", b: "b\n" });
+    use(createFixtureWorkspace({ ".telemachus/workflows/w.yaml": yaml, f: "old\n", b: "b\n" }));
     git("branch", "feature");
     const was = before();
     const { engine } = await open(yaml, {
@@ -593,7 +541,7 @@ describe("what a Step does with git in its worktree", () => {
 
 it("the user's hooks, signing and merge settings don't get in the way of a merge", async () => {
   const yaml = diamond({ a: WRITES, b: WRITES, c: WRITES });
-  ws = createFixtureWorkspace({ ".telemachus/workflows/w.yaml": yaml, f: "old\n" });
+  const ws = use(createFixtureWorkspace({ ".telemachus/workflows/w.yaml": yaml, f: "old\n" }));
   const hooks = join(ws.dir, ".git/hooks");
   mkdirSync(hooks, { recursive: true });
   const names = ["pre-commit", "commit-msg", "pre-merge-commit", "prepare-commit-msg", "reference-transaction"];
@@ -648,7 +596,7 @@ it("works for a Workspace that is a folder of a larger repository", async () => 
       d: [say("D")],
     },
     { ".gitignore": "*.log\n" },
-    "my ws",
+    { folder: "my ws" },
   );
   const run = await (await engine.startRun("w", {})).done;
   expect(run.error).toBeUndefined();

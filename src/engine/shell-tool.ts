@@ -54,9 +54,9 @@ export const killGroup = (child: ChildProcess) => () => {
   }
 };
 
-/** Ends each command that is running. They don't get the terminal's Ctrl-C, so Telemachus ends them when it exits. */
-export const running = new Set<() => void>();
-process.on("exit", () => running.forEach((kill) => kill()));
+/** What ends each command that is running. They don't get the terminal's Ctrl-C, so Telemachus ends them when it exits. */
+export const kills = new Set<() => void>();
+process.on("exit", () => kills.forEach((kill) => kill()));
 
 /** How long the pipes of a command that has ended are waited for, when something it left behind still holds them. */
 export const DRAIN_MS = 1000;
@@ -86,7 +86,7 @@ export function createShellTool(worktreeRoot: string, shell: string, { signal, t
         child.stdout.on("data", collect);
         child.stderr.on("data", collect);
         const timer = setTimeout(kill, TIMEOUT_MS);
-        running.add(kill);
+        kills.add(kill);
         signal?.addEventListener("abort", kill, { once: true });
         if (signal?.aborted) kill();
         if (trial && grouped)
@@ -99,7 +99,7 @@ export function createShellTool(worktreeRoot: string, shell: string, { signal, t
           });
         const finish = (note: string) => {
           clearTimeout(timer);
-          running.delete(kill);
+          kills.delete(kill);
           signal?.removeEventListener("abort", kill);
           const text = output.length > MAX_OUTPUT ? `${output.slice(0, MAX_OUTPUT)}\n[output truncated]` : output;
           done(`${text}${text && !text.endsWith("\n") ? "\n" : ""}${note}`);

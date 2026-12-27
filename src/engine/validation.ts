@@ -3,6 +3,7 @@ import { comesBackTo, connectedPieces, modelChanged } from "./bound-shape.js";
 import { couldChangeFiles, parallelPathsFrom, type ParallelPaths } from "./parallel-paths.js";
 import { resolveModel, type ModelProfile } from "./model-profile.js";
 import {
+  decidesBy,
   decidingField,
   decidingValues,
   FIELD_NAME,
@@ -11,6 +12,7 @@ import {
   handsOnIgnored,
   transitionsFrom,
 } from "./output-fields.js";
+import { joined } from "./text.js";
 import { type ContextBound, type ItemField, type OutputField, type Step, type Workflow } from "./workflow-schema.js";
 
 export type ProblemRule =
@@ -169,7 +171,7 @@ function branchProblems(wf: Workflow, step: Step): WorkflowProblem[] {
       problems.push({
         rule,
         step: step.id,
-        message: `Step "${step.id}": no Transition is taken when ${field.name} ${field.type === "choices" ? "includes" : "is"} "${value}"`,
+        message: `Step "${step.id}": no Transition is taken when ${field.name} ${decidesBy(field)} "${value}"`,
       });
   for (const t of out) {
     const transition = { from: t.from, to: t.to };
@@ -190,11 +192,7 @@ function branchProblems(wf: Workflow, step: Step): WorkflowProblem[] {
   return problems;
 }
 
-/** `"a"`, `"a" and "b"`, `"a", "b" and "c"`. */
-function named(ids: string[]): string {
-  const quoted = ids.map((id) => `"${id}"`);
-  return quoted.length < 2 ? quoted.join("") : `${quoted.slice(0, -1).join(", ")} and ${quoted.at(-1)}`;
-}
+const named = (ids: string[]) => joined(ids.map((id) => `"${id}"`));
 
 /** Why the Parallel Paths a Step starts could not run, or not come together (ADR 0024, ADR 0025). */
 function parallelProblems(wf: Workflow, { from, paths, joining }: ParallelPaths): WorkflowProblem[] {

@@ -131,7 +131,7 @@ export const sumMeasures = (measures: readonly Measure[]): Measure => measures.r
  * long that lasted, so nothing between a Visit's measurements is taken for work: not a pause, nor the time a decision
  * waits for the other Parallel Paths. Undefined when a measurement has no time, or there is none.
  */
-export function elapsedOf(events: readonly RunEvent[]): number | undefined {
+function elapsedOf(events: readonly RunEvent[]): number | undefined {
   /** By Step, what its current Visit has measured so far, waits included, and its Operator Questions. */
   const visits = new Map<string, { measured: number; waits: Span[] }>();
   const visitOf = (step: string) => {

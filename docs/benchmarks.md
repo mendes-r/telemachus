@@ -288,6 +288,7 @@ The model's own process is never confined, so a Subscription Provider's login wo
 
 **What it does not do yet, or at all:**
 
+- A git repository nested in the Trial repository is copied for each path and brought back as in any Run ([ADR 0025](adr/0025-a-parallel-path-works-in-its-own-worktree.md)), by a program inside the sandbox.
 - The changes of Parallel Paths that never joined are not kept: of a Trial that failed or ran out of time before that, the diff shows only what was in its Trial repository.
 - On macOS a process that detaches itself (a daemon a command or an MCP server leaves behind) is not ended with its Trial. It stays inside its sandbox, without the Trial repository once the Trial's Run has ended, and goes on using the machine until it ends by itself.
 - While a Trial runs, the file tools work outside the sandbox. They refuse a path that leads out of the Trial repository, but a command or MCP server still running could swap a link between that check and the use of the file.

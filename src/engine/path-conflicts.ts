@@ -4,7 +4,7 @@
  */
 import { lstat, readFile, realpath } from "node:fs/promises";
 import { join, sep } from "node:path";
-import type { RunWorktree, UnmergedFile, WorkspaceGit } from "./workspace-git.js";
+import { isNested, type FileVersion, type RunWorktree, type UnmergedFile, type WorktreeGit } from "./worktree-git.js";
 
 export interface PathConflict {
   /** The file, relative to the Run's worktree. */
@@ -12,6 +12,8 @@ export interface PathConflict {
   /** The conflict markers in it, each line as the merge wrote it. Empty when it has none: then `note` says what happened. */
   markers: string[];
   note?: string;
+  /** Set when a path's nested repository was kept beside the one at `path`: whose it is, and in which folder. */
+  aside?: { from: string; at: string };
 }
 
 /** The two sides of a merge: the commit each is at, and the first Steps of the paths whose work it holds. */
@@ -28,27 +30,31 @@ const DIVIDER = /^={7,}$/;
 
 /**
  * Merges `theirs` into `ours`, as a tree. A file with markers keeps them, labelled with the paths instead of git's
- * commit ids. In any other conflict there is nothing to mark, so `ours`, the Run's version, is kept.
+ * commit ids. In any other conflict there is nothing to mark, so `ours`, the Run's version, is kept. What is at
+ * `leaveOut` is in neither, and not in the tree.
  */
 export async function mergeSides(
-  git: WorkspaceGit,
+  git: WorktreeGit,
   wt: RunWorktree,
   ours: Side,
   theirs: Side,
+  leaveOut: readonly string[] = [],
 ): Promise<{ tree: string; conflicts: PathConflict[] }> {
-  const { tree, unmerged } = await git.merge(wt, ours.commit, theirs.commit);
+  const ourCommit = await git.commitWithout(ours.commit, leaveOut);
+  const theirCommit = await git.commitWithout(theirs.commit, leaveOut);
+  const { tree, unmerged } = await git.merge(wt, ourCommit, theirCommit);
   if (unmerged.length === 0) return { tree, conflicts: [] };
   const conflicts: PathConflict[] = [];
-  const changes: { path: string; file?: { mode: string; id: string } }[] = [];
+  const changes: { path: string; file?: FileVersion }[] = [];
   // Read as Latin-1, so that every byte comes back as it was.
-  const text = async (file: { mode: string; id: string } | undefined) =>
-    file && file.mode !== "160000" ? (await git.blobBytes(file.id)).toString("latin1") : "";
-  const marks = new RegExp(`^([<>|]{7,}) (${ours.commit}|${theirs.commit})(?=:|\r?$)`, "gm");
+  const text = async (file: FileVersion | undefined) =>
+    file && !isNested(file) ? (await git.blobBytes(file.id)).toString("latin1") : "";
+  const marks = new RegExp(`^([<>|]{7,}) (${ourCommit}|${theirCommit})(?=:|\r?$)`, "gm");
   for (const file of unmerged) {
-    const merged = await git.fileIn(wt, tree, file.path);
+    const merged = await git.versionIn(wt, tree, file.path);
     const marked = await text(merged);
     const labelled = marked.replace(marks, (_, mark: string, commit: string) => {
-      return `${mark} ${Buffer.from(commit === ours.commit ? ours.label : theirs.label).toString("latin1")}`;
+      return `${mark} ${Buffer.from(commit === ourCommit ? ours.label : theirs.label).toString("latin1")}`;
     });
     if (merged && labelled !== marked) {
       // A line of equals signs that a side had already is that side's own, such as an underlined heading.
@@ -69,7 +75,9 @@ export async function mergeSides(
 }
 
 function noteOf({ path, ...file }: UnmergedFile, ours: Side, theirs: Side): string | undefined {
-  const other = `The other version is in git: \`git show ${theirs.commit}:"${path}"\`.`;
+  const other = isNested(file.theirs)
+    ? `The other version is at commit ${file.theirs!.id}.`
+    : `The other version is in git: \`git show ${theirs.commit}:"${path}"\`.`;
   if (file.ours && file.theirs)
     return `changed in "${ours.label}" and in "${theirs.label}". The version of "${ours.label}" is kept. ${other}`;
   if (file.ours) return `changed in "${ours.label}", and deleted or renamed in "${theirs.label}". It is kept.`;

@@ -20,6 +20,7 @@ import {
 } from "../support/benchmark-fixture.js";
 import { fakeClock } from "../support/fake-clock.js";
 import { flow } from "../support/flow.js";
+import { guarded, say, submit } from "../support/parallel-runs.js";
 import { ScriptedChatModel, type ScriptItem } from "../support/scripted-chat-model.js";
 
 const unavailable = await systemSandbox().unavailable();
@@ -36,7 +37,6 @@ afterEach(async () => {
   }
 });
 
-const say = (text: string) => new AIMessage(text);
 const sh = (command: string) => toolCall("run_command", { command });
 const write = (path: string, content: string) => toolCall("write_file", { path, content });
 
@@ -233,6 +233,28 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
       expect(said("d")[0]).not.toMatch(/hook-|alias/);
       expect(said("d")[0]).toContain("c\nn\nmore\n");
       expect(trial.diff).toContain("+++ b/nested/n");
+    });
+
+    it("have the repositories nested in the Trial's, and none of what they do in one is lost", async () => {
+      const make = (at: string, text: string, commit: boolean) =>
+        `git init -q ${at}; echo ${text} > ${at}/n${commit ? `; git -C ${at} add n; git -C ${at} -c user.name=s -c user.email=s@s commit -qm ${text}` : ""}`;
+      const { trial, said, sent } = await measure({
+        a: [sh(`${make("shared", "a", true)}; ${make("fresh", "a", false)}; ln -s "$PWD/shared/n" shared/link`)],
+        b: [sh(`cat shared/n shared/link fresh/n; echo b > shared/n; ${make("made", "b", true)}`)],
+        c: [sh(`cat shared/n; echo c > fresh/n; chmod 555 fresh; ${make("made", "c", false)}; echo c > c.txt`)],
+        d: [
+          sh(
+            "cat shared/n shared/link fresh/n made/n made~c/n; git -C shared log --format=%s; git -C made log --format=%s",
+          ),
+        ],
+      });
+      expect(trial.error).toBeUndefined();
+      expect(said("b")[0]).toMatch(/^a\na\na\n/);
+      expect(said("c")[0]).toMatch(/^a\n/);
+      expect(said("d")[0]).toBe("b\nb\nc\nb\nc\na\nb\nExit code: 0");
+      expect(sent("d")).toContain("`made~c`");
+      for (const file of ["shared/n", "fresh/n", "made/n", "made~c/n", "c.txt"])
+        expect(trial.diff).toContain(`+++ b/${file}`);
     });
 
     it("copy what git ignores and the Trial's HOME for each path, follow no link out, and bring nothing back", async () => {
@@ -452,6 +474,51 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
     });
   },
 );
+
+describe("in a Trial, where nobody decides", () => {
+  /** Paths b and c end at a Guard, and e at none. */
+  const TRIAL = guarded(
+    flow("a b c e d", ["a b", "a c", "a e", "b d", "c d", "e d"], {
+      e: "output: { fields: [{ name: n, type: number }] }",
+    }).replace("name: W", "name: W\nmaxAttempts: 1"),
+    "b d",
+    "c d",
+  );
+  async function trial(scripts: Record<string, ScriptItem[]>) {
+    const made = await benchmarkWorkspace({
+      workflows: { w: TRIAL },
+      cases: { one: { yaml: "grader: { type: command, run: 'false' }\n" } },
+      options: {
+        chatModelFactory: ({ model }) => new ScriptedChatModel(scripts[model.slice(2)] ?? []),
+      },
+    });
+    opened.push(made);
+    const { engine } = made;
+    const request = { setup: await made.side("w"), k: 1, concurrency: 1, keepTrialRepositories: true };
+    const { trials } = await (await measureOne(engine, request)).done;
+    return { trial: trials[0]!, run: (await engine.getRun(trials[0]!.runId!))! };
+  }
+  const scripts = () => ({ a: [say("A")], b: [say("B")], c: [say("C")], d: [say("D")] });
+
+  it("every Guard that waits is approved, without a pause", async () => {
+    const { run } = await trial({ ...scripts(), e: [submit({ n: 1 })] });
+    expect(run).toMatchObject({ status: "succeeded", outputs: { b: "B", c: "C", d: "D" } });
+    expect(run.approvals.map((a) => [a.step, a.decision, a.by]).sort()).toEqual([
+      ["b", "approved", "benchmark-run"],
+      ["c", "approved", "benchmark-run"],
+    ]);
+    expect(run.events.map((e) => e.type)).not.toContain("run-paused");
+  });
+
+  it("another wait leaves no Guard unanswered, also when it came first, and is what ends the Trial", async () => {
+    const slow = () => new Promise<AIMessage>((resolve) => setTimeout(() => resolve(say("B")), 50));
+    const { trial: ended, run } = await trial({ ...scripts(), b: [slow], e: [submit({ n: "one" })] });
+    expect(run.approvals.map((a) => a.step).sort()).toEqual(["b", "c"]);
+    expect(run.events.filter((e) => e.type === "run-paused").map((e) => e.step)).toEqual(["e"]);
+    expect(run.events.at(-2)).toMatchObject({ type: "paths-stopped" });
+    expect(ended.error).toContain("ran out of attempts");
+  });
+});
 
 describe("Parallel Paths in a Trial", () => {
   const merges: Scripts = {

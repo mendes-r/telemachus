@@ -1,50 +1,14 @@
 import { readFileSync } from "node:fs";
 import { AIMessage, AIMessageChunk } from "@langchain/core/messages";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { openEngine, type Engine, type RunEvent } from "../../src/engine/index.js";
+import { describe, expect, it, vi } from "vitest";
+import type { Engine, RunEvent } from "../../src/engine/index.js";
 import { runState } from "../../src/engine/run-state.js";
-import { benchmarkWorkspace, measureOne } from "../support/benchmark-fixture.js";
 import { FakeHost } from "../support/fake-host.js";
-import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
 import { decides, flow } from "../support/flow.js";
-import { ScriptedChatModel, type ScriptItem } from "../support/scripted-chat-model.js";
+import { guarded, parallelRuns, say, signal, submit } from "../support/parallel-runs.js";
 
-let ws: FixtureWorkspace | undefined;
-let engine: Engine | undefined;
-afterEach(async () => {
-  await engine?.idle();
-  await engine?.close();
-  engine = undefined;
-  ws?.cleanup();
-  ws = undefined;
-});
+const { open, workspace } = parallelRuns();
 
-/** Opens the engine, on the same Workspace when there is one: as after a restart. The Model of a Step is `m-<step>`. */
-async function open(yaml: string, scripts: Record<string, ScriptItem[]>, claudeCode?: FakeHost) {
-  await engine?.close();
-  ws ??= createFixtureWorkspace({ ".telemachus/workflows/w.yaml": yaml });
-  const models = Object.fromEntries(Object.entries(scripts).map(([id, s]) => [`m-${id}`, new ScriptedChatModel(s)]));
-  engine = await openEngine({
-    workspaceDir: ws.dir,
-    env: { ANTHROPIC_API_KEY: "k" },
-    chatModelFactory: (spec) => models[spec.model] ?? new ScriptedChatModel([]),
-    ...(claudeCode ? { hosts: { "claude-code": claudeCode } } : {}),
-  });
-  return { engine, sent: (step: string, call: number) => sent(models[`m-${step}`]!, call) };
-}
-
-const say = (text: string) => new AIMessage(text);
-const submit = (args: Record<string, unknown>) => () =>
-  new AIMessageChunk({ content: "", tool_calls: [{ name: "extract", args, id: "t" }] });
-/** Everything a model was sent in one of its calls. */
-const sent = (m: ScriptedChatModel, call: number) => m.calls[call]!.messages.map((x) => String(x.content)).join("\n");
-
-/** Something a scripted model waits for. */
-function signal() {
-  let done!: () => void;
-  const reached = new Promise<void>((resolve) => (done = resolve));
-  return { reached, done: () => done() };
-}
 /** "started b" and "finished b", as the Run records them. */
 const course = (events: RunEvent[]) =>
   events.flatMap((e) =>
@@ -243,12 +207,6 @@ describe("a Step that fails the Run", () => {
   });
 });
 
-const guarded = (yaml: string, ...transitions: string[]) =>
-  transitions.reduce((y, t) => {
-    const [from, to] = t.split(" ");
-    return y.replace(`from: ${from}, to: ${to}`, `$&, guard: { type: operator-approval }`);
-  }, yaml);
-
 describe("a Parallel Path that waits on the Operator", () => {
   const APPROVE_B = guarded(flow("a b b2 c c2 d", ["a b", "b b2", "b2 d", "a c", "c c2", "c2 d"]), "b b2");
 
@@ -346,7 +304,8 @@ describe("a Parallel Path that waits on the Operator", () => {
     const { engine } = await open(
       yaml.replace("name: W", "name: W\nmaxAttempts: 2"),
       { a: [say("A")], c: [wrong, wrong, wrong, submit({ n: 1 })], d: [say("D")] },
-      host,
+      {},
+      { claudeCode: host },
     );
     const { id, done } = await engine.startRun("w", {});
     expect(await done).toMatchObject({ status: "paused", error: "Limit reached" });
@@ -409,7 +368,9 @@ describe("a Parallel Path that waits on the Operator", () => {
       expect(await engine.pendingApprovals()).toEqual([]);
       await expect(engine.approveRun(run.id, "b")).rejects.toMatchObject({ code: "not-awaiting-approval" });
       // It is in the saved record too.
-      expect(JSON.parse(readFileSync(`${ws!.dir}/.telemachus/runs/${run.id}.json`, "utf8")).approvals).toHaveLength(1);
+      expect(
+        JSON.parse(readFileSync(`${workspace().dir}/.telemachus/runs/${run.id}.json`, "utf8")).approvals,
+      ).toHaveLength(1);
       go.done();
       const again = await run.done;
       expect(again).toMatchObject({ status: "paused", outputs: { b: "B-2", c2: "C2" }, pauses: [{ step: "b" }] });
@@ -449,7 +410,8 @@ describe("a Parallel Path that waits on the Operator", () => {
       const { engine } = await open(
         flow("a b c d", DIAMOND).replace("name: m-b", "provider: claude-code, name: m-b"),
         { a: [say("A")], c: [() => go.reached.then(() => say("C"))], d: [say("D")] },
-        new FakeHost([{ limit: { reason: "Limit reached" } }, { text: "B" }]),
+        {},
+        { claudeCode: new FakeHost([{ limit: { reason: "Limit reached" } }, { text: "B" }]) },
       );
       const run = await engine.startRun("w", {});
       await waitsFor(engine, run.id, "b");
@@ -478,7 +440,8 @@ describe("a Parallel Path that waits on the Operator", () => {
     const { engine } = await open(
       flow("a b c d", DIAMOND).replace("name: m-b", "provider: claude-code, name: m-b"),
       { a: [say("A")], c: [() => new Promise((_, reject) => setTimeout(() => reject(new Error("model down")), 30))] },
-      new FakeHost([{ limit: { reason: "Limit reached" } }]),
+      {},
+      { claudeCode: new FakeHost([{ limit: { reason: "Limit reached" } }]) },
     );
     const record = await (await engine.startRun("w", {})).done;
     expect(record.status).toBe("failed");
@@ -620,50 +583,6 @@ it("a cancelled Run ends what every path was doing", async () => {
   expect(record.status).toBe("cancelled");
   expect(record.events.flatMap((e) => (e.type === "turn-ended" ? [e.step] : [])).sort()).toEqual(["a", "b", "c"]);
   expect(runState(record.events).stepStatus).toMatchObject({ b: "not-started", c: "not-started" });
-});
-
-describe("in a Trial, where nobody decides", () => {
-  /** Paths b and c end at a Guard, and e at none. */
-  const TRIAL = guarded(
-    flow("a b c e d", ["a b", "a c", "a e", "b d", "c d", "e d"], {
-      e: "output: { fields: [{ name: n, type: number }] }",
-    }).replace("name: W", "name: W\nmaxAttempts: 1"),
-    "b d",
-    "c d",
-  );
-  async function trial(scripts: Record<string, ScriptItem[]>) {
-    const made = await benchmarkWorkspace({
-      workflows: { w: TRIAL },
-      cases: { one: { yaml: "grader: { type: command, run: 'false' }\n" } },
-      options: {
-        chatModelFactory: ({ model }) => new ScriptedChatModel(scripts[model.slice(2)] ?? []),
-      },
-    });
-    ({ ws, engine } = made);
-    const request = { setup: await made.side("w"), k: 1, concurrency: 1, keepTrialRepositories: true };
-    const { trials } = await (await measureOne(engine, request)).done;
-    return { trial: trials[0]!, run: (await engine.getRun(trials[0]!.runId!))! };
-  }
-  const scripts = () => ({ a: [say("A")], b: [say("B")], c: [say("C")], d: [say("D")] });
-
-  it("every Guard that waits is approved, without a pause", async () => {
-    const { run } = await trial({ ...scripts(), e: [submit({ n: 1 })] });
-    expect(run).toMatchObject({ status: "succeeded", outputs: { b: "B", c: "C", d: "D" } });
-    expect(run.approvals.map((a) => [a.step, a.decision, a.by]).sort()).toEqual([
-      ["b", "approved", "benchmark-run"],
-      ["c", "approved", "benchmark-run"],
-    ]);
-    expect(run.events.map((e) => e.type)).not.toContain("run-paused");
-  });
-
-  it("another wait leaves no Guard unanswered, also when it came first, and is what ends the Trial", async () => {
-    const slow = () => new Promise<AIMessage>((resolve) => setTimeout(() => resolve(say("B")), 50));
-    const { trial: ended, run } = await trial({ ...scripts(), b: [slow], e: [submit({ n: "one" })] });
-    expect(run.approvals.map((a) => a.step).sort()).toEqual(["b", "c"]);
-    expect(run.events.filter((e) => e.type === "run-paused").map((e) => e.step)).toEqual(["e"]);
-    expect(run.events.at(-2)).toMatchObject({ type: "paths-stopped" });
-    expect(ended.error).toContain("ran out of attempts");
-  });
 });
 
 describe("the elapsed time", () => {

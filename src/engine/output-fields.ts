@@ -78,11 +78,14 @@ export function pickedValues(step: Step, output: string): string[] {
   return (Array.isArray(value) ? value : [value]).filter((v): v is string => typeof v === "string");
 }
 
+/** What stands between a deciding field and a value that takes a Transition, in words. */
+export const decidesBy = (field: Pick<OutputField, "type">) => (field.type === "choices" ? "includes" : "is");
+
 /**
  * The Transitions a Step's Output takes, in the Workflow's order: all of them when no field decides, or when there is
  * only one. None when the Step ends the Run, or when its deciding field is unsuitable or has a value that takes none.
  */
-export function transitionsTaken(wf: Workflow, step: Step, output: string): Transition[] {
+function transitionsTaken(wf: Workflow, step: Step, output: string): Transition[] {
   const out = transitionsFrom(wf, step.id);
   if (out.length < 2 || step.decidedBy === undefined) return out;
   const picked = pickedValues(step, output);
@@ -151,7 +154,7 @@ export function neededFields(wf: Workflow, step: Step): NeededFields[] {
     if (fields.length === 0) return [];
     // As the model writes it: a yes/no field holds true or false.
     const written = field.type === "yes-no" ? String(value === "yes") : JSON.stringify(value);
-    return [{ value, condition: `${field.name} ${field.type === "choices" ? "includes" : "is"} ${written}`, fields }];
+    return [{ value, condition: `${field.name} ${decidesBy(field)} ${written}`, fields }];
   });
 }
 
