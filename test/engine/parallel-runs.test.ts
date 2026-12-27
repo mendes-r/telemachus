@@ -116,6 +116,43 @@ describe("what the Joining Step receives", () => {
     expect(sent("d", 2)).toContain('Output of Step "e"');
   });
 
+  it("holds nothing of an earlier round from a path that went another way this time, also when it is gone back to", async () => {
+    const pick = (...options: string[]) => decides("choice", options);
+    const yaml = flow(
+      "a b x y c d e f",
+      ["a b", "a c", "b x [x]", "b y [y]", "x d", "y d", "c d", "d a [again]", "d e [on]", "e d [redo]", "e f [end]"],
+      { b: pick("x", "y"), d: pick("again", "on"), e: pick("redo", "end") },
+    );
+    const { engine, sent } = await open(guarded(yaml, "a b"), {
+      a: [say("A-1"), say("A-2"), say("A-3")],
+      b: [submit({ pick: "x" }), submit({ pick: "y" })],
+      x: [say("X-1")],
+      y: [say("Y-2")],
+      c: [say("C-1"), say("C-2")],
+      d: [submit({ pick: "again" }), submit({ pick: "on" }), submit({ pick: "on" })],
+      e: [submit({ pick: "redo" }), submit({ pick: "end" })],
+      f: [say("F")],
+    });
+    const { id, done } = await engine.startRun("w", {});
+    await done;
+    await (
+      await engine.approveRun(id)
+    ).done;
+    // The second round's start is rejected once: what the paths gave before it is still an earlier round's.
+    await (
+      await engine.rejectRun(id, "Again")
+    ).done;
+    const record = await (await engine.approveRun(id)).done;
+    expect(record.status).toBe("succeeded");
+    expect(sent("d", 0)).toContain("X-1");
+    for (const call of [1, 2]) {
+      expect(sent("d", call)).toContain("Y-2");
+      expect(sent("d", call)).toContain("C-2");
+      expect(sent("d", call)).not.toMatch(/X-1|C-1/);
+    }
+    expect(sent("d", 2)).toContain('Output of Step "e"');
+  });
+
   it("holds nothing of the paths when the Output took a way that starts none", async () => {
     const both = decides("choice", ["both", "alone"]);
     const { engine, sent } = await open(

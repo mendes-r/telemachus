@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { WorkflowSchema, type OutputField, type Workflow } from "../../src/engine/workflow-schema.js";
-import { createDecisionField, setFields, setHandedOn } from "../../src/ui/editor/form-state.js";
+import { setFields, setHandedOn, setNextStep } from "../../src/ui/editor/form-state.js";
 
 const model = "m";
 const text = (name: string): OutputField => ({ name, type: "text", required: true });
@@ -63,7 +63,7 @@ describe("editing the fields of a Step with selections", () => {
   });
 
   it("does the same for the decision field it creates", () => {
-    const w = createDecisionField(wf(["draft"], [text("draft"), text("summary")]), "review");
+    const w = setNextStep(wf(["draft"], [text("draft"), text("summary")]), "review", "one");
     expect(handsOn(w)).toEqual([["draft", "decision"], undefined]);
   });
 
