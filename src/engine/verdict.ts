@@ -7,7 +7,7 @@
  * beside it.
  */
 
-import { COST_UNITS, costUncounted, type Measure, type Measurements } from "./measurements.js";
+import { COST_UNITS, costUncounted, durationOf, type Measure, type Measurements } from "./measurements.js";
 
 export type Verdict = "better" | "better-within-margin" | "worse" | "no-meaningful-difference" | "cant-tell";
 
@@ -29,6 +29,7 @@ export type GuardrailName = "cost" | "turns" | "duration" | "visits";
 /** The most the candidate may be above the baseline, as a share of the baseline: 0.2 is 20% more. */
 export type GuardrailLimits = Partial<Record<GuardrailName, number>>;
 
+/** `latencyMs`, a stored name, is the Run's duration: see `durationOf`. */
 export type GuardrailMeasure = (typeof COST_UNITS)[number] | "turns" | "latencyMs" | "visits";
 
 /** One measurement of both sides' Runs, failed Trials included. */
@@ -250,7 +251,9 @@ function guardrailsOf(paired: GradedCase[], limits: GuardrailLimits) {
   const measures: GuardrailMeasure[] = [...(costUnknown ? [] : COST_UNITS), "turns", "latencyMs", "visits"];
   const guardrails = measures.flatMap((measure): Guardrail[] => {
     // A Run recorded before a measurement existed doesn't have it.
-    const perCase = (runs: Measurements[]) => mean(runs.map((r) => (r.total as Partial<Measure>)[measure] ?? 0));
+    const ofRun = (r: Measurements) =>
+      measure === "latencyMs" ? durationOf(r) : ((r.total as Partial<Measure>)[measure] ?? 0);
+    const perCase = (runs: Measurements[]) => mean(runs.map(ofRun));
     const baseline = cases.map((c) => perCase(c.baseline));
     const candidate = cases.map((c) => perCase(c.candidate));
     const isCost = limitName(measure) === "cost";

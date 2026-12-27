@@ -92,7 +92,7 @@ it("emits live events: step start, model activity, Output, finish; late subscrib
   expect(record.events).toEqual(live);
   // The events that say where its time went say when they happened, in order.
   const times = record.events.flatMap((e) => ("at" in e && e.at ? [e.at] : []));
-  expect(times).toHaveLength(6);
+  expect(times).toHaveLength(7);
   expect(times).toEqual([...times].sort());
   expect(times[0]! >= record.startedAt).toBe(true);
 

@@ -163,6 +163,8 @@ export type RunEvent =
   | {
       type: "step-measured";
       step: string;
+      /** When the work it measures ended. */
+      at?: string;
       measure: Measure;
       /** OpenTelemetry span of the Step's last attempt. */ spanId?: string;
       /** The Step was interrupted by a subscription limit; a later measurement of it includes this one. */
@@ -546,6 +548,7 @@ function stamp(event: RunEvent): void {
     case "skill-refused":
     case "tool-call":
     case "step-output":
+    case "step-measured":
     case "run-paused":
     case "run-resumed":
     case "run-finished":

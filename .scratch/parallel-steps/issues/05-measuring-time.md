@@ -6,9 +6,9 @@
 
 **Blocked by:** 02
 
-**Status:** open
+**Status:** resolved
 
-- [ ] A Run with two overlapping Steps has an elapsed time shorter than the sum of theirs, and waits are left out of it.
-- [ ] Measurements, Comparisons and the duration Guardrail use it. A record without it uses the sum.
-- [ ] The Retrospective's split of each Visit's time is right when Visits overlap.
-- [ ] `docs/benchmarks.md` says what duration means.
+- [x] A Run with two overlapping Steps has an elapsed time shorter than the sum of theirs, and waits are left out of it.
+- [x] Measurements, Comparisons and the duration Guardrail use it. A record without it uses the sum.
+- [x] The Retrospective's split of each Visit's time is right when Visits overlap.
+- [x] `docs/benchmarks.md` says what duration means.

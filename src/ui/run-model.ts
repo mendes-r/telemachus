@@ -1,5 +1,5 @@
 import type { Measure, RunEvent } from "../engine/index.js";
-import { sumMeasures, visitMeasurements } from "../engine/measurements.js";
+import { durationOf, measurementsOf, visitMeasurements } from "../engine/measurements.js";
 import { runState, type RunPause, type StepStatus, type Visit } from "../engine/run-state.js";
 
 type Of<T extends RunEvent["type"]> = Extract<RunEvent, { type: T }>;
@@ -102,10 +102,16 @@ export interface RunDetails {
   measured: Of<"step-measured">[];
   /** The sum of `measured`. */
   total: Measure;
+  /** How long the Run, or the Step, worked: time in which Steps overlapped counts once. */
+  durationMs: number;
 }
 
 export function runDetails(model: RunModel, step: string | null): RunDetails {
   const shown = step ? model.events.filter((e) => "step" in e && e.step === step) : model.events;
-  const measured = visitMeasurements(shown);
-  return { measured, total: sumMeasures(measured.map((e) => e.measure)) };
+  const measurements = measurementsOf(shown);
+  return {
+    measured: visitMeasurements(shown),
+    total: measurements.total,
+    durationMs: durationOf(measurements),
+  };
 }

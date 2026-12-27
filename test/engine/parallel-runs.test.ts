@@ -451,3 +451,33 @@ it("a cancelled Run ends what every path was doing", async () => {
   expect(record.events.flatMap((e) => (e.type === "turn-ended" ? [e.step] : [])).sort()).toEqual(["a", "b", "c"]);
   expect(runState(record.events).stepStatus).toMatchObject({ b: "not-started", c: "not-started" });
 });
+
+describe("the elapsed time", () => {
+  const after = (ms: number, text: string) => () =>
+    new Promise<AIMessage>((resolve) => setTimeout(() => resolve(say(text)), ms));
+
+  it("of a Run whose Steps overlapped is shorter than their times added up", async () => {
+    const { engine } = await open(flow("a b c d", DIAMOND), {
+      a: [say("A")],
+      b: [after(300, "B")],
+      c: [after(300, "C")],
+      d: [say("D")],
+    });
+    const { measurements, id } = await (await engine.startRun("w", {})).done;
+    expect(measurements.elapsedMs).toBeGreaterThanOrEqual(290);
+    expect(measurements.elapsedMs).toBeLessThan(measurements.total.latencyMs - 200);
+    expect((await engine.getRun(id))!.measurements).toEqual(measurements);
+  });
+
+  it("of a Run without Parallel Paths is the sum of its Steps' times", async () => {
+    const { engine } = await open(flow("a b c", ["a b", "b c"]), {
+      a: [after(60, "A")],
+      b: [after(60, "B")],
+      c: [after(60, "C")],
+    });
+    const { measurements } = await (await engine.startRun("w", {})).done;
+    // The two are rounded to a millisecond apart from each other, for each Visit.
+    expect(measurements.total.latencyMs - measurements.elapsedMs!).toBeGreaterThanOrEqual(0);
+    expect(measurements.total.latencyMs - measurements.elapsedMs!).toBeLessThanOrEqual(6);
+  });
+});

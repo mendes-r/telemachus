@@ -338,6 +338,20 @@ describe("guardrails", () => {
     expect(result.guardrails!.map((g) => g.measure)).toEqual(["turns", "latencyMs", "visits"]);
   });
 
+  it("takes a Run's elapsed time for its duration, and the sum of its Steps' times where it has none", () => {
+    const [grades] = spent([{ latencyMs: 1000 }, { latencyMs: 1800 }]);
+    grades!.measured!.candidate[0]!.elapsedMs = 900;
+
+    expect(guardrail([grades!], "latencyMs", { duration: 0 })).toEqual({
+      measure: "latencyMs",
+      limit: 0,
+      baseline: 1000,
+      candidate: 900,
+      difference: -100,
+      broken: false,
+    });
+  });
+
   it("is broken by a candidate whose mean is more than the limit above the baseline's", () => {
     const grades = spent([{ latencyMs: 1000 }, { latencyMs: 1200 }]);
     const broken = (duration: number) => guardrail(grades, "latencyMs", { duration })!.broken;

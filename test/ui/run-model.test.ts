@@ -241,6 +241,21 @@ describe("runDetails", () => {
     });
   });
 
+  it("has the Run's elapsed time, and for one Step only its own", () => {
+    const at = (seconds: number) => new Date(Date.UTC(2026, 0, 1) + seconds * 1000).toISOString();
+    const measured = (step: string): RunEvent => ({
+      type: "step-measured",
+      step,
+      measure: { ...measure(1), latencyMs: 10_000, waitedMs: 0 },
+      at: at(10),
+    });
+    const overlapping = reduceRun([started("a"), started("b"), measured("a"), measured("b")]);
+    expect(runDetails(overlapping, null)).toMatchObject({ durationMs: 10_000, total: { latencyMs: 20_000 } });
+    expect(runDetails(overlapping, "a").durationMs).toBe(10_000);
+    // A Run saved before it was kept.
+    expect(runDetails(model, null).durationMs).toBe(30);
+  });
+
   it("narrows to one Step", () => {
     const d = runDetails(model, "b");
     expect(d.measured.map((e) => e.step)).toEqual(["b"]);

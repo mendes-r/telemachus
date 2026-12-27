@@ -144,12 +144,15 @@ function ranges(numbers: readonly number[]): string {
   return text.length > LEFT_OUT ? `${text.slice(0, text.lastIndexOf(",", LEFT_OUT))} and more` : text;
 }
 
-const heading = (v: ExaminedVisit) => `Visit ${v.visit} of Step ${name(v.step)} (events ${v.first} to ${v.last})`;
+/** Where its events are. In Parallel Paths, those of visits that went on meanwhile lie among them. */
+const eventsOf = ({ first, last, events }: ExaminedVisit) =>
+  `events ${first} to ${last}${events.length < last - first + 1 ? "; not all of them its own" : ""}`;
+const heading = (v: ExaminedVisit) => `Visit ${v.visit} of Step ${name(v.step)} (${eventsOf(v)})`;
+/** Why it ended, when it did so only because of another visit. */
+const STOPPED = "It was stopped because a Step in another Parallel Path failed the Run.";
 
 function visitInFull(record: RunRecord, visit: ExaminedVisit, { calls, output: outputMost, each }: Detail): string {
-  const inside = record.events
-    .slice(visit.first, visit.last + 1)
-    .map((event, i) => ({ index: visit.first + i, event }));
+  const inside = visit.events.map((index) => ({ index, event: record.events[index]! }));
   const of = <T extends RunEvent["type"]>(type: T) => inside.filter((x) => x.event.type === type) as Numbered<T>[];
 
   const made = of("tool-call");
@@ -183,6 +186,7 @@ function visitInFull(record: RunRecord, visit: ExaminedVisit, { calls, output: o
   return lines(
     `## ${heading(visit)}`,
     model && `Model Profile: ${oneLine(`${model.profile} (${model.provider}, ${model.model})`, 200)}`,
+    visit.stopped && STOPPED,
     `Time: ${visitTime(visit)}`,
     tokens(visit),
     ...(visit.attempts.length > 1
@@ -249,10 +253,10 @@ function visitLine(v: ExaminedVisit): string {
     measure
       ? `${number(measure.inputTokens)} tokens in, ${number(measure.outputTokens)} out, ${number(measure.turns ?? 0)} Turns, ${number(measure.attempts)} attempts`
       : "tokens not recorded",
-    v.spendLost && "failed",
+    v.spendLost && (v.stopped ? "was stopped, as a Step in another Parallel Path failed the Run" : "failed"),
     (v.spendLost || v.unmeasured) && "more was spent than is recorded",
   ];
-  return `## Visit ${v.visit} of Step "${step.replace(/\s+/g, " ")}" (events ${v.first} to ${v.last}): ${figures.filter(Boolean).join(", ")}`;
+  return `## Visit ${v.visit} of Step "${step.replace(/\s+/g, " ")}" (${eventsOf(v)}): ${figures.filter(Boolean).join(", ")}`;
 }
 
 /** How much a visit is worth telling in full. */
@@ -273,10 +277,11 @@ function toldVisits(
 ): string[] | undefined {
   const failed = new Set(
     visits.filter(
-      (v) => v.spendLost || record.events.slice(v.first, v.last + 1).some((e) => e.type === "attempt-failed"),
+      (v) => (v.spendLost && !v.stopped) || v.events.some((i) => record.events[i]!.type === "attempt-failed"),
     ),
   );
-  const end = visits.at(-1);
+  // What failed the Run need not have begun last: others may have gone on beside it.
+  const end = visits.findLast((v) => v.spendLost && !v.stopped) ?? visits.at(-1);
   const order = [...visits].sort(
     (a, b) =>
       Number(b === end) - Number(a === end) ||
