@@ -25,6 +25,7 @@ import { basename, dirname, join } from "node:path";
 import type { CaseStart } from "./benchmarks.js";
 import { changedFiles, type ChangedFile } from "./changed-files.js";
 import { makeWritable, type Confinement } from "./confinement.js";
+import { isGitName } from "./git-name.js";
 import { MODEL_PROFILES_FILE } from "./model-profiles-file.js";
 import type { SetupFile } from "./setup.js";
 import { declaredBy, skillFilesByName, skillFolder } from "./workflow-versions.js";
@@ -310,9 +311,7 @@ async function removeGitDirs(folder: string, kept: string): Promise<void> {
   for (const entry of await readdir(folder, { withFileTypes: true })) {
     const path = join(folder, entry.name);
     if (path === kept) continue;
-    // HFS+ finds `.git` in a name with characters it ignores among its letters.
-    if (entry.name.replace(/\p{Default_Ignorable_Code_Point}/gu, "").toLowerCase() === ".git")
-      await rm(path, { recursive: true, force: true });
+    if (isGitName(entry.name)) await rm(path, { recursive: true, force: true });
     else if (entry.isDirectory()) await removeGitDirs(path, kept);
   }
 }

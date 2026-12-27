@@ -1,6 +1,6 @@
 import { watch, type FSWatcher } from "node:fs";
-import { readdir, readFile, realpath } from "node:fs/promises";
-import { join, sep } from "node:path";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { fixedEnvironment, type Connections, type Environment } from "./connections.js";
 import { createProviderCatalog, usabilityText, type ProviderInfo } from "./provider-catalog.js";
 import { readMcpServers, type McpServerResource, type ToolListCache } from "./mcp.js";
@@ -9,6 +9,7 @@ import type { ModelSpec } from "./providers.js";
 import type { Pricing } from "./measurements.js";
 import type { TracerProvider } from "@opentelemetry/api";
 import { findPosixShell } from "./shell-tool.js";
+import { readWithin } from "./read-within.js";
 import { Telemetry } from "./telemetry.js";
 import { RunStore } from "./run-store.js";
 import { openCheckpointer } from "./checkpoints.js";
@@ -402,15 +403,19 @@ export interface Engine {
   /** Rejects the Output with a comment; the Run goes back into the Step with the comment as feedback. */
   rejectRun(id: string, comment: string, step?: string): Promise<RunHandle>;
   /**
-   * Answers the Operator Question a running Run's Step is waiting on, with text, images (each its file as base64) or
-   * both. Throws EngineError if it is not waiting for one, or an image can't be given; the question then goes on waiting.
+   * Answers an Operator Question a running Run's Step is waiting on, with text, images (each its file as base64) or
+   * both: the one `questionId` names, or the oldest when it is left out. Throws EngineError if that one is not waiting,
+   * or an image can't be given; the question then goes on waiting.
    */
   answerRun(id: string, answer: string, images?: string[], questionId?: string): Promise<void>;
   /** An image of an Answer of an unfinished Run. Undefined once the Run has finished, or Telemachus restarted. */
   answerImage(id: string, image: string): HostImage | undefined;
   /** Says whether the Operator is answering the Run's Operator Questions; off answers waiting ones at once. Throws EngineError if the Run is not running or paused. */
   setRunAnswering(id: string, answering: boolean): Promise<void>;
-  /** Re-runs the Step a subscription limit interrupted. Throws EngineError for any other pause or status. */
+  /**
+   * Runs again the Step that a subscription limit interrupted or that ran out of attempts. `step` says which: it is
+   * needed when several wait to be resumed. Throws EngineError for any other pause or status.
+   */
   resumeRun(id: string, step?: string): Promise<RunHandle>;
   /** Run store figures for the Performance screen: per Run and Step, across Workflow Versions, and approval rejection rates. */
   performance(): Promise<Performance>;
@@ -573,13 +578,6 @@ async function findAgentsMd(root: string, rel = ""): Promise<string[]> {
   return found;
 }
 
-/** The skills whose files are in `root`, and not merely linked from it. */
-async function skillsWithin(root: string, skills: SkillResource[]): Promise<SkillResource[]> {
-  const base = await realpath(root);
-  const real = await Promise.all(skills.map((s) => realpath(join(root, s.path)).catch(() => "")));
-  return skills.filter((_, i) => real[i]!.startsWith(`${base}${sep}`));
-}
-
 export async function openEngine(options: EngineOptions): Promise<Engine> {
   const { workspaceDir } = options;
   const environment = options.environment ?? fixedEnvironment(options.env ?? process.env);
@@ -649,8 +647,8 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     const paths = (await findAgentsMd(dir)).sort();
     return Promise.all(paths.map(async (path) => ({ path, content: await readFile(join(dir, path), "utf8") })));
   };
-  const readSkills = async (dir = workspaceDir): Promise<SkillResource[]> => {
-    const results = await Promise.all(defaultReaders.map((r) => r.read(dir)));
+  const readSkills = async (dir = workspaceDir, readText?: typeof readWithin): Promise<SkillResource[]> => {
+    const results = await Promise.all(defaultReaders.map((r) => r.read(dir, readText)));
     return results
       .flatMap((r) => r.resources)
       .filter((r): r is SkillResource => r.kind === "skill")
@@ -832,7 +830,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
         // Not inventory(): that would start every MCP server, and a Run starts only the ones its Steps use.
         workspaceContext: () => readAgentsMd(dir),
         // A Trial can point a skill file anywhere: one that leads out of its Trial repository is not its skill.
-        skills: async () => (repository === undefined ? readSkills() : skillsWithin(dir, await readSkills(dir))),
+        skills: () => (repository === undefined ? readSkills() : readSkills(dir, readWithin)),
         dir,
       };
     },

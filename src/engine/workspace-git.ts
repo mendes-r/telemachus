@@ -7,11 +7,14 @@ import { copyFiles } from "./shipped/copy-files.js";
 
 /**
  * What the user's git configuration must not do to a commit, a merge or a worktree Telemachus makes for a Run: run a
- * hook, ask for a signature, or refuse a commit without one.
+ * hook, ask for a signature, refuse a commit without one, or go on into the repositories nested in it.
  */
-export const OURS_ALONE = ["core.hooksPath=/dev/null", "commit.gpgSign=false", "merge.verifySignatures=false"].flatMap(
-  (c) => ["-c", c],
-);
+export const OURS_ALONE = [
+  "core.hooksPath=/dev/null",
+  "commit.gpgSign=false",
+  "merge.verifySignatures=false",
+  "submodule.recurse=false",
+].flatMap((c) => ["-c", c]);
 
 /** Who a commit is by. */
 export const AS_TELEMACHUS = ["-c", "user.name=Telemachus", "-c", "user.email=telemachus@localhost"];
@@ -130,7 +133,7 @@ export class WorkspaceGit {
   }
 
   private async gitInput(cwd: string, args: string[], input: Buffer, env?: GitOptions["env"]): Promise<string> {
-    return (await this.run(cwd, args, { input, ...(env ? { env } : {}) })).toString("utf8");
+    return (await this.run(cwd, [...OURS_ALONE, ...args], { input, ...(env ? { env } : {}) })).toString("utf8");
   }
 
   absolute(worktree: string): string {
@@ -312,7 +315,7 @@ export class WorkspaceGit {
     const cwd = this.absolute(wt.worktree);
     const own = (...args: string[]) => this.git(cwd, ...OURS_ALONE, ...args);
     const ref = `refs/heads/${wt.branch}`;
-    await own("add", "-A");
+    await this.stage(wt);
     const tree = (await own("write-tree")).trim();
     const last = await this.resolveCommit(ref, cwd);
     // A Step may also have moved the branch to before its start: what it undid there would not count as a change.
@@ -327,6 +330,47 @@ export class WorkspaceGit {
     // The files are the commit's already: this only tells the index so, and ends a merge left half done.
     if (backOnBranch || (head === ref && commit !== last)) await own("reset", "-q");
     return commit!;
+  }
+
+  private async nestedByIndex(wt: RunWorktree): Promise<{ staged: string[]; others: string[] }> {
+    const list = async (...args: string[]) =>
+      (await this.run(this.absolute(wt.worktree), ["ls-files", "-z", ...args], { maxBuffer: Infinity }))
+        .toString("utf8")
+        .split("\0");
+    return {
+      staged: (await list("--stage"))
+        .filter((entry) => entry.startsWith("160000 "))
+        .map((entry) => entry.slice(entry.indexOf("\t") + 1)),
+      // A folder is listed itself only when it is a repository: of any other, the files are.
+      others: (await list("--others", "--exclude-standard"))
+        .filter((path) => path.endsWith("/"))
+        .map((path) => path.slice(0, -1)),
+    };
+  }
+
+  /**
+   * Stages all that is in a worktree. git is kept from looking for changes inside a nested repository, as it would do
+   * that with the configuration in there, which can name commands to run (`core.fsmonitor`, filters) and which nothing
+   * given to the outer git overrules for certain. One without a commit is left out: git can't stage it, nor anything else
+   * while it is among what is asked for.
+   */
+  private async stage(wt: RunWorktree): Promise<void> {
+    const cwd = this.absolute(wt.worktree);
+    const { staged, others } = await this.nestedByIndex(wt);
+    const nested = [...staged, ...others];
+    await this.git(cwd, ...OURS_ALONE, "add", "-A", "--", ".", ...nested.map((path) => `:(exclude,literal)${path}`));
+    const atCommit = [...staged];
+    for (const path of others) if (await this.resolveNested(cwd, path)) atCommit.push(path);
+    if (atCommit.length === 0) return;
+    // What was left out of the files on purpose is not taken for removed.
+    const how = ["--add", "--remove", "--replace", "--ignore-skip-worktree-entries"];
+    const paths = Buffer.from(atCommit.map((path) => `${path}\0`).join(""));
+    await this.gitInput(cwd, ["update-index", ...how, "-z", "--stdin"], paths);
+  }
+
+  /** The commit a nested repository is at. Asking runs nothing it configures. */
+  private async resolveNested(cwd: string, path: string): Promise<string | undefined> {
+    return this.git(cwd, "-C", path, "rev-parse", "--verify", "--quiet", "HEAD").catch(() => undefined);
   }
 
   /** Whether the commit `earlier` is `commit` or in its history. */

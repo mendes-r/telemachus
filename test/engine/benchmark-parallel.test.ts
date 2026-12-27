@@ -353,7 +353,7 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
     it("fail a Trial that broke its own repository, as an ordinary Run would fail", async () => {
       const { trial, ws } = await measure({ a: [sh("rm -rf .git")] });
       expect(trial).toMatchObject({ status: "graded", grade: 0, errorKind: "failed" });
-      expect(trial.error).toContain("git add failed in the Run's worktree");
+      expect(trial.error).toContain("failed in the Run's worktree");
       expect(trial.retried).toBeUndefined();
       expect(git(ws.dir, "symbolic-ref", "HEAD")).toBe("refs/heads/main");
     });
