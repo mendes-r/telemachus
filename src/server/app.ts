@@ -44,6 +44,8 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "workflow-unreadable": 409,
   "model-profile-unusable": 400,
   "missing-shell": 400,
+  "git-too-old": 400,
+  "unknown-parallel-path": 404,
   "confinement-unavailable": 409,
   "comment-required": 400,
   "step-required": 400,
@@ -392,7 +394,7 @@ export function createApp(engine: Engine): Hono {
       return c.json({ ok: true });
     }),
   );
-  // Sharing the branch `telemachus/benchmarks`: the one fetch, push and merge Telemachus makes (ADR 0019).
+  // Sharing the branch `telemachus/benchmarks`: the one fetch and push Telemachus makes, and its one merge outside a Run (ADR 0019).
   app.get("/api/benchmark-branch", (c) => guarded(c, async () => c.json(await engine.benchmarkSharing())));
   app.post("/api/benchmark-branch/fetch", (c) => guarded(c, async () => c.json(await engine.fetchBenchmarks())));
   app.post("/api/benchmark-branch/share", (c) => guarded(c, async () => c.json(await engine.shareBenchmarks())));

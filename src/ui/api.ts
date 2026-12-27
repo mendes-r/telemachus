@@ -305,7 +305,7 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
         return () => source.close();
       },
     },
-    /** Sharing the branch `telemachus/benchmarks` with the team: the one fetch, push and merge Telemachus makes. */
+    /** Sharing the branch `telemachus/benchmarks` with the team: the one fetch and push Telemachus makes, and its one merge outside a Run. */
     benchmarkBranch: {
       status: () => request<SharingStatus>("GET", "/api/benchmark-branch"),
       /** Fetches that branch and brings the local one up to it. Called when Benchmark mode opens. */

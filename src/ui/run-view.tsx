@@ -41,7 +41,7 @@ export function RunView({
   const { model, run, workflow, branch, discardBranch, actions, actionError } = useRun(runId);
   const [confirming, setConfirming] = useState(false);
   const [discardError, setDiscardError] = useState<string | null>(null);
-  // Removes the branch and worktree. Telemachus never merges.
+  // Removes the Run's branches and worktrees. Telemachus never merges the Run's branch.
   async function discard() {
     setConfirming(false);
     setDiscardError(null);

@@ -20,6 +20,8 @@ import { createShellTool } from "./shell-tool.js";
 import type { Confinement } from "./confinement.js";
 import { lastingContextOf } from "./bound-shape.js";
 import { parallelPathsFrom, type ParallelPath } from "./parallel-paths.js";
+import { conflictsText, markersLeft, type PathConflict } from "./path-conflicts.js";
+import type { PathWorktrees } from "./path-worktrees.js";
 import { RunningPaths, unlessAborted } from "./running-paths.js";
 import { missingHandedOn, neededFields, objectSchema, outputHandedOn, routeFor } from "./output-fields.js";
 import type { KeptSessions } from "./kept-sessions.js";
@@ -76,7 +78,9 @@ export interface StepContext {
   /** The optional fields its Output must fill in, always or for a deciding value, because a Transition hands them on. */
   needed?: ReturnType<typeof neededFields>;
   /** Why this Step's previous attempt was rejected by its Guard. */
-  feedback?: { output: string; errors: string[]; operatorComment?: string };
+  feedback?: Feedback;
+  /** For a Joining Step: where the work of its Parallel Paths conflicted. */
+  conflicts?: PathConflict[];
   /**
    * Present for a Step in a Context Bound, or with a Kept Context of its own. `prior` is the transcript it continues,
    * empty when it starts a fresh context; `inside` names the Steps whose Outputs are in `prior` already and are not delivered again.
@@ -101,7 +105,7 @@ export interface StepContext {
   fileTools?: StructuredToolInterface[];
   /** Aborted when the Run is cancelled, or fails in another Parallel Path: the Step makes no further model or tool calls. */
   signal?: AbortSignal;
-  /** Absolute path of the Run's worktree. */
+  /** Absolute path of the worktree the Step works in: the Run's, or its Parallel Path's own. */
   cwd: string;
   /** The Workflow's Turn limit. */
   maxTurns: Workflow["maxTurns"];
@@ -109,6 +113,16 @@ export interface StepContext {
   calls: RunningCalls;
   /** Present only for a Step that may ask: the attempt's `ask_operator` tool. */
   questions?: AttemptQuestions;
+}
+
+/** Why a Step's attempt was rejected. */
+interface Feedback {
+  output: string;
+  /** How the Output differs from what the Step declares. */
+  errors: string[];
+  /** The conflict markers it left, for a Joining Step. */
+  markers?: string[];
+  operatorComment?: string;
 }
 
 /** The adapter that runs the model loop for a Step. */
@@ -128,8 +142,10 @@ export interface InterpreterDeps {
   telemetry: Telemetry;
   runSpan: Span;
   runId: string;
-  /** Absolute path of the Run's worktree; file tools are confined to it. */
+  /** Absolute path of the Run's worktree; file tools are confined to it, or to that of their Parallel Path. */
   worktreeDir: string;
+  /** Makes a worktree for each Parallel Path that could change files. Without it, as in a Trial, all share `worktreeDir`. */
+  pathWorktrees?: Pick<PathWorktrees, "has" | "start" | "dir" | "host" | "arrived" | "join">;
   /** How a Trial's processes are launched. An ordinary Run's are started as they are. */
   launch?: Confinement["wrap"];
   /** Path of the POSIX shell used by Steps that grant the shell tool. */
@@ -269,6 +285,8 @@ export async function runStep(
     );
   }
   if (!lasting && upstreamText) opening.push(upstreamText);
+  const conflicts = conflictsText(ctx.conflicts ?? []);
+  if (conflicts) opening.push(conflicts);
   if (ctx.answers && ctx.answers.length > 0) {
     const told = ctx.answers.map((a) => {
       const text = `Question: ${a.question}\nAnswer: ${answerText(a)}`;
@@ -284,10 +302,21 @@ export async function runStep(
     opening.push(
       (feedbackMessage = `The Operator rejected your previous Output with this comment:\n${ctx.feedback.operatorComment}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a new Output that addresses the comment.`),
     );
-  else if (ctx.feedback)
+  else if (ctx.feedback) {
+    const { output, errors, markers = [] } = ctx.feedback;
+    const list = (items: string[]) => items.map((e) => `- ${e}`).join("\n");
     opening.push(
-      (feedbackMessage = `Your previous Output did not match the Output this Step declares:\n${ctx.feedback.errors.map((e) => `- ${e}`).join("\n")}\n\nPrevious Output:\n${ctx.feedback.output}\n\nProduce a corrected Output.`),
+      (feedbackMessage = [
+        errors.length > 0 && `Your previous Output did not match the Output this Step declares:\n${list(errors)}`,
+        markers.length > 0 &&
+          `Your previous Output was not accepted, because conflicts are not settled:\n${list(markers)}\nEdit these files so that no marker is left.`,
+        `Previous Output:\n${output}`,
+        markers.length > 0 ? "Then produce your Output again." : "Produce a corrected Output.",
+      ]
+        .filter(Boolean)
+        .join("\n\n")),
     );
+  }
 
   const traced = <T>(name: string, id: string | undefined, fn: (span?: Span) => Promise<T>) =>
     ctx.trace ? ctx.trace.telemetry.toolCall(ctx.trace.span, { name, id }, fn) : fn();
@@ -500,6 +529,12 @@ const pathsGateId = (from: string) => `${from}~approve`;
 /** The node of the Parallel Path that begins at a Step. */
 const pathId = (first: string) => `${first}~path`;
 
+/** The node that makes the worktrees of the Parallel Paths a Step starts, once nothing can send the Run back into it. */
+const startId = (from: string) => `${from}~start-paths`;
+
+/** The node that brings together what the Parallel Paths a Step started changed. */
+const joinId = (from: string) => `${from}~join-paths`;
+
 /** One graph's share of the Workflow: a Parallel Path, or all that lies outside them. */
 interface GraphPart {
   steps: Step[];
@@ -507,6 +542,10 @@ interface GraphPart {
   nodeFor(target: string): string;
   /** For a Parallel Path: aborted when its Steps must stop because the Run failed elsewhere. */
   stopped?: AbortSignal;
+  /** Absolute path of the worktree its Steps work in. */
+  dir(): string;
+  /** The MCP tools of one of its Steps. */
+  toolsFor(step: Step): Promise<StructuredToolInterface[] | undefined>;
 }
 
 /** The entries of `record` with one of these keys. */
@@ -535,7 +574,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
     /** Why the Step that ran out of attempts did; set until the resumed Step has run again. */
     exhausted: Annotation<ExhaustedRequest | null>({ reducer: (_, b) => b, default: () => null }),
     /** The latest rejected attempt per Step, handed back to the Step as feedback. */
-    feedback: Annotation<Record<string, { output: string; errors: string[]; operatorComment?: string } | null>>({
+    feedback: Annotation<Record<string, Feedback | null>>({
       reducer: (a, b) => ({ ...a, ...b }),
       default: () => ({}),
     }),
@@ -577,6 +616,11 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       reducer: (a, b) => ({ ...a, ...b }),
       default: () => ({}),
     }),
+    /** By Joining Step, where its Parallel Paths conflicted; kept until the Joining Step's Output is accepted. */
+    conflicts: Annotation<Record<string, PathConflict[]>>({
+      reducer: (a, b) => ({ ...a, ...b }),
+      default: () => ({}),
+    }),
     /** The subscription limit that interrupted a Step; it stays set until the resumed Step has run again. */
     limit: Annotation<(LimitHit & { step: string }) | null>({ reducer: (_, b) => b, default: () => null }),
   });
@@ -601,11 +645,14 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
     const inPath = parallel.some((p) => p.joining === to && p.paths.some((x) => x.steps.includes(from)));
     return !inPath || (state.produced[from] ?? 0) > (state.producedBefore?.[to]?.[from] ?? 0);
   };
-  const addStep = (graph: ReturnType<typeof newGraph>, step: Step, { stopped }: GraphPart) => {
+  const addStep = (graph: ReturnType<typeof newGraph>, step: Step, { stopped, dir, toolsFor }: GraphPart) => {
     const signal = stopped && deps.signal ? AbortSignal.any([deps.signal, stopped]) : (stopped ?? deps.signal);
     const branches = targets(step.id).length > 1;
     graph.addNode(step.id, async (state: typeof State.State) => {
       stopped?.throwIfAborted();
+      const cwd = dir();
+      const tools = await toolsFor(step);
+      const conflicts = state.conflicts?.[step.id] ?? [];
       const attempt = (state.attempts[step.id] ?? 0) + 1;
       // An attempt the subscription limit interrupted is run again, not counted, and its Step already started.
       const resumed = state.limit?.step === step.id;
@@ -689,11 +736,11 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
               model: spec,
               workspaceContext: deps.workspaceContext,
               skills,
-              tools: deps.toolsFor?.(step),
+              tools,
               fileTools: [
-                ...(step.files ? createFileTools(deps.worktreeDir, step.files) : []),
+                ...(step.files ? createFileTools(cwd, step.files) : []),
                 ...(step.shell && deps.shellPath
-                  ? [createShellTool(deps.worktreeDir, deps.shellPath, { signal, trial: deps.launch })]
+                  ? [createShellTool(cwd, deps.shellPath, { signal, trial: deps.launch })]
                   : []),
               ],
               // A Step that continues its bound's context already holds the Run Inputs, which its first Step was given.
@@ -709,7 +756,8 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
               ...(state.feedback[step.id] ? { feedback: state.feedback[step.id]! } : {}),
               trace: { telemetry: deps.telemetry, span },
               signal,
-              cwd: deps.worktreeDir,
+              ...(conflicts.length > 0 ? { conflicts } : {}),
+              cwd,
               maxTurns: workflow.maxTurns,
               calls: deps.calls,
               ...(lasting
@@ -831,7 +879,8 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       if (branches && next.length === 0 && errors.length === 0)
         errors.push(`"${step.decidedBy}" has a value that takes no Transition`);
       if (branches && next.length > 0) errors.push(...missingHandedOn(workflow, step, output));
-      if (errors.length === 0) {
+      const markers = await markersLeft(cwd, conflicts);
+      if (errors.length === 0 && markers.length === 0) {
         deps.emit({ type: "step-output", step: step.id, output });
         measure();
         // An approval Guard can still send the Run back here, so attempts and totals are kept until it is approved.
@@ -888,6 +937,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           feedback: { [step.id]: null },
           // An approval rejection can still bring the Run back into this visit, so its answers stay until approval.
           answers: { [step.id]: keep ? answers : [] },
+          conflicts: { [step.id]: keep ? conflicts : [] },
           retry: null,
           limit: null,
           exhausted: null,
@@ -898,23 +948,26 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
       await kept?.drop(host, result.sessionHandle);
       const { maxAttempts } = workflow;
       const tried = attempt - (state.forgiven[step.id] ?? 0);
-      deps.emit({ type: "attempt-failed", step: step.id, attempt: tried, maxAttempts, errors, output });
+      const problems = [...errors, ...markers];
+      deps.emit({ type: "attempt-failed", step: step.id, attempt: tried, maxAttempts, errors: problems, output });
       const again = {
         attempts: { [step.id]: attempt },
         spent: { [step.id]: spent },
-        feedback: { [step.id]: { output, errors } },
+        feedback: { [step.id]: { output, errors, ...(markers.length > 0 ? { markers } : {}) } },
         answers: { [step.id]: answers },
         limit: null,
       };
       if (tried < maxAttempts) return { ...again, retry: step.id, exhausted: null };
       // Measured now in case the Run is never resumed; a later measurement includes this one.
       measure(attempt, true);
-      const reason = `Step "${step.id}" ran out of attempts (${tried} of ${maxAttempts}): ${errors.join("; ")}`;
+      const reason = `Step "${step.id}" ran out of attempts (${tried} of ${maxAttempts}): ${problems.join("; ")}`;
       // The pause is a node of its own, as for a limit.
       return { ...again, retry: null, exhausted: { kind: "exhausted" as const, step: step.id, reason } };
     });
   };
   const id = (s: string) => s as typeof START;
+  /** The nodes that Transitions to these Steps lead to. */
+  const nodesFor = (next: string[], part: GraphPart) => [...new Set(next.map(part.nodeFor))];
   /** Waits for the Operator and returns what they decided. A Parallel Path that begins to wait says so at once. */
   const waitFor = (request: PauseRequest, { stopped }: GraphPart): unknown => {
     try {
@@ -956,6 +1009,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           spent: { [from]: noSpend() },
           feedback: { [from]: null },
           answers: { [from]: [] },
+          conflicts: { [from]: [] },
           retry: null,
         };
       // The rejected attempt is gone from the shared context too: the Step starts again from what it inherited.
@@ -977,7 +1031,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
     graph.addConditionalEdges(
       id(gate),
       (state: typeof State.State) =>
-        state.retry === from ? from : (to === undefined ? state.next! : [to]).map(part.nodeFor),
+        state.retry === from ? from : nodesFor(to === undefined ? state.next! : [to], part),
       [from, ...new Set(onward.map(part.nodeFor))] as never,
     );
   };
@@ -993,7 +1047,7 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         if (state.retry === step.id) return step.id;
         const next = state.next ?? [];
         if (next.length === 0) return END;
-        if (!needsApproval(step.id, next)) return next.map(part.nodeFor);
+        if (!needsApproval(step.id, next)) return nodesFor(next, part);
         return next.length > 1 ? pathsGateId(step.id) : gateId(step.id, next[0]!);
       },
       [
@@ -1036,24 +1090,70 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
     previous: state.previous,
   });
 
+  const files = deps.pathWorktrees;
+  /** Those of a Step's paths that work in a worktree of their own. With none, there is nothing to make or merge. */
+  const apart = (own: ParallelPath[]) => own.filter((p) => files?.has(p.first));
   const outside: GraphPart = {
     steps: workflow.steps.filter((s) => !allPaths.some((p) => p.steps.includes(s.id))),
-    nodeFor: (target) => (allPaths.some((p) => p.first === target) ? pathId(target) : target),
+    nodeFor(target) {
+      const starting = parallel.find((p) => p.paths.some((x) => x.first === target));
+      if (!starting) return target;
+      return apart(starting.paths).length > 0 ? startId(starting.from) : pathId(target);
+    },
+    dir: () => deps.worktreeDir,
+    toolsFor: async (step) => deps.toolsFor?.(step),
   };
   const graph = buildPart(outside, workflow.steps[0].id);
   for (const { from, paths: own, joining } of parallel) {
     if (joining === undefined) continue;
+    const writing = apart(own);
     for (const path of own) {
+      const steps = workflow.steps.filter((s) => path.steps.includes(s.id));
+      const { first } = path;
+      const worktrees = writing.includes(path) ? files : undefined;
       const inside: GraphPart = {
-        steps: workflow.steps.filter((s) => path.steps.includes(s.id)),
+        steps,
         nodeFor: (target) => (target === joining ? END : target),
         stopped: paths.stopped,
+        ...(worktrees
+          ? {
+              dir: () => worktrees.dir(first),
+              toolsFor: async (step) => (await worktrees.host(first, steps)).toolsFor(step),
+            }
+          : { dir: outside.dir, toolsFor: outside.toolsFor }),
       };
-      const compiled = buildPart(inside, path.first).compile();
-      graph.addNode(pathId(path.first), (state: typeof State.State, config: LangGraphRunnableConfig) =>
-        paths.run(async () => handBack(path, (await compiled.invoke(state, config)) as typeof State.State)),
+      const compiled = buildPart(inside, first).compile();
+      graph.addNode(pathId(first), (state: typeof State.State, config: LangGraphRunnableConfig) =>
+        paths.run(async () => {
+          // Started even if no Step needs one yet, so that a server that doesn't start is known at once.
+          await worktrees?.host(first, steps);
+          const ended = (await compiled.invoke(state, config)) as typeof State.State;
+          await worktrees?.arrived(first);
+          return handBack(path, ended);
+        }),
       );
-      graph.addEdge(id(pathId(path.first)), id(joining));
+      graph.addEdge(id(pathId(first)), id(writing.length > 0 ? joinId(from) : joining));
+    }
+    if (files && writing.length > 0) {
+      /** Of these paths, the ones that were started this time, in the order of their Transitions. */
+      const started = (some: ParallelPath[], state: typeof State.State) =>
+        some.map((p) => p.first).filter((first) => state.next?.includes(first));
+      graph.addNode(startId(from), async (state: typeof State.State) => {
+        const firsts = started(writing, state);
+        if (firsts.length > 0) await files.start(firsts);
+        return {};
+      });
+      graph.addConditionalEdges(
+        id(startId(from)),
+        (state: typeof State.State) => started(own, state).map(pathId),
+        own.map((p) => pathId(p.first)) as never,
+      );
+      // A node of its own, so that a Joining Step that runs again doesn't merge again.
+      graph.addNode(joinId(from), async (state: typeof State.State) => {
+        const firsts = started(writing, state);
+        return { conflicts: { [joining]: firsts.length > 0 ? await files.join(firsts) : [] } };
+      });
+      graph.addEdge(id(joinId(from)), id(joining));
     }
     if (approvals.some((t) => t.from === from)) addGate(graph, from, undefined, outside);
   }

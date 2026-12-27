@@ -357,7 +357,15 @@ export interface Engine {
   saveConnection(provider: string, values: unknown): Connections;
   /** Unified diff of a finished Run's branch against where it started. Throws EngineError if running or discarded. */
   runDiff(id: string): Promise<string>;
-  /** Removes a finished Run's worktree and branch. Telemachus never merges or pushes. */
+  /**
+   * Unified diff of a Parallel Path whose work is not on the Run's branch, against where the path started. `first` is its
+   * first Step: one of the record's `pathWorktrees`. Throws EngineError as `runDiff` does, or if there is no such path.
+   */
+  runPathDiff(id: string, first: string): Promise<string>;
+  /**
+   * Removes a finished Run's worktree and branch, and those left of its Parallel Paths. Telemachus never merges a Run's
+   * branch, or pushes it.
+   */
   discardRun(id: string): Promise<void>;
   /**
    * A Run's Retrospectives, newest first, and the one being made or the last that failed or was cancelled. What came of
@@ -1001,6 +1009,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       return () => void runListeners.delete(listener);
     },
     runDiff: (id) => runs.diff(id),
+    runPathDiff: (id, first) => runs.pathDiff(id, first),
     discardRun: (id) => runs.discard(id),
     deleteRun: (id) => runs.delete(id),
     retrospectives: (id) => retrospectives.list(id),

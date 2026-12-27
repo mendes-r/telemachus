@@ -20,6 +20,8 @@ import {
 } from "./run-state.js";
 import { OperatorQuestions } from "./operator-questions.js";
 import { RunningCalls } from "./running-calls.js";
+import { allParallelPaths, needsWorktree, type ParallelPath } from "./parallel-paths.js";
+import { discardPaths, keepPaths, PathWorktrees, type PathWorktree } from "./path-worktrees.js";
 import { McpUsageError, startMcpHost, type McpHost, type McpUsageErrorCode } from "./mcp-host.js";
 import type { ProviderCatalog } from "./provider-catalog.js";
 import type { Env } from "./providers.js";
@@ -307,6 +309,12 @@ export interface RunRecord {
   branch?: string;
   worktree?: string;
   baseCommit?: string;
+  /**
+   * The branches and worktrees of Parallel Paths whose work is not on the Run's branch: of a Run in progress, the paths
+   * under way; of one that ended before they joined, those that had changed something. They are gone once merged, or when
+   * the Run is discarded. Absent when there are none.
+   */
+  pathWorktrees?: PathWorktree[];
   /** Set for a Reference Run. */
   reference?: ReferenceState;
   /** True once the Operator discarded the Run's branch and worktree. */
@@ -403,6 +411,8 @@ export type EngineErrorCode =
   | "simulated-operator-required"
   | "invalid-calibration-label"
   | "missing-shell"
+  | "git-too-old"
+  | "unknown-parallel-path"
   | "confinement-unavailable"
   | "not-awaiting-approval"
   | "not-awaiting-answer"
@@ -462,6 +472,24 @@ export function drivenElsewhere(pid: number | undefined): boolean {
     return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 }
+
+/**
+ * The Parallel Paths of a Workflow that work in a worktree of their own. One that has a worktree keeps it, also when the
+ * Workflow was changed while the Run was paused. A Trial's all work in its Trial repository.
+ */
+const pathsApart = (
+  workflow: Workflow,
+  { trial, pathWorktrees = [] }: Pick<RunRecord, "trial" | "pathWorktrees"> = {},
+): ParallelPath[] => {
+  const has = (path: ParallelPath) => pathWorktrees.some((p) => p.first === path.first && !p.merged);
+  return trial ? [] : allParallelPaths(workflow).filter((path) => has(path) || needsWorktree(workflow, path));
+};
+
+/**
+ * How many nodes a Run's graph may go through without a pause: LangGraph's own limit is 25. A round of paths with
+ * worktrees goes through five instead of three, so the same loops are allowed.
+ */
+const NODES_WITH_WORKTREES = 42;
 
 /** Why a Workflow that is not valid can't run: its unusable Model Profiles, each once, or all of its problems. */
 function notRunnable(workflowId: string, entry: WorkflowEntry | undefined): EngineError {
@@ -692,6 +720,8 @@ export class Runs {
   ): Promise<RunHandle> {
     const source = this.deps.source();
     const { entry, workflow, shellPath, profiles } = await this.prepare(source, workflowId, inputs);
+    if (pathsApart(workflow).length > 0 && !(await this.deps.git.canMerge()))
+      throw new EngineError("git-too-old", "Parallel Paths that change files need git 2.38 or newer");
     const record: RunRecord = {
       ...this.newRecord(randomUUID(), workflowId, workflow, profiles, entry.file, inputs),
       ...(await versionOf(this.deps, { file: entry.file, workflow, profiles })),
@@ -772,6 +802,7 @@ export class Runs {
   /**
    * Starts the MCP servers of the Run's Steps where the Run works, so that their relative paths are the Run's own. A new
    * Run gets its worktree here if it uses any; it is discarded again when they don't start, as there is then no Run.
+   * Those of a Parallel Path with a worktree of its own start with the path.
    */
   private async startHost(
     record: RunRecord,
@@ -790,7 +821,9 @@ export class Runs {
       return this.deps.git.absolute(record.worktree!);
     };
     try {
-      return await startMcpHost(dir, this.deps.env, workflow.steps, workDir, confinement);
+      const apart = pathsApart(workflow, record).flatMap((p) => p.steps);
+      const here = workflow.steps.filter((s) => !apart.includes(s.id));
+      return await startMcpHost(dir, this.deps.env, here, workDir, confinement);
     } catch (e) {
       if (created) await this.deps.git.discard(created).catch(() => {});
       if (e instanceof McpUsageError) throw new EngineError(e.code, e.message, e.problems);
@@ -864,6 +897,7 @@ export class Runs {
       // How the Run ends, when it ends by failing or being cancelled; and whether the graph stopped to wait.
       let ending: { status: "failed" | "cancelled"; error?: string; infrastructureFailure?: true } | undefined;
       let paused = false;
+      let pathWorktrees: PathWorktrees | undefined;
       try {
         emit(resume ?? { type: "run-started" });
         if (startsNotAnswering) emit({ type: "answering-changed", answering: false });
@@ -873,6 +907,17 @@ export class Runs {
           Object.assign(record, wt);
         }
         await this.deps.store.save(record);
+        const apart = pathsApart(workflow, record).map((p) => p.first);
+        if (apart.length > 0)
+          pathWorktrees = new PathWorktrees({
+            git: this.deps.git,
+            record: record as RunRecord & RunWorktree,
+            all: allParallelPaths(workflow).map((p) => p.first),
+            apart,
+            save: () => this.deps.store.save(record),
+            startHost: (steps, dir) => startMcpHost(source.dir, this.deps.env, steps, async () => dir),
+            signal: abort.signal,
+          });
         const graph = buildGraph(workflow, {
           models: record.models!,
           hostFor: (spec) => this.deps.catalog.adapterFor(spec),
@@ -888,6 +933,7 @@ export class Runs {
           worktreeDir: record.trial
             ? join(this.deps.workspaceDir, record.trial.repository)
             : this.deps.git.absolute(wt!.worktree),
+          ...(pathWorktrees ? { pathWorktrees } : {}),
           ...(record.trial ? { launch: trialLaunch(confinement) } : {}),
           shellPath,
           checkpointer: this.checkpointer(),
@@ -911,7 +957,10 @@ export class Runs {
           }),
         );
         cancelled.catch(() => {});
-        const config = { configurable: { thread_id: record.id } };
+        const config = {
+          configurable: { thread_id: record.id },
+          ...(pathWorktrees ? { recursionLimit: NODES_WITH_WORKTREES } : {}),
+        };
         let input: Parameters<typeof graph.invoke>[0] = {};
         if (resume) {
           const pending = (await graph.getState(config)).tasks.flatMap((t) => t.interrupts as PendingPause[]);
@@ -961,7 +1010,10 @@ export class Runs {
       }
       runSpan.end();
       // The branch carries the Run's work, so the Operator can diff it.
-      if (wt) await this.deps.git.commitChanges(wt, `Run ${record.id}`).catch(() => {});
+      // What a cancelled Run was making or merging is let finish first, so that nothing changes a branch after this.
+      await pathWorktrees?.settled();
+      if (wt) await this.deps.git.commitWork(wt, `Run ${record.id}`).catch(() => {});
+      await pathWorktrees?.stop({ paused: paused && !ending && !abort.signal.aborted }).catch(() => {});
       if (paused && !ending && !abort.signal.aborted) {
         // Not finished: the pause is already announced by "run-paused"; the checkpoint keeps the Run's state.
         await this.deps.store.save(record);
@@ -1189,6 +1241,9 @@ export class Runs {
     this.images.delete(id);
     record.finishedAt = new Date().toISOString();
     keepEvent(record, { type: "run-finished", status: "cancelled" });
+    // Its work was committed when it paused. Of its Parallel Paths, those with nothing to keep go.
+    if (record.branch)
+      await keepPaths(this.deps.git, record as RunRecord & RunWorktree, { paused: false }).catch(() => {});
     await this.deps.store.save(record);
     await this.checkpointer().deleteThread(id);
     this.deps.changed?.();
@@ -1216,13 +1271,19 @@ export class Runs {
       });
       // Whatever the Run had changed goes on its branch, as when a Run ends normally.
       if (record.branch && record.worktree && record.baseCommit)
-        await this.deps.git.commitChanges(record as RunRecord & RunWorktree, `Run ${record.id}`).catch(() => {});
+        await this.commitAll(record as RunRecord & RunWorktree);
       await this.deps.store.save(record);
       // A Run that never checkpointed has nothing to drop, and the database says so by throwing.
       await this.checkpointer()
         .deleteThread(record.id)
         .catch(() => {});
     }
+  }
+
+  /** Commits what a Run that is over left, and what its Parallel Paths did. */
+  private async commitAll(record: RunRecord & RunWorktree): Promise<void> {
+    await this.deps.git.commitWork(record, `Run ${record.id}`).catch(() => {});
+    await keepPaths(this.deps.git, record, { paused: false }).catch(() => {});
   }
 
   /** Releases the checkpoint database. Paused Runs stay paused on disk. */
@@ -1250,10 +1311,24 @@ export class Runs {
     return this.deps.git.diff(await this.finishedRunWithBranch(id));
   }
 
-  /** Removes a finished Run's worktree and branch. Nothing is merged. */
+  /**
+   * The unified diff of a Parallel Path of a finished or paused Run, against the Run's work when the path started. The
+   * path is named by its first Step, and is one of the record's `pathWorktrees`.
+   */
+  async pathDiff(id: string, first: string): Promise<string> {
+    const { pathWorktrees = [] } = await this.finishedRunWithBranch(id);
+    const path = pathWorktrees.find((p) => p.first === first);
+    if (!path)
+      throw new EngineError("unknown-parallel-path", `Run "${id}" keeps no changes of a Parallel Path "${first}"`);
+    return this.deps.git.diff(path);
+  }
+
+  /** Removes a finished Run's worktree and branch, and those of its Parallel Paths. Nothing is merged. */
   discard(id: string): Promise<void> {
     return this.changingFinished(id, async () => {
       const record = await this.finishedRunWithBranch(id);
+      // What is removed is noted even if the next can't be, so that discarding again goes on from there.
+      await discardPaths(this.deps.git, record).finally(() => this.deps.store.save(record));
       await this.deps.git.discard(record);
       record.discarded = true;
       await this.deps.store.save(record);
@@ -1272,7 +1347,8 @@ export class Runs {
       if (this.live.has(id) || !isFinished(record.status))
         throw new EngineError("run-active", `Run "${id}" is not finished: cancel it first`);
       if (!record.discarded && record.branch && record.worktree && record.baseCommit)
-        await this.deps.git.removeWorktree(record as RunRecord & RunWorktree).catch(() => {});
+        for (const wt of [record as RunRecord & RunWorktree, ...(record.pathWorktrees ?? [])])
+          await this.deps.git.removeWorktree(wt).catch(() => {});
       const deleteRecord = () => this.deps.store.delete(id);
       await (this.deps.deleting ? this.deps.deleting(id, deleteRecord) : deleteRecord());
       this.deps.changed?.();

@@ -96,6 +96,14 @@ export function parallelPathsFrom(wf: Workflow, stepId: string): ParallelPaths |
   return { from: stepId, paths, ...(joining === undefined ? {} : { joining }) };
 }
 
+/** The Parallel Paths of a Workflow. */
+export const allParallelPaths = (wf: Workflow): ParallelPath[] =>
+  wf.steps.flatMap((s) => parallelPathsFrom(wf, s.id)?.paths ?? []);
+
+/** Whether a path works in a worktree of its own: a Step in it could change files (ADR 0025). */
+export const needsWorktree = (wf: Workflow, path: ParallelPath): boolean =>
+  wf.steps.some((s) => path.steps.includes(s.id) && couldChangeFiles(s));
+
 /** Whether a Step could change files: it may write them, has the shell, or uses an MCP tool, which may do anything. */
 export const couldChangeFiles = (step: Step): boolean =>
   !!step.files?.write || !!step.shell || step.mcpTools.length > 0;

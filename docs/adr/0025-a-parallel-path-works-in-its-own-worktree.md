@@ -20,4 +20,7 @@ Telemachus still never merges or pushes a branch of the user's. It merges only a
 - Files git ignores, such as `node_modules`, are copied from the **Run**'s worktree into each path's, and never brought back. What a path installs must be installed again after the **Joining Step** starts.
 - Stdio MCP servers start in a worktree, so each path that uses them has servers of its own.
 - A path that can't change files reads the **Run**'s worktree, which nothing changes while the paths run.
-- A path's branch and worktree are removed once merged. If the **Run** ends before that, its work is committed and kept until the **Run** is discarded.
+- A path's branch and worktree are removed once merged. If the **Run** ends before that, its work is committed and kept until the **Run** is discarded. A path that changed nothing leaves nothing to keep.
+- What a path's files hold is merged, whatever its **Steps** did with git: commits, another branch checked out, a merge left half done. Telemachus commits it to the path's own branch, without running the user's hooks or asking for a signature.
+- The merges are made in git's object store with `git merge-tree`, and the **Run**'s branch and files then move to the result in one step. So a **Run** stopped halfway has its paths unmerged, not half merged. This needs git 2.38 or newer, and a **Run** that would need it is refused on an older one.
+- Of the ignored files, Telemachus's own (anything under a `.telemachus` folder) and other git worktrees are not copied. A link is copied as a link, and one that leads into the **Run**'s worktree by its full path is made to lead into the copy.
