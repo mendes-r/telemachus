@@ -28,9 +28,9 @@ export const FileAccessSchema = z.object({
   paths: z.array(z.string().min(1)).min(1).default(["**"]),
 });
 
-/** The types one item of a list can be made of: every type but `list`. */
+/** The types one item of a list can be made of: every type but `choices` and `list`. */
 export const ITEM_FIELD_TYPES = ["text", "number", "yes-no", "choice"] as const;
-export const FIELD_TYPES = [...ITEM_FIELD_TYPES, "list"] as const;
+export const FIELD_TYPES = [...ITEM_FIELD_TYPES, "choices", "list"] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
 /** Names and options may be empty here, so a Workflow mid-edit still saves and loads; validation reports them. */
@@ -39,7 +39,7 @@ const fieldShape = {
   /** What goes in the field, told to the model. */
   description: z.string().optional(),
   required: z.boolean().default(true),
-  /** The values a `choice` allows. */
+  /** The values a `choice` allows, or a `choices` picks one or more of. */
   options: z.array(z.string()).optional(),
 };
 
@@ -61,11 +61,14 @@ export const GuardSchema = z.discriminatedUnion("type", [z.object({ type: z.lite
 export const TransitionSchema = z.object({
   from: z.string().min(1),
   to: z.string().min(1),
-  /** The values of the source Step's deciding field that take this Transition. Read only when the Step branches. */
+  /**
+   * The values of the source Step's deciding field that take this Transition. Read only when the Step has several
+   * Transitions and a field decides between them.
+   */
   when: z.array(z.string()).optional(),
   /**
    * The Output Fields of the source Step this Transition hands on; absent means all, empty means none. Read only when
-   * the Step branches, and not between two Steps of one Context Bound (ADR 0021).
+   * the Step has several Transitions, and not between two Steps of one Context Bound (ADR 0021).
    */
   handsOn: z.array(z.string()).optional(),
   guard: GuardSchema.optional(),
@@ -89,7 +92,7 @@ export const StepSchema = z.object({
   /** The MCP tools this Step may call; nothing else is offered. */
   mcpTools: z.array(McpToolRefSchema).default([]),
   output: OutputSchema.default({ fields: [] }),
-  /** The Output field whose value picks the Transition, when several leave the Step. */
+  /** The Output field whose value picks the Transitions, when several leave the Step. Absent means all are taken. */
   decidedBy: z.string().optional(),
   /** The name of a Model Profile. Empty until one is picked; validation reports it and a Run won't start. */
   model: z.string(),

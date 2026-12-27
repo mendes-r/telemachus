@@ -1,5 +1,5 @@
 import type { ImageRef, QuestionOutcome, RunEvent } from "../engine/index.js";
-import { decidingField, decidingValue, handedOn, routeFor } from "../engine/output-fields.js";
+import { decidingField, handedOn, pickedValues, routeFor } from "../engine/output-fields.js";
 import type { StepStatus, Visit } from "../engine/run-state.js";
 import { ASK_OPERATOR_TOOL, isMcpTool } from "../engine/tool-names.js";
 import type { Workflow } from "../engine/workflow-schema.js";
@@ -375,13 +375,19 @@ export function branchTaken(
   const step = workflow?.steps.find((s) => s.id === section.step);
   if (!workflow || !step || !next || section.output === undefined) return undefined;
   const field = decidingField(step);
-  const to = field && routeFor(workflow, step, section.output);
-  if (!field || to !== next.step || workflow.transitions.filter((t) => t.from === step.id).length < 2) return undefined;
+  const [to, ...others] = routeFor(workflow, step, section.output);
+  if (
+    !field ||
+    to !== next.step ||
+    others.length > 0 ||
+    workflow.transitions.filter((t) => t.from === step.id).length < 2
+  )
+    return undefined;
   const fields = handedOn(workflow, step.id, to);
   const given = !fields
     ? "Its whole Output was handed on."
     : fields.length === 0
       ? "None of its Output was handed on."
       : `Handed on: ${fields.join(", ")}.`;
-  return `Went to ${to} because ${field.name} is ${decidingValue(step, section.output)}. ${given}`;
+  return `Went to ${to} because ${field.name} is ${pickedValues(step, section.output).join(", ")}. ${given}`;
 }

@@ -1,5 +1,6 @@
 import type { McpServerResource } from "./mcp.js";
 import { comesBackTo, connectedPieces, modelChanged } from "./bound-shape.js";
+import { couldChangeFiles, parallelPathsFrom, type ParallelPaths } from "./parallel-paths.js";
 import { resolveModel, type ModelProfile } from "./model-profile.js";
 import {
   decidingField,
@@ -21,6 +22,8 @@ export type ProblemRule =
   | "unreachable-step"
   | "loop-without-exit"
   | "undecided-branch"
+  | "invalid-parallel-paths"
+  | "unsupported-parallel-paths"
   | "unknown-handed-on-field"
   | "invalid-input"
   | "unknown-skill"
@@ -96,7 +99,7 @@ function fieldProblems(step: Step): { message: string; field: string }[] {
         add(`${label} must start with a letter or underscore and use only letters, digits, "_" and "-"`);
       else if (seen.has(field.name)) add(`${label} is declared twice`);
       seen.add(field.name);
-      if (field.type === "choice") {
+      if (field.type === "choice" || field.type === "choices") {
         const options = field.options ?? [];
         if (options.length === 0) add(`${label} is a choice with no options`);
         else if (options.includes("")) add(`${label} has an empty option`);
@@ -145,30 +148,30 @@ export function boundProblems(wf: Workflow, bound: ContextBound, profiles: reado
   return problems;
 }
 
-/** A Step with several Transitions needs a field that picks one, with every value leading to exactly one. */
+/** A field that decides between several Transitions must be able to, with every value leading somewhere. */
 function branchProblems(wf: Workflow, step: Step): WorkflowProblem[] {
   const rule = "undecided-branch";
+  // Without one, all are taken.
+  if (step.decidedBy === undefined) return [];
   const field = decidingField(step);
   if (!field)
     return [
       {
         rule,
         step: step.id,
-        message: `Step "${step.id}" has several outgoing Transitions: choose the Choice or Yes/no field that decides which is taken`,
+        message: `Step "${step.id}": "${step.decidedBy}" can't decide which Transitions are taken: choose a required Choice, Choices or Yes/no field of the Step`,
       },
     ];
   const problems: WorkflowProblem[] = [];
   const values = decidingValues(field);
   const out = transitionsFrom(wf, step.id);
-  for (const value of values) {
-    const taking = out.filter((t) => t.when?.includes(value)).length;
-    if (taking !== 1)
+  for (const value of values)
+    if (!out.some((t) => t.when?.includes(value)))
       problems.push({
         rule,
         step: step.id,
-        message: `Step "${step.id}": ${taking === 0 ? "no Transition is" : "more than one Transition is"} taken when ${field.name} is "${value}"`,
+        message: `Step "${step.id}": no Transition is taken when ${field.name} ${field.type === "choices" ? "includes" : "is"} "${value}"`,
       });
-  }
   for (const t of out) {
     const transition = { from: t.from, to: t.to };
     const unknown = t.when?.find((v) => !values.includes(v));
@@ -184,6 +187,114 @@ function branchProblems(wf: Workflow, step: Step): WorkflowProblem[] {
         transition,
         message: `Transition ${t.from} -> ${t.to} is never taken: give it a value of ${field.name}`,
       });
+  }
+  return problems;
+}
+
+/** Why Parallel Paths are refused while a Run can't start them, and how to do without. */
+function unsupportedPaths(step: Step): WorkflowProblem {
+  const field = decidingField(step);
+  const instead = !field
+    ? "choose the Choice or Yes/no field that decides which one is taken"
+    : field.type === "choices"
+      ? "decide with a Choice or Yes/no field, which picks one"
+      : `send each value of ${field.name} to one Transition only`;
+  return {
+    rule: "unsupported-parallel-paths",
+    step: step.id,
+    message: `Step "${step.id}" can take several Transitions at once, and Parallel Paths are not supported yet: ${instead}`,
+  };
+}
+
+/** `"a"`, `"a" and "b"`, `"a", "b" and "c"`. */
+function named(ids: string[]): string {
+  const quoted = ids.map((id) => `"${id}"`);
+  return quoted.length < 2 ? quoted.join("") : `${quoted.slice(0, -1).join(", ")} and ${quoted.at(-1)}`;
+}
+
+/** Why the Parallel Paths a Step starts could not run, or not come together (ADR 0024, ADR 0025). */
+function parallelProblems(wf: Workflow, { from, paths, joining }: ParallelPaths): WorkflowProblem[] {
+  const problems: WorkflowProblem[] = [];
+  const rule = "invalid-parallel-paths";
+  const add = (step: string, message: string) => problems.push({ rule, step, message });
+  const pathOf = (first: string) => `the Parallel Path from "${from}" to "${first}"`;
+  const firsts = paths.map((p) => p.first);
+  /** The paths a Step is in, by their first Steps. */
+  const pathsWith = (id: string) => paths.filter((p) => p.steps.includes(id)).map((p) => p.first);
+  const inPaths = wf.steps.filter((s) => pathsWith(s.id).length > 0);
+
+  if (joining === undefined)
+    add(
+      from,
+      `Step "${from}" starts Parallel Paths at ${named(firsts)} that meet at no Step: every way out of each must lead to the same Joining Step`,
+    );
+  else
+    for (const { first, steps } of paths) {
+      for (const id of steps)
+        if (transitionsFrom(wf, id).length === 0)
+          add(
+            id,
+            `Step "${id}" ends the Run inside ${pathOf(first)}: every way out of it must lead to the Joining Step "${joining}"`,
+          );
+      for (const t of wf.transitions)
+        if (t.to === from && (steps.includes(t.from) || (first === from && t.from === from)))
+          problems.push({
+            rule,
+            transition: { from: t.from, to: t.to },
+            message: `Transition ${t.from} -> ${t.to} leaves ${pathOf(first)} for the Step that started it: every way out of it must lead to the Joining Step "${joining}"`,
+          });
+    }
+
+  // Without a Joining Step the paths have no end to tell them apart by, and that was said.
+  if (joining !== undefined) {
+    for (const { id } of inPaths) {
+      const within = pathsWith(id);
+      if (within.length > 1)
+        add(
+          id,
+          `Step "${id}" is in more than one Parallel Path of Step "${from}": those that start at ${named(within)}`,
+        );
+    }
+    for (const t of wf.transitions) {
+      const [first] = pathsWith(t.to);
+      if (first === undefined || pathsWith(t.from).length > 0 || (t.from === from && firsts.includes(t.to))) continue;
+      problems.push({
+        rule,
+        transition: { from: t.from, to: t.to },
+        message: `Transition ${t.from} -> ${t.to} enters ${pathOf(first)}, which only its own Transition ${from} -> ${first} may do`,
+      });
+    }
+    const start = wf.steps[0]!.id;
+    const [startsIn] = pathsWith(start);
+    if (startsIn !== undefined)
+      add(
+        start,
+        `Step "${start}" is where a Run starts, so it can't be in ${pathOf(startsIn)}: only "${from}" may start that`,
+      );
+    if (transitionsFrom(wf, from).some((t) => t.to === joining))
+      problems.push({
+        rule,
+        transition: { from, to: joining },
+        message: `Transition ${from} -> ${joining} leads straight to the Joining Step of the Parallel Paths "${from}" starts: remove it, and have a path hand on what "${joining}" needs`,
+      });
+    for (const { id } of inPaths)
+      if (parallelPathsFrom(wf, id))
+        add(id, `Step "${id}" is in ${pathOf(pathsWith(id)[0]!)}, so it can't start Parallel Paths of its own`);
+    for (const bound of wf.contextBounds ?? []) {
+      const members = bound.steps.filter((id) => wf.steps.some((s) => s.id === id));
+      if (members.every((id) => pathsWith(id).length === 0)) continue;
+      if (paths.some((p) => members.every((id) => p.steps.includes(id)))) continue;
+      problems.push({
+        rule: "invalid-context-bound",
+        message: `Context Bound "${bound.name ?? bound.id}" holds ${named(members)}, which are not all in one Parallel Path of Step "${from}": it must lie wholly in one, or wholly outside them all`,
+      });
+    }
+    const changing = paths.filter((p) => inPaths.some((s) => p.steps.includes(s.id) && couldChangeFiles(s)));
+    if (changing.length > 1 && !wf.steps.find((s) => s.id === joining)?.files?.write)
+      add(
+        joining,
+        `Joining Step "${joining}" must be able to write files: the Parallel Paths that start at ${named(changing.map((p) => p.first))} could each change files, and it settles their conflicts`,
+      );
   }
   return problems;
 }
@@ -236,12 +347,14 @@ function modelProblems(step: Step, inventory: ValidationInventory): WorkflowProb
 
 /**
  * Checks everything about a Workflow that can be known before it runs. Pure: never starts anything. `profiles` say
- * what the Steps' Model Profiles stand for, for the rules that compare models.
+ * what the Steps' Model Profiles stand for, for the rules that compare models. A Workflow that starts Parallel Paths is
+ * refused unless `allowParallelPaths` is set, which only tests do.
  */
 export function validateWorkflow(
   wf: Workflow,
   inventory?: ValidationInventory,
   profiles: readonly ModelProfile[] = inventory?.modelProfiles ?? [],
+  { allowParallelPaths = false }: { allowParallelPaths?: boolean } = {},
 ): WorkflowProblem[] {
   const problems: WorkflowProblem[] = [];
   const add = (p: WorkflowProblem) => problems.push(p);
@@ -315,6 +428,15 @@ export function validateWorkflow(
       });
     for (const { message, field } of fieldProblems(step)) add({ rule: "invalid-field", step: step.id, field, message });
     if ((out.get(step.id) ?? []).length > 1) for (const p of branchProblems(wf, step)) add(p);
+  }
+
+  // Paths through a Step that isn't there, or is there twice, lead nowhere that can be judged.
+  const sound = !problems.some((p) => p.rule === "unknown-step" || p.rule === "duplicate-step");
+  for (const step of wf.steps) {
+    const parallel = parallelPathsFrom(wf, step.id);
+    if (!parallel) continue;
+    if (!allowParallelPaths) add(unsupportedPaths(step));
+    else if (sound) for (const p of parallelProblems(wf, parallel)) add(p);
   }
 
   for (const p of handsOnProblems(wf)) add(p);

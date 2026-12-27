@@ -77,6 +77,8 @@ function fieldMismatch(caseId: string, grader: OutputFieldGrader, step: Step): s
   if (!field) return [`Step "${step.id}" can end it and declares no Output field "${name}" ${of}`];
   const what = `Output field "${name}" of Step "${step.id}"`;
   if (field.type === "list") return [`${what} is a list, which an Output Field Grader can't compare ${of}`];
+  if (field.type === "choices")
+    return [`${what} holds several choices, which an Output Field Grader can't compare ${of}`];
   if (pattern !== undefined)
     return field.type === "text" ? [] : [`${what} is a ${field.type}, and only text takes a pattern ${of}`];
   const value = expectedValue(field.type, equals!);

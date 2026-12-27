@@ -16,6 +16,7 @@ export const TYPE_LABELS: Record<FieldType, string> = {
   number: "Number",
   "yes-no": "Yes/no",
   choice: "Choice",
+  choices: "Choices",
   list: "List",
 };
 
@@ -195,11 +196,14 @@ function FieldList({
                       value={field.type}
                       onChange={(e) => set(i, form.retype(field, e.target.value as FieldType))}
                     >
-                      {(items ? ITEM_FIELD_TYPES : FIELD_TYPES).map((type) => (
-                        <option key={type} value={type}>
-                          {TYPE_LABELS[type]}
-                        </option>
-                      ))}
+                      {(items ? ITEM_FIELD_TYPES : FIELD_TYPES)
+                        // Not offered until the editor can edit it: a field a file declares so is shown as it is.
+                        .filter((type) => type !== "choices" || field.type === type)
+                        .map((type) => (
+                          <option key={type} value={type}>
+                            {TYPE_LABELS[type]}
+                          </option>
+                        ))}
                     </select>
                   </label>
                   {field.type === "choice" && <Options field={field} onChange={(next) => set(i, next)} />}

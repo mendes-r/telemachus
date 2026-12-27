@@ -546,6 +546,11 @@ export interface EngineOptions {
   clock?: Clock;
   /** What confines a Measurement's Trials. Defaults to the operating system's sandbox. */
   sandbox?: Sandbox;
+  /**
+   * For tests only: accepts Workflows that start Parallel Paths, and checks the shape of these. Everyone else has them
+   * refused as not supported yet, until Run mode can show them.
+   */
+  allowParallelPaths?: boolean;
 }
 
 async function findAgentsMd(root: string, rel = ""): Promise<string[]> {
@@ -728,13 +733,18 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       : [];
     const skills = (await readSkills(dir)).map((s) => s.name);
     const { profiles, problem } = await loadModelProfiles(dir);
-    const issues = validateWorkflow(wf, {
-      skills,
-      mcpServers,
-      modelProfiles: profiles,
-      ...(problem ? { modelProfilesProblem: problem } : {}),
-      unusableProfiles: await unusableProfiles(wf, profiles),
-    });
+    const issues = validateWorkflow(
+      wf,
+      {
+        skills,
+        mcpServers,
+        modelProfiles: profiles,
+        ...(problem ? { modelProfilesProblem: problem } : {}),
+        unusableProfiles: await unusableProfiles(wf, profiles),
+      },
+      profiles,
+      { allowParallelPaths: options.allowParallelPaths },
+    );
     const { problems: _p, issues: _i, ...rest } = entry;
     return issues.length === 0
       ? { ...rest, valid: true }

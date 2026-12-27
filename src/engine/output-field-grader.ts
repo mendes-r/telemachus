@@ -10,7 +10,7 @@ type Expected = NonNullable<OutputFieldGrader["equals"]>;
  * `expected` as a value of a field of this type, or undefined when no such field could hold it. A form gives text, so a
  * number may be written as one, and a yes/no as "yes", "no", "true" or "false".
  */
-export function expectedValue(type: Exclude<FieldType, "list">, expected: Expected): Expected | undefined {
+export function expectedValue(type: Exclude<FieldType, "choices" | "list">, expected: Expected): Expected | undefined {
   if (type === "number") {
     const value = typeof expected === "string" && expected.trim() === "" ? NaN : Number(expected);
     return typeof expected !== "boolean" && Number.isFinite(value) ? value : undefined;

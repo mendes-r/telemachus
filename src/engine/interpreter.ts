@@ -69,7 +69,7 @@ export interface StepContext {
    * nothing else.
    */
   upstream?: { step: string; output: string }[];
-  /** The optional fields each deciding value needs filled in, because its Transition hands them on. */
+  /** The optional fields its Output must fill in, always or for a deciding value, because a Transition hands them on. */
   needed?: ReturnType<typeof neededFields>;
   /** Why this Step's previous attempt was rejected by its Guard. */
   feedback?: { output: string; errors: string[]; operatorComment?: string };
@@ -343,7 +343,9 @@ export async function runStep(
           name: EXTRACT_TOOL,
           description: [
             "Submit this Step's final Output. Call it once, when you are done.",
-            ...(ctx.needed ?? []).map((n) => `When ${n.condition}, also fill in ${n.fields.join(", ")}.`),
+            ...(ctx.needed ?? []).map(
+              (n) => `${n.condition ? `When ${n.condition}, also` : "Also"} fill in ${n.fields.join(", ")}.`,
+            ),
           ].join(" "),
           inputSchema: objectSchema(step.output.fields),
           endsStep: true,
@@ -751,8 +753,9 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
         };
       }
       const errors = validateOutput(step, output);
+      // Only one is taken so far: a Workflow that starts Parallel Paths is refused before a Run.
       // A branching Step's deciding value picks the Transition. One that takes none is retried like any mismatch.
-      const chosen = branches ? routeFor(workflow, step, output) : undefined;
+      const chosen = branches ? routeFor(workflow, step, output)[0] : undefined;
       if (branches && chosen === undefined && errors.length === 0)
         errors.push(`"${step.decidedBy}" has a value that takes no Transition`);
       if (chosen !== undefined) errors.push(...missingHandedOn(workflow, step, output));

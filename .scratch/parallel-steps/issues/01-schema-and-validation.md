@@ -6,11 +6,11 @@
 
 **Blocked by:** nothing
 
-**Status:** open
+**Status:** resolved
 
-- [ ] The `choices` field type is read, checked, given to the model as a JSON Schema and can decide.
-- [ ] One pure function returns the Parallel Paths and the Joining Step of a starting Step; validation uses it.
-- [ ] Each of the six rules in the spec has its own message, naming the Steps concerned, and a test.
-- [ ] `handsOn` applies on every Step with several Transitions, and a needed field is asked for whenever its Transition is taken.
-- [ ] A Workflow that starts paths is refused as not supported yet, unless the test option is set.
-- [ ] Every Workflow that was valid before is still valid and means the same.
+- [x] The `choices` field type is read, checked, given to the model as a JSON Schema and can decide.
+- [x] One pure function returns the Parallel Paths and the Joining Step of a starting Step; validation uses it.
+- [x] Each of the six rules in the spec has its own message, naming the Steps concerned, and a test.
+- [x] `handsOn` applies on every Step with several Transitions, and a needed field is asked for whenever its Transition is taken.
+- [x] A Workflow that starts paths is refused as not supported yet, unless the test option is set.
+- [x] Every Workflow that was valid before is still valid and means the same.
