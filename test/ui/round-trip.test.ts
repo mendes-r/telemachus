@@ -70,7 +70,7 @@ describe("panel edits round-trip through the Workflow file", () => {
       },
     ]);
     w = form.setDecidedBy(w, "a", "ok");
-    w = form.setRoute(w, "a", "yes", "b");
+    w = form.setRoute(w, "a", "yes", "b", true);
     w = form.setGuard(w, "a", "b", { type: "operator-approval" });
 
     const saved = await saveWorkflow(dir, "full", w);

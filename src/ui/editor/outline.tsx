@@ -133,7 +133,8 @@ export function Outline({
             ...workflow.transitions
               .filter((t) => t.from === s.id)
               .map((t, j) => {
-                const when = t.when?.length ? ` when ${t.when.join(", ")}` : "";
+                // Kept in the file while nothing decides, when they have no effect.
+                const when = t.when?.length && s.decidedBy !== undefined ? ` when ${t.when.join(", ")}` : "";
                 return row(`transition:${i}:${j}`, "transition", edgeId(t.from, t.to), `to ${t.to}${when}`);
               }),
           ])}
