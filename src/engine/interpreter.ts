@@ -566,8 +566,14 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
     previous: Annotation<string | undefined>({ reducer: (_a, b) => b, default: () => undefined }),
     /** The Steps that the Step that ran last leads to: several when it starts Parallel Paths. */
     next: Annotation<string[] | undefined>({ reducer: (_a, b) => b, default: () => undefined }),
-    /** By Joining Step, the first Steps of the Parallel Paths started for it last. */
-    startedPaths: Annotation<Record<string, string[]>>({ reducer: (a, b) => ({ ...a, ...b }), default: () => ({}) }),
+    /**
+     * By Joining Step, how many Outputs (see `produced`) each Step of its Parallel Paths had produced when they were
+     * last started: only a later one is of this round.
+     */
+    producedBefore: Annotation<Record<string, Record<string, number>>>({
+      reducer: (a, b) => ({ ...a, ...b }),
+      default: () => ({}),
+    }),
     /** The subscription limit that interrupted a Step; it stays set until the resumed Step has run again. */
     limit: Annotation<(LimitHit & { step: string }) | null>({ reducer: (_, b) => b, default: () => null }),
   });
@@ -583,11 +589,14 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
   /** One approval covers all that an Output leads to, whichever of its Transitions asks for it. */
   const needsApproval = (from: string, next: string[]) => approvals.some((t) => t.from === from && next.includes(t.to));
   const sources = (id: string) => workflow.transitions.filter((t) => t.to === id).map((t) => t.from);
-  /** Whether a Step's Output is there for another to read. The Joining Step reads only the paths started this time. */
+  /**
+   * Whether a Step's Output is there for another to read. Of its Parallel Paths, the Joining Step reads only what they
+   * gave since they were last started; any other Step reads the latest Output, whenever it was given.
+   */
   const delivered = (state: typeof State.State, from: string, to: string) => {
     if (state.outputs[from] === undefined) return false;
-    const path = parallel.filter((p) => p.joining === to).flatMap((p) => p.paths.filter((x) => x.steps.includes(from)));
-    return path.length === 0 || path.some((p) => !!state.startedPaths?.[to]?.includes(p.first));
+    const inPath = parallel.some((p) => p.joining === to && p.paths.some((x) => x.steps.includes(from)));
+    return !inPath || (state.produced[from] ?? 0) > (state.producedBefore?.[to]?.[from] ?? 0);
   };
   const addStep = (graph: ReturnType<typeof newGraph>, step: Step, { stopped }: GraphPart) => {
     const signal = stopped && deps.signal ? AbortSignal.any([deps.signal, stopped]) : (stopped ?? deps.signal);
@@ -863,8 +872,13 @@ export function buildGraph(workflow: Workflow, deps: InterpreterDeps) {
           next,
           ...(starts?.joining
             ? {
-                startedPaths: {
-                  [starts.joining]: starts.paths.map((p) => p.first).filter((first) => next.includes(first)),
+                producedBefore: {
+                  [starts.joining]: only(
+                    state.produced,
+                    parallel
+                      .filter((p) => p.joining === starts.joining)
+                      .flatMap((p) => p.paths.flatMap((x) => x.steps)),
+                  ),
                 },
               }
             : {}),
