@@ -4,9 +4,10 @@
  */
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { AIMessage } from "@langchain/core/messages";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Sandbox } from "../../src/engine/confinement.js";
 import { openEngine, systemSandbox, type RunRecord } from "../../src/engine/index.js";
 import {
   benchmarkWorkspace,
@@ -380,9 +381,6 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
       expect(git(ws.dir, "symbolic-ref", "HEAD")).toBe("refs/heads/main");
     });
 
-    /** Folders a confinement left, and processes that wait `seconds`. */
-    const scratch = () => readdirSync("/tmp").filter((name) => name.startsWith("telemachus-"));
-
     it("are brought together by processes that may read one folder more, and write none", async () => {
       const made = await benchmarkWorkspace();
       opened.push(made);
@@ -419,8 +417,18 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
       // What Telemachus waits for is ended too: here a driver of the Trial's that never comes back.
       { at: "are merged", b: "echo b > f", driver: "touch started; sleep 77.7" },
     ])("end at the Trial's one time limit while they $at, and leave nothing behind", async ({ b, driver }) => {
-      const before = scratch();
       const clock = fakeClock();
+      const system = systemSandbox();
+      // Only this Trial's own: other tests make such folders in /tmp at the same time.
+      const scratch: string[] = [];
+      const sandbox: Sandbox = {
+        unavailable: () => system.unavailable(),
+        async confine(trial) {
+          const confinement = await system.confine(trial);
+          scratch.push(basename(dirname(confinement.folders!.home)));
+          return confinement;
+        },
+      };
       let trees = "";
       const running = measure(
         (made) => {
@@ -431,7 +439,11 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
             c: [sh("echo c > f")],
           };
         },
-        { benchmark: "timeLimitMinutes: 5\n", options: { clock } as never, request: { keepTrialRepositories: false } },
+        {
+          benchmark: "timeLimitMinutes: 5\n",
+          options: { clock, sandbox } as never,
+          request: { keepTrialRepositories: false },
+        },
       );
       const started = () =>
         existsSync(trees) && readdirSync(trees).some((name) => existsSync(join(trees, name, "started")));
@@ -442,7 +454,9 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
       expect(spawnSync("pgrep", ["-f", "^sleep 77.7$"], { encoding: "utf8" }).stdout).toBe("");
       expect(readdirSync(trees).sort()).toEqual([".gitignore", "package.json"]);
       expect(readdirSync(join(made.ws.dir, ".telemachus/trials"))).toEqual([".gitignore"]);
-      expect(scratch().filter((name) => !before.includes(name))).toEqual([]);
+      // The Trial's, and one for each path.
+      expect(scratch.length).toBeGreaterThanOrEqual(3);
+      expect(readdirSync("/tmp").filter((name) => scratch.some((made) => name.startsWith(made)))).toEqual([]);
     });
 
     it("leave nothing when the infrastructure fails one of them, and the Trial is run again", async () => {
