@@ -1,9 +1,10 @@
 import type { ImageRef, QuestionOutcome, RunEvent } from "../engine/index.js";
 import { decidingField, handedOn, pickedValues, routeFor } from "../engine/output-fields.js";
-import type { StepStatus, Visit } from "../engine/run-state.js";
+import { waitingSteps, type StepStatus, type Visit } from "../engine/run-state.js";
+import { joined } from "../engine/text.js";
 import { ASK_OPERATOR_TOOL, isMcpTool } from "../engine/tool-names.js";
 import type { Workflow } from "../engine/workflow-schema.js";
-import { compact, joined } from "./format.js";
+import { compact } from "./format.js";
 import { callSubject } from "./run-log.js";
 import { visitLabel, type RunModel } from "./run-model.js";
 import { sameData, structured } from "./structured-text.js";
@@ -237,6 +238,11 @@ export function runFeed(model: RunModel): FeedSection[] {
         kind: "note",
         text: `An image in an answer was not read: ${e.why}. The model was given the text alone.`,
       });
+    } else if (e.type === "kept-aside") {
+      add<FeedNote>(section, {
+        kind: "note",
+        text: `git can't merge the repository ${e.path}. What the path from ${e.from} made of it is in the folder ${e.at} of the Run's worktree.`,
+      });
     } else if (e.type === "tool-call") {
       const what = callSubject(e.args);
       if (e.tool === ASK_OPERATOR_TOOL) {
@@ -282,9 +288,7 @@ export function runFeed(model: RunModel): FeedSection[] {
     section?.events.push({ event, type: e.type, ...(shownBy === undefined ? {} : { item: shownBy }) });
   }
   for (const s of sections) s.replying = s.status === "running" && replying.has(s) && s.items.at(-1)?.kind === "reply";
-  // One sent back to work or resumed waits too, until that takes effect.
-  const again = model.decided.filter((d) => d.decision !== "approved");
-  for (const { step } of [...model.waits, ...again]) {
+  for (const step of waitingSteps(model.waits, model.decided)) {
     const section = current.get(step);
     if (section) section.status = "waiting";
   }
@@ -394,7 +398,7 @@ function handedOnText(workflow: Workflow, from: string, to: string, several: boo
  * Which way a Step with several Transitions went, once a visit that followed has started: the Steps, the values that
  * decided it, and what each was handed. Nothing for a Step with one way out, whose next Step is no choice.
  */
-export function branchTaken(
+export function wayTaken(
   workflow: Workflow | null | undefined,
   sections: FeedSection[],
   at: number,

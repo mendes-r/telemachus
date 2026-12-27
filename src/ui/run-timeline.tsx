@@ -38,7 +38,7 @@ export interface PickedVisit {
  * to one column.
  */
 function Visits({
-  group: { rows, visits, lanes },
+  group: { rows, visits, columns },
   now,
   start,
   onPick,
@@ -51,7 +51,7 @@ function Visits({
 }) {
   const height = (share: number) => `calc(var(--timeline-room) * ${share.toFixed(4)})`;
   const alone = visits.length === 1;
-  const drawn = visits.map(({ visit: v, lane, parts }) => {
+  const drawn = visits.map(({ visit: v, column, parts }) => {
     const from = parts[0]!.from;
     const name = alone ? described(v, now) : `${described(v, now)}, from ${clock(v.parts[0]!.start - start)}`;
     return (
@@ -60,7 +60,7 @@ function Visits({
         type="button"
         aria-label={name}
         title={name}
-        style={alone ? undefined : { gridColumn: lane + 1, gridRow: `${from + 1} / ${parts.at(-1)!.to + 1}` }}
+        style={alone ? undefined : { gridColumn: column + 1, gridRow: `${from + 1} / ${parts.at(-1)!.to + 1}` }}
         onClick={() => onPick({ step: v.step, key: v.key })}
       >
         {parts.map(({ part, ...at }, i) => (
@@ -85,12 +85,12 @@ function Visits({
     drawn
   ) : (
     <div
-      className="visit-timeline-lanes"
+      className="visit-timeline-columns"
       role="group"
       aria-label="At the same time"
       style={{
         gridTemplateRows: rows.map((share) => `minmax(${height(share)}, auto)`).join(" "),
-        gridTemplateColumns: `repeat(${lanes}, minmax(4.75rem, 1fr))`,
+        gridTemplateColumns: `repeat(${columns}, minmax(4.75rem, 1fr))`,
       }}
     >
       {drawn}
@@ -110,7 +110,11 @@ export function RunTimeline({ model, onPick }: { model: RunModel; onPick: (visit
   const now = timeline.end ?? ticking;
   const groups = timelineGroups(timeline, now);
   return (
-    <section aria-label="Timeline" className="visit-timeline" data-lanes={groups.some((g) => g.lanes > 1) || undefined}>
+    <section
+      aria-label="Timeline"
+      className="visit-timeline"
+      data-columns={groups.some((g) => g.columns > 1) || undefined}
+    >
       <header>
         <h3>Timeline</h3>
         <span>{duration(Math.max(0, now - timeline.start))}</span>

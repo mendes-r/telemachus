@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { canDecide, decidingField, decidingValues, transitionsFrom } from "../../engine/output-fields.js";
+import { canDecide, decidesBy, decidingField, decidingValues, transitionsFrom } from "../../engine/output-fields.js";
 import { parallelPathsFrom } from "../../engine/parallel-paths.js";
 import type { WorkflowProblem } from "../../engine/validation.js";
 import {
@@ -122,7 +122,7 @@ function FieldList({
   fields: OutputField[];
   items?: boolean;
   addLabel: string;
-  /** The field that picks the Transition, which must stay required. */
+  /** The field that decides which Transitions are taken, which must stay required. */
   decidedBy?: string;
   /** Validation's problems with the Step's Output Fields, each naming the path of its field. */
   problems: readonly WorkflowProblem[];
@@ -360,7 +360,7 @@ export function NextStepSection({ workflow, stepId, onChange }: Props) {
   const candidates = step.output.fields.filter(canDecide);
   const joining = parallelPathsFrom(workflow, stepId)?.joining;
   const meet = `all of them must meet at ${joining ? `the Joining Step ${joining}` : "one Joining Step"}`;
-  const is = field?.type === "choices" ? "includes" : "is";
+  const is = field && decidesBy(field);
   return (
     <Section name="Next Step">
       <div role="radiogroup" aria-label="How the Run goes on" className="next-step-ways">

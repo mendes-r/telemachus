@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "./api.js";
+import { joined } from "../engine/text.js";
 import { when } from "./format.js";
 import { UnusableModelProfiles } from "./model-profile-refusal.js";
 import { Notice } from "./notice.js";
@@ -74,14 +75,14 @@ function RunNotes({ run: { model, run, workflow, changedSince, branch } }: { run
 }
 
 /** What each Parallel Path changed, of a Run that ended before they joined: it is on branches of their own. */
-function PathsKept({ paths }: { paths: PathChanges[] }) {
+export function PathsKept({ paths }: { paths: PathChanges[] }) {
   return (
     <>
       <p>
         This Run ended before its Parallel Paths joined, so what they changed is not on the Run's branch. It is on{" "}
         {paths.length === 1 ? "a branch of its own" : "a branch for each path"}, until you discard the Run's branch.
       </p>
-      {paths.map(({ first, branch, diff, error }) => (
+      {paths.map(({ first, branch, worktree, onlyInWorktree, diff, error }) => (
         <div key={first}>
           <details>
             <summary>
@@ -89,6 +90,12 @@ function PathsKept({ paths }: { paths: PathChanges[] }) {
             </summary>
             {diff !== undefined && <pre aria-label={`Diff of the path from ${first}`}>{diff}</pre>}
           </details>
+          {onlyInWorktree && (
+            <p>
+              What it changed in {joined(onlyInWorktree)} is not on that branch, because git keeps no files of a
+              repository in another. It is in <code>{worktree}</code>.
+            </p>
+          )}
           {error && <Notice level="error">{error}</Notice>}
         </div>
       ))}

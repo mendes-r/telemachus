@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RunEvent } from "../../src/engine/index.js";
 import { WorkflowSchema } from "../../src/engine/workflow-schema.js";
 import {
-  branchTaken,
+  wayTaken,
   callsLabel,
   foldCalls,
   placeOfEvent,
@@ -282,7 +282,7 @@ describe("foldCalls", () => {
   });
 });
 
-describe("branchTaken", () => {
+describe("wayTaken", () => {
   const workflow = (handsOn?: string[]) =>
     WorkflowSchema.parse({
       name: "W",
@@ -312,7 +312,7 @@ describe("branchTaken", () => {
     { type: "step-output", step: "review", output: JSON.stringify({ pass: false, draft: "D" }) },
     started("fix"),
   ]);
-  const said = (w: ReturnType<typeof workflow> | null) => branchTaken(w, sections, 0);
+  const said = (w: ReturnType<typeof workflow> | null) => wayTaken(w, sections, 0);
 
   it("says where the Run went, the value that took it there and what was handed on", () => {
     expect(said(workflow())).toBe("Went to fix because pass is no. Its whole Output was handed on.");
@@ -321,8 +321,8 @@ describe("branchTaken", () => {
   });
 
   it("says nothing before the next Step starts, of a Step that does not branch, or without the Workflow", () => {
-    expect(branchTaken(workflow(), sections.slice(0, 1), 0)).toBeUndefined();
-    expect(branchTaken(workflow(), sections, 1)).toBeUndefined();
+    expect(wayTaken(workflow(), sections.slice(0, 1), 0)).toBeUndefined();
+    expect(wayTaken(workflow(), sections, 1)).toBeUndefined();
     expect(said(null)).toBeUndefined();
   });
 });
@@ -337,6 +337,16 @@ describe("Parallel Paths in the Run panel", () => {
     othersGoOn: true,
   });
   const stands = (events: RunEvent[]) => feed(events).map((s) => [s.key, s.status, s.open]);
+
+  it("says where a nested repository is that a path changed and that stands beside another's", () => {
+    const events: RunEvent[] = [started("d"), { type: "kept-aside", step: "d", path: "lib", from: "c", at: "lib~c" }];
+    expect(content(feed(events)[0]!)).toEqual([
+      {
+        kind: "note",
+        text: "git can't merge the repository lib. What the path from c made of it is in the folder lib~c of the Run's worktree.",
+      },
+    ]);
+  });
 
   it("keeps every working visit open, and closes one with its Output only once another starts after it", () => {
     const going = [started("a"), output("a"), started("b"), started("c")];
@@ -396,7 +406,7 @@ describe("Parallel Paths in the Run panel", () => {
         ],
       });
     const all = feed([started("a"), says("a", "out"), output("a"), started("c"), started("b")]);
-    expect(branchTaken(parts({}), all, 0)).toBe("Started b and c together.");
+    expect(wayTaken(parts({}), all, 0)).toBe("Started b and c together.");
     const picks = {
       decidedBy: "pick",
       output: {
@@ -408,7 +418,7 @@ describe("Parallel Paths in the Run panel", () => {
     };
     const given = JSON.stringify({ pick: ["x", "y"], brief: "B" });
     const picked = feed([started("a"), { type: "step-output", step: "a", output: given }, started("c"), started("b")]);
-    expect(branchTaken(parts(picks, ["brief"]), picked, 0)).toBe(
+    expect(wayTaken(parts(picks, ["brief"]), picked, 0)).toBe(
       "Started b and c together because pick is x, y. Handed on to b: brief. Its whole Output was handed on to c.",
     );
   });

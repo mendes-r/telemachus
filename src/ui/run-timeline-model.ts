@@ -1,3 +1,4 @@
+import { waitingSteps } from "../engine/run-state.js";
 import { visitStatus, type FeedSection } from "./run-feed.js";
 import type { RunModel } from "./run-model.js";
 
@@ -111,8 +112,7 @@ export function runTimeline(model: RunModel): RunTimeline | undefined {
       for (const v of visits) stop(v, end);
     }
   }
-  const again = model.decided.filter((d) => d.decision !== "approved");
-  for (const { step } of [...model.waits, ...again]) {
+  for (const step of waitingSteps(model.waits, model.decided)) {
     const visit = latest.get(step);
     if (visit) visit.status = "waiting";
   }
@@ -137,9 +137,9 @@ export interface PlacedPart {
 export interface TimelineGroup {
   /** The share of the timeline's height each row takes. A row is a stretch in which nothing starts or stops. */
   rows: number[];
-  visits: { visit: TimelineVisit; lane: number; parts: PlacedPart[] }[];
+  visits: { visit: TimelineVisit; column: number; parts: PlacedPart[] }[];
   /** How many stand side by side. */
-  lanes: number;
+  columns: number;
 }
 
 /** The most of the time worked that one wait is drawn as. */
@@ -172,8 +172,8 @@ export function timelineGroups({ visits }: RunTimeline, time: number): TimelineG
     if (group.length === 1)
       return {
         rows: parts.map((p) => ({ ms: partLength(p, now), worked: p.kind === "work" })),
-        visits: [{ visit: group[0]!, lane: 0, parts: parts.map((part, i) => ({ part, from: i, to: i + 1 })) }],
-        lanes: 1,
+        visits: [{ visit: group[0]!, column: 0, parts: parts.map((part, i) => ({ part, from: i, to: i + 1 })) }],
+        columns: 1,
       };
     const times = [...new Set(parts.flatMap((p) => [p.start, p.end ?? now]))].sort((a, b) => a - b);
     if (times.length === 1) times.push(times[0]!);
@@ -181,8 +181,8 @@ export function timelineGroups({ visits }: RunTimeline, time: number): TimelineG
       ms: until - times[i]!,
       worked: parts.some((p) => p.kind === "work" && p.start < until && (p.end ?? now) > times[i]!),
     }));
-    /** Until when each lane is taken, by row, and what came last in it. */
-    const lanes: number[] = [];
+    /** Until when each column is taken, by row, and what came last in it. */
+    const columns: number[] = [];
     const placed = group.map((visit) => {
       // What took no time has no row of its own, and is left out unless it is all there was.
       const long = visit.parts.filter((p) => partLength(p, now) > 0);
@@ -191,12 +191,12 @@ export function timelineGroups({ visits }: RunTimeline, time: number): TimelineG
         return { part, from, to: Math.max(times.indexOf(part.end ?? now), from + 1) };
       });
       // Under what ended last before it, which is most likely what led to it.
-      const free = lanes.flatMap((until, lane) => (until <= spans[0]!.from ? [lane] : []));
-      const lane = free.length > 0 ? free.reduce((a, b) => (lanes[b]! > lanes[a]! ? b : a)) : lanes.length;
-      lanes[lane] = spans.at(-1)!.to;
-      return { visit, lane, parts: spans };
+      const free = columns.flatMap((until, column) => (until <= spans[0]!.from ? [column] : []));
+      const column = free.length > 0 ? free.reduce((a, b) => (columns[b]! > columns[a]! ? b : a)) : columns.length;
+      columns[column] = spans.at(-1)!.to;
+      return { visit, column, parts: spans };
     });
-    return { rows, visits: placed, lanes: lanes.length };
+    return { rows, visits: placed, columns: columns.length };
   });
   const all = measured.flatMap((g) => g.rows);
   const worked = all.reduce((ms, r) => ms + (r.worked ? r.ms : 0), 0);

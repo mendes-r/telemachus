@@ -190,7 +190,7 @@ describe("the timeline of Parallel Paths", () => {
   const groups = (now: number, ...events: RunEvent[]) =>
     timelineGroups(runTimeline(reduceRun(events))!, START + now * 1000).map((g) => ({
       rows: g.rows.map((share) => Number(share.toFixed(3))),
-      visits: g.visits.map((v) => [v.visit.key, v.lane, ...v.parts.map((p) => `${p.part.kind} ${p.from}-${p.to}`)]),
+      visits: g.visits.map((v) => [v.visit.key, v.column, ...v.parts.map((p) => `${p.part.kind} ${p.from}-${p.to}`)]),
     }));
 
   it("lets visits overlap, each ending when its own Step does", () => {
@@ -242,7 +242,7 @@ describe("the timeline of Parallel Paths", () => {
   });
 
   it("puts two that started since the clock last ticked beside each other", () => {
-    expect(groups(1, ...parallel)[1]!.visits.map(([key, lane]) => [key, lane])).toEqual([
+    expect(groups(1, ...parallel)[1]!.visits.map(([key, column]) => [key, column])).toEqual([
       ["b:1", 0],
       ["c:1", 1],
     ]);

@@ -189,7 +189,7 @@ describe("a finished Run", () => {
     const run = followers.of("r1");
     run.subscribe(() => {});
     const path = (first: string) => ({ first, branch: `run-path-${first}`, worktree: first, baseCommit: "0" });
-    server.record = { ...server.record, pathWorktrees: [path("b"), path("c")] };
+    server.record = { ...server.record, pathWorktrees: [path("b"), { ...path("c"), onlyInWorktree: ["lib"] }] };
     streams[0]!.send(started);
     await flush();
     // They still work.
@@ -201,8 +201,8 @@ describe("a finished Run", () => {
       discarded: false,
       diff: "+42",
       paths: [
-        { first: "b", branch: "run-path-b", diff: "+B" },
-        { first: "c", branch: "run-path-c", error: "git failed" },
+        { first: "b", branch: "run-path-b", worktree: "b", diff: "+B" },
+        { first: "c", branch: "run-path-c", worktree: "c", onlyInWorktree: ["lib"], error: "git failed" },
       ],
     });
     expect(count("pathDiff")).toBe(2);

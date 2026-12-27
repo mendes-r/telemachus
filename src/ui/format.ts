@@ -45,10 +45,6 @@ export function fileSize(bytes: number): string {
 export const listed = (names: string[]) =>
   names.length <= 10 ? names.join(", ") : `${names.slice(0, 10).join(", ")} and ${names.length - 10} more`;
 
-/** All of a few names in a sentence: "a", "a and b", "a, b and c". */
-export const joined = (names: string[]) =>
-  names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-
 const WHEN = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 /** When a Run started, as short as a list needs. */
 export const when = (iso: string) => WHEN.format(new Date(iso));

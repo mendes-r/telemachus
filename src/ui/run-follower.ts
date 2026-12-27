@@ -7,6 +7,9 @@ export interface PathChanges {
   /** Its first Step, which names it. */
   first: string;
   branch: string;
+  /** The worktree it worked in, relative to the Workspace, and the git repositories in there that hold changes of it. */
+  worktree: string;
+  onlyInWorktree?: string[];
   /** The unified diff, once it has been read. */
   diff?: string;
   /** Why the diff can't be read. */
@@ -126,7 +129,14 @@ export function createRunFollowers(
       if (known.branch.paths || !run.finishedAt || run.discarded || !run.pathWorktrees?.length) return;
       const at = opened;
       const set = (paths: PathChanges[]) => changed({ branch: { ...known.branch, paths } });
-      set(run.pathWorktrees.map(({ first, branch }) => ({ first, branch })));
+      set(
+        run.pathWorktrees.map(({ first, branch, worktree, onlyInWorktree }) => ({
+          first,
+          branch,
+          worktree,
+          onlyInWorktree,
+        })),
+      );
       for (const { first } of run.pathWorktrees) {
         const add = (more: Partial<PathChanges>) => {
           if (at === opened && known.branch.paths && !known.branch.discarded)

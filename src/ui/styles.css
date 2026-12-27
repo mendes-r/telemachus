@@ -2226,31 +2226,31 @@ button.icon-only.settings-gear:hover {
   text-align: left;
 }
 /* Visits that overlap, side by side. One that is narrow says how long it took under its name. */
-.visit-timeline[data-lanes] {
+.visit-timeline[data-columns] {
   flex-basis: 300px;
   overflow-x: auto;
 }
-.visit-timeline-lanes {
+.visit-timeline-columns {
   flex: 1;
   min-width: 0;
   display: grid;
   column-gap: 3px;
 }
-.visit-timeline .visit-timeline-lanes button {
+.visit-timeline .visit-timeline-columns button {
   display: grid;
   grid-template-rows: subgrid;
 }
-.visit-timeline-lanes .visit-timeline-part {
+.visit-timeline-columns .visit-timeline-part {
   flex-wrap: wrap;
   align-content: flex-start;
   gap: 0 0.4rem;
   min-height: 48px;
 }
-.visit-timeline-lanes .visit-timeline-part strong {
+.visit-timeline-columns .visit-timeline-part strong {
   flex: 0 1 auto;
   max-width: 100%;
 }
-.visit-timeline-lanes .visit-timeline-length {
+.visit-timeline-columns .visit-timeline-length {
   flex-basis: 100%;
   margin-left: 0;
 }

@@ -3,13 +3,14 @@ import type { QuestionOutcome, RunEvent, RunPause, RunRecord } from "../engine/i
 import { lastingContextOf } from "../engine/bound-shape.js";
 import { handedOn } from "../engine/output-fields.js";
 import type { StepStatus } from "../engine/run-state.js";
+import { joined } from "../engine/text.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { AnswerImages } from "./answer-images.js";
 import { Composer } from "./composer.js";
-import { joined, modelLabel, when } from "./format.js";
+import { modelLabel, when } from "./format.js";
 import { CallDetails, Markdown, Readable } from "./readable.js";
 import {
-  branchTaken,
+  wayTaken,
   callsLabel,
   foldCalls,
   placeOfEvent,
@@ -491,8 +492,8 @@ function Output({ section }: { section: FeedSection }) {
   );
 }
 
-/** Which way a branching Step went, after its Output. */
-function BranchNote({ text }: { text?: string }) {
+/** Which way the Run went on after a Step, after its Output. */
+function WayNote({ text }: { text?: string }) {
   return text ? <p className="feed-note">{text}</p> : null;
 }
 
@@ -674,7 +675,7 @@ export function RunPanel({
                     ) : (
                       <Output section={s} />
                     ))}
-                  <BranchNote text={branchTaken(workflow, sections, at)} />
+                  <WayNote text={wayTaken(workflow, sections, at)} />
                 </div>
               )}
             </li>

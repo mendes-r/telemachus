@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Inventory } from "../../engine/index.js";
 import {
+  decidesBy,
   decidingField,
   decidingValues,
   fieldNames,
@@ -263,8 +264,8 @@ export function TransitionPanel({
   const source = workflow.steps.find((s) => s.id === from);
   if (!t) return null;
   const out = transitionsFrom(workflow, from);
-  const branches = out.length > 1;
-  const all = branches && source?.decidedBy === undefined;
+  const severalWaysOut = out.length > 1;
+  const all = severalWaysOut && source?.decidedBy === undefined;
   const together = parallelMarks(workflow).together.has(edgeId(from, to));
   const field = source && decidingField(source);
   const fields = source?.output.fields ?? [];
@@ -278,7 +279,7 @@ export function TransitionPanel({
       </legend>
       <section aria-label="Taken when" className="step-resources">
         <h4>Taken when</h4>
-        {!branches ? (
+        {!severalWaysOut ? (
           <p className="none">Always, once {from} finishes.</p>
         ) : all ? (
           <p className="none">
@@ -293,7 +294,7 @@ export function TransitionPanel({
         ) : (
           <>
             <p className="none">
-              {field.name} {field.type === "choices" ? "includes" : "is"}
+              {field.name} {decidesBy(field)}
             </p>
             {decidingValues(field).map((value) => {
               const others = out.filter((x) => x.to !== to && x.when?.includes(value)).map((x) => x.to);
@@ -332,7 +333,7 @@ export function TransitionPanel({
         </label>
         {t.guard && (
           <p className="none">
-            If rejected, {from} runs again{branches && !all ? " and may go another way" : ""}.
+            If rejected, {from} runs again{severalWaysOut && !all ? " and may go another way" : ""}.
             {together && " The approval covers every Transition taken with this one: none is taken before it."}
           </p>
         )}
