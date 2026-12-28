@@ -27,7 +27,8 @@ git("commit", "-m", "demo workspace");
 const engine = await openEngine({
   workspaceDir: dir,
   env: { ANTHROPIC_API_KEY: "demo" },
-  chatModelFactory: () => new DemoModel({}),
+  // Slow enough to watch, and to see the two Parallel Paths work at the same time.
+  chatModelFactory: () => new DemoModel({ delayMs: 1000 }),
   // Only so the Provider picker can offer claude-code. A Step or a Guide that uses it runs on your own Claude Code
   // login, not on the stand-in model.
   hosts: { "claude-code": claudeCodeHost() },

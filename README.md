@@ -26,13 +26,14 @@ It works on a Workspace you already have: a git repository holding `AGENTS.md`, 
 - **Every Run is isolated.** It works on its own git branch. Telemachus never merges or pushes a branch of yours.
 - **Every Version is measured.** Cost, Turns and retries per Step, compared across Workflow Versions.
 
-The demo Workflow drafts release notes, loops until review passes, and waits for your approval before it publishes:
+The demo Workflow drafts release notes, loops until review passes, and waits for your approval. Then it publishes them and records the release at the same time, in two Parallel Paths:
 
 ```mermaid
 flowchart LR
     gather --> draft --> review
     review -- revise --> draft
-    review -- "pass · Operator approval" --> publish --> remember
+    review -- "pass · Operator approval" --> publish --> announce
+    review -- "pass · Operator approval" --> remember --> announce
 ```
 
 ## Try the demo
@@ -45,7 +46,7 @@ make demo
 
 Open <http://localhost:4300> (`PORT=... make demo` to change it). Pick _Release notes_ in Builder mode, then start a Run in Run mode. [`demo/README.md`](demo/README.md) walks through it.
 
-Requires Node 22.12 or newer, and Node 24 or newer for the sample MCP servers, which are fetched with `npx` on first use. A Model Profile can also use `claude-code`: a Step, the Guide or a Retrospective that picks it runs on your own Claude Code login, not the stand-in. On any other Provider the Guide and a Retrospective get only the stand-in, which says it can't really answer.
+Requires Node 22.12 or newer, and Node 24 or newer for the sample MCP servers, which are fetched with `npx` on first use. Its Parallel Paths need git 2.38 or newer. A Model Profile can also use `claude-code`: a Step, the Guide or a Retrospective that picks it runs on your own Claude Code login, not the stand-in. On any other Provider the Guide and a Retrospective get only the stand-in, which says it can't really answer.
 
 ## Use it on a real Workspace
 

@@ -39,9 +39,19 @@ steps:
     instruction: RECORD this release and its changes in the knowledge graph.
     model: archivist
     mcpTools: [{ server: memory, tool: create_entities }]
+  - id: announce
+    instruction: >-
+      ANNOUNCE the release in one or two sentences: what is out, where its notes
+      are, and that it is recorded. Write them to ANNOUNCEMENT.md, then reply
+      with them.
+    model: writer
+    # The two paths that meet here can both change files, so this Step can settle a conflict.
+    files: { write: true, paths: ["ANNOUNCEMENT.md", "RELEASE_NOTES.md"] }
 transitions:
   - { from: gather, to: draft }
   - { from: draft, to: review }
   - { from: review, to: draft, when: [revise], handsOn: [feedback] }
   - { from: review, to: publish, when: [pass], guard: { type: operator-approval } }
-  - { from: publish, to: remember }
+  - { from: review, to: remember, when: [pass], guard: { type: operator-approval } }
+  - { from: publish, to: announce }
+  - { from: remember, to: announce }

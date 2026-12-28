@@ -1,4 +1,5 @@
 // PROTOTYPE: rule-based stand-in for the LLM in the demo. Same inputs, same behaviour, no API keys.
+import { setTimeout } from "node:timers/promises";
 import { AIMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
 import { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { ChatResult } from "@langchain/core/outputs";
@@ -11,9 +12,20 @@ const field = (messages: BaseMessage[], key: string) =>
     .join("\n")
     .match(new RegExp(`^${key}: (.*)$`, "m"))?.[1] ?? "";
 const bullets = (s: string) => s.split("\n").filter((l) => l.startsWith("- "));
+/** The changes that release notes list. */
+const changes = (notes: string) =>
+  bullets(notes)
+    .map((l) => l.slice(2))
+    .filter((l) => l !== "None" && l !== "See Highlights.");
 
 export class DemoModel extends BaseChatModel {
   tools: { name: string }[] = [];
+  private readonly delayMs: number;
+  /** `delayMs` is how long each answer takes, so that Steps that run at the same time can be seen to. */
+  constructor({ delayMs = 0 }: { delayMs?: number } = {}) {
+    super({});
+    this.delayMs = delayMs;
+  }
   _llmType() {
     return "demo";
   }
@@ -22,7 +34,8 @@ export class DemoModel extends BaseChatModel {
     copy.tools = tools;
     return copy;
   }
-  async _generate(messages: BaseMessage[]): Promise<ChatResult> {
+  async _generate(messages: BaseMessage[], options?: this["ParsedCallOptions"]): Promise<ChatResult> {
+    if (this.delayMs > 0) await setTimeout(this.delayMs, undefined, { signal: options?.signal });
     const msg = this.reply(messages);
     return { generations: [{ message: msg, text: text(msg) }] };
   }
@@ -69,15 +82,19 @@ export class DemoModel extends BaseChatModel {
       // Only the first Step receives Run Inputs, so the version travels on in its Output.
       return new AIMessage([`version: ${version}`, ...bullets(unreleased), ...extra].join("\n"));
     }
-    if (all.includes("RECORD this release")) {
+    if (all.includes("ANNOUNCE the release")) {
       const notes = output("publish");
+      const released = notes.match(/^# (Acme CLI .*)$/m)?.[1] ?? "The release";
+      const announcement = `${released} is out, with ${changes(notes).length} changes. Its notes are in RELEASE_NOTES.md, and it is in the knowledge graph.`;
+      if (toolResult) return new AIMessage(announcement);
+      return call("write_file", { path: "ANNOUNCEMENT.md", content: `${announcement}\n` });
+    }
+    if (all.includes("RECORD this release")) {
+      const notes = approved() ?? "";
       const released = notes.match(/^# Acme CLI (.*)$/m)?.[1] ?? version;
       if (toolResult) return new AIMessage(`Recorded Acme CLI ${released} in the knowledge graph.`);
-      const observations = bullets(notes)
-        .map((l) => l.slice(2))
-        .filter((l) => l !== "None" && l !== "See Highlights.");
       return call("memory__create_entities", {
-        entities: [{ name: `Acme CLI ${released}`, entityType: "release", observations }],
+        entities: [{ name: `Acme CLI ${released}`, entityType: "release", observations: changes(notes) }],
       });
     }
     if (all.includes("PUBLISH the approved")) {

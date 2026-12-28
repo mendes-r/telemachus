@@ -47,26 +47,37 @@ it("the demo's Workflow is valid, without warnings", async () => {
   expect(transitionWarnings(entry.workflow!)).toEqual([]);
 });
 
-it("the demo's draft is sent back once, continues its own context, and is published once approved", async () => {
+it("the demo's draft is sent back once, continues its own context, and once approved is published and recorded in parallel", async () => {
   await openDemo();
   const paused = await (
     await engine.startRun("release-notes", { version: "2.4.0", changes: "Add shell completions; Fix proxy support" })
   ).done;
   expect(paused.error).toBeUndefined();
+  // One approval covers both Parallel Paths.
+  expect(paused.pauses).toMatchObject([{ step: "review", to: ["publish", "remember"] }]);
   const run = await (await engine.approveRun(paused.id)).done;
   expect(run.error).toBeUndefined();
   expect(run.status).toBe("succeeded");
 
   const visits = run.events.flatMap((e) => (e.type === "step-started" ? [[e.step, e.continues]] : []));
+  // Which of the two paths starts first is not settled.
+  const paths = visits.splice(5, 2).map(([step]) => step);
+  expect(paths.sort()).toEqual(["publish", "remember"]);
   expect(visits).toEqual([
     ["gather", undefined],
     ["draft", undefined],
     ["review", undefined],
     ["draft", "draft"],
     ["review", undefined],
-    ["publish", undefined],
-    ["remember", undefined],
+    ["announce", undefined],
   ]);
+  const announced = run.events.findLast((e) => e.type === "step-output");
+  expect(announced).toMatchObject({
+    step: "announce",
+    output:
+      "Acme CLI 2.4.0 is out, with 5 changes. Its notes are in RELEASE_NOTES.md, and it is in the knowledge graph.",
+  });
+  expect(readFileSync(join(ws.dir, run.worktree!, "ANNOUNCEMENT.md"), "utf8")).toMatch(/^Acme CLI 2\.4\.0 is out/);
   expect(readFileSync(join(ws.dir, run.worktree!, "RELEASE_NOTES.md"), "utf8")).toBe(`# Acme CLI 2.4.0
 ## Highlights
 - Add --json flag
