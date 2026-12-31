@@ -1,4 +1,4 @@
-/** Text that may be too long for a model to be given whole: its start, a part of it, or a page of lines. Pure. */
+/** Names in a sentence, and text that may be too long for a model to be given whole: its start, a part of it, or a page of lines. Pure. */
 
 /** The most characters of a record or a file one answer of a tool gives, but for the line that says how to go on. */
 export const MAX_PART = 20_000;
@@ -10,6 +10,10 @@ export const characters = (text: string) => `${number(text.length)} ${text.lengt
 /** The start of a text, with how long the whole is when that is not all of it. */
 export const shortened = (text: string, most: number) =>
   text.length > most ? `${text.slice(0, most)}… [the first ${number(most)} of ${characters(text)}]` : text;
+
+/** All of a few names in a sentence: "a", "a and b", "a, b and c". */
+export const joined = (names: readonly string[]) =>
+  names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
 /** A number a model gave, made whole and kept within bounds. */
 export const whole = (n: number | undefined, fallback: number, least: number, most: number) =>

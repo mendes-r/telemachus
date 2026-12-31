@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RunEvent } from "../../src/engine/index.js";
 import { WorkflowSchema } from "../../src/engine/workflow-schema.js";
 import {
-  branchTaken,
+  wayTaken,
   callsLabel,
   foldCalls,
   placeOfEvent,
@@ -282,7 +282,7 @@ describe("foldCalls", () => {
   });
 });
 
-describe("branchTaken", () => {
+describe("wayTaken", () => {
   const workflow = (handsOn?: string[]) =>
     WorkflowSchema.parse({
       name: "W",
@@ -312,7 +312,7 @@ describe("branchTaken", () => {
     { type: "step-output", step: "review", output: JSON.stringify({ pass: false, draft: "D" }) },
     started("fix"),
   ]);
-  const said = (w: ReturnType<typeof workflow> | null) => branchTaken(w, sections[0]!, sections[1]);
+  const said = (w: ReturnType<typeof workflow> | null) => wayTaken(w, sections, 0);
 
   it("says where the Run went, the value that took it there and what was handed on", () => {
     expect(said(workflow())).toBe("Went to fix because pass is no. Its whole Output was handed on.");
@@ -321,9 +321,106 @@ describe("branchTaken", () => {
   });
 
   it("says nothing before the next Step starts, of a Step that does not branch, or without the Workflow", () => {
-    expect(branchTaken(workflow(), sections[0]!, undefined)).toBeUndefined();
-    expect(branchTaken(workflow(), sections[1]!, undefined)).toBeUndefined();
+    expect(wayTaken(workflow(), sections.slice(0, 1), 0)).toBeUndefined();
+    expect(wayTaken(workflow(), sections, 1)).toBeUndefined();
     expect(said(null)).toBeUndefined();
+  });
+});
+
+describe("Parallel Paths in the Run panel", () => {
+  const waits = (step: string): RunEvent => ({
+    type: "run-paused",
+    kind: "approval",
+    step,
+    output: "out",
+    reason: "r",
+    othersGoOn: true,
+  });
+  const stands = (events: RunEvent[]) => feed(events).map((s) => [s.key, s.status, s.open]);
+
+  it("says where a nested repository is that a path changed and that stands beside another's", () => {
+    const events: RunEvent[] = [started("d"), { type: "kept-aside", step: "d", path: "lib", from: "c", at: "lib~c" }];
+    expect(content(feed(events)[0]!)).toEqual([
+      {
+        kind: "note",
+        text: "git can't merge the repository lib. What the path from c made of it is in the folder lib~c of the Run's worktree.",
+      },
+    ]);
+  });
+
+  it("keeps every working visit open, and closes one with its Output only once another starts after it", () => {
+    const going = [started("a"), output("a"), started("b"), started("c")];
+    expect(stands(going)).toEqual([
+      ["a:1", "succeeded", false],
+      ["b:1", "running", true],
+      ["c:1", "running", true],
+    ]);
+    expect(stands([...going, output("b")])[1]).toEqual(["b:1", "succeeded", true]);
+    expect(stands([...going, output("b"), started("b2")]).slice(1)).toEqual([
+      ["b:1", "succeeded", false],
+      ["c:1", "running", true],
+      ["b2:1", "running", true],
+    ]);
+  });
+
+  it("keeps a visit open that waits, or is sent back once the others stop, whatever starts meanwhile", () => {
+    const waiting = [started("b"), started("c"), output("b"), waits("b"), output("c"), started("c2")];
+    expect(stands(waiting)[0]).toEqual(["b:1", "waiting", true]);
+    const decided = (decision: "approved" | "rejected"): RunEvent => ({
+      type: "approval-decided",
+      step: "b",
+      decision,
+      held: true,
+      ...(decision === "rejected" ? { comment: "Shorter" } : {}),
+    });
+    expect(stands([...waiting, decided("rejected")])[0]).toEqual(["b:1", "waiting", true]);
+    expect(stands([...waiting, decided("approved")])[0]).toEqual(["b:1", "succeeded", false]);
+    const note = (events: RunEvent[]) => content(feed(events)[0]!).at(-1);
+    expect(note([...waiting, decided("rejected")])).toEqual({
+      kind: "note",
+      text: "Rejected (takes effect later): Shorter",
+    });
+    expect(note([...waiting, decided("rejected"), { type: "decision-applied", step: "b" }])).toEqual({
+      kind: "note",
+      text: "Rejected: Shorter",
+    });
+  });
+
+  it("goes on streaming the reasoning of one path while another waits", () => {
+    const thinking = [started("b"), started("c"), thinks("c", "Hm"), output("b")];
+    const streaming = (events: RunEvent[]) => content(feed(events)[1]!);
+    expect(streaming([...thinking, waits("b")])).toEqual([{ kind: "reasoning", text: "Hm", streaming: true }]);
+  });
+
+  it("says which paths a Step started, why, and what each was handed", () => {
+    const step = (id: string, more: object = {}) => ({ id, instruction: "Do it.", model: "m", ...more });
+    const parts = (more: object, handsOn?: string[]) =>
+      WorkflowSchema.parse({
+        name: "W",
+        steps: [step("a", more), step("b"), step("c"), step("d")],
+        transitions: [
+          { from: "a", to: "b", when: ["x"], ...(handsOn ? { handsOn } : {}) },
+          { from: "a", to: "c", when: ["y"] },
+          { from: "b", to: "d" },
+          { from: "c", to: "d" },
+        ],
+      });
+    const all = feed([started("a"), says("a", "out"), output("a"), started("c"), started("b")]);
+    expect(wayTaken(parts({}), all, 0)).toBe("Started b and c together.");
+    const picks = {
+      decidedBy: "pick",
+      output: {
+        fields: [
+          { name: "pick", type: "choices", options: ["x", "y"] },
+          { name: "brief", type: "text" },
+        ],
+      },
+    };
+    const given = JSON.stringify({ pick: ["x", "y"], brief: "B" });
+    const picked = feed([started("a"), { type: "step-output", step: "a", output: given }, started("c"), started("b")]);
+    expect(wayTaken(parts(picks, ["brief"]), picked, 0)).toBe(
+      "Started b and c together because pick is x, y. Handed on to b: brief. Its whole Output was handed on to c.",
+    );
   });
 });
 

@@ -12,12 +12,13 @@ import type { LabelGrade } from "./calibration.js";
 import { changedFiles } from "./changed-files.js";
 import { gradeResult } from "./grading.js";
 import { withoutDefaults } from "./grader-kinds.js";
+import { durationOf } from "./measurements.js";
 import { findModelProfile, resolvedProfile } from "./model-profile.js";
 import { loadModelProfiles } from "./model-profiles-file.js";
 import type { ProviderCatalog } from "./provider-catalog.js";
 import { isWaitingToBeFrozen } from "./run-state.js";
 import { EngineError, type ReferenceGrade, type ReferenceState, type RunRecord } from "./runs.js";
-import { git as runGit } from "./workspace-git.js";
+import { git as runGit } from "./worktree-git.js";
 
 /** What grading, freezing and discarding a Reference Run need of the engine. */
 export interface ReferenceDeps {
@@ -174,7 +175,7 @@ export async function freezeReference(
         estimatedCostUsd: total.estimatedCostUsd,
         credits: total.credits,
         turns: total.turns,
-        latencyMs: total.latencyMs,
+        latencyMs: durationOf(found.measurements),
         visits: total.visits,
       },
       questions: found.questions.flatMap((q) =>

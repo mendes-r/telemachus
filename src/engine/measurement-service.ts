@@ -155,7 +155,7 @@ export class MeasurementService {
     const whole = await readBenchmark(this.deps.source, workflowId);
     // The Setup as the working copy has it now: nothing edited after this reaches a Trial.
     const setup = await readSource(this.deps, request);
-    checkSetup(whole, request, setup);
+    await checkSetup(this.deps, whole, request, setup);
     // A Case whose Run Inputs the Setup can't be given is listed on the record and left out of its Trials.
     const { benchmark, excluded } = fitting(whole, workflowId, setup);
     checkOperator(await operatorProblems(this.deps.catalog, benchmark, setup));

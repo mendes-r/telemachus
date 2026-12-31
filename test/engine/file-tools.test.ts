@@ -3,9 +3,10 @@ import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AIMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { openEngine } from "../../src/engine/index.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
+import { flow } from "../support/flow.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
 let ws: FixtureWorkspace;
@@ -147,4 +148,62 @@ it("refuses to write through a symlink whose target is not there yet, which woul
 
   expect(toolResults()).toEqual([expect.stringMatching(/^Refused: /)]);
   expect(existsSync(outside)).toBe(false);
+});
+
+describe("git's own files", () => {
+  const REPOSITORY = [
+    "git init -q nested && cd nested && echo n > n && git add n",
+    "git -c user.name=t -c user.email=t@t commit -qm n && cd ..",
+    "ln -s nested/.git config-folder && ln -s nested/.git/config config-file && ln -s .git own",
+  ].join(" && ");
+
+  it("are refused at any depth, as a file or a folder, in any letter case and through links", async () => {
+    const paths = [
+      ".git",
+      ".git/config",
+      ".GIT/config",
+      "nested/.git/config",
+      "nested/.Git/config",
+      "nested/.git",
+      "new/deep/.git",
+      "new/.gIT/hooks/pre-commit",
+      "new/.g\u200cit/config",
+      "new/.git./config",
+      "new/GIT~1/config",
+      "config-folder/config",
+      "config-folder/hooks/new",
+      "config-file",
+      "own",
+    ];
+    // A Step that has the shell makes what one with file tools alone then tries to reach.
+    ws = createFixtureWorkspace({
+      ".telemachus/workflows/work.yaml": flow("a b", ["a b"], {
+        a: "shell: true",
+        b: "files: { write: true }",
+      }).replace("name: W", "name: W\nmaxTurns: unlimited"),
+    });
+    const models: Record<string, ScriptedChatModel> = {
+      "m-a": new ScriptedChatModel([call("run_command", { command: REPOSITORY }), new AIMessage("made")]),
+      "m-b": new ScriptedChatModel([
+        ...paths.map((path, i) => call("write_file", { path, content: "[core]\n" }, `w${i}`)),
+        ...paths.map((path, i) => call("read_file", { path }, `r${i}`)),
+        call("edit_file", { path: "nested/.git/config", old_string: "[core]", new_string: "[x]" }),
+        call("write_file", { path: "nested/.gitignore", content: "x\n" }),
+        new AIMessage("done"),
+      ]),
+    };
+    const engine = await openEngine({
+      workspaceDir: ws.dir,
+      env: { ANTHROPIC_API_KEY: "k" },
+      chatModelFactory: (spec) => models[spec.model]!,
+    });
+    const record = await (await engine.startRun("work", {})).done;
+    const results = record.events.flatMap((e) => (e.type === "tool-call" && e.step === "b" ? [e.result] : []));
+    expect(results.slice(0, -1).filter((r) => !r.startsWith("Refused:"))).toEqual([]);
+    expect(results).toHaveLength(2 * paths.length + 2);
+    // Only what is named so: other files that begin with it are the user's.
+    expect(results.at(-1)).toBe("Wrote nested/.gitignore");
+    expect(existsSync(join(ws.dir, record.worktree!, "new"))).toBe(false);
+    await engine.close();
+  });
 });

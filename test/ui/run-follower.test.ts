@@ -20,6 +20,7 @@ function setup(record: Partial<RunRecord> = {}) {
     record: { id: "r1", workflowName: "W", ...record } as RunRecord,
     diff: async (): Promise<string> => "+42",
     approve: async (): Promise<void> => {},
+    pathDiff: async (first: string): Promise<string> => `+${first}`,
   };
   let workflowsChanged = () => {};
   const runs = {
@@ -31,6 +32,7 @@ function setup(record: Partial<RunRecord> = {}) {
     get: async () => (calls.push("get"), server.record),
     workflow: async () => (calls.push("workflow"), { workflow: null, changedSince: calls.length > 2 }),
     diff: () => (calls.push("diff"), server.diff()),
+    pathDiff: (_id: string, first: string) => (calls.push("pathDiff"), server.pathDiff(first)),
     approve: () => server.approve(),
     reject: async () => {},
     resume: async () => {},
@@ -92,7 +94,7 @@ describe("following a Run", () => {
     expect(run.get().model.phase).toBe("paused");
     const read = count("get");
 
-    await run.approve();
+    await run.approve("a");
     expect(streams).toHaveLength(2);
     expect(streams[0]!.closed).toBe(true);
     // A resumed Run may name another Model Profile, which the record holds.
@@ -115,7 +117,7 @@ describe("following a Run", () => {
       run.subscribe(() => {});
       const thinks: RunEvent = { type: "reasoning", step: "a", text: "Hmm." };
       for (const e of [started, step, thinks, paused]) streams[0]!.send(e);
-      await run[action]("text");
+      await (action === "answer" ? run.answer("text") : run[action]("a", "text"));
       const [again] = streams.slice(1);
       for (const e of [started, step, paused]) again?.send(e);
       streams.at(-1)!.send(approved);
@@ -137,7 +139,7 @@ describe("following a Run", () => {
     };
     const run = followers.of("r1");
     run.subscribe(() => {});
-    await expect(run.approve()).rejects.toThrow("Not waiting");
+    await expect(run.approve("a")).rejects.toThrow("Not waiting");
     expect(streams).toHaveLength(1);
   });
 
@@ -176,6 +178,36 @@ describe("a finished Run", () => {
     expect(run.get().run?.branch).toBe("telemachus/run-r1");
     expect(run.get().branch).toEqual({ discarded: false, diff: "+42" });
     expect(count("diff")).toBe(1);
+  });
+
+  it("has the changes of each path it ended before joining, until its branch is discarded", async () => {
+    const { followers, streams, server, count } = setup();
+    server.pathDiff = async (first) => {
+      if (first === "c") throw new ApiError(500, "git failed");
+      return "+B";
+    };
+    const run = followers.of("r1");
+    run.subscribe(() => {});
+    const path = (first: string) => ({ first, branch: `run-path-${first}`, worktree: first, baseCommit: "0" });
+    server.record = { ...server.record, pathWorktrees: [path("b"), { ...path("c"), onlyInWorktree: ["lib"] }] };
+    streams[0]!.send(started);
+    await flush();
+    // They still work.
+    expect(count("pathDiff")).toBe(0);
+    server.record = { ...server.record, finishedAt: "2026-01-01" };
+    streams[0]!.send({ type: "run-finished", status: "failed" });
+    await flush();
+    expect(run.get().branch).toEqual({
+      discarded: false,
+      diff: "+42",
+      paths: [
+        { first: "b", branch: "run-path-b", worktree: "b", diff: "+B" },
+        { first: "c", branch: "run-path-c", worktree: "c", onlyInWorktree: ["lib"], error: "git failed" },
+      ],
+    });
+    expect(count("pathDiff")).toBe(2);
+    await run.discardBranch();
+    expect(run.get().branch).toEqual({ discarded: true });
   });
 
   it("has no branch when it is a Trial", async () => {

@@ -1,8 +1,9 @@
 /**
  * Trial Confinement (ADR 0017): the operating system's own sandbox, as a wrapper around the launch of a process. It
- * holds the process, and everything it starts, to the Trial repository, the system's executables and libraries (read
- * only), the hosts the Benchmark lists (through the proxy of confinement-proxy.ts) and an environment of `PATH`,
- * `HOME` inside the Trial, `LANG` and the variables the Benchmark lists.
+ * holds the process, and everything it starts, to the Trial repository (or the clone of the Parallel Path it is in), the
+ * system's executables and libraries (read only), the hosts the Benchmark lists (through the proxy of
+ * confinement-proxy.ts) and an environment of `PATH`, `HOME` inside the Trial, `LANG` and the variables the Benchmark
+ * lists.
  *
  * On macOS that is `sandbox-exec` with a profile written here, and on Linux `bubblewrap`.
  */
@@ -23,8 +24,21 @@ export interface Launch {
 }
 
 export interface Confinement {
-  /** The launch of `command` inside the sandbox. `env` is added to the allowed environment, over it. */
-  wrap(command: string, args: string[], options: { cwd: string; env?: Record<string, string> }): Launch;
+  /**
+   * The launch of `command` inside the sandbox. `env` is added to the allowed environment, over it. `reads` are other
+   * folders this one process may read, by their real paths: only for what Telemachus itself does for a Trial, such as
+   * bringing its Parallel Paths together, and never for a Step's.
+   */
+  wrap(
+    command: string,
+    args: string[],
+    options: { cwd: string; env?: Record<string, string>; reads?: readonly string[] },
+  ): Launch;
+  /**
+   * The Trial repository and the `HOME` and temporary folder of its own, by the real paths they had before anything of
+   * the Trial ran. Absent when nothing is held back.
+   */
+  folders?: { repository: string; home: string; tmp: string };
   /** What of `env` Telemachus may fill into what it launches: what the sandbox itself would show of it. */
   allowed(env: Record<string, string | undefined>): Record<string, string | undefined>;
   /** For what Telemachus itself asks over the network on the Trial's behalf: only of a listed host. */
@@ -80,6 +94,8 @@ interface Plan {
   socket: string;
   nodeFolders: string[];
   proxy?: FilteringProxy;
+  /** Folders to read besides, for one process. */
+  reads?: readonly string[];
 }
 
 // macOS
@@ -146,7 +162,7 @@ const literals = (paths: string[]) => paths.map((p) => `(literal ${quoted(p)})`)
 const subpaths = (paths: string[]) => paths.map((p) => `(subpath ${quoted(p)})`).join(" ");
 
 /** The sandbox profile of a Trial. A later rule takes precedence over an earlier one. */
-function macProfile({ workspace, repository, alias, home, tmp, nodeFolders, proxy }: Plan): string {
+function macProfile({ workspace, repository, alias, home, tmp, nodeFolders, proxy, reads = [] }: Plan): string {
   const own = [repository, home, tmp];
   // Node looks for a package.json above the file it runs, and fails on one it may not read: this one stops it.
   const marker = join(dirname(repository), "package.json");
@@ -170,12 +186,13 @@ function macProfile({ workspace, repository, alias, home, tmp, nodeFolders, prox
     MAC_SYSCTL_RULE,
     "(allow ipc-posix-sem)",
     `(allow mach-lookup ${services.map((s) => `(global-name ${quoted(s)})`).join(" ")})`,
-    `(allow file-read-metadata ${literals([...ancestors([...readable, ...own]), ...MAC_SYMLINKS])})`,
+    `(allow file-read-metadata ${literals([...ancestors([...readable, ...own, ...reads]), ...MAC_SYMLINKS])})`,
     `(allow file-read* (literal "/") ${subpaths(readable)} ${literals(MAC_DEVICES)} (subpath "/dev/fd"))`,
     `(deny file-read* ${subpaths([...MAC_SYSTEM_DATA, "/Library/Keychains", workspace])})`,
-    `(allow file-read-metadata ${literals(ancestors(own).filter((a) => under(a, workspace)))})`,
+    `(allow file-read-metadata ${literals(ancestors([...own, ...reads]).filter((a) => under(a, workspace)))})`,
     // The link alone: where it leads is allowed or not by its own path.
     `(allow file-read* ${literals([marker, ...(alias ? [alias] : [])])})`,
+    ...(reads.length > 0 ? [`(allow file-read* ${subpaths([...reads])})`] : []),
     `(allow file-read* file-write* ${subpaths(own)})`,
     // The repository itself stays where and what it is: not to be replaced by a link to somewhere else.
     `(deny file-write-unlink file-write-create ${literals([repository])})`,
@@ -222,7 +239,7 @@ server.listen(Number(port), "127.0.0.1", () => {
 
 /** The arguments of `bwrap` that confine a process started in `cwd`. Later mounts go over earlier ones. */
 export function bubblewrapArgs(plan: Plan, cwd: string, command: string, args: string[]): string[] {
-  const { workspace, repository, alias, home, tmp, socket, nodeFolders, proxy } = plan;
+  const { workspace, repository, alias, home, tmp, socket, nodeFolders, proxy, reads = [] } = plan;
   const system = [...LINUX_SYSTEM, ...nodeFolders.filter((f) => !under(workspace, f))];
   const bind = (kind: string, path: string) => [kind, path, path];
   return [
@@ -239,6 +256,7 @@ export function bubblewrapArgs(plan: Plan, cwd: string, command: string, args: s
     ...(system.some((folder) => under(workspace, folder)) ? ["--tmpfs", workspace] : []),
     "--tmpfs",
     "/tmp",
+    ...reads.flatMap((path) => bind("--ro-bind", path)),
     ...[tmp, home, repository].flatMap((path) => bind("--bind", path)),
     ...(alias ? ["--symlink", repository, alias] : []),
     ...(proxy ? bind("--ro-bind", dirname(socket)) : []),
@@ -388,15 +406,18 @@ async function confine(platform: PlatformSandbox, trial: ConfinedTrial): Promise
   }
   const port = plan.proxy && platform.proxyPort(plan.proxy);
   const launch = platform.launcher(plan);
+  const launchReading = (reads: readonly string[] | undefined) =>
+    reads?.length ? platform.launcher({ ...plan, reads }) : launch;
   return {
     allowed: (env) => ({
       ...Object.fromEntries(["PATH", "LANG", ...trial.variables].map((name) => [name, env[name]])),
       HOME: home,
     }),
     fetch: listedOnlyFetch(trial.hosts),
-    wrap: (command, args, { cwd, env = {} }) => {
+    folders: { repository, home, tmp },
+    wrap: (command, args, { cwd, env = {}, reads }) => {
       const whole = { ...environment(plan, trial.variables, port), ...env };
-      return launch({ command, args, env: whole }, cwd);
+      return launchReading(reads)({ command, args, env: whole }, cwd);
     },
     close: async () => {
       await plan.proxy?.close();

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Inventory } from "../../engine/index.js";
 import {
+  decidesBy,
   decidingField,
   decidingValues,
   fieldNames,
@@ -12,6 +13,8 @@ import type { Workflow } from "../../engine/workflow-schema.js";
 import { StepContext } from "./bound-panels.js";
 import * as form from "./form-state.js";
 import { useModelProfiles } from "../use-live-data.js";
+import { edgeId } from "./geometry.js";
+import { parallelMarks } from "./parallel-marks.js";
 import { ModelProfileSelect } from "../model-profile-select.js";
 import { NextStepSection, OutputSection } from "./output-fields.js";
 import { mcpToolOptions, skillOptions } from "./pickers.js";
@@ -241,6 +244,7 @@ export function StepPanel({
         workflow={workflow}
         stepId={step.id}
         onChange={onChange}
+        onNotice={onNotice}
         problems={problems.filter((p) => p.step === step.id && p.field !== undefined)}
       />
       <NextStepSection workflow={workflow} stepId={step.id} onChange={onChange} />
@@ -260,7 +264,9 @@ export function TransitionPanel({
   const source = workflow.steps.find((s) => s.id === from);
   if (!t) return null;
   const out = transitionsFrom(workflow, from);
-  const branches = out.length > 1;
+  const severalWaysOut = out.length > 1;
+  const all = severalWaysOut && source?.decidedBy === undefined;
+  const together = parallelMarks(workflow).together.has(edgeId(from, to));
   const field = source && decidingField(source);
   const fields = source?.output.fields ?? [];
   const names = fieldNames(source).join(", ");
@@ -273,27 +279,40 @@ export function TransitionPanel({
       </legend>
       <section aria-label="Taken when" className="step-resources">
         <h4>Taken when</h4>
-        {!branches ? (
+        {!severalWaysOut ? (
           <p className="none">Always, once {from} finishes.</p>
+        ) : all ? (
+          <p className="none">
+            Always, with every other Transition out of {from}. Each starts a Parallel Path. To have a field decide,
+            click the Step {from} and set up Next Step.
+          </p>
         ) : !field ? (
           <p className="none">
-            Nothing decides yet. Click the Step {from} and set up Next Step to choose between its {out.length}{" "}
-            Transitions.
+            Nothing that can decide is chosen. Click the Step {from} and set up Next Step to choose between its{" "}
+            {out.length} Transitions.
           </p>
         ) : (
           <>
-            <p className="none">{field.name} is</p>
+            <p className="none">
+              {field.name} {decidesBy(field)}
+            </p>
             {decidingValues(field).map((value) => {
-              const other = out.find((x) => x.to !== to && x.when?.includes(value));
+              const others = out.filter((x) => x.to !== to && x.when?.includes(value)).map((x) => x.to);
+              const ticked = !!t.when?.includes(value);
               return (
                 <label key={value} className="field-required">
                   <input
                     type="checkbox"
-                    checked={!!t.when?.includes(value)}
-                    onChange={(e) => onChange(form.setRoute(workflow, from, value, e.target.checked ? to : ""))}
+                    checked={ticked}
+                    onChange={(e) => onChange(form.setRoute(workflow, from, value, to, e.target.checked))}
                   />{" "}
                   {value}
-                  {other && <small> (goes to {other.to})</small>}
+                  {others.length > 0 && (
+                    <small>
+                      {" "}
+                      ({ticked && "also "}goes to {others.join(", ")})
+                    </small>
+                  )}
                 </label>
               );
             })}
@@ -314,7 +333,8 @@ export function TransitionPanel({
         </label>
         {t.guard && (
           <p className="none">
-            If rejected, {from} runs again{branches ? " and may go another way" : ""}.
+            If rejected, {from} runs again{severalWaysOut && !all ? " and may go another way" : ""}.
+            {together && " The approval covers every Transition taken with this one: none is taken before it."}
           </p>
         )}
       </section>

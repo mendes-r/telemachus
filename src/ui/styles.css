@@ -869,6 +869,24 @@ button.remove:focus-visible {
 .step-node {
   position: relative;
 }
+/* On the top border of a Joining Step, at the left: the question tag has the right corner. */
+.joining-tag {
+  position: absolute;
+  top: -13px;
+  left: 12px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--work-area);
+  color: var(--text);
+  font-size: var(--text-meta);
+  line-height: 1.4;
+  white-space: nowrap;
+}
 .question-tag {
   position: absolute;
   top: -13px;
@@ -1637,6 +1655,45 @@ button.icon-only.settings-gear:hover {
   padding: 0.75rem var(--panel-inset) 1rem;
   border-top: 2px solid var(--frame-muted);
 }
+.feed-panel-pinned[hidden] {
+  display: none;
+}
+/* Above what waits: what was decided and has yet to take effect, and which of several is shown. */
+.run-panel-held {
+  flex-shrink: 0;
+  padding: 0.6rem var(--panel-inset);
+  border-top: 2px solid var(--frame-muted);
+}
+.run-panel-held p {
+  margin: 0;
+}
+.run-panel-held p + p {
+  margin-top: 0.35rem;
+}
+.run-panel-waits {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem var(--panel-inset) 0;
+  border-top: 2px solid var(--status-waiting);
+}
+.run-panel-waits p {
+  margin: 0 auto 0 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* No box of its own: what it holds is sized by the panel. */
+.run-panel-all-waits {
+  display: contents;
+}
+.run-panel-waiting h3:focus {
+  outline: none;
+}
+.run-panel-waits ~ .run-panel-waiting {
+  padding-top: 0.35rem;
+  border-top: 0;
+}
 .feed-panel-pinned > p {
   margin: 0;
 }
@@ -2167,6 +2224,41 @@ button.icon-only.settings-gear:hover {
   border: 0;
   background: none;
   text-align: left;
+}
+/* Visits that overlap, side by side. One that is narrow says how long it took under its name. */
+.visit-timeline[data-columns] {
+  flex-basis: 300px;
+  overflow-x: auto;
+}
+.visit-timeline-columns {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  column-gap: 3px;
+}
+.visit-timeline .visit-timeline-columns button {
+  display: grid;
+  grid-template-rows: subgrid;
+}
+.visit-timeline-columns .visit-timeline-part {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 0 0.4rem;
+  min-height: 48px;
+}
+.visit-timeline-columns .visit-timeline-part strong {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+.visit-timeline-columns .visit-timeline-length {
+  flex-basis: 100%;
+  margin-left: 0;
+}
+/* Decided, and waiting for the other Parallel Paths: nothing happens, and nothing is asked. */
+.visit-timeline-part[data-kind="held"] {
+  --part: var(--status-waiting);
+  border-left-style: dashed;
+  background: var(--frame);
 }
 .visit-timeline li button:focus-visible {
   outline-offset: -2px;
@@ -2705,6 +2797,11 @@ button.primary:disabled:hover {
   line-height: 1.4;
   white-space: nowrap;
 }
+.edge-label .parallel-path {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 .edge-label.has-problems span {
   color: var(--status-failed);
   border-color: var(--status-failed);
@@ -2944,7 +3041,8 @@ button.primary:disabled:hover {
   gap: 4px;
   font-size: var(--text-small);
 }
-.details-form label.route-row {
+.details-form label.route-row,
+.details-form .route-value {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   align-items: center;
@@ -2952,6 +3050,17 @@ button.primary:disabled:hover {
   margin-top: 4px;
   font-size: var(--text-small);
   overflow-wrap: anywhere;
+}
+.details-form .route-value {
+  align-items: start;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.route-value label.field-required {
+  margin: 0 0 2px;
+}
+.next-step-ways {
+  margin-bottom: 0.4rem;
 }
 .route-row select {
   width: 100%;

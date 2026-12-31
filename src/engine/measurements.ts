@@ -1,4 +1,5 @@
 import type { RunEvent } from "./runs.js";
+import { length, ms, outside, type Span } from "./spans.js";
 
 /** What one Visit of a Step (or a Step's Visits, or a whole Run, summed) cost: tokens, money, time, tries, Turns. */
 export interface Measure {
@@ -30,7 +31,16 @@ export interface Measure {
 export interface Measurements {
   steps: Record<string, Measure>;
   total: Measure;
+  /**
+   * The Run's elapsed time: that in which at least one Step was working, waits left out. Never more than the sum of the
+   * Steps' times, `total.latencyMs`, and less where Steps in Parallel Paths overlapped. Absent where it isn't known, as in
+   * what was saved before it was kept: `durationOf` then takes the sum.
+   */
+  elapsedMs?: number;
 }
+
+/** How long a Run worked: its elapsed time, or the sum of its Steps' times where only that is known. */
+export const durationOf = ({ elapsedMs, total }: Measurements): number => elapsedMs ?? total.latencyMs ?? 0;
 
 /** The units a cost is counted in. They are never added to each other. */
 export const COST_UNITS = ["costUsd", "estimatedCostUsd", "credits"] as const;
@@ -116,10 +126,51 @@ function add(a: Measure, b: Measure): Measure {
 /** The sum of some Visits' measurements. */
 export const sumMeasures = (measures: readonly Measure[]): Measure => measures.reduce(add, emptyMeasure());
 
+/**
+ * How long at least one Step was working, of all that was measured. A measurement ends the work it measured, and says how
+ * long that lasted, so nothing between a Visit's measurements is taken for work: not a pause, nor the time a decision
+ * waits for the other Parallel Paths. Undefined when a measurement has no time, or there is none.
+ */
+function elapsedOf(events: readonly RunEvent[]): number | undefined {
+  /** By Step, what its current Visit has measured so far, waits included, and its Operator Questions. */
+  const visits = new Map<string, { measured: number; waits: Span[] }>();
+  const visitOf = (step: string) => {
+    const visit = visits.get(step) ?? { measured: 0, waits: [] };
+    visits.set(step, visit);
+    return visit;
+  };
+  const worked: Span[] = [];
+  let found = false;
+  for (const e of events) {
+    if (e.type === "step-started") visits.delete(e.step);
+    else if (e.type === "question-answered") {
+      const start = ms(e.askedAt);
+      if (start !== undefined) visitOf(e.step).waits.push({ start, end: start + e.waitedMs });
+    } else if (e.type === "step-measured") {
+      const end = ms(e.at);
+      if (end === undefined) return undefined;
+      found = true;
+      const visit = visitOf(e.step);
+      const measured = e.measure.latencyMs + (e.measure.waitedMs ?? 0);
+      worked.push(...outside([{ start: end - (measured - visit.measured), end }], visit.waits));
+      visit.measured = measured;
+    }
+  }
+  if (!found) return undefined;
+  // The times of events and those of Steps come from two clocks: only the first goes on while the computer sleeps.
+  const sum = sumMeasures(visitMeasurements(events).map((v) => v.measure)).latencyMs;
+  return Math.min(length(worked), sum);
+}
+
 /** What a Run measured, from its events: each Step's Visits summed, and the whole Run. */
 export function measurementsOf(events: readonly RunEvent[]): Measurements {
   const visits = visitMeasurements(events);
   const steps: Record<string, Measure> = {};
   for (const v of visits) steps[v.step] = add(steps[v.step] ?? emptyMeasure(), v.measure);
-  return { steps, total: sumMeasures(visits.map((v) => v.measure)) };
+  const elapsedMs = elapsedOf(events);
+  return {
+    steps,
+    total: sumMeasures(visits.map((v) => v.measure)),
+    ...(elapsedMs === undefined ? {} : { elapsedMs }),
+  };
 }

@@ -55,7 +55,7 @@ describe("a subscription limit", () => {
     const { record } = await start(hitInB);
 
     expect(record.status).toBe("paused");
-    expect(record.pendingResume).toEqual({ step: "b", ...limit });
+    expect(record.pauses).toEqual([{ kind: "limit", step: "b", ...limit }]);
     expect(record.error).toBe("Five-hour limit reached");
     expect(record.events.at(-1)).toEqual({
       type: "run-paused",
@@ -76,7 +76,7 @@ describe("a subscription limit", () => {
 
     expect(record.error).toBeUndefined();
     expect(record.status).toBe("succeeded");
-    expect(record.pendingResume).toBeUndefined();
+    expect(record.pauses).toBeUndefined();
     expect(record.outputs).toEqual({ a: "A done.", b: "B done." });
     // Step a was not run again.
     expect(host.sessions.map((s) => s.request.systemPrompt.split("\n").at(-3))).toEqual([
@@ -128,7 +128,7 @@ transitions:
     const { engine, id } = await start(hitInB);
     const record = await engine.cancelRun(id);
     expect(record.status).toBe("cancelled");
-    expect(record.pendingResume).toBeUndefined();
+    expect(record.pauses).toBeUndefined();
     await expect(engine.resumeRun(id)).rejects.toMatchObject({ code: "not-resumable" });
   });
 });
@@ -173,7 +173,7 @@ describe("the Run view of a limit pause", () => {
     const { record } = await start(hitInB);
     const view = reduceRun(record.events);
     expect(view.phase).toBe("paused");
-    expect(view.pause).toMatchObject({ kind: "limit", resetsAt: RESETS });
+    expect(view.waits).toMatchObject([{ pause: { kind: "limit", resetsAt: RESETS } }]);
     expect(view.stepStatus.b).toBe("waiting");
     const resumed = reduceRun([...record.events, { type: "run-resumed", step: "b" }]);
     expect(resumed.phase).toBe("live");

@@ -36,6 +36,7 @@ import { addResource, type SkillKind } from "./form-state.js";
 import { addStepWithDefault } from "./new-step.js";
 import { BOUND_PAD, GRID, fitHeight, hullPath, settle, snap } from "./layout.js";
 import { autoLayout, boundGeometries, edgeId, stepPositions, transitionRoutes, withLayout } from "./geometry.js";
+import { parallelMarks } from "./parallel-marks.js";
 import { blendRoutes, isRouteJump, labelPoint, routePath, type Point } from "./route.js";
 
 /**
@@ -71,6 +72,10 @@ function useUnfoldedSteps(workflow: string) {
 /** What the second border around a Step or a Context Bound says, as a tooltip and to a screen reader. */
 const KEEPS_CONTEXT = "Keeps its context between Visits";
 
+/** What the mark on a Joining Step says in full. */
+const joiningText = (from: string[]) =>
+  `Joining Step: waits for all the Parallel Paths that ${from.join(" or ")} started`;
+
 type StepNodeData = {
   label: string;
   instruction: string;
@@ -83,6 +88,8 @@ type StepNodeData = {
   changed?: boolean;
   /** The Step has a Kept Context of its own. */
   keepsContext: boolean;
+  /** The Steps whose Parallel Paths meet at this one, which makes it a Joining Step. */
+  joins?: string[];
   waitingLabel?: string;
   /** The Step may ask the Operator questions. */
   questions: boolean;
@@ -160,6 +167,23 @@ const SkillDropZones = () => (
   </div>
 );
 
+/** Lines that part from one point, or, turned round, that meet in one: Parallel Paths starting, and joining. */
+const PathsIcon = ({ joining = false }: { joining?: boolean }) => (
+  <svg
+    aria-hidden="true"
+    viewBox="0 0 24 24"
+    width="12"
+    height="12"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.5"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M3 12h4c5 0 4-7 9-7h5M7 12c5 0 4 7 9 7h5" transform={joining ? "matrix(-1 0 0 1 24 0)" : undefined} />
+  </svg>
+);
+
 /** A Step box: its name, then three bands for the brain (skills), the body (model) and the tools (MCP). */
 function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
   // A Step is a whole number of grid cells high, so Steps can be lined up on the grid: its height is its content's,
@@ -210,6 +234,13 @@ function StepNode({ data, selected }: NodeProps<Node<StepNodeData>>) {
             <path d="M3 12c3-3 5-3.5 9-1.5 4-2 6-1.5 9 1.5-3 6-6 7.5-9 7.5S6 18 3 12z" />
             <path d="M3 12c4 1.5 14 1.5 18 0" />
           </svg>
+        </span>
+      )}
+      {data.joins && (
+        <span className="joining-tag" title={joiningText(data.joins)}>
+          <PathsIcon joining />
+          <span aria-hidden="true">Waits for all</span>
+          <span className="visually-hidden">{joiningText(data.joins)}</span>
         </span>
       )}
       <div className="step-node-title">
@@ -330,7 +361,14 @@ const BOUND_PREFIX = "bound:";
 /** The node id a Context Bound is drawn under, and the bound id a node id stands for (`undefined` for a Step). */
 const boundNodeId = (boundId: string) => `${BOUND_PREFIX}${boundId}`;
 const boundIdOf = (nodeId: string) => (nodeId.startsWith(BOUND_PREFIX) ? nodeId.slice(BOUND_PREFIX.length) : undefined);
-type RoutedEdgeData = { points: Point[]; hops: Point[]; lines: string[]; hint?: string; invalid: boolean };
+type RoutedEdgeData = {
+  points: Point[];
+  hops: Point[];
+  lines: string[];
+  parallel: boolean;
+  hint?: string;
+  invalid: boolean;
+};
 
 /** Corners are drawn soft, as n8n draws its connections. */
 const EDGE_RADIUS = 64;
@@ -385,16 +423,23 @@ function RoutedEdge({ data, markerEnd, style, interactionWidth }: EdgeProps<Edge
         style={style}
         interactionWidth={interactionWidth}
       />
-      {!!data?.lines.length && (
+      {data && (data.lines.length > 0 || data.parallel) && (
         <EdgeLabelRenderer>
           <div
             className={`edge-label${data.invalid ? " has-problems" : ""}`}
             style={{ transform: `translate(-50%, -50%) translate(${at.x}px, ${at.y}px)` }}
             title={data.hint}
+            // The line itself says it, with the Steps it joins.
+            aria-hidden="true"
           >
             {data.lines.map((line) => (
               <span key={line}>{line}</span>
             ))}
+            {data.parallel && (
+              <span className="parallel-path">
+                <PathsIcon /> Parallel Path
+              </span>
+            )}
           </div>
         </EdgeLabelRenderer>
       )}
@@ -429,10 +474,10 @@ export interface CanvasProps {
   /** The id of the selected Context Bound. */
   selectedBound?: string | null;
   selectedTransition?: string | null;
-  /** The Step a Run is waiting on an Operator's answer from. */
-  askingStep?: string | null;
-  /** What a Step marked `waiting` waits for, other than an answer: an approval, unless the Run says otherwise. */
-  waitingLabel?: string;
+  /** The Steps of a Run that wait for an Operator's answer. */
+  askingSteps?: string[];
+  /** By Step, what one marked `waiting` waits for, other than an answer. Without an entry it is an approval. */
+  waitingLabels?: Record<string, string>;
   /** Status of each Step, shown on the Step when given (a Run's graph). */
   stepStatus?: Record<string, StepStatus>;
   onChange?: (workflow: Workflow) => void;
@@ -509,6 +554,7 @@ export function WorkflowCanvas(props: CanvasProps) {
       points: b.points,
     },
   }));
+  const marks = parallelMarks(workflow);
   const stepNodes: Node<StepNodeData>[] = workflow.steps.map((s) => ({
     id: s.id,
     type: "step",
@@ -525,9 +571,10 @@ export function WorkflowCanvas(props: CanvasProps) {
       status: props.stepStatus?.[s.id],
       changed: props.changedSteps?.includes(s.id),
       keepsContext: !!s.keepsContext,
-      waitingLabel: props.waitingLabel,
+      joins: marks.joining.get(s.id),
+      waitingLabel: props.waitingLabels?.[s.id],
       questions: !!s.questions,
-      asking: props.askingStep === s.id,
+      asking: !!props.askingSteps?.includes(s.id),
       collapsed: !unfolded.has(s.id),
       onToggleCollapsed: () =>
         setUnfolded((was) => {
@@ -556,6 +603,11 @@ export function WorkflowCanvas(props: CanvasProps) {
       branch.text,
       t.guard ? "Needs approval" : "",
     ].filter(Boolean);
+    const others = marks.together.get(id);
+    const hint = [
+      branch.field && `Decided by ${branch.field}`,
+      others && `Starts a Parallel Path, together with ${others.join(", ")}`,
+    ].filter(Boolean);
     return {
       id,
       type: "routed",
@@ -565,9 +617,11 @@ export function WorkflowCanvas(props: CanvasProps) {
         points: routes.get(id) ?? [],
         hops: hops.get(id) ?? [],
         lines,
-        hint: branch.field && `Decided by ${branch.field}`,
+        parallel: !!others,
+        hint: hint.join(". ") || undefined,
         invalid: issues.length > 0,
       },
+      ariaLabel: [`Transition from ${t.from} to ${t.to}`, ...lines, ...hint].join(". "),
       selected: props.selectedTransition === id,
       markerEnd: { type: MarkerType.Arrow, width: 14, height: 14, strokeWidth: 1.5, color: "var(--edge)" },
       className: issues.length ? "has-problems" : undefined,

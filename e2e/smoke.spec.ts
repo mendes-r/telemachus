@@ -1687,6 +1687,156 @@ transitions:
   await expect.poll(() => readFileSync(file, "utf8")).not.toContain("handsOn");
 });
 
+test("a second Transition starts all, and Next Step changes which are taken together, marked on the canvas", async ({
+  page,
+}) => {
+  const file = join(workspaceDir(), ".telemachus/workflows/parallel.yaml");
+  writeFileSync(
+    file,
+    `name: Parallel
+steps:
+  - { id: triage, instruction: Sort it., model: { name: m } }
+  - { id: security, instruction: Review it., model: { name: m } }
+  - { id: style, instruction: Review it., model: { name: m } }
+  - { id: report, instruction: Report., model: { name: m } }
+transitions:
+  - { from: triage, to: security }
+  - { from: security, to: report }
+  - { from: style, to: report }
+layout:
+  triage: { x: 0, y: 120 }
+  security: { x: 400, y: 0 }
+  style: { x: 400, y: 240 }
+  report: { x: 800, y: 120 }
+`,
+  );
+  await page.goto("/");
+  await openWorkflow(page, "Parallel");
+  const canvas = page.getByLabel("Workflow canvas");
+  const chips = canvas.getByText("Parallel Path", { exact: true });
+  const waits = page.getByTestId("step-report").getByText("Waits for all", { exact: true });
+  await expect(page.getByTestId("step-report")).toBeVisible();
+  await expect(chips).toHaveCount(0);
+
+  await page.getByTestId("step-triage").click();
+  const nextStep = page.getByRole("region", { name: "Next Step" });
+  await expect(nextStep).toHaveCount(0);
+  const middle = async (handle: Locator) => {
+    const box = (await handle.boundingBox())!;
+    return [box.x + box.width / 2, box.y + box.height / 2] as const;
+  };
+  // Tried again while the graph is still being fitted to the room beside the band.
+  await expect(async () => {
+    await page.mouse.move(...(await middle(page.getByTestId("step-triage").getByLabel("Output", { exact: true }))));
+    await page.mouse.down();
+    await page.mouse.move(...(await middle(page.getByTestId("step-style").getByLabel("Input", { exact: true }))), {
+      steps: 10,
+    });
+    await page.mouse.up();
+    await expect(chips).toHaveCount(2, { timeout: 1000 });
+  }).toPass();
+  await expect(waits).toBeVisible();
+  await expect(
+    canvas.getByLabel("Transition from triage to style. Starts a Parallel Path, together with security"),
+  ).toHaveCount(1);
+  // It can be run as it is.
+  await expect(sign(page)).not.toContainText("Parallel Path");
+
+  await page.getByTestId("step-triage").click();
+  await expect(nextStep.getByRole("radio", { name: "Start all" })).toBeChecked();
+  await nextStep.getByRole("radio", { name: "One value decides" }).check();
+  await expect(chips).toHaveCount(0);
+  await expect(waits).toHaveCount(0);
+  const security = nextStep.getByRole("group", { name: "When decision is security, go to" });
+  await expect(security.getByRole("checkbox", { name: "security" })).toBeChecked();
+  await security.getByRole("checkbox", { name: "style" }).check();
+  await expect(security.getByRole("checkbox", { name: "security" })).toBeChecked();
+  await expect(chips).toHaveCount(2);
+
+  await nextStep.getByRole("radio", { name: "Several choices decide" }).check();
+  await expect(page.getByRole("region", { name: "Output", exact: true })).toContainText("Choices");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(said(page)).toContainText("Saved.");
+  const saved = readFileSync(file, "utf8");
+  expect(saved).toContain("type: choices");
+  expect(saved).toContain("decidedBy: decision");
+});
+
+test("the Operator follows Parallel Paths, decides one while another works, and the Joining Step brings them together", async ({
+  page,
+}) => {
+  const tested = join(tmpdir(), "telemachus-e2e-tested.txt");
+  rmSync(tested, { force: true });
+  await page.goto("/");
+  await openWorkflow(page, "Reviewed");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await startRun(page, "Reviewed");
+  const status = page.getByRole("region", { name: "Run view" }).locator("strong").first();
+  const panel = page.getByRole("complementary", { name: "Run panel" });
+  const approval = panel.getByRole("region", { name: "Pending approval" });
+  const question = panel.getByRole("region", { name: "Waiting for your answer" });
+  const waits = panel.getByRole("group", { name: "What waits for you" });
+
+  // Two paths wait and the third works, so the Run is running and says all of it.
+  await expect(waits).toContainText("1 of 2");
+  await expect(status).toHaveText("running");
+  await expect(page.getByTestId("step-tests")).toContainText("Running");
+  await expect(page.getByTestId("step-security")).toContainText("Waiting for approval");
+  await expect(page.getByTestId("step-style")).toContainText("Waiting for your answer");
+  await expect(panel.getByRole("button", { name: /^tests/ })).toHaveAttribute("aria-expanded", "true");
+  await expect(panel.getByText("Running the tests.")).toBeVisible();
+  const together = page.getByRole("region", { name: "Timeline" }).getByRole("group", { name: "At the same time" });
+  await expect(together.getByRole("button")).toHaveCount(3);
+  // They overlap in time, and never on the screen.
+  const [one, two] = await Promise.all([0, 1].map((n) => together.getByRole("button").nth(n).boundingBox()));
+  expect(Math.min(one!.x + one!.width, two!.x + two!.width)).toBeLessThanOrEqual(Math.max(one!.x, two!.x));
+
+  // Which came first differs, so go to the one needed. What is written is kept meanwhile, by keyboard too.
+  const next = waits.getByRole("button", { name: "Next that waits" });
+  if (!(await question.isVisible())) await next.click();
+  await question.getByLabel("Answer").fill("Ours");
+  await next.focus();
+  await page.keyboard.press("Enter");
+  await expect(question).toBeHidden();
+  await approval.getByRole("button", { name: "Approve" }).click();
+  await expect(waits).toHaveCount(0);
+  await expect(panel.getByRole("status").filter({ hasText: "security: Approved." })).toContainText(
+    "once no other Parallel Path is running: tests is still working, and style is waiting for your answer",
+  );
+  await expect(question.getByLabel("Answer")).toHaveValue("Ours");
+  await question.getByRole("button", { name: "Send answer" }).click();
+  await expect(page.getByTestId("step-style")).toContainText("Succeeded");
+  await expect(page.getByTestId("step-report")).toContainText("Not started");
+
+  writeFileSync(tested, "");
+  await expect(status).toHaveText("succeeded");
+  await panel.getByRole("button", { name: /^triage/ }).click();
+  await expect(panel).toContainText("Started security, style and tests together.");
+  await expect(panel).toContainText("All three reviews are done.");
+  await panel.getByText("Changes", { exact: true }).click();
+  await expect(panel.getByLabel("Run diff")).toContainText("+No holes.");
+});
+
+test("a Run that ends before its Parallel Paths join shows what each had changed", async ({ page }) => {
+  rmSync(join(tmpdir(), "telemachus-e2e-tested.txt"), { force: true });
+  await page.goto("/");
+  await openWorkflow(page, "Reviewed");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await startRun(page, "Reviewed");
+  const panel = page.getByRole("complementary", { name: "Run panel" });
+  await expect(panel.getByRole("group", { name: "What waits for you" })).toContainText("1 of 2");
+  const actions = page.getByRole("toolbar", { name: "Run actions" });
+  await actions.getByRole("button", { name: "Cancel Run" }).click();
+  await panel.getByText(/^Changes of the path from security/).click();
+  await expect(panel.getByLabel("Diff of the path from security")).toContainText("+No holes.");
+
+  await actions.getByRole("button", { name: "Discard branch" }).click();
+  await expect(actions).toContainText("and those of its Parallel Paths");
+  await actions.getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(panel.getByText("Branch discarded.")).toBeVisible();
+  await expect(panel.getByText(/^Changes of the path/)).toHaveCount(0);
+});
+
 /** Runs the Answer Workflow to its end, with its Run details open. */
 async function finishAnswerRun(page: Page) {
   await page.goto("/");

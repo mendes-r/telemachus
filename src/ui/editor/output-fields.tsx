@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { canDecide, decidingField, decidingValues, transitionsFrom } from "../../engine/output-fields.js";
+import { canDecide, decidesBy, decidingField, decidingValues, transitionsFrom } from "../../engine/output-fields.js";
+import { parallelPathsFrom } from "../../engine/parallel-paths.js";
 import type { WorkflowProblem } from "../../engine/validation.js";
 import {
   FIELD_TYPES,
@@ -16,6 +17,7 @@ export const TYPE_LABELS: Record<FieldType, string> = {
   number: "Number",
   "yes-no": "Yes/no",
   choice: "Choice",
+  choices: "Choices",
   list: "List",
 };
 
@@ -120,7 +122,7 @@ function FieldList({
   fields: OutputField[];
   items?: boolean;
   addLabel: string;
-  /** The field that picks the Transition, which must stay required. */
+  /** The field that decides which Transitions are taken, which must stay required. */
   decidedBy?: string;
   /** Validation's problems with the Step's Output Fields, each naming the path of its field. */
   problems: readonly WorkflowProblem[];
@@ -202,7 +204,9 @@ function FieldList({
                       ))}
                     </select>
                   </label>
-                  {field.type === "choice" && <Options field={field} onChange={(next) => set(i, next)} />}
+                  {(field.type === "choice" || field.type === "choices") && (
+                    <Options field={field} onChange={(next) => set(i, next)} />
+                  )}
                   {field.type === "list" && (
                     <label>
                       Items are
@@ -312,10 +316,20 @@ export function OutputSection({
   workflow,
   stepId,
   onChange,
+  onNotice,
   problems = [],
-}: Props & { problems?: readonly WorkflowProblem[] }) {
+}: Props & { onNotice?: (notes: string[]) => void; problems?: readonly WorkflowProblem[] }) {
   const step = workflow.steps.find((s) => s.id === stepId);
   if (!step) return null;
+  const edit = (fields: OutputField[], changed?: number) => {
+    const next = form.setFields(workflow, stepId, fields, changed);
+    onChange(next);
+    // Without a deciding field every Transition is taken, which is not what was asked for.
+    if (decidingField(step) && form.nextStepIs(next, stepId) === "all" && transitionsFrom(next, stepId).length > 1)
+      onNotice?.([
+        `"${step.decidedBy}" no longer decides the next Step of ${stepId}, so all its Transitions are taken now.`,
+      ]);
+  };
   return (
     <Section name="Output">
       {step.output.fields.length === 0 && <p className="none">Free text. Add a field to ask for specific values.</p>}
@@ -324,29 +338,54 @@ export function OutputSection({
         fields={step.output.fields}
         decidedBy={step.decidedBy}
         problems={problems}
-        onChange={(fields, changed) => onChange(form.setFields(workflow, stepId, fields, changed))}
+        onChange={edit}
       />
     </Section>
   );
 }
 
-/** For a Step with several Transitions: which field picks one, and where each of its values leads. */
+const WAYS: { way: form.NextStep; label: string }[] = [
+  { way: "all", label: "Start all" },
+  { way: "one", label: "One value decides" },
+  { way: "several", label: "Several choices decide" },
+];
+
+/** For a Step with several Transitions: whether all are taken or a field decides, and where each of its values leads. */
 export function NextStepSection({ workflow, stepId, onChange }: Props) {
   const step = workflow.steps.find((s) => s.id === stepId);
   const out = transitionsFrom(workflow, stepId);
   if (!step || out.length < 2) return null;
+  const now = form.nextStepIs(workflow, stepId);
   const field = decidingField(step);
   const candidates = step.output.fields.filter(canDecide);
+  const joining = parallelPathsFrom(workflow, stepId)?.joining;
+  const meet = `all of them must meet at ${joining ? `the Joining Step ${joining}` : "one Joining Step"}`;
+  const is = field && decidesBy(field);
   return (
     <Section name="Next Step">
-      {candidates.length === 0 ? (
-        <>
-          <p className="none">Several Transitions leave this Step. A required Choice or Yes/no field picks one.</p>
-          <button type="button" className="add" onClick={() => onChange(form.createDecisionField(workflow, stepId))}>
-            Create decision field
-          </button>
-        </>
-      ) : (
+      <div role="radiogroup" aria-label="How the Run goes on" className="next-step-ways">
+        {WAYS.map(({ way, label }) => (
+          <label key={way} className="field-required">
+            <input
+              type="radio"
+              name={`next-step:${stepId}`}
+              checked={now === way}
+              onChange={() => onChange(form.setNextStep(workflow, stepId, way))}
+            />{" "}
+            {label}
+          </label>
+        ))}
+      </div>
+      <p className="none">
+        {now === "all" && `Every Transition is taken. Each starts a Parallel Path, and ${meet}.`}
+        {now === "one" &&
+          `One value is picked. If it leads to several Steps, each starts a Parallel Path, and ${meet}.`}
+        {now === "several" &&
+          `One or more values are picked. Every Step they lead to starts a Parallel Path, and ${meet}.`}
+        {!now && `"${step.decidedBy}" can't decide: it must be a required Choice, Choices or Yes/no field.`}
+        {now === "all" && candidates.length === 0 && " To have a field decide instead adds one to the Output."}
+      </p>
+      {now !== "all" && candidates.length > 0 && (
         <label className="route-row">
           Decided by
           <select
@@ -366,21 +405,27 @@ export function NextStepSection({ workflow, stepId, onChange }: Props) {
       )}
       {field &&
         decidingValues(field).map((value) => (
-          <label key={value} className="route-row">
-            {value}
-            <select
-              aria-label={`When ${field.name} is ${value}, go to`}
-              value={out.find((t) => t.when?.includes(value))?.to ?? ""}
-              onChange={(e) => onChange(form.setRoute(workflow, stepId, value, e.target.value))}
-            >
-              <option value="">Nowhere yet</option>
+          <div
+            key={value}
+            role="group"
+            aria-label={`When ${field.name} ${is} ${value}, go to`}
+            className="route-row route-value"
+          >
+            <span>{value}</span>
+            <div>
               {out.map((t) => (
-                <option key={t.to} value={t.to}>
+                <label key={t.to} className="field-required">
+                  <input
+                    type="checkbox"
+                    checked={!!t.when?.includes(value)}
+                    onChange={(e) => onChange(form.setRoute(workflow, stepId, value, t.to, e.target.checked))}
+                  />{" "}
                   {t.to}
-                </option>
+                </label>
               ))}
-            </select>
-          </label>
+              {!out.some((t) => t.when?.includes(value)) && <small>Nowhere yet</small>}
+            </div>
+          </div>
         ))}
     </Section>
   );

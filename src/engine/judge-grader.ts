@@ -6,7 +6,7 @@
 import { tmpdir } from "node:os";
 import type { JudgeGrader } from "./benchmarks.js";
 import type { ChangedFile } from "./changed-files.js";
-import { validateOutput } from "./interpreter.js";
+import { validateOutput } from "./run-step.js";
 import type { ResolvedModel } from "./model-profile.js";
 import { objectSchema } from "./output-fields.js";
 import type { ProviderCatalog, Usage } from "./provider-catalog.js";

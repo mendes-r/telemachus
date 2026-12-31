@@ -169,7 +169,7 @@ it("rejects branching Steps with nothing to decide by, and loops without an exit
   let engine = await setup(undecided, {});
   let wf = (await engine.workflows()).find((w) => w.id === "p");
   expect(wf?.valid).toBe(false);
-  expect(wf?.problems?.join(" ")).toContain("decides");
+  expect(wf?.problems?.join(" ")).toContain("choose the field that decides");
   ws.cleanup();
 
   const noExit = LOOP.replace("  - { from: review, to: done, when: [done] }\n", "");

@@ -95,7 +95,7 @@ export function toFileForm(wf: Workflow): Record<string, unknown> {
     if (s.skills.required.length || s.skills.available.length) out.skills = s.skills;
     if (s.mcpTools.length) out.mcpTools = s.mcpTools;
     if (s.output.fields.length) out.output = { fields: s.output.fields.map(fieldForm) };
-    if (s.decidedBy) out.decidedBy = s.decidedBy;
+    if (s.decidedBy !== undefined) out.decidedBy = s.decidedBy;
     return out;
   };
   const out: Record<string, unknown> = { name: wf.name };

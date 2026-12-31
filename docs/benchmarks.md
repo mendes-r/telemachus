@@ -90,7 +90,7 @@ referenceRun:
   grade: 1 # what its Grader gave
   reasoning: ... # what the Grader printed or said
   label: pass # your grade, if you gave one
-  measurements: { turns: 4, latencyMs: 31200, visits: 1, costUsd: 0.21 }
+  measurements: { turns: 4, latencyMs: 31200, visits: 1, costUsd: 0.21 } # latencyMs is its duration
   questions: # the Operator Questions it asked, and what you answered
     - { question: Which number?, answer: Forty-two }
 ```
@@ -250,6 +250,8 @@ A small Benchmark detects only large effects, and the form states the figure bef
 
 The report sets cost, Turns, duration and Visits per Run beside each other, each with the paired difference of the per-Case means and its 95% interval. Every graded Trial counts, the failed ones too; a Trial with no grade does not, and nor does a Run that a retry replaced, after an infrastructure failure or a subscription limit.
 
+**Duration** is a Run's elapsed time: the time in which at least one of its Steps was working. Steps that worked at the same time, in Parallel Paths, count once, so it can be shorter than their times added up. Waits for the Operator (or the Simulated Operator), at a Guard or for an answer, are left out unless another Step was working meanwhile, and so is the time between Steps. A Step's own duration is the time it worked. A Run or Measurement recorded before elapsed time was kept uses the sum of its Steps' times, which is the same to within some milliseconds when nothing overlapped, so the two can be compared. Like the rest of what a Run measured, it leaves out a Step the Run was cancelled in, such as at the time limit.
+
 Money charged, a subscription's estimate and Copilot AI credits are kept apart. Sides billed in different units are not set against each other. If a Step of any Trial called a model and no cost was counted, because Telemachus has no price for it, no cost is given at all. The command-line `telemachus` sets no prices, so the API Providers (`anthropic`, `openai`, `azure-openai`, `ollama`) have no cost figure.
 
 When you compare, you may put a limit on each: the most, in percent, the candidate's mean may be above the baseline's (`guardrails` in the engine and record, as shares: `{ turns: 0.2 }`). A limit does not change the verdict's statistics. A better candidate that breaks one is reported as both, such as _Better, but over the Turns guardrail_.
@@ -278,12 +280,16 @@ Every process a Trial starts runs in the operating system's sandbox ([ADR 0017](
 
 **MCP servers.** A `${NAME}` in the configuration of a Trial's server is filled in only for a variable in `allowedEnv` (here the `.env` counts too), or `PATH`, `HOME` or `LANG`. A remote (`http` or `sse`) server, which Telemachus asks itself, must be on a listed host, and no redirect is followed. A server that can't start under these rules leaves its Trials ungraded, as an infrastructure failure. One fetched with `npx` needs `registry.npmjs.org` listed, and is fetched again for every Trial.
 
+**Parallel Paths.** As in any Run, each Parallel Path that could change files works on files of its own, on the branch `telemachus/run-<id>-path-<n>` in `.telemachus/worktrees/run-<id>-path-<n>`. In a Trial that is a clone of the Trial repository, not a linked worktree, and it has a confinement of its own: its commands and MCP servers reach neither the Trial repository nor another path's files. It starts with a copy of the `HOME` and temporary folder of the Trial, which is not brought back. Making the clones and merging them, conflicts and all, is done by git inside the sandbox, so that what the Trial configured there (hooks, filters, merge drivers) runs nowhere else, and counts toward the Trial's one time limit. The Grader sees the joined result. Parallel Paths that change files need git 2.38 or newer: with an older one the start is refused. Each clone takes disk space while its path runs: a copy of the git history and of ignored files such as `node_modules`, for every path of every Trial running at once. Where the file system can clone files (APFS, Btrfs, XFS) they share what neither has changed. See [ADR 0017](adr/0017-trial-confinement-by-the-operating-system.md).
+
 The model's own process is never confined, so a Subscription Provider's login works, and the file tools were already held to the Trial repository.
 
 **Before a start**, Telemachus runs the sandbox to see that it works. If it can't (Windows; Linux without `bubblewrap`), the start is refused. **Run unconfined** starts anyway: commands, MCP servers and Graders then see your whole machine and environment (commands and Graders less the variables that lead back to the Workspace), and the Measurement is marked unconfined in its record, history and report. The time limit still applies.
 
 **What it does not do yet, or at all:**
 
+- A git repository nested in the Trial repository is copied for each path and brought back as in any Run ([ADR 0025](adr/0025-a-parallel-path-works-in-its-own-worktree.md)), by a program inside the sandbox.
+- The changes of Parallel Paths that never joined are not kept: of a Trial that failed or ran out of time before that, the diff shows only what was in its Trial repository.
 - On macOS a process that detaches itself (a daemon a command or an MCP server leaves behind) is not ended with its Trial. It stays inside its sandbox, without the Trial repository once the Trial's Run has ended, and goes on using the machine until it ends by itself.
 - While a Trial runs, the file tools work outside the sandbox. They refuse a path that leads out of the Trial repository, but a command or MCP server still running could swap a link between that check and the use of the file.
 - On macOS a command can't listen on, or connect to, a port of this machine, so a test that starts a local server fails. On Linux the sandbox has a loopback of its own.

@@ -263,6 +263,9 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
       workflow: (id: string) => request<RunWorkflow>("GET", `/api/runs/${enc(id)}/workflow`),
       /** The unified diff of a finished Run's branch. Rejects with code `run-discarded` once the branch is discarded. */
       diff: async (id: string) => (await request<{ diff: string }>("GET", `/api/runs/${enc(id)}/diff`)).diff,
+      /** The same of one Parallel Path the Run ended before joining, named by its first Step. */
+      pathDiff: async (id: string, first: string) =>
+        (await request<{ diff: string }>("GET", `/api/runs/${enc(id)}/paths/${enc(first)}/diff`)).diff,
       /** Takes a finished Run out of history, keeping its branch. */
       remove: async (id: string) => void (await request("DELETE", `/api/runs/${enc(id)}`)),
       discard: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/discard`)),
@@ -279,20 +282,30 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
         remove: async (id: string, retrospective: string) =>
           void (await request("DELETE", `/api/runs/${enc(id)}/retrospectives/${enc(retrospective)}`)),
       },
-      approve: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/approve`)),
+      /** `step` says whose Output, here and below: it is needed when several Steps of the Run wait. */
+      approve: async (id: string, step?: string) =>
+        void (await request("POST", `/api/runs/${enc(id)}/approve`, { step })),
       /** Rejects the Output with a comment, which the Step receives as feedback. */
-      reject: async (id: string, comment: string) =>
-        void (await request("POST", `/api/runs/${enc(id)}/reject`, { comment })),
-      /** Answers the Operator Question a running Run's Step is waiting on, with text, images (as base64) or both. */
-      answer: async (id: string, answer: string, images: string[] = []) =>
-        void (await request("POST", `/api/runs/${enc(id)}/answer`, { answer, ...(images.length ? { images } : {}) })),
+      reject: async (id: string, comment: string, step?: string) =>
+        void (await request("POST", `/api/runs/${enc(id)}/reject`, { comment, step })),
+      /**
+       * Answers an Operator Question a running Run's Step is waiting on, with text, images (as base64) or both.
+       * `questionId` says which; without it, the oldest is.
+       */
+      answer: async (id: string, answer: string, images: string[] = [], questionId?: string) =>
+        void (await request("POST", `/api/runs/${enc(id)}/answer`, {
+          answer,
+          ...(images.length ? { images } : {}),
+          ...(questionId === undefined ? {} : { questionId }),
+        })),
       /** Where an Answer's image is served, until its Run finishes or Telemachus restarts. */
       imageUrl: (id: string, image: string) => `/api/runs/${enc(id)}/images/${enc(image)}`,
       /** Says whether the Operator is answering the Run's Operator Questions. */
       setAnswering: async (id: string, answering: boolean) =>
         void (await request("POST", `/api/runs/${enc(id)}/answering`, { answering })),
       /** Runs the Step again after a subscription limit or its last attempt stopped it. */
-      resume: async (id: string) => void (await request("POST", `/api/runs/${enc(id)}/resume`)),
+      resume: async (id: string, step?: string) =>
+        void (await request("POST", `/api/runs/${enc(id)}/resume`, { step })),
       cancel: (id: string) => request<RunRecord>("POST", `/api/runs/${enc(id)}/cancel`),
       /** Replays the Run's events, then streams new ones. Not resumable: an error ends it. */
       events(id: string, listener: (event: RunEvent) => void) {
@@ -302,7 +315,7 @@ export function createApi({ fetch, EventSource }: ApiDeps) {
         return () => source.close();
       },
     },
-    /** Sharing the branch `telemachus/benchmarks` with the team: the one fetch, push and merge Telemachus makes. */
+    /** Sharing the branch `telemachus/benchmarks` with the team: the one fetch and push Telemachus makes, and its one merge outside a Run. */
     benchmarkBranch: {
       status: () => request<SharingStatus>("GET", "/api/benchmark-branch"),
       /** Fetches that branch and brings the local one up to it. Called when Benchmark mode opens. */

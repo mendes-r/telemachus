@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunEvent } from "../../src/engine/index.js";
-import { reduceRun, runDetails } from "../../src/ui/run-model.js";
+import { reduceRun, runDetails, type RunModel } from "../../src/ui/run-model.js";
 
 const measure = (n: number) => ({
   inputTokens: n,
@@ -32,6 +32,13 @@ const finished = (status: "succeeded" | "failed" | "cancelled", error?: string):
   status,
   error,
 });
+
+/** What the first thing waited on is: a pause, or a question. */
+const pauseIn = ({ waits: [wait] }: RunModel) => (wait?.kind === "pause" ? wait.pause : undefined);
+const askedIn = (events: RunEvent[]) => {
+  const [wait] = reduceRun(events).waits;
+  return wait?.kind === "question" ? wait.question : undefined;
+};
 
 describe("reduceRun", () => {
   it("is loading, and reads as running, until the first event arrives", () => {
@@ -117,7 +124,7 @@ describe("reduceRun", () => {
       paused("draft"),
     ]);
     expect(model).toMatchObject({ phase: "paused", status: "paused" });
-    expect(model.pause).toEqual({ kind: "approval", step: "draft", output: "Draft v1" });
+    expect(pauseIn(model)).toEqual({ kind: "approval", step: "draft", output: "Draft v1" });
     expect(model.stepStatus).toEqual({ draft: "waiting" });
   });
 
@@ -131,7 +138,7 @@ describe("reduceRun", () => {
       started("publish"),
     ]);
     expect(model).toMatchObject({ phase: "live", status: "running" });
-    expect(model.pause).toBeUndefined();
+    expect(pauseIn(model)).toBeUndefined();
     expect(model.stepStatus).toEqual({ draft: "succeeded", publish: "running" });
   });
 
@@ -147,7 +154,7 @@ describe("reduceRun", () => {
       paused("draft"),
     ]);
     expect(model.phase).toBe("paused");
-    expect(model.pause).toMatchObject({ kind: "approval", output: "v2" });
+    expect(pauseIn(model)).toMatchObject({ kind: "approval", output: "v2" });
     expect(model.events.filter((e) => e.type === "approval-decided")).toHaveLength(1);
   });
 
@@ -158,7 +165,7 @@ describe("reduceRun", () => {
       { type: "run-paused", step: "a", reason: "Step a ran out of attempts" },
     ]);
     expect(model).toMatchObject({ phase: "paused", status: "paused" });
-    expect(model.pause).toMatchObject({ kind: "exhausted", step: "a" });
+    expect(pauseIn(model)).toMatchObject({ kind: "exhausted", step: "a" });
     expect(model.stepStatus).toEqual({ a: "waiting" });
   });
 
@@ -174,7 +181,7 @@ describe("reduceRun", () => {
       { type: "run-paused", step: "b", reason: "Step b ran out of attempts" },
     ]);
     expect(model.phase).toBe("paused");
-    expect(model.pause).toMatchObject({ kind: "exhausted", step: "b" });
+    expect(pauseIn(model)).toMatchObject({ kind: "exhausted", step: "b" });
   });
 
   it("is finished, not paused, when the Run is cancelled while paused", () => {
@@ -186,7 +193,7 @@ describe("reduceRun", () => {
       finished("cancelled"),
     ]);
     expect(model).toMatchObject({ phase: "finished", status: "cancelled" });
-    expect(model.pause).toBeUndefined();
+    expect(pauseIn(model)).toBeUndefined();
     expect(model.stepStatus).toEqual({ draft: "succeeded" });
   });
 
@@ -241,6 +248,21 @@ describe("runDetails", () => {
     });
   });
 
+  it("has the Run's elapsed time, and for one Step only its own", () => {
+    const at = (seconds: number) => new Date(Date.UTC(2026, 0, 1) + seconds * 1000).toISOString();
+    const measured = (step: string): RunEvent => ({
+      type: "step-measured",
+      step,
+      measure: { ...measure(1), latencyMs: 10_000, waitedMs: 0 },
+      at: at(10),
+    });
+    const overlapping = reduceRun([started("a"), started("b"), measured("a"), measured("b")]);
+    expect(runDetails(overlapping, null)).toMatchObject({ durationMs: 10_000, total: { latencyMs: 20_000 } });
+    expect(runDetails(overlapping, "a").durationMs).toBe(10_000);
+    // A Run saved before it was kept.
+    expect(runDetails(model, null).durationMs).toBe(30);
+  });
+
   it("narrows to one Step", () => {
     const d = runDetails(model, "b");
     expect(d.measured.map((e) => e.step)).toEqual(["b"]);
@@ -284,17 +306,68 @@ describe("the question a Step is waiting on", () => {
 
   it("is found by id, whatever order the questions were closed in", () => {
     const two = [started("a"), asked("One?", "q1"), asked("Two?", "q2")];
-    expect(reduceRun([...two, answered("One?", "q1")]).question).toMatchObject({ question: "Two?" });
-    expect(reduceRun([...two, answered("Two?", "q2")]).question).toMatchObject({ question: "One?" });
+    expect(askedIn([...two, answered("One?", "q1")])).toMatchObject({ question: "Two?" });
+    expect(askedIn([...two, answered("Two?", "q2")])).toMatchObject({ question: "One?" });
   });
 
   it("is none once every question is closed", () => {
-    expect(reduceRun([started("a"), asked("One?", "q1"), answered("One?", "q1")]).question).toBeUndefined();
+    expect(askedIn([started("a"), asked("One?", "q1"), answered("One?", "q1")])).toBeUndefined();
   });
 
   it("is still paired by order in a Run record saved before questions had ids", () => {
     const events = [started("a"), asked("One?"), answered("One?"), asked("Two?")];
-    expect(reduceRun(events).question).toMatchObject({ question: "Two?" });
-    expect(reduceRun([...events, answered("Two?")]).question).toBeUndefined();
+    expect(askedIn(events)).toMatchObject({ question: "Two?" });
+    expect(askedIn([...events, answered("Two?")])).toBeUndefined();
+  });
+});
+
+describe("what the Run waits on in Parallel Paths", () => {
+  const waiting = (step: string, more: object = {}): RunEvent => ({
+    type: "run-paused",
+    kind: "approval",
+    step,
+    output: step,
+    reason: "waiting for approval",
+    othersGoOn: true,
+    ...more,
+  });
+  const asks = (step: string, questionId: string): RunEvent => ({
+    type: "question-asked",
+    step,
+    attempt: 1,
+    question: "?",
+    askedAt: "2026-01-01T00:00:00.000Z",
+    questionId,
+  });
+  const going = [started("b"), started("c"), started("e")];
+  const seen = (events: RunEvent[]) => reduceRun(events).waits.map((w) => [w.step, w.kind]);
+
+  it("is each Step's wait, the longest first, while another goes on", () => {
+    const events = [...going, asks("c", "q1"), asks("c", "q2"), output("b", "B"), waiting("b")];
+    expect(seen(events)).toEqual([
+      ["c", "question"],
+      ["b", "pause"],
+    ]);
+    expect(reduceRun(events).phase).toBe("live");
+    expect(seen([...events, waiting("e", { kind: "exhausted" })])).toHaveLength(3);
+  });
+
+  it("has another key each time the same Step waits", () => {
+    const once = [...going, output("b", "B"), waiting("b")];
+    const again: RunEvent[] = [
+      { type: "approval-decided", step: "b", decision: "rejected", held: true },
+      { type: "paths-stopped" },
+      { type: "decision-applied", step: "b" },
+      waiting("b"),
+    ];
+    const key = (events: RunEvent[]) => reduceRun(events).waits[0]!.key;
+    expect(key([...once, ...again])).not.toBe(key(once));
+  });
+
+  it("no longer has what is decided for later, and says which decision that is", () => {
+    const held: RunEvent = { type: "approval-decided", step: "b", decision: "approved", held: true };
+    const model = reduceRun([...going, output("b", "B"), waiting("b"), held]);
+    expect(model.waits).toEqual([]);
+    expect(model.decided).toMatchObject([{ step: "b", decision: "approved" }]);
   });
 });

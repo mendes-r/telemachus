@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "./api.js";
+import { joined } from "../engine/text.js";
 import { when } from "./format.js";
 import { UnusableModelProfiles } from "./model-profile-refusal.js";
 import { Notice } from "./notice.js";
@@ -7,7 +8,8 @@ import { ReferenceRunNote } from "./reference-run.js";
 import { RetrospectiveTab } from "./retrospective-tab.js";
 import { placeOfEvent, runFeed } from "./run-feed.js";
 import { RunFigures } from "./run-figures.js";
-import { waitingOn } from "./run-model.js";
+import { resumable } from "./run-model.js";
+import type { PathChanges } from "./run-follower.js";
 import { RunPanel, type PickedStep } from "./run-panel.js";
 import { RunTimeline } from "./run-timeline.js";
 import { useRetrospectives } from "./use-retrospectives.js";
@@ -22,9 +24,10 @@ const TABS: [Tab, string][] = [
 
 /** What the Run panel says after the Steps: what is worth knowing about the Run, and what it changed. */
 function RunNotes({ run: { model, run, workflow, changedSince, branch } }: { run: ReturnType<typeof useRun> }) {
-  const { finished, pause, question } = model;
-  // A subscription limit or a Step out of attempts is resumed; an approval is decided instead.
-  const stopped = pause && pause.kind !== "approval" ? pause : undefined;
+  const { finished } = model;
+  // An approval, a question, or anything of a Parallel Path says for itself, at the foot of the panel, why the Run waits.
+  const wait = model.waits.flatMap((w) => resumable(w) ?? []).find((w) => !w.inPath);
+  const stopped = wait?.pause;
   return (
     <>
       {changedSince && (
@@ -35,8 +38,7 @@ function RunNotes({ run: { model, run, workflow, changedSince, branch } }: { run
       {workflow === null && (
         <p>The Workflow this Run used can't be read back from the Workspace, so its graph is not shown.</p>
       )}
-      {/* An approval or a question says for itself, at the foot of the panel, why the Run waits. */}
-      {stopped && !question && (
+      {stopped && (
         <p role="status" className="run-paused-note">
           Paused at {stopped.step}: {stopped.reason}
           {stopped.kind === "limit" && stopped.resetsAt && ` (the limit resets ${when(stopped.resetsAt)})`}
@@ -65,14 +67,46 @@ function RunNotes({ run: { model, run, workflow, changedSince, branch } }: { run
             </details>
           )}
           {branch.error && <Notice level="error">{branch.error}</Notice>}
+          {!branch.discarded && branch.paths && <PathsKept paths={branch.paths} />}
         </section>
       )}
     </>
   );
 }
 
+/** What each Parallel Path changed, of a Run that ended before they joined: it is on branches of their own. */
+export function PathsKept({ paths }: { paths: PathChanges[] }) {
+  return (
+    <>
+      <p>
+        This Run ended before its Parallel Paths joined, so what they changed is not on the Run's branch. It is on{" "}
+        {paths.length === 1 ? "a branch of its own" : "a branch for each path"}, until you discard the Run's branch.
+      </p>
+      {paths.map(({ first, branch, worktree, onlyInWorktree, diff, error }) => (
+        <div key={first}>
+          <details>
+            <summary>
+              Changes of the path from {first}, on <code>{branch}</code>
+            </summary>
+            {diff !== undefined && <pre aria-label={`Diff of the path from ${first}`}>{diff}</pre>}
+          </details>
+          {onlyInWorktree && (
+            <p>
+              What it changed in {joined(onlyInWorktree)} is not on that branch, because git keeps no files of a
+              repository in another. It is in <code>{worktree}</code>.
+            </p>
+          )}
+          {error && <Notice level="error">{error}</Notice>}
+        </div>
+      ))}
+    </>
+  );
+}
+
 interface RunDetailsProps {
   runId: string;
+  /** The Step whose wait is shown first, when several wait. */
+  waitsAt?: string;
   /** The latest Step or visit picked: a new object each time, so the same one jumps again. */
   picked: PickedStep | null;
   onPick: (picked: PickedStep) => void;
@@ -84,16 +118,16 @@ interface RunDetailsProps {
  */
 export const RunDetails = (props: RunDetailsProps) => <Details key={props.runId} {...props} />;
 
-function Details({ runId, picked, onPick }: RunDetailsProps) {
+function Details({ runId, waitsAt, picked, onPick }: RunDetailsProps) {
   const followed = useRun(runId);
   const { model, run, workflow, actions, actionError } = followed;
   const [tab, setTab] = useState<Tab>("steps");
   // What waits on the Operator is in the Run panel. Adjusted while rendering, as for any state that follows a prop.
-  const waiting = waitingOn(model);
+  const waiting = model.waits.map((w) => w.key);
   const [seen, setSeen] = useState(waiting);
-  if (waiting !== seen) {
+  if (waiting.join() !== seen.join()) {
     setSeen(waiting);
-    if (waiting) setTab("steps");
+    if (waiting.some((key) => !seen.includes(key))) setTab("steps");
   }
   // A Retrospective has no part for each Step, so what is picked while it is in view is shown in the Run panel.
   const [seenPick, setSeenPick] = useState(picked);
@@ -133,6 +167,7 @@ function Details({ runId, picked, onPick }: RunDetailsProps) {
             model={model}
             picked={picked}
             shown={tab === "steps"}
+            waitsAt={waitsAt}
             actions={actions}
             workflow={workflow}
             models={run?.models}

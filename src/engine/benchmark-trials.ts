@@ -17,6 +17,7 @@ import { EngineError, type RunRecord, type Runs } from "./runs.js";
 import {
   createTrialRepository,
   moveOutOfReach,
+  removePathClones,
   removeTrialRepository,
   trialChanges,
   trialDiff,
@@ -195,7 +196,8 @@ async function runOnce(
       inputs: benchmarkCase.inputs,
       measurementId: record.id,
       repository: repository.path,
-      ...(confinement ? { confinement } : {}),
+      baseCommit: benchmarkCase.start.commit,
+      ...(confinement ? { confinement, confine: host.confine } : {}),
     });
     trial.runId = runId;
     record.models ??= (await runs.get(runId))!.models;
@@ -210,7 +212,9 @@ async function runOnce(
     let run: RunRecord = await handle.done;
     ended.abort();
     await timing;
-    const pausedIn = run.status === "paused" ? runState(run.events).pause : undefined;
+    const { pauses } = runState(run.events);
+    // Of several, a limit: what it stopped is unmeasured, so the Trial is run again whatever else happened in it.
+    const pausedIn = run.status === "paused" ? (pauses.find((p) => p.kind === "limit") ?? pauses[0]) : undefined;
     // Nothing will ever resume a Trial.
     if (run.status === "paused") run = await runs.cancel(runId);
     trial.measurements = run.measurements;
@@ -285,6 +289,8 @@ async function runOnce(
   } finally {
     await confinement?.close();
   }
+  // Gone already, unless something of the Run that lingered made one again.
+  if (repository) await removePathClones(workspaceDir, repository.path).catch(() => {});
   // A Run a limit cut short is run again, so there is nothing in it to look at.
   if (repository && (!record.keepTrialRepositories || limit)) {
     await removeTrialRepository(workspaceDir, repository.path);

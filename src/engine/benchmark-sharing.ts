@@ -1,6 +1,6 @@
 /**
- * Sharing the Benchmarks branch with the team (ADR 0019). This is the only place Telemachus fetches, pushes or merges,
- * and it does so for `telemachus/benchmarks` alone:
+ * Sharing the Benchmarks branch with the team (ADR 0019). This is the only place Telemachus fetches or pushes,
+ * and it does so for `telemachus/benchmarks` alone. All else it merges is a Run's own branches (workspace-git.ts).
  *
  *  - a fetch brings the remote's copy of that one branch into `refs/telemachus/shared/benchmarks`, a ref of its own;
  *  - a push sends the local branch to `refs/heads/telemachus/benchmarks` of the remote, never forced, and only when

@@ -1,6 +1,6 @@
 import { watch, type FSWatcher } from "node:fs";
-import { readdir, readFile, realpath } from "node:fs/promises";
-import { join, sep } from "node:path";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { fixedEnvironment, type Connections, type Environment } from "./connections.js";
 import { createProviderCatalog, usabilityText, type ProviderInfo } from "./provider-catalog.js";
 import { readMcpServers, type McpServerResource, type ToolListCache } from "./mcp.js";
@@ -9,6 +9,7 @@ import type { ModelSpec } from "./providers.js";
 import type { Pricing } from "./measurements.js";
 import type { TracerProvider } from "@opentelemetry/api";
 import { findPosixShell } from "./shell-tool.js";
+import { readWithin } from "./read-within.js";
 import { Telemetry } from "./telemetry.js";
 import { RunStore } from "./run-store.js";
 import { openCheckpointer } from "./checkpoints.js";
@@ -179,7 +180,7 @@ export type {
 } from "./measurement-service.js";
 export type { Guardrail, GuardrailLimits, GuardrailMeasure, GuardrailName, Reliability } from "./verdict.js";
 export type { CaseGrades, Comparison, Verdict, Wins } from "./verdict.js";
-export type { PendingApproval, RunPause, RunState } from "./run-state.js";
+export type { DecidedPause, PendingApproval, RunPause, RunState } from "./run-state.js";
 export type { WorkflowEntry } from "./workflows.js";
 export type { WorkflowChange, WorkflowVersion } from "./workflow-versions.js";
 export type { ProblemRule, ValidationResult, WorkflowProblem } from "./validation.js";
@@ -357,7 +358,15 @@ export interface Engine {
   saveConnection(provider: string, values: unknown): Connections;
   /** Unified diff of a finished Run's branch against where it started. Throws EngineError if running or discarded. */
   runDiff(id: string): Promise<string>;
-  /** Removes a finished Run's worktree and branch. Telemachus never merges or pushes. */
+  /**
+   * Unified diff of a Parallel Path whose work is not on the Run's branch, against where the path started. `first` is its
+   * first Step: one of the record's `pathWorktrees`. Throws EngineError as `runDiff` does, or if there is no such path.
+   */
+  runPathDiff(id: string, first: string): Promise<string>;
+  /**
+   * Removes a finished Run's worktree and branch, and those left of its Parallel Paths. Telemachus never merges a Run's
+   * branch, or pushes it.
+   */
   discardRun(id: string): Promise<void>;
   /**
    * A Run's Retrospectives, newest first, and the one being made or the last that failed or was cancelled. What came of
@@ -384,23 +393,30 @@ export interface Engine {
    * running or paused.
    */
   deleteRun(id: string): Promise<void>;
-  /** Paused Runs waiting for the Operator, with the Step Output to decide on. */
+  /** The approvals Runs wait for, with the Step Output to decide on: several of one Run when Parallel Paths wait. */
   pendingApprovals(): Promise<PendingApproval[]>;
-  /** Approves the Output a paused Run waits on; the Run continues. Throws EngineError if the Run is not waiting for approval. */
-  approveRun(id: string): Promise<RunHandle>;
-  /** Rejects the Output with a comment; the Run goes back into the Step with the comment as feedback. */
-  rejectRun(id: string, comment: string): Promise<RunHandle>;
   /**
-   * Answers the Operator Question a running Run's Step is waiting on, with text, images (each its file as base64) or
-   * both. Throws EngineError if it is not waiting for one, or an image can't be given; the question then goes on waiting.
+   * Approves the Output a Run waits on; the Run continues, or does so once no other Parallel Path is running. `step` says
+   * whose Output. Throws EngineError if it is not waiting for approval, or if several Steps are and `step` is left out.
    */
-  answerRun(id: string, answer: string, images?: string[]): Promise<void>;
+  approveRun(id: string, step?: string): Promise<RunHandle>;
+  /** Rejects the Output with a comment; the Run goes back into the Step with the comment as feedback. */
+  rejectRun(id: string, comment: string, step?: string): Promise<RunHandle>;
+  /**
+   * Answers an Operator Question a running Run's Step is waiting on, with text, images (each its file as base64) or
+   * both: the one `questionId` names, or the oldest when it is left out. Throws EngineError if that one is not waiting,
+   * or an image can't be given; the question then goes on waiting.
+   */
+  answerRun(id: string, answer: string, images?: string[], questionId?: string): Promise<void>;
   /** An image of an Answer of an unfinished Run. Undefined once the Run has finished, or Telemachus restarted. */
   answerImage(id: string, image: string): HostImage | undefined;
   /** Says whether the Operator is answering the Run's Operator Questions; off answers waiting ones at once. Throws EngineError if the Run is not running or paused. */
   setRunAnswering(id: string, answering: boolean): Promise<void>;
-  /** Re-runs the Step a subscription limit interrupted. Throws EngineError for any other pause or status. */
-  resumeRun(id: string): Promise<RunHandle>;
+  /**
+   * Runs again the Step that a subscription limit interrupted or that ran out of attempts. `step` says which: it is
+   * needed when several wait to be resumed. Throws EngineError for any other pause or status.
+   */
+  resumeRun(id: string, step?: string): Promise<RunHandle>;
   /** Run store figures for the Performance screen: per Run and Step, across Workflow Versions, and approval rejection rates. */
   performance(): Promise<Performance>;
   /** Cancels a running or paused Run and stops its MCP servers. Returns the Run as it ended. */
@@ -562,13 +578,6 @@ async function findAgentsMd(root: string, rel = ""): Promise<string[]> {
   return found;
 }
 
-/** The skills whose files are in `root`, and not merely linked from it. */
-async function skillsWithin(root: string, skills: SkillResource[]): Promise<SkillResource[]> {
-  const base = await realpath(root);
-  const real = await Promise.all(skills.map((s) => realpath(join(root, s.path)).catch(() => "")));
-  return skills.filter((_, i) => real[i]!.startsWith(`${base}${sep}`));
-}
-
 export async function openEngine(options: EngineOptions): Promise<Engine> {
   const { workspaceDir } = options;
   const environment = options.environment ?? fixedEnvironment(options.env ?? process.env);
@@ -638,8 +647,8 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     const paths = (await findAgentsMd(dir)).sort();
     return Promise.all(paths.map(async (path) => ({ path, content: await readFile(join(dir, path), "utf8") })));
   };
-  const readSkills = async (dir = workspaceDir): Promise<SkillResource[]> => {
-    const results = await Promise.all(defaultReaders.map((r) => r.read(dir)));
+  const readSkills = async (dir = workspaceDir, readText?: typeof readWithin): Promise<SkillResource[]> => {
+    const results = await Promise.all(defaultReaders.map((r) => r.read(dir, readText)));
     return results
       .flatMap((r) => r.resources)
       .filter((r): r is SkillResource => r.kind === "skill")
@@ -728,13 +737,17 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       : [];
     const skills = (await readSkills(dir)).map((s) => s.name);
     const { profiles, problem } = await loadModelProfiles(dir);
-    const issues = validateWorkflow(wf, {
-      skills,
-      mcpServers,
-      modelProfiles: profiles,
-      ...(problem ? { modelProfilesProblem: problem } : {}),
-      unusableProfiles: await unusableProfiles(wf, profiles),
-    });
+    const issues = validateWorkflow(
+      wf,
+      {
+        skills,
+        mcpServers,
+        modelProfiles: profiles,
+        ...(problem ? { modelProfilesProblem: problem } : {}),
+        unusableProfiles: await unusableProfiles(wf, profiles),
+      },
+      profiles,
+    );
     const { problems: _p, issues: _i, ...rest } = entry;
     return issues.length === 0
       ? { ...rest, valid: true }
@@ -817,7 +830,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
         // Not inventory(): that would start every MCP server, and a Run starts only the ones its Steps use.
         workspaceContext: () => readAgentsMd(dir),
         // A Trial can point a skill file anywhere: one that leads out of its Trial repository is not its skill.
-        skills: async () => (repository === undefined ? readSkills() : skillsWithin(dir, await readSkills(dir))),
+        skills: () => (repository === undefined ? readSkills() : readSkills(dir, readWithin)),
         dir,
       };
     },
@@ -988,6 +1001,7 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
       return () => void runListeners.delete(listener);
     },
     runDiff: (id) => runs.diff(id),
+    runPathDiff: (id, first) => runs.pathDiff(id, first),
     discardRun: (id) => runs.discard(id),
     deleteRun: (id) => runs.delete(id),
     retrospectives: (id) => retrospectives.list(id),
@@ -996,12 +1010,12 @@ export async function openEngine(options: EngineOptions): Promise<Engine> {
     deleteRetrospective: (id, retrospective) => retrospectives.remove(id, retrospective),
     onRetrospectives: (listener) => retrospectives.follow(listener),
     pendingApprovals: async () => pendingApprovals(await runs.list()),
-    approveRun: (id) => runs.approve(id),
-    resumeRun: (id) => runs.resume(id),
-    answerRun: (id, answer, images) => runs.answer(id, answer, images),
+    approveRun: (id, step) => runs.approve(id, step),
+    resumeRun: (id, step) => runs.resume(id, step),
+    answerRun: (id, answer, images, questionId) => runs.answer(id, answer, images, questionId),
     answerImage: (id, image) => runs.image(id, image),
     setRunAnswering: (id, answering) => runs.setAnswering(id, answering),
-    rejectRun: (id, comment) => runs.reject(id, comment),
+    rejectRun: (id, comment, step) => runs.reject(id, comment, step),
     performance: async () => aggregatePerformance(await runs.list(), { langfuseBaseUrl: env.LANGFUSE_BASE_URL }),
     cancelRun: (id) => runs.cancel(id),
     idle: async () => {

@@ -5,6 +5,7 @@ You make a **Retrospective**: you examine one finished **Run** of a Workflow in 
 - A **Workflow** is a graph of **Steps** joined by **Transitions**. Each Step has its own instruction, model, skills and tools. The graph decides which Step comes next.
 - A Step knows only its instruction, its skills, the Workspace's AGENTS.md files and what a Transition hands it: the **Output** of the Step before it, or some fields of it. It sees nothing else of what other Steps read, tried or learned. The first Step also gets the Run Inputs. Steps inside one **Context Bound** share their context.
 - A **Turn** is one model call with the tool calls it asked for. A **visit** is one time the Run enters a Step; a loop visits a Step again. A visit has several **attempts** when an Output fails its checks, the Operator rejects it, or a pause is resumed.
+- **Parallel Paths** are Steps that work at the same time, from the Step that starts them to the **Joining Step**, which waits for all of them. Their visits overlap, and their events are mixed: each event names its Step. When one fails the Run, the others are stopped.
 - The **Operator** is the person who follows the Run, answers its questions and approves Outputs.
 - A Run works in its own git worktree: a fresh checkout, without files git ignores, such as installed dependencies.
 

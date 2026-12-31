@@ -3,6 +3,7 @@ import { afterEach, expect, it } from "vitest";
 import { openEngine, type Engine } from "../../src/engine/index.js";
 import { createApp } from "../../src/server/app.js";
 import { createFixtureWorkspace, type FixtureWorkspace } from "../support/fixture-workspace.js";
+import { flow } from "../support/flow.js";
 import { ScriptedChatModel } from "../support/scripted-chat-model.js";
 
 let ws: FixtureWorkspace;
@@ -98,4 +99,81 @@ it("an event stream opened after a resume keeps streaming until the Run pauses o
     .map((l) => JSON.parse(l.slice(5)).type);
   expect(types.at(-1)).toBe("run-finished");
   expect(types).toContain("approval-decided");
+});
+
+it("says which of several waiting Steps is meant, and streams on while another path works", async () => {
+  ws = createFixtureWorkspace({
+    ".telemachus/workflows/p.yaml": flow("a b c e d", ["a b", "a c", "a e", "b d", "c d", "e d"])
+      .replace("from: b, to: d", "$&, guard: { type: operator-approval }")
+      .replace("from: c, to: d", "$&, guard: { type: operator-approval }"),
+  });
+  let go!: () => void;
+  const reached = new Promise<void>((resolve) => (go = resolve));
+  engine = await openEngine({
+    workspaceDir: ws.dir,
+    env: { ANTHROPIC_API_KEY: "k" },
+    chatModelFactory: ({ model }) =>
+      new ScriptedChatModel([model === "m-e" ? () => reached.then(() => new AIMessage("E")) : new AIMessage(model)]),
+  });
+  const app = createApp(engine);
+  const { id } = (await (await post(app, "/api/runs", { workflowId: "p" })).json()) as { id: string };
+  const stream = (async () => (await app.request(`/api/runs/${id}/events`)).text())();
+  const pending = async () => (await (await app.request("/api/approvals")).json()) as { step: string }[];
+  await waitFor(async () => (await pending()).length === 2);
+  expect(await status(app, id)).toBe("running");
+  const refused = await post(app, `/api/runs/${id}/approve`);
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toMatchObject({ code: "step-required" });
+  expect((await post(app, `/api/runs/${id}/approve`, { step: "c" })).status).toBe(202);
+  expect((await pending()).map((p) => p.step)).toEqual(["b"]);
+  expect((await post(app, `/api/runs/${id}/reject`, { step: "c", comment: "No" })).status).toBe(409);
+  go();
+  // The stream went on past the pauses of single paths: it ends once the Run is paused.
+  expect(await stream).toMatch(/"paths-stopped"[^\n]*\n\n$/);
+  expect(await status(app, id)).toBe("paused");
+  expect((await post(app, `/api/runs/${id}/approve`, { step: "b" })).status).toBe(202);
+  await waitFor(async () => (await status(app, id)) === "succeeded");
+});
+
+it("gives an answer to the question it names, and shows what a path kept of a Run that ended before joining", async () => {
+  ws = createFixtureWorkspace({
+    ".telemachus/workflows/p.yaml": flow("a b c d", ["a b", "a c", "b d", "c d"], {
+      b: "questions: true, files: { write: true }",
+      c: "questions: true",
+    }),
+  });
+  const call = (name: string, args: Record<string, unknown>) =>
+    new AIMessage({ content: "", tool_calls: [{ name, args, id: name, type: "tool_call" }] });
+  const scripts: Record<string, () => ScriptedChatModel> = {
+    "m-b": () =>
+      new ScriptedChatModel([
+        call("write_file", { path: "b.txt", content: "B\n" }),
+        call("ask_operator", { question: "From b?" }),
+      ]),
+    "m-c": () => new ScriptedChatModel([call("ask_operator", { question: "From c?" }), new AIMessage("C")]),
+  };
+  engine = await openEngine({
+    workspaceDir: ws.dir,
+    env: { ANTHROPIC_API_KEY: "k" },
+    chatModelFactory: ({ model }) => scripts[model]?.() ?? new ScriptedChatModel([new AIMessage(model)]),
+  });
+  const app = createApp(engine);
+  const { id } = (await (await post(app, "/api/runs", { workflowId: "p" })).json()) as { id: string };
+  const events = async () => (await engine!.getRun(id))!.events;
+  const questionOf = async (step: string) =>
+    (await events()).flatMap((e) => (e.type === "question-asked" && e.step === step ? [e.questionId] : []))[0];
+  await waitFor(async () => !!(await questionOf("b")) && !!(await questionOf("c")));
+
+  // Whichever was asked first, c gets its own answer.
+  const questionId = await questionOf("c");
+  expect((await post(app, `/api/runs/${id}/answer`, { answer: "Yes", questionId })).status).toBe(202);
+  await waitFor(async () => (await events()).some((e) => e.type === "step-output" && e.step === "c"));
+  expect((await events()).filter((e) => e.type === "question-answered")).toMatchObject([{ step: "c", answer: "Yes" }]);
+  // Sent again it is refused, and not given to b.
+  expect((await post(app, `/api/runs/${id}/answer`, { answer: "Yes", questionId })).status).toBe(409);
+
+  await post(app, `/api/runs/${id}/cancel`);
+  const diff = await app.request(`/api/runs/${id}/paths/b/diff`);
+  expect(((await diff.json()) as { diff: string }).diff).toContain("+B");
+  expect((await app.request(`/api/runs/${id}/paths/c/diff`)).status).toBe(404);
 });

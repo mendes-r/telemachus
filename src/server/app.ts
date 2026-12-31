@@ -14,7 +14,7 @@ import {
   type RunEvent,
 } from "../engine/index.js";
 import { MAX_IMAGES, MAX_IMAGE_MB } from "../engine/answer-image-rules.js";
-import { streamIsOver } from "../engine/run-state.js";
+import { mayEndStream, streamIsOver } from "../engine/run-state.js";
 import { storedWorkflow } from "../engine/setup.js";
 
 /** HTTP status of every typed engine error. Adding an error code without a status is a compile error. */
@@ -44,8 +44,12 @@ const STATUS: Record<EngineErrorCode, 400 | 404 | 409 | 429 | 502> = {
   "workflow-unreadable": 409,
   "model-profile-unusable": 400,
   "missing-shell": 400,
+  "git-too-old": 400,
+  "workflow-changed": 409,
+  "unknown-parallel-path": 404,
   "confinement-unavailable": 409,
   "comment-required": 400,
+  "step-required": 400,
   "answer-required": 400,
   "invalid-image": 400,
   "answering-required": 400,
@@ -352,6 +356,10 @@ export function createApp(engine: Engine): Hono {
   app.get("/api/runs/:id/diff", (c) =>
     guarded(c, async () => c.json({ diff: await engine.runDiff(c.req.param("id")) })),
   );
+  // What one Parallel Path changed, named by its first Step, when its work is not on the Run's branch.
+  app.get("/api/runs/:id/paths/:first/diff", (c) =>
+    guarded(c, async () => c.json({ diff: await engine.runPathDiff(c.req.param("id"), c.req.param("first")) })),
+  );
   // A finished Run's Retrospectives: the reports, and the one being made or the last that came to nothing.
   app.get("/api/runs/:id/retrospectives", (c) =>
     guarded(c, async () => c.json(await engine.retrospectives(c.req.param("id")))),
@@ -391,7 +399,7 @@ export function createApp(engine: Engine): Hono {
       return c.json({ ok: true });
     }),
   );
-  // Sharing the branch `telemachus/benchmarks`: the one fetch, push and merge Telemachus makes (ADR 0019).
+  // Sharing the branch `telemachus/benchmarks`: the one fetch and push Telemachus makes, and its one merge outside a Run (ADR 0019).
   app.get("/api/benchmark-branch", (c) => guarded(c, async () => c.json(await engine.benchmarkSharing())));
   app.post("/api/benchmark-branch/fetch", (c) => guarded(c, async () => c.json(await engine.fetchBenchmarks())));
   app.post("/api/benchmark-branch/share", (c) => guarded(c, async () => c.json(await engine.shareBenchmarks())));
@@ -553,25 +561,39 @@ export function createApp(engine: Engine): Hono {
   });
   app.get("/api/performance", async (c) => c.json(await engine.performance()));
   app.get("/api/approvals", async (c) => c.json(await engine.pendingApprovals()));
+  // Deciding a pause: `{ step }` says which, and is needed only when the Run waits at several Steps.
+  const stepOf = async (c: Context) => {
+    const body = (await c.req.json().catch(() => ({}))) as { step?: unknown } | null;
+    return typeof body?.step === "string" ? body.step : undefined;
+  };
   app.post("/api/runs/:id/approve", (c) =>
-    guarded(c, async () => c.json({ id: (await engine.approveRun(c.req.param("id"))).id }, 202)),
+    guarded(c, async () => c.json({ id: (await engine.approveRun(c.req.param("id"), await stepOf(c))).id }, 202)),
   );
   app.post("/api/runs/:id/reject", async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { comment?: unknown };
     const comment = typeof body.comment === "string" ? body.comment : "";
-    return guarded(c, async () => c.json({ id: (await engine.rejectRun(c.req.param("id"), comment)).id }, 202));
+    return guarded(c, async () => {
+      const { id } = await engine.rejectRun(c.req.param("id"), comment, await stepOf(c));
+      return c.json({ id }, 202);
+    });
   });
-  // `{ answer, images }`: text, images (each its file as base64), or both. It is held in memory whole, so it is bounded.
+  // `{ answer, images, questionId }`: text, images (each its file as base64), or both, to that question or else the
+  // oldest. It is held in memory whole, so it is bounded.
   const answerLimit = bodyLimit({
     maxSize: MAX_ANSWER_BYTES,
     onError: (c) => c.json({ code: "invalid-image", error: "These images are too large to send." }, 413),
   });
   app.post("/api/runs/:id/answer", answerLimit, async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { answer?: unknown; images?: unknown };
+    const body = (await c.req.json().catch(() => ({}))) as {
+      answer?: unknown;
+      images?: unknown;
+      questionId?: unknown;
+    };
     const answer = typeof body.answer === "string" ? body.answer : "";
     const images = Array.isArray(body.images) ? body.images.map(String) : [];
     return guarded(c, async () => {
-      await engine.answerRun(c.req.param("id"), answer, images);
+      const question = typeof body.questionId === "string" ? body.questionId : undefined;
+      await engine.answerRun(c.req.param("id"), answer, images, question);
       return c.json({ ok: true }, 202);
     });
   });
@@ -594,7 +616,7 @@ export function createApp(engine: Engine): Hono {
     });
   });
   app.post("/api/runs/:id/resume", (c) =>
-    guarded(c, async () => c.json({ id: (await engine.resumeRun(c.req.param("id"))).id }, 202)),
+    guarded(c, async () => c.json({ id: (await engine.resumeRun(c.req.param("id"), await stepOf(c))).id }, 202)),
   );
   app.post("/api/runs/:id/cancel", (c) => guarded(c, async () => c.json(await engine.cancelRun(c.req.param("id")))));
   app.get("/api/runs/:id/events", async (c) => {
@@ -608,7 +630,7 @@ export function createApp(engine: Engine): Hono {
       let replaying = true;
       const unsubscribe = await engine.subscribe(id, (event: RunEvent) => {
         chain = chain.then(() => stream.writeSSE({ data: JSON.stringify(event) }));
-        if (!replaying && (event.type === "run-finished" || event.type === "run-paused")) chain.then(finish);
+        if (!replaying && mayEndStream(event)) chain.then(finish);
       });
       replaying = false;
       // Over once paused or finished: the Run's status is the fold of its events, so it changes only with them.

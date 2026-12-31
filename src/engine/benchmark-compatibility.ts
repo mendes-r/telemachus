@@ -5,6 +5,7 @@
  */
 import type { Benchmark, BenchmarkCase, OutputFieldGrader } from "./benchmarks.js";
 import { expectedValue } from "./output-field-grader.js";
+import { allParallelPaths, needsWorktree } from "./parallel-paths.js";
 import { transitionsFrom } from "./output-fields.js";
 import { validateInputs } from "./runs.js";
 import { workflowOf, type Setup } from "./setup.js";
@@ -60,6 +61,12 @@ export function incompatibilities(benchmark: Benchmark, workflowId: string, setu
   return fieldMismatches(fits.cases, workflow);
 }
 
+/** Whether Trials of a Setup's Workflow have Parallel Paths to merge, which needs a git that can. */
+export function mergesPaths(workflowId: string, setup: Setup): boolean {
+  const workflow = workflowIn(workflowId, setup);
+  return !!workflow && allParallelPaths(workflow).some((path) => needsWorktree(workflow, path));
+}
+
 /** The Steps a Run can end on: those no Transition leaves. */
 const endingSteps = (workflow: Workflow) => workflow.steps.filter((s) => transitionsFrom(workflow, s.id).length === 0);
 
@@ -77,6 +84,8 @@ function fieldMismatch(caseId: string, grader: OutputFieldGrader, step: Step): s
   if (!field) return [`Step "${step.id}" can end it and declares no Output field "${name}" ${of}`];
   const what = `Output field "${name}" of Step "${step.id}"`;
   if (field.type === "list") return [`${what} is a list, which an Output Field Grader can't compare ${of}`];
+  if (field.type === "choices")
+    return [`${what} holds several choices, which an Output Field Grader can't compare ${of}`];
   if (pattern !== undefined)
     return field.type === "text" ? [] : [`${what} is a ${field.type}, and only text takes a pattern ${of}`];
   const value = expectedValue(field.type, equals!);

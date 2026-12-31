@@ -1,5 +1,7 @@
 # A Step declares Output Fields, and one of them decides the Transition
 
+> Changed by [ADR 0024](0024-parallel-paths-start-at-one-step-and-meet-at-one-step.md): a value may take several **Transitions**, a field of several choices may decide, and without `decidedBy` every **Transition** is taken. **Transitions** taken together start **Parallel Paths**. What follows is as first decided.
+
 A Step's structured Output used to be a JSON schema the Designer typed by hand, checked only when a Transition carried the output-schema Guard. Branching needed a `next` property in which the model named the next Step. Nothing on screen said how a branch was chosen.
 
 A Step now declares **Output Fields** in Telemachus's own format. The JSON schema the model needs is generated from them. A Step with several Transitions names one required choice or yes/no field in `decidedBy`, and each Transition lists the values that take it in `when`. Declared fields are always checked, and the output-schema Guard is gone: Operator approval is the only Guard.

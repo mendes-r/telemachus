@@ -41,8 +41,13 @@ export interface ReaderResult {
 
 /** A small, read-only reader for one place Resources live. Adding a location means adding a reader. */
 export interface ResourceReader {
-  read(workspaceDir: string): Promise<ReaderResult>;
+  /** `readText` reads a file of the Workspace by its path in it; it throws when there is none to read. */
+  read(workspaceDir: string, readText?: ReadText): Promise<ReaderResult>;
 }
+
+type ReadText = (workspaceDir: string, path: string) => Promise<string>;
+
+const readAnywhere: ReadText = (workspaceDir, path) => readFile(join(workspaceDir, path), "utf8");
 
 /** Parses `---` delimited frontmatter of simple `key: value` lines. */
 function parseFrontmatter(text: string): { data: Record<string, string>; error?: string } {
@@ -69,7 +74,7 @@ export function parseSkill(content: string): { name: string; description: string
 /** Reads `<location>/<skill>/SKILL.md` for each skill directory in a skills location. */
 export function skillsReader(location: string): ResourceReader {
   return {
-    async read(workspaceDir) {
+    async read(workspaceDir, readText = readAnywhere) {
       const resources: Resource[] = [];
       const problems: InventoryProblem[] = [];
       let dirs: string[];
@@ -85,7 +90,7 @@ export function skillsReader(location: string): ResourceReader {
         const path = `${location}/${dir}/SKILL.md`;
         let content: string;
         try {
-          content = await readFile(join(workspaceDir, path), "utf8");
+          content = await readText(workspaceDir, path);
         } catch {
           continue; // not a skill directory
         }

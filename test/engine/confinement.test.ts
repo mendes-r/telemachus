@@ -191,6 +191,17 @@ describe("what bwrap is asked for", () => {
     expect(link).toBeGreaterThan(args.lastIndexOf("--bind"));
   });
 
+  it("mounts what one process may read besides, to read only, and under the Trial's own folders", () => {
+    const other = `${plan.workspace}/.telemachus/worktrees/run-1-path-1`;
+
+    const args = bubblewrapArgs({ ...plan, reads: [other, "/tmp/telemachus-y/home"] }, plan.repository, "git", []);
+
+    expect(mounted(args, "--ro-bind")).toEqual([other, "/tmp/telemachus-y/home"]);
+    expect(args.lastIndexOf("--ro-bind")).toBeLessThan(args.indexOf("--bind"));
+    // The private /tmp goes in first, or it would hide the second.
+    expect(args.indexOf("--tmpfs")).toBeLessThan(args.indexOf("--ro-bind"));
+  });
+
   it("runs the command behind the forwarder when there is a proxy", () => {
     const args = bubblewrapArgs({ ...plan, proxy: { port: 0, close: async () => {} } }, plan.repository, "npm", ["ci"]);
 

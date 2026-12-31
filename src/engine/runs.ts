@@ -14,19 +14,24 @@ import {
   runState,
   streamIsOver,
   type ApprovalRecord,
+  type DecidedPause,
   type RunPause,
   type RunState,
 } from "./run-state.js";
+import { whyNotResumable, type PathsUnderWay } from "./edited-workflow.js";
 import { OperatorQuestions } from "./operator-questions.js";
 import { RunningCalls } from "./running-calls.js";
+import { allParallelPaths, needsWorktree, type ParallelPath } from "./parallel-paths.js";
+import { discardPaths, keepPaths, PathWorktrees, type PathWorktree } from "./path-worktrees.js";
 import { McpUsageError, startMcpHost, type McpHost, type McpUsageErrorCode } from "./mcp-host.js";
 import type { ProviderCatalog } from "./provider-catalog.js";
 import type { Env } from "./providers.js";
 import { fail, type Telemetry } from "./telemetry.js";
-import type { SkillDef } from "./interpreter.js";
+import type { SkillDef } from "./run-step.js";
 import type { RunStore } from "./run-store.js";
 import { KeptSessions } from "./kept-sessions.js";
-import type { RunWorktree, WorkspaceGit } from "./workspace-git.js";
+import { GIT_TOO_OLD, type WorkspaceGit } from "./workspace-git.js";
+import type { RunWorktree } from "./worktree-git.js";
 import type { SkillResource } from "./resources.js";
 import { ANSWERING_BY_DEFAULT, type RunInputDecl, type Workflow } from "./workflow-schema.js";
 import type { WorkflowEntry } from "./workflows.js";
@@ -34,6 +39,8 @@ import { resolveModel, sameName, type ModelProfile, type ResolvedModel } from ".
 import type { WorkspaceProfiles } from "./model-profiles-file.js";
 import type { Confinement } from "./confinement.js";
 import { trialLaunch } from "./trial-repository.js";
+import { TrialPathGit } from "./trial-paths.js";
+import { readConfigs } from "./mcp.js";
 import { versionOf } from "./draft-detection.js";
 import { unusableProfileText } from "./validation.js";
 import type { Judgement } from "./measurement-record.js";
@@ -74,6 +81,11 @@ export type RunEvent =
    * to see any. `why` says which, in words that follow "was not read: ".
    */
   | { type: "image-left-out"; step: string; why: string }
+  /**
+   * For a Joining Step: a git repository at `path` that several paths changed, or that something else was in the way of,
+   * is in the folder `at` of the Run's worktree as the path that begins at `from` left it.
+   */
+  | { type: "kept-aside"; step: string; path: string; from: string; at: string }
   /** Loaded on demand, or refused, it stands for the tool call that asked for it, which takes no time worth keeping. */
   | { type: "skill-loaded"; step: string; skill: string; how: "required" | "on-demand"; at?: string }
   | { type: "skill-refused"; step: string; skill: string; at?: string }
@@ -100,8 +112,10 @@ export type RunEvent =
   | { type: "step-output"; step: string; output: string; at?: string }
   | { type: "attempt-failed"; step: string; attempt: number; maxAttempts: number; errors: string[]; output: string }
   /**
-   * The Run waits on the Operator: to approve `output` at an approval Guard (approving leads `to` a Step), or to resume
-   * a Step a subscription limit stopped or that ran out of attempts. A Run saved before pauses had a `kind` announced an
+   * A Step waits on the Operator: to approve `output` at an approval Guard (approving leads `to` these Steps), or to be
+   * resumed after a subscription limit stopped it or it ran out of attempts. The Run is paused, unless it waits in a
+   * Parallel Path: `othersGoOn` then, and the Run is paused at the next `paths-stopped`. Each wait is announced once. In
+   * Runs saved before an approval could lead to several Steps, `to` is a string. A Run saved before pauses had a `kind` announced an
    * approval by an `approval-requested` just before, and marked any other pause `resumable`.
    */
   | {
@@ -111,12 +125,20 @@ export type RunEvent =
       reason: string;
       kind?: RunPause["kind"];
       output?: string;
-      to?: string;
+      to?: string | string[];
       resetsAt?: string;
       resumable?: boolean;
+      othersGoOn?: true;
     }
-  /** The Operator resumed a pause; the Step runs again from its start. */
-  | { type: "run-resumed"; step: string; at?: string }
+  /** Every Parallel Path has arrived at the Joining Step or waits, and nothing is decided: the Run is paused. */
+  | { type: "paths-stopped"; at?: string }
+  /**
+   * The Operator resumed a pause; the Step runs again from its start. `held` when a Parallel Path is running: then it
+   * runs again at its `decision-applied`.
+   */
+  | { type: "run-resumed"; step: string; at?: string; held?: true }
+  /** What the Operator decided about the Step while another Parallel Path was running takes effect: none is any more. */
+  | { type: "decision-applied"; step: string; at?: string }
   /** Only in Runs saved before `run-paused` had a `kind`: the Output the pause that follows waits on. */
   | { type: "approval-requested"; step: string; output: string }
   /** `at` is absent in Runs saved before it was kept in the event. */
@@ -126,6 +148,8 @@ export type RunEvent =
       decision: "approved" | "rejected";
       comment?: string;
       at?: string;
+      /** Decided while another Parallel Path was running: it takes effect at the Step's `decision-applied`. */
+      held?: true;
       /** Set when a Measurement approved a Trial's Guard: no Operator decided it. */
       /** Stored in Run logs; the name predates the rename of "Benchmark Run" to Measurement. */
       by?: "benchmark-run";
@@ -163,12 +187,16 @@ export type RunEvent =
   | {
       type: "step-measured";
       step: string;
+      /** When the work it measures ended. */
+      at?: string;
       measure: Measure;
       /** OpenTelemetry span of the Step's last attempt. */ spanId?: string;
       /** The Step was interrupted by a subscription limit; a later measurement of it includes this one. */
       partial?: boolean;
       /** The Step failed the Run, or the Run was cancelled during it: it is never measured again. */
       failed?: boolean;
+      /** A Step in another Parallel Path failed the Run, which stopped this one: it is never measured again. */
+      stopped?: boolean;
     }
   | {
       type: "run-finished";
@@ -271,10 +299,11 @@ export interface RunRecord {
   outputs: Record<string, string>;
   measurements: Measurements;
   events: RunEvent[];
-  /** The Step Output a paused Run is waiting for the Operator to approve or reject. */
-  pendingApproval?: { step: string; output: string };
-  /** Why a paused Run waits for the Operator to resume it: a subscription limit, or a Step out of attempts. */
-  pendingResume?: { step: string; reason: string; resetsAt?: string };
+  /**
+   * What the Run waits on the Operator for, the longest wait first; the Step says which is meant. Several when Parallel
+   * Paths wait, and then also while the Run is running, in another path. Absent when it waits for nothing.
+   */
+  pauses?: RunPause[];
   /** OpenTelemetry trace of the Run, when tracing was on. */
   traceId?: string;
   /** OpenTelemetry span id of each Step's last attempt, by Step id. */
@@ -289,6 +318,12 @@ export interface RunRecord {
   branch?: string;
   worktree?: string;
   baseCommit?: string;
+  /**
+   * The branches and worktrees of Parallel Paths whose work is not on the Run's branch: of a Run in progress, the paths
+   * under way; of one that ended before they joined, those that had changed something. They are gone once merged, or when
+   * the Run is discarded. Absent when there are none.
+   */
+  pathWorktrees?: PathWorktree[];
   /** Set for a Reference Run. */
   reference?: ReferenceState;
   /** True once the Operator discarded the Run's branch and worktree. */
@@ -330,8 +365,12 @@ export interface TrialStart {
   measurementId: string;
   /** The Trial repository, relative to the Workspace root. */
   repository: string;
+  /** The commit its repository's branch starts at. */
+  baseCommit: string;
   /** What its processes are launched through. Absent in an unconfined Measurement. */
   confinement?: Confinement;
+  /** Confines a Parallel Path of it to a folder of its own, by absolute path. Absent in an unconfined Measurement. */
+  confine?(repository: string): Promise<Confinement>;
   /**
    * Answers its Operator Questions in place of a person. Absent when nothing in the Trial may ask: then nobody answers.
    * A failure of it fails the Trial as an infrastructure failure.
@@ -385,6 +424,9 @@ export type EngineErrorCode =
   | "simulated-operator-required"
   | "invalid-calibration-label"
   | "missing-shell"
+  | "git-too-old"
+  | "workflow-changed"
+  | "unknown-parallel-path"
   | "confinement-unavailable"
   | "not-awaiting-approval"
   | "not-awaiting-answer"
@@ -394,6 +436,7 @@ export type EngineErrorCode =
   | "not-resumable"
   | "run-not-active"
   | "comment-required"
+  | "step-required"
   | "invalid-question"
   | "provider-unusable"
   | "invalid-retrospective"
@@ -443,6 +486,25 @@ export function drivenElsewhere(pid: number | undefined): boolean {
     return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 }
+
+/**
+ * The Parallel Paths of a Workflow that work in a worktree of their own. One that has a worktree keeps it, also when the
+ * Workflow was changed while the Run was paused.
+ */
+const pathsApart = (
+  workflow: Workflow,
+  { pathWorktrees = [] }: Pick<RunRecord, "pathWorktrees"> = {},
+): ParallelPath[] => {
+  const has = (path: ParallelPath) => pathWorktrees.some((p) => p.first === path.first && !p.merged);
+  return allParallelPaths(workflow).filter((path) => has(path) || needsWorktree(workflow, path));
+};
+
+/**
+ * How many nodes the graph of a Run with Parallel Paths may go through without a pause: LangGraph's own limit is 25. A
+ * round of paths goes through five where it would be three without those that start and join them, so the same loops are
+ * allowed.
+ */
+const NODES_WITH_PATHS = 42;
 
 /** Why a Workflow that is not valid can't run: its unusable Model Profiles, each once, or all of its problems. */
 function notRunnable(workflowId: string, entry: WorkflowEntry | undefined): EngineError {
@@ -502,7 +564,6 @@ export function validateInputs(
 /** Writes the fold of the record's events into the record's own fields: the one place they are set (ADR 0012). */
 export function keepState(record: RunRecord): RunState {
   const state = runState(record.events);
-  const { pause } = state;
   record.status = state.status;
   record.outputs = state.outputs;
   record.measurements = state.measurements;
@@ -511,15 +572,7 @@ export function keepState(record: RunRecord): RunState {
   record.answering = state.answering;
   const optional = {
     error: state.error,
-    pendingApproval: pause?.kind === "approval" ? { step: pause.step, output: pause.output } : undefined,
-    pendingResume:
-      pause && pause.kind !== "approval"
-        ? {
-            step: pause.step,
-            reason: pause.reason,
-            ...("resetsAt" in pause && pause.resetsAt ? { resetsAt: pause.resetsAt } : {}),
-          }
-        : undefined,
+    pauses: state.pauses.length ? state.pauses : undefined,
     stepSpans: Object.keys(state.stepSpans).length ? state.stepSpans : undefined,
   };
   for (const [key, value] of Object.entries(optional)) {
@@ -544,18 +597,57 @@ function stamp(event: RunEvent): void {
     case "skill-refused":
     case "tool-call":
     case "step-output":
+    case "step-measured":
     case "run-paused":
+    case "paths-stopped":
     case "run-resumed":
+    case "decision-applied":
     case "run-finished":
       event.at ??= new Date().toISOString();
   }
 }
 
-/** The Step whose Turn is still under way. None when that Turn has no time: it was saved before Turns had an end. */
-function stepInTurn(events: RunEvent[]): string | undefined {
-  const last = events.findLast((e) => e.type === "turn" || e.type === "turn-ended");
-  return last?.type === "turn" && last.at ? last.step : undefined;
+/**
+ * The Steps whose Turn is still under way, several in Parallel Paths. A Turn without a time is left out: it was saved
+ * before Turns had an end.
+ */
+function stepsInTurn(events: RunEvent[]): string[] {
+  const inTurn = new Set<string>();
+  for (const e of events)
+    if (e.type === "turn" && e.at) inTurn.add(e.step);
+    else if (e.type === "turn" || e.type === "turn-ended") inTurn.delete(e.step);
+  return [...inTurn];
 }
+
+/** A pause the graph stopped in, by LangGraph's own id of it. */
+type PendingPause = { id?: string; value: PauseRequest };
+
+/** What the Operator decided about a Step's pause. */
+type Decision = { step: string; decision: DecidedPause["decision"]; comment?: string };
+
+/**
+ * What a graph stopped in `pending` goes on with. When there are several pauses only the decided ones go on: the others
+ * are still pending once the graph stops again.
+ */
+function resumption(pending: PendingPause[], decisions: Decision[]): unknown {
+  const valueOf = ({ decision, comment }: Decision): ApprovalDecision | true =>
+    decision === "resumed"
+      ? true
+      : { approved: decision === "approved", ...(comment !== undefined ? { comment } : {}) };
+  const [only] = decisions;
+  if (pending.length <= 1 && only) return valueOf(only);
+  const values = pending.flatMap(({ id, value }) => {
+    const decision = decisions.find((d) => d.step === value.step);
+    return decision && id ? [[id, valueOf(decision)] as const] : [];
+  });
+  return Object.fromEntries(values);
+}
+
+/** How the Operator's decision is announced; `held` is added when it can't take effect yet. */
+type DecisionEvent = Extract<RunEvent, { type: "approval-decided" | "run-resumed" }>;
+
+const decisionOf = (e: DecisionEvent): Decision =>
+  e.type === "run-resumed" ? { step: e.step, decision: "resumed" } : e;
 
 /** Keeps an event, with its time, in the Run's record and the record's fields in step with it. */
 function keepEvent(record: RunRecord, event: RunEvent): void {
@@ -564,7 +656,7 @@ function keepEvent(record: RunRecord, event: RunEvent): void {
   keepState(record);
 }
 
-/** The event announcing the pause the graph stopped in. */
+/** The event announcing a pause. */
 function pauseEvent(pause: PauseRequest): Extract<RunEvent, { type: "run-paused" }> {
   if (pause.kind === "approval")
     return {
@@ -602,8 +694,8 @@ type Checkpointer = BaseCheckpointSaver & { deleteThread(threadId: string): Prom
 
 export class Runs {
   private live = new Map<string, LiveRun>();
-  /** Runs a change is being applied to, so a second one is refused rather than lost. */
-  private changing = new Set<string>();
+  /** Runs a change is being applied to, and when it is over: a second one is refused, or waits, rather than lost. */
+  private changing = new Map<string, Promise<void>>();
   /** By Run id, the images its Answers held, until it finishes. Kept across its pauses, and only in memory. */
   private images = new Map<string, HeldImages>();
   private saver?: Checkpointer;
@@ -643,6 +735,7 @@ export class Runs {
   ): Promise<RunHandle> {
     const source = this.deps.source();
     const { entry, workflow, shellPath, profiles } = await this.prepare(source, workflowId, inputs);
+    await this.checkGit(workflow);
     const record: RunRecord = {
       ...this.newRecord(randomUUID(), workflowId, workflow, profiles, entry.file, inputs),
       ...(await versionOf(this.deps, { file: entry.file, workflow, profiles })),
@@ -669,7 +762,12 @@ export class Runs {
       trial: { benchmarkRunId: trial.measurementId, repository: trial.repository },
     };
     const host = await this.startHost(record, workflow, source, trial.confinement);
-    return this.drive(record, workflow, host, shellPath, undefined, trial.confinement, trial.operator);
+    return this.drive(record, workflow, host, shellPath, undefined, trial);
+  }
+
+  private async checkGit(workflow: Workflow): Promise<void> {
+    if (pathsApart(workflow).length > 0 && !(await this.deps.git.canMerge()))
+      throw new EngineError("git-too-old", GIT_TOO_OLD);
   }
 
   /** Checks a Workflow and its Run Inputs against where the Run reads from. */
@@ -723,6 +821,7 @@ export class Runs {
   /**
    * Starts the MCP servers of the Run's Steps where the Run works, so that their relative paths are the Run's own. A new
    * Run gets its worktree here if it uses any; it is discarded again when they don't start, as there is then no Run.
+   * Those of a Parallel Path with a worktree of its own start with the path.
    */
   private async startHost(
     record: RunRecord,
@@ -741,7 +840,9 @@ export class Runs {
       return this.deps.git.absolute(record.worktree!);
     };
     try {
-      return await startMcpHost(dir, this.deps.env, workflow.steps, workDir, confinement);
+      const apart = pathsApart(workflow, record).flatMap((p) => p.steps);
+      const here = workflow.steps.filter((s) => !apart.includes(s.id));
+      return await startMcpHost(() => readConfigs(dir), this.deps.env, here, workDir, confinement);
     } catch (e) {
       if (created) await this.deps.git.discard(created).catch(() => {});
       if (e instanceof McpUsageError) throw new EngineError(e.code, e.message, e.problems);
@@ -762,12 +863,9 @@ export class Runs {
     workflow: Workflow,
     host: McpHost,
     shellPath: string | undefined,
-    /** The event announcing what the Operator did, and the value the paused graph resumes with. */
-    resume?: { event: RunEvent; value: unknown },
-    /** A confined Trial's. */
-    confinement?: Confinement,
-    /** A Trial's: answers its Operator Questions. */
-    answerer?: TrialStart["operator"],
+    /** What the Operator decided about one of its pauses. */
+    resume?: DecisionEvent,
+    trial?: TrialStart,
   ): RunHandle {
     const listeners = new Set<Listener>();
     const abort = new AbortController();
@@ -780,15 +878,17 @@ export class Runs {
       answering: record.answering ?? ANSWERING_BY_DEFAULT,
       signal: abort.signal,
       ...(images ? { images } : {}),
-      ...(answerer ? { answerer } : {}),
+      ...(trial?.operator ? { answerer: trial.operator } : {}),
     });
     const calls = new RunningCalls((event) => emit(event));
     const entry: LiveRun = { record, questions, calls, listeners, abort, emit: (event) => emit(event) };
     record.pid = process.pid;
     this.live.set(record.id, entry);
     this.deps.changed?.();
+    /** Set once the graph has failed: the work it stopped may go on for a while. */
+    let failed = false;
     const emit: Listener = (event) => {
-      if (abort.signal.aborted) return; // a cancelled Run's lingering work says nothing more
+      if (abort.signal.aborted || failed) return; // a cancelled or failed Run's lingering work says nothing more
       if (event.type !== "reasoning") keepEvent(record, event);
       for (const l of listeners) l(event);
     };
@@ -810,11 +910,13 @@ export class Runs {
       const kept = new KeptSessions();
       // A new Run started with answering off says so as its second event; its record holds the setting until then.
       const startsNotAnswering = !resume && record.answering === false;
-      // How the Run ends, when it ends by failing or being cancelled; and the pause the graph stopped in, if any.
+      // How the Run ends, when it ends by failing or being cancelled; and whether the graph stopped to wait.
       let ending: { status: "failed" | "cancelled"; error?: string; infrastructureFailure?: true } | undefined;
-      let paused: PauseRequest | undefined;
+      let paused = false;
+      let pathWorktrees: PathWorktrees | undefined;
+      let trialPaths: TrialPathGit | undefined;
       try {
-        emit(resume?.event ?? { type: "run-started" });
+        emit(resume ?? { type: "run-started" });
         if (startsNotAnswering) emit({ type: "answering-changed", answering: false });
         // A Trial works in its Trial repository, made for it, so it has no worktree or branch of the Workspace.
         if (!wt && !record.trial) {
@@ -822,6 +924,32 @@ export class Runs {
           Object.assign(record, wt);
         }
         await this.deps.store.save(record);
+        const all = allParallelPaths(workflow).map((p) => p.first);
+        if (all.length > 0) {
+          if (trial)
+            trialPaths = new TrialPathGit({ ...trial, workspaceDir: this.deps.workspaceDir, signal: abort.signal });
+          // A Trial's configuration is read before any Step of it runs, which could make it a link to somewhere else.
+          const configs = trial && (await readConfigs(source.dir));
+          pathWorktrees = new PathWorktrees({
+            git: trialPaths ?? this.deps.git,
+            record: trialPaths?.record ?? (record as RunRecord & RunWorktree),
+            all,
+            apart: pathsApart(workflow, record).map((p) => p.first),
+            // A Trial's paths don't outlive it, so its record lists none.
+            save: async () => {
+              if (!trial) await this.deps.store.save(record);
+            },
+            startHost: (steps, dir) =>
+              startMcpHost(
+                async () => configs ?? readConfigs(source.dir),
+                this.deps.env,
+                steps,
+                async () => dir,
+                trialPaths?.confinementOf(dir),
+              ),
+            signal: abort.signal,
+          });
+        }
         const graph = buildGraph(workflow, {
           models: record.models!,
           hostFor: (spec) => this.deps.catalog.adapterFor(spec),
@@ -837,11 +965,19 @@ export class Runs {
           worktreeDir: record.trial
             ? join(this.deps.workspaceDir, record.trial.repository)
             : this.deps.git.absolute(wt!.worktree),
-          ...(record.trial ? { launch: trialLaunch(confinement) } : {}),
+          ...(pathWorktrees ? { pathWorktrees } : {}),
+          ...(record.trial ? { launch: trialPaths?.launch ?? trialLaunch(trial?.confinement) } : {}),
           shellPath,
           checkpointer: this.checkpointer(),
           signal: abort.signal,
           emit,
+          onPathWaiting: (pause) => {
+            // One it already waits in is announced once. A Trial's approval is no wait: it is given below.
+            if (record.pauses?.some((p) => p.step === pause.step) || (record.trial && pause.kind === "approval"))
+              return;
+            emit({ ...pauseEvent(pause), othersGoOn: true });
+            this.deps.changed?.();
+          },
           calls,
           questions,
           ...(images ? { images } : {}),
@@ -853,20 +989,44 @@ export class Runs {
           }),
         );
         cancelled.catch(() => {});
-        let input = resume ? new Command({ resume: resume.value }) : {};
-        for (;;) {
-          const invoking = graph.invoke(input, { configurable: { thread_id: record.id }, signal: abort.signal });
-          invoking.catch(() => {});
-          const result = (await Promise.race([invoking, cancelled])) as { __interrupt__?: { value: PauseRequest }[] };
-          paused = result.__interrupt__?.[0]?.value;
-          if (!record.trial || paused?.kind !== "approval") break;
-          // Nobody watches a Trial: its Guard is approved at once, without a pause, and the record says by whom.
-          const at = new Date().toISOString();
-          emit({ type: "approval-decided", step: paused.step, decision: "approved", at, by: "benchmark-run" });
-          input = new Command({ resume: { approved: true } });
+        const config = {
+          configurable: { thread_id: record.id },
+          ...(pathWorktrees ? { recursionLimit: NODES_WITH_PATHS } : {}),
+        };
+        let input: Parameters<typeof graph.invoke>[0] = {};
+        if (resume) {
+          const pending = (await graph.getState(config)).tasks.flatMap((t) => t.interrupts as PendingPause[]);
+          input = new Command({ resume: resumption(pending, [decisionOf(resume)]) });
         }
-        if (paused) emit(pauseEvent(paused));
+        for (;;) {
+          const invoking = graph.invoke(input, { ...config, signal: abort.signal });
+          invoking.catch(() => {});
+          const result = (await Promise.race([invoking, cancelled])) as { __interrupt__?: PendingPause[] };
+          const pending = result.__interrupt__ ?? [];
+          if (pending.length === 0) break;
+          // What was decided while paths were running takes effect now that none is.
+          const decisions: Decision[] = runState(record.events).decided;
+          for (const { step } of decisions) emit({ type: "decision-applied", step });
+          // Nobody watches a Trial: its Guards are approved, without a pause, and the record says by whom.
+          for (const { value } of record.trial ? pending : []) {
+            if (value.kind !== "approval") continue;
+            const approved = { step: value.step, decision: "approved" as const };
+            emit({ type: "approval-decided", ...approved, at: new Date().toISOString(), by: "benchmark-run" });
+            decisions.push(approved);
+          }
+          if (decisions.length > 0) {
+            input = new Command({ resume: resumption(pending, decisions) });
+            continue;
+          }
+          paused = true;
+          // A Parallel Path has announced its own pause: what is left to say is that none is running.
+          const [first] = pending;
+          if (record.pauses?.some((p) => p.step === first!.value.step)) emit({ type: "paths-stopped" });
+          else emit(pauseEvent(first!.value));
+          break;
+        }
       } catch (e) {
+        failed = true;
         if (abort.signal.aborted) ending = { status: "cancelled" };
         else {
           ending = { status: "failed", error: e instanceof Error ? e.message : String(e) };
@@ -881,8 +1041,12 @@ export class Runs {
         await host.stop();
       }
       runSpan.end();
+      // What a cancelled Run was making or merging is let finish first, so that nothing changes a branch after this.
+      await pathWorktrees?.settled();
       // The branch carries the Run's work, so the Operator can diff it.
-      if (wt) await this.deps.git.commitChanges(wt, `Run ${record.id}`).catch(() => {});
+      if (wt) await this.deps.git.commitWork(wt, `Run ${record.id}`).catch(() => {});
+      if (trialPaths) await trialPaths.end().catch(() => {});
+      else await pathWorktrees?.stop({ paused: paused && !ending && !abort.signal.aborted }).catch(() => {});
       if (paused && !ending && !abort.signal.aborted) {
         // Not finished: the pause is already announced by "run-paused"; the checkpoint keeps the Run's state.
         await this.deps.store.save(record);
@@ -892,7 +1056,7 @@ export class Runs {
       }
       this.images.delete(record.id);
       // A Run cancelled in the instant between pausing and being saved is cancelled, not paused.
-      ending ??= paused ? { status: "cancelled" } : undefined;
+      if (paused) ending ??= { status: "cancelled" };
       record.finishedAt = new Date().toISOString();
       // Persist before announcing the end, so a client that sees "run-finished" can rely on the stored Run.
       const finished: RunEvent = {
@@ -918,48 +1082,46 @@ export class Runs {
     return { id: record.id, done: entry.done };
   }
 
-  /** Approves the Output a paused Run is waiting on; the Run continues along the Transition. */
-  approve(id: string): Promise<RunHandle> {
-    return this.decide(id, { approved: true });
+  /**
+   * Approves the Output a Run waits on; it continues along the Transition. `step` says whose Output: it is needed when
+   * several wait.
+   */
+  approve(id: string, step?: string): Promise<RunHandle> {
+    return this.decideApproval(id, step, { decision: "approved" });
   }
 
   /** Rejects the Output with a comment; the Run goes back into the Step with the comment as feedback. */
-  reject(id: string, comment: string): Promise<RunHandle> {
+  reject(id: string, comment: string, step?: string): Promise<RunHandle> {
     const trimmed = comment.trim();
     if (!trimmed) return Promise.reject(new EngineError("comment-required", "A rejection needs a comment"));
-    return this.decide(id, { approved: false, comment: trimmed });
+    return this.decideApproval(id, step, { decision: "rejected", comment: trimmed });
   }
 
-  private decide(id: string, decision: ApprovalDecision): Promise<RunHandle> {
-    return this.continuePaused(id, "not-awaiting-approval", `Run "${id}" is not waiting for approval`, (record) => {
-      if (!record.pendingApproval) return undefined;
-      const { step } = record.pendingApproval;
-      const event: RunEvent = {
-        type: "approval-decided",
-        step,
-        decision: decision.approved ? "approved" : "rejected",
-        ...(decision.comment !== undefined ? { comment: decision.comment } : {}),
-        at: new Date().toISOString(),
-      };
-      return { event, value: { approved: decision.approved, comment: decision.comment } };
-    });
-  }
-
-  /** Runs the Step that a subscription limit or its last attempt stopped, then carries on with the Run. */
-  resume(id: string): Promise<RunHandle> {
-    return this.continuePaused(
-      id,
-      "not-resumable",
-      `Run "${id}" is not paused in a way that can be resumed`,
-      (record) =>
-        record.pendingResume
-          ? { event: { type: "run-resumed", step: record.pendingResume.step }, value: true }
-          : undefined,
+  private decideApproval(
+    id: string,
+    step: string | undefined,
+    decided: Pick<ApprovalRecord, "decision" | "comment">,
+  ): Promise<RunHandle> {
+    const refused = () => new EngineError("not-awaiting-approval", `Run "${id}" is not waiting for approval`);
+    const at = new Date().toISOString();
+    return this.decide(id, step, refused, (pause) =>
+      pause.kind === "approval" ? { type: "approval-decided", step: pause.step, ...decided, at } : undefined,
     );
   }
 
-  /** Gives the Operator's answer to the question a Step is waiting on, the oldest first. */
-  async answer(id: string, text: string, given: readonly string[] = []): Promise<void> {
+  /** Runs the Step that a subscription limit or its last attempt stopped, then carries on with the Run. */
+  resume(id: string, step?: string): Promise<RunHandle> {
+    const refused = () => new EngineError("not-resumable", `Run "${id}" is not paused in a way that can be resumed`);
+    return this.decide(id, step, refused, (pause) =>
+      pause.kind === "approval" ? undefined : { type: "run-resumed", step: pause.step },
+    );
+  }
+
+  /**
+   * Gives the Operator's answer to a question a Step is waiting on: the one `questionId` names, else the oldest. One that
+   * is closed by now is refused, never given to another.
+   */
+  async answer(id: string, text: string, given: readonly string[] = [], questionId?: string): Promise<void> {
     const live = this.live.get(id);
     if (!live) {
       if (!(await this.deps.store.get(id))) throw new EngineError("unknown-run", `No Run "${id}"`);
@@ -967,7 +1129,7 @@ export class Runs {
     }
     const answer = text.trim();
     if (!answer && given.length === 0) throw new EngineError("answer-required", "An answer can't be empty");
-    const { waiting } = live.questions;
+    const waiting = live.questions.waiting(questionId);
     if (!waiting) throw new EngineError("not-awaiting-answer", `Run "${id}" is not waiting for an answer`);
     const held = this.images.get(id);
     let refs: ImageRef[] = [];
@@ -979,7 +1141,7 @@ export class Runs {
       held!.add(read.images);
       refs = imageRefs({ text: answer, images: read.images }).images ?? [];
     }
-    live.questions.answer(answer, refs);
+    live.questions.answer(answer, refs, waiting.id);
   }
 
   /** An image of one of the Run's Answers, while the Run is unfinished and Telemachus has not been restarted since. */
@@ -1012,38 +1174,68 @@ export class Runs {
     this.deps.changed?.();
   }
 
-  /** Sets a paused Run going again. `plan` is undefined when the Run is not in the kind of pause being answered. */
-  private async continuePaused(
+  /**
+   * Decides one of a Run's pauses. A paused Run goes on from it. While a Parallel Path is running the decision is kept,
+   * and takes effect when none is. `event` is undefined for a pause that is not of the kind being decided.
+   */
+  private async decide(
     id: string,
-    code: EngineErrorCode,
-    refusal: string,
-    plan: (record: RunRecord) => { event: RunEvent; value: unknown } | undefined,
+    step: string | undefined,
+    refused: () => EngineError,
+    event: (pause: RunPause) => DecisionEvent | undefined,
   ): Promise<RunHandle> {
-    const refused = () => new EngineError(code, refusal);
+    // Two paths may be decided at the same moment: the second decision finds the Run as the first one left it.
+    while (this.changing.has(id)) await this.changing.get(id);
     return this.changingAlone(id, refused, async () => {
+      // A Run that has only just paused is still saving that, and goes on from it once it has.
+      const live = this.live.get(id);
+      if (live?.record.status === "paused") await live.done;
       const record = await this.get(id);
       if (!record) throw new EngineError("unknown-run", `No Run "${id}"`);
-      const resume = record.status === "paused" ? plan(record) : undefined;
-      if (!resume) throw refused();
+      const events = (record.pauses ?? []).flatMap((p) => event(p) ?? []);
+      if (step === undefined && events.length > 1)
+        throw new EngineError("step-required", `Run "${id}" waits at several Steps: say which one is meant`);
+      const decision = step === undefined ? events[0] : events.find((e) => e.step === step);
+      if (!decision) throw refused();
+      if (record.status === "running") {
+        const running = this.live.get(id);
+        if (!running?.done) throw refused();
+        running.emit({ ...decision, held: true });
+        await this.deps.store.save(record);
+        this.deps.changed?.();
+        return { id, done: running.done };
+      }
       const source = this.deps.source(record.trial?.repository);
       const entry = await source.workflow(record.workflowId);
       if (!entry?.valid || !entry.workflow) throw notRunnable(record.workflowId, entry);
+      const saved = await this.checkpointer().getTuple({ configurable: { thread_id: id } });
+      const underWay = saved?.checkpoint.channel_values["underWay"] as PathsUnderWay | null | undefined;
+      const problems = whyNotResumable(entry.workflow, record.pauses ?? [], underWay);
+      if (problems.length > 0)
+        throw new EngineError(
+          "workflow-changed",
+          `This Run can't go on, because its Workflow was changed. ${problems.join(". ")}. Undo that change, then try again.`,
+          problems,
+        );
+      await this.checkGit(entry.workflow);
       const shellPath = this.preflight(entry.workflow);
       record.models = resolveModels(entry.workflow, (await source.modelProfiles()).profiles, record.models);
       const host = await this.startHost(record, entry.workflow, source);
       // The event announcing what the Operator did sets the Run going again in its record.
-      return this.drive(record, entry.workflow, host, shellPath, resume);
+      return this.drive(record, entry.workflow, host, shellPath, decision);
     });
   }
 
   /** Applies one change to a Run while no other is applied to it. */
   private async changingAlone<T>(id: string, refused: () => EngineError, change: () => Promise<T>): Promise<T> {
     if (this.changing.has(id)) throw refused();
-    this.changing.add(id);
+    let over!: () => void;
+    this.changing.set(id, new Promise<void>((resolve) => (over = resolve)));
     try {
       return await change();
     } finally {
       this.changing.delete(id);
+      over();
     }
   }
 
@@ -1078,12 +1270,11 @@ export class Runs {
     const live = this.live.get(id);
     if (live?.done) {
       // The Run's lingering work says nothing once aborted, so what is under way ends first: the open questions, the
-      // tool calls, then the Turn that holds them. A Run that is paused, and saving that, has nothing under way.
+      // tool calls, then the Turns that hold them. A Run that is paused, and saving that, has nothing under way.
       live.questions.cancel();
       if (live.record.status === "running") {
         live.calls.cancel();
-        const step = stepInTurn(live.record.events);
-        if (step !== undefined) live.emit({ type: "turn-ended", step });
+        for (const step of stepsInTurn(live.record.events)) live.emit({ type: "turn-ended", step });
       }
       live.abort.abort();
       const settled = await live.done;
@@ -1096,6 +1287,9 @@ export class Runs {
     this.images.delete(id);
     record.finishedAt = new Date().toISOString();
     keepEvent(record, { type: "run-finished", status: "cancelled" });
+    // Its work was committed when it paused. Of its Parallel Paths, those with nothing to keep go.
+    if (record.branch)
+      await keepPaths(this.deps.git, record as RunRecord & RunWorktree, { paused: false }).catch(() => {});
     await this.deps.store.save(record);
     await this.checkpointer().deleteThread(id);
     this.deps.changed?.();
@@ -1123,13 +1317,19 @@ export class Runs {
       });
       // Whatever the Run had changed goes on its branch, as when a Run ends normally.
       if (record.branch && record.worktree && record.baseCommit)
-        await this.deps.git.commitChanges(record as RunRecord & RunWorktree, `Run ${record.id}`).catch(() => {});
+        await this.commitAll(record as RunRecord & RunWorktree);
       await this.deps.store.save(record);
       // A Run that never checkpointed has nothing to drop, and the database says so by throwing.
       await this.checkpointer()
         .deleteThread(record.id)
         .catch(() => {});
     }
+  }
+
+  /** Commits what a Run that is over left, and what its Parallel Paths did. */
+  private async commitAll(record: RunRecord & RunWorktree): Promise<void> {
+    await this.deps.git.commitWork(record, `Run ${record.id}`).catch(() => {});
+    await keepPaths(this.deps.git, record, { paused: false }).catch(() => {});
   }
 
   /** Releases the checkpoint database. Paused Runs stay paused on disk. */
@@ -1157,10 +1357,24 @@ export class Runs {
     return this.deps.git.diff(await this.finishedRunWithBranch(id));
   }
 
-  /** Removes a finished Run's worktree and branch. Nothing is merged. */
+  /**
+   * The unified diff of a Parallel Path of a finished or paused Run, against the Run's work when the path started. The
+   * path is named by its first Step, and is one of the record's `pathWorktrees`.
+   */
+  async pathDiff(id: string, first: string): Promise<string> {
+    const { pathWorktrees = [] } = await this.finishedRunWithBranch(id);
+    const path = pathWorktrees.find((p) => p.first === first);
+    if (!path)
+      throw new EngineError("unknown-parallel-path", `Run "${id}" keeps no changes of a Parallel Path "${first}"`);
+    return this.deps.git.diff(path);
+  }
+
+  /** Removes a finished Run's worktree and branch, and those of its Parallel Paths. Nothing is merged. */
   discard(id: string): Promise<void> {
     return this.changingFinished(id, async () => {
       const record = await this.finishedRunWithBranch(id);
+      // What is removed is noted even if the next can't be, so that discarding again goes on from there.
+      await discardPaths(this.deps.git, record).finally(() => this.deps.store.save(record));
       await this.deps.git.discard(record);
       record.discarded = true;
       await this.deps.store.save(record);
@@ -1179,7 +1393,8 @@ export class Runs {
       if (this.live.has(id) || !isFinished(record.status))
         throw new EngineError("run-active", `Run "${id}" is not finished: cancel it first`);
       if (!record.discarded && record.branch && record.worktree && record.baseCommit)
-        await this.deps.git.removeWorktree(record as RunRecord & RunWorktree).catch(() => {});
+        for (const wt of [record as RunRecord & RunWorktree, ...(record.pathWorktrees ?? [])])
+          await this.deps.git.removeWorktree(wt).catch(() => {});
       const deleteRecord = () => this.deps.store.delete(id);
       await (this.deps.deleting ? this.deps.deleting(id, deleteRecord) : deleteRecord());
       this.deps.changed?.();

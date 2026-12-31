@@ -5,7 +5,7 @@ import { WorkflowCanvas } from "./editor/canvas.js";
 import { withLayout } from "./editor/geometry.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { UnusableModelProfiles } from "./model-profile-refusal.js";
-import { waitingOn } from "./run-model.js";
+import { resumable } from "./run-model.js";
 import type { PickedStep } from "./run-panel.js";
 import { useRun } from "./use-run.js";
 import { VersionBadge } from "./version-badge.js";
@@ -35,25 +35,24 @@ export function RunView({
   /** The latest Step or visit picked, here or on the timeline: a new object each time, so the same one jumps again. */
   picked: PickedStep | null;
   onPick: (picked: PickedStep | null) => void;
-  /** Told what the Run waits on from the Operator, each time that changes. Keep it the same between renders. */
-  onWaiting: (waiting: string | null) => void;
+  /** Told what the Run waits on the Operator for, by key, each time that changes. Keep it the same between renders. */
+  onWaiting: (waiting: string[]) => void;
 }) {
   const { model, run, workflow, branch, discardBranch, actions, actionError } = useRun(runId);
   const [confirming, setConfirming] = useState(false);
   const [discardError, setDiscardError] = useState<string | null>(null);
-  // Removes the branch and worktree. Telemachus never merges.
+  // Removes the Run's branches and worktrees. Telemachus never merges the Run's branch.
   async function discard() {
     setConfirming(false);
     setDiscardError(null);
     await discardBranch().catch((e: unknown) => setDiscardError(errorMessage(e)));
   }
-  const { finished, pause, question } = model;
-  const pending = pause?.kind === "approval" ? pause : undefined;
-  // A subscription limit or a Step out of attempts is resumed; an approval is decided instead.
-  const stopped = pause && pause.kind !== "approval" ? pause : undefined;
-  const live = !finished && (pending || question || model.phase === "live" || model.phase === "paused");
-  const waiting = waitingOn(model);
-  useEffect(() => onWaiting(waiting), [waiting, onWaiting]);
+  const { finished, waits, decided } = model;
+  // A subscription limit or a Step out of attempts is resumed here, unless others may wait beside it: then in the panel.
+  const stopped = waits.flatMap((w) => resumable(w) ?? []).find((w) => !w.inPath);
+  const live = model.phase === "live" || model.phase === "paused";
+  const waiting = JSON.stringify(waits.map((w) => w.key));
+  useEffect(() => onWaiting(JSON.parse(waiting) as string[]), [waiting, onWaiting]);
   // Until the first event arrives nothing is known, so no status is claimed.
   const status = model.phase === "loading" ? "loading…" : model.status;
 
@@ -80,8 +79,11 @@ export function RunView({
           stepStatus={Object.fromEntries(
             workflow.steps.map((st) => [st.id, model.stepStatus[st.id] ?? ("not-started" as const)]),
           )}
-          askingStep={question?.step}
-          waitingLabel={pending ? undefined : "Paused"}
+          askingSteps={waits.flatMap((w) => (w.kind === "question" ? [w.step] : []))}
+          waitingLabels={{
+            ...Object.fromEntries(decided.map((d) => [d.step, "Decided, not yet applied"])),
+            ...Object.fromEntries(waits.flatMap((w) => (resumable(w) ? [[w.step, "Paused"]] : []))),
+          }}
           selectedStep={picked?.step}
           onSelect={(sel) => onPick(sel?.step ? { step: sel.step } : null)}
         />
@@ -99,9 +101,8 @@ export function RunView({
         {live && (
           <ActionCircle className="cancel" label="Cancel Run" icon={CancelIcon} onClick={() => void actions.cancel()} />
         )}
-        {/* A subscription limit or a Step out of attempts can be resumed; an approval is decided instead. */}
-        {live && !question && stopped && (
-          <button type="button" onClick={() => void actions.resume()}>
+        {stopped && (
+          <button type="button" onClick={() => void actions.resume(stopped.step)}>
             Resume
           </button>
         )}
@@ -119,7 +120,12 @@ export function RunView({
                 setConfirming(false);
               }}
             >
-              <span>Discard this Run's branch and worktree? Changes you haven't merged are lost.</span>
+              <span>
+                {branch.paths
+                  ? "Discard this Run's branch and worktree, and those of its Parallel Paths?"
+                  : "Discard this Run's branch and worktree?"}{" "}
+                Changes you haven't merged are lost.
+              </span>
               <button type="button" className="danger" onClick={() => void discard()}>
                 Discard
               </button>

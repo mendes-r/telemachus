@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { win32 } from "node:path";
 import { tool } from "@langchain/core/tools";
@@ -41,12 +41,25 @@ export interface ShellOptions {
   trial?: Confinement["wrap"];
 }
 
-/** Ends each command that is running. They don't get the terminal's Ctrl-C, so Telemachus ends them when it exits. */
-const running = new Set<() => void>();
-process.on("exit", () => running.forEach((kill) => kill()));
+/**
+ * How a process with a group to itself is ended, with everything it started that is still in the group. What detached
+ * itself from the group is not reached.
+ */
+export const killGroup = (child: ChildProcess) => () => {
+  try {
+    if (process.platform !== "win32" && child.pid) process.kill(-child.pid, "SIGKILL");
+    else child.kill("SIGKILL");
+  } catch {
+    // Already gone.
+  }
+};
+
+/** What ends each command that is running. They don't get the terminal's Ctrl-C, so Telemachus ends them when it exits. */
+export const kills = new Set<() => void>();
+process.on("exit", () => kills.forEach((kill) => kill()));
 
 /** How long the pipes of a command that has ended are waited for, when something it left behind still holds them. */
-const DRAIN_MS = 1000;
+export const DRAIN_MS = 1000;
 
 /**
  * The shell tool: runs one command with the Run's worktree as working directory. A command has a process group to
@@ -65,14 +78,7 @@ export function createShellTool(worktreeRoot: string, shell: string, { signal, t
           detached: grouped,
           ...(launch ? { env: launch.env } : {}),
         });
-        const kill = () => {
-          try {
-            if (grouped && child.pid) process.kill(-child.pid, "SIGKILL");
-            else child.kill("SIGKILL");
-          } catch {
-            // Already gone.
-          }
-        };
+        const kill = killGroup(child);
         let output = "";
         const collect = (b: Buffer) => {
           if (output.length <= MAX_OUTPUT) output += b.toString("utf8");
@@ -80,7 +86,7 @@ export function createShellTool(worktreeRoot: string, shell: string, { signal, t
         child.stdout.on("data", collect);
         child.stderr.on("data", collect);
         const timer = setTimeout(kill, TIMEOUT_MS);
-        running.add(kill);
+        kills.add(kill);
         signal?.addEventListener("abort", kill, { once: true });
         if (signal?.aborted) kill();
         if (trial && grouped)
@@ -93,7 +99,7 @@ export function createShellTool(worktreeRoot: string, shell: string, { signal, t
           });
         const finish = (note: string) => {
           clearTimeout(timer);
-          running.delete(kill);
+          kills.delete(kill);
           signal?.removeEventListener("abort", kill);
           const text = output.length > MAX_OUTPUT ? `${output.slice(0, MAX_OUTPUT)}\n[output truncated]` : output;
           done(`${text}${text && !text.endsWith("\n") ? "\n" : ""}${note}`);

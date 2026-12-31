@@ -2,6 +2,7 @@ import { readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { isFileId, saveJson } from "./json-files.js";
 import { measurementsOf } from "./measurements.js";
+import { runState } from "./run-state.js";
 import type { RunRecord } from "./runs.js";
 
 export const RUNS_DIR = ".telemachus/runs";
@@ -29,18 +30,32 @@ function upgrade(record: RunRecord): RunRecord {
     if (e.at === undefined && record.approvals?.[i]) e.at = record.approvals[i].at;
   });
   record.measurements = measurementsOf(events);
-  return record;
+  // A Run paused by an earlier Telemachus has its one pause in fields of other names.
+  const { pendingApproval: _a, pendingResume: _r, ...rest } = record as RunRecord & Record<string, unknown>;
+  if (rest.status !== "paused" || rest.pauses) return rest;
+  return { ...rest, pauses: runState(events).pauses };
 }
 
 /** Run store: one JSON file per Run under `.telemachus/runs/`, git-ignored by a `.gitignore` inside it. */
 export class RunStore {
   private readonly dir: string;
+  /** By Run id, the save under way. */
+  private readonly saving = new Map<string, Promise<void>>();
   constructor(workspaceDir: string) {
     this.dir = join(workspaceDir, RUNS_DIR);
   }
 
+  /** Saves of one Run are made in turn, so that an earlier one never replaces a later one. */
   async save(record: RunRecord): Promise<void> {
-    await saveJson(this.dir, join(this.dir, `${record.id}.json`), record);
+    const { id } = record;
+    const write = () => saveJson(this.dir, join(this.dir, `${id}.json`), record);
+    const saving = (this.saving.get(id) ?? Promise.resolve()).then(write, write);
+    this.saving.set(id, saving);
+    try {
+      await saving;
+    } finally {
+      if (this.saving.get(id) === saving) this.saving.delete(id);
+    }
   }
 
   async delete(id: string): Promise<void> {

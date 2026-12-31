@@ -1,15 +1,16 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { QuestionOutcome, RunPause, RunRecord } from "../engine/index.js";
+import type { QuestionOutcome, RunEvent, RunPause, RunRecord } from "../engine/index.js";
 import { lastingContextOf } from "../engine/bound-shape.js";
 import { handedOn } from "../engine/output-fields.js";
 import type { StepStatus } from "../engine/run-state.js";
+import { joined } from "../engine/text.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 import { AnswerImages } from "./answer-images.js";
 import { Composer } from "./composer.js";
-import { modelLabel } from "./format.js";
+import { modelLabel, when } from "./format.js";
 import { CallDetails, Markdown, Readable } from "./readable.js";
 import {
-  branchTaken,
+  wayTaken,
   callsLabel,
   foldCalls,
   placeOfEvent,
@@ -22,7 +23,7 @@ import {
   type FeedReasoning,
   type FeedSection,
 } from "./run-feed.js";
-import type { RunModel } from "./run-model.js";
+import { resumable, stepsGoingOn, type RunModel, type Wait } from "./run-model.js";
 import { useFollow } from "./feed-panel.js";
 import { STEP_STATUS } from "./step-status.js";
 import { startsStructured, structured } from "./structured-text.js";
@@ -229,10 +230,12 @@ const itemKey = ({ key }: { key: string }, { n }: { n: number }) => `${key}:item
 
 /** The question a Step waits on, with its answer field. */
 function Question({
-  asked: { step, question, noImages },
+  asked: { step, question, questionId, noImages },
+  hidden,
   actions,
 }: {
-  asked: NonNullable<RunModel["question"]>;
+  asked: Extract<RunEvent, { type: "question-asked" }>;
+  hidden: boolean;
   actions: RunActions;
 }) {
   const [text, setText] = useState("");
@@ -243,14 +246,14 @@ function Question({
   async function send() {
     if (empty || sending) return;
     setSending(true);
-    const { sent, refused } = await actions.answer(text, await toSend());
+    const { sent, refused } = await actions.answer(text, await toSend(), questionId);
     if (sent) setText("");
     refuse(refused ?? null);
     setSending(false);
   }
   return (
-    <section aria-label="Waiting for your answer" className="feed-panel-pinned run-panel-waiting">
-      <h3>Waiting for your answer: {step}</h3>
+    <section aria-label="Waiting for your answer" className="feed-panel-pinned run-panel-waiting" hidden={hidden}>
+      <h3 tabIndex={-1}>Waiting for your answer: {step}</h3>
       <div className="feed-panel-reading">
         <Markdown text={question} />
       </div>
@@ -272,26 +275,30 @@ function Question({
 
 /** The Step Output a paused Run waits on, with Approve and Reject. */
 function Approval({
-  pause: { step, output, to: next },
+  pause: { step, output, to = [] },
   workflow,
+  hidden,
   actions,
 }: {
   pause: Extract<RunPause, { kind: "approval" }>;
   /** The Workflow the Run used, if it can be read back: it says whether the Output is a set of Output Fields. */
   workflow?: Workflow | null;
+  hidden: boolean;
   actions: RunActions;
 }) {
   const [comment, setComment] = useState("");
   const source = workflow?.steps.find((s) => s.id === step);
+  const next = to.length === 1 ? to[0] : undefined;
   const hasFields = !!source?.output.fields.length;
-  // Undefined when the next Step is handed everything.
-  const narrowed = workflow && next ? handedOn(workflow, step, next) : undefined;
+  // Undefined when a Step is handed everything.
+  const handed = (target: string) => (workflow ? handedOn(workflow, step, target) : undefined);
+  const narrowed = next ? handed(next) : undefined;
   return (
-    <section aria-label="Pending approval" className="feed-panel-pinned run-panel-waiting">
-      <h3>Approve the Output of {step}?</h3>
+    <section aria-label="Pending approval" className="feed-panel-pinned run-panel-waiting" hidden={hidden}>
+      <h3 tabIndex={-1}>Approve the Output of {step}?</h3>
       <p>
-        {next ? `Approve and the Run goes on to ${next}.` : "Approve and the Run goes on."} Reject and {step} runs again
-        with your comment.
+        {to.length > 0 ? `Approve and the Run goes on to ${joined(to)}.` : "Approve and the Run goes on."} Reject and{" "}
+        {step} runs again with your comment.
       </p>
       <div className="feed-panel-reading" role="group" aria-label={`Output awaiting approval from ${step}`}>
         <Readable text={output} handedOn={narrowed} />
@@ -305,10 +312,20 @@ function Approval({
               : `${next} receives only the fields marked (handed on).`}
         </p>
       )}
+      {hasFields && to.length > 1 && (
+        <p>
+          {to
+            .map((target) => {
+              const fields = handed(target);
+              return `${target} receives ${!fields ? "all of it" : fields.length === 0 ? "none of it" : `only ${joined(fields)}`}.`;
+            })
+            .join(" ")}
+        </p>
+      )}
       <Composer label="Comment (required to reject)" value={comment} onChange={setComment}>
         <button
           type="button"
-          onClick={() => void actions.reject(comment).then((ok) => ok && setComment(""))}
+          onClick={() => void actions.reject(step, comment).then((ok) => ok && setComment(""))}
           disabled={comment.trim() === ""}
         >
           Reject
@@ -316,12 +333,151 @@ function Approval({
         <button
           type="button"
           className="primary"
-          onClick={() => void actions.approve().then((ok) => ok && setComment(""))}
+          onClick={() => void actions.approve(step).then((ok) => ok && setComment(""))}
         >
           Approve
         </button>
       </Composer>
     </section>
+  );
+}
+
+/** A Step in a Parallel Path that a limit or its last attempt stopped, with Resume. */
+function Stopped({
+  pause,
+  hidden,
+  actions,
+}: {
+  pause: Exclude<RunPause, { kind: "approval" }>;
+  hidden: boolean;
+  actions: RunActions;
+}) {
+  return (
+    <section aria-label="Paused Step" className="feed-panel-pinned run-panel-waiting" hidden={hidden}>
+      <h3 tabIndex={-1}>Resume {pause.step}?</h3>
+      <div className="feed-panel-reading">
+        <p>
+          Paused: {pause.reason}
+          {pause.kind === "limit" && pause.resetsAt && ` (the limit resets ${when(pause.resetsAt)})`}
+        </p>
+      </div>
+      <div className="feed-panel-actions">
+        <button type="button" className="primary" onClick={() => void actions.resume(pause.step)}>
+          Resume
+        </button>
+      </div>
+    </section>
+  );
+}
+
+const DECIDED = {
+  approved: "Approved. The Run goes on from it",
+  rejected: "Rejected. It runs again with your comment",
+  resumed: "Resumed. It runs again",
+};
+
+/** What was decided and waits for the other Parallel Paths, and for which of them. */
+function Held({ model }: { model: RunModel }) {
+  const { decided, waits } = model;
+  const asking = waits.flatMap((w) => (w.kind === "question" ? [w.step] : []));
+  const working = stepsGoingOn(model).filter((step) => !asking.includes(step));
+  const verb = (steps: string[]) => (steps.length === 1 ? "is" : "are");
+  const why = [
+    ...(working.length > 0 ? [`${joined(working)} ${verb(working)} still working`] : []),
+    ...(asking.length > 0 ? [`${joined(asking)} ${verb(asking)} waiting for your answer`] : []),
+  ].join(", and ");
+  // The region is always there, so that what comes into it is announced.
+  return (
+    <div role="status" className={decided.length > 0 ? "run-panel-held" : undefined}>
+      {decided.map(({ step, decision }) => (
+        <p key={step}>
+          <strong>{step}:</strong> {DECIDED[decision]} once no other Parallel Path is running{why && `: ${why}`}.
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * What waits on the Operator, one at a time, the longest wait first. All stay rendered, so that what is being written
+ * for one is still there after a look at another.
+ */
+function Waits({
+  waits,
+  first,
+  workflow,
+  actions,
+}: {
+  waits: Wait[];
+  /** The Step whose wait is shown to begin with, if it waits. */
+  first?: string;
+  workflow?: Workflow | null;
+  actions: RunActions;
+}) {
+  const [chosen, setChosen] = useState<string | null>(null);
+  // The events arrive one by one, so it may not wait yet: it is looked for until the Operator turns to one themselves.
+  const [looking, setLooking] = useState(true);
+  const sought = looking ? waits.find((w) => w.step === first)?.key : undefined;
+  const at = Math.max(
+    0,
+    waits.findIndex((w) => w.key === (sought ?? chosen)),
+  );
+  const shown = waits[at]?.key;
+  // What was shown stays so while the Operator is at it, also when something else is decided elsewhere.
+  if (shown !== undefined && chosen !== shown) setChosen(shown);
+  const box = useRef<HTMLDivElement>(null);
+  /** The wait that has the focus. Deciding it takes that with it, and the focus goes on to the next. */
+  const focused = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const lost = focused.current !== null && !waits.some((w) => w.key === focused.current);
+    if (!lost) return;
+    focused.current = null;
+    if (document.activeElement === document.body)
+      box.current?.querySelector<HTMLElement>(":scope > section:not([hidden]) > h3")?.focus();
+  }, [waits]);
+  const move = (by: number) => {
+    setChosen(waits[(at + by + waits.length) % waits.length]!.key);
+    setLooking(false);
+  };
+  const turnedTo = () => {
+    focused.current = shown ?? null;
+    setLooking(false);
+  };
+  return (
+    <div
+      className="run-panel-all-waits"
+      ref={box}
+      onFocus={turnedTo}
+      onBlur={({ relatedTarget, currentTarget }) => {
+        // Without a target, what had the focus may be gone.
+        if (relatedTarget && !currentTarget.contains(relatedTarget)) focused.current = null;
+      }}
+    >
+      {waits.length > 1 && (
+        <div role="group" aria-label="What waits for you" className="run-panel-waits">
+          <p role="status">
+            {at + 1} of {waits.length}
+            <span className="visually-hidden"> waiting for you: {waits[at]!.step}</span>
+          </p>
+          <button type="button" aria-label="Previous that waits" onClick={() => move(-1)}>
+            Previous
+          </button>
+          <button type="button" aria-label="Next that waits" onClick={() => move(1)}>
+            Next
+          </button>
+        </div>
+      )}
+      {waits.map((wait) => {
+        const { key } = wait;
+        const common = { hidden: key !== shown, actions };
+        if (wait.kind === "question") return <Question key={key} asked={wait.question} {...common} />;
+        return wait.pause.kind === "approval" ? (
+          <Approval key={key} pause={wait.pause} workflow={workflow} {...common} />
+        ) : (
+          <Stopped key={key} pause={wait.pause} {...common} />
+        );
+      })}
+    </div>
   );
 }
 
@@ -336,8 +492,8 @@ function Output({ section }: { section: FeedSection }) {
   );
 }
 
-/** Which way a branching Step went, after its Output. */
-function BranchNote({ text }: { text?: string }) {
+/** Which way the Run went on after a Step, after its Output. */
+function WayNote({ text }: { text?: string }) {
   return text ? <p className="feed-note">{text}</p> : null;
 }
 
@@ -352,10 +508,13 @@ export function RunPanel({
   actions,
   workflow,
   models,
+  waitsAt,
   imageUrl = () => "",
   children,
 }: {
   model: RunModel;
+  /** The Step whose wait is shown first, when several wait. Without it, the longest wait is. */
+  waitsAt?: string;
   workflow?: Workflow | null;
   /** What each Step ran on, from the Run's record. Absent for Runs recorded before Model Profiles. */
   models?: RunRecord["models"];
@@ -370,8 +529,8 @@ export function RunPanel({
   children?: ReactNode;
 }) {
   const sections = runFeed(model);
-  const { question } = model;
-  const pending = model.pause?.kind === "approval" ? model.pause : undefined;
+  // Outside a Parallel Path a Step is resumed from beside the Run's name.
+  const waits = model.waits.filter((w) => !resumable(w) || (w.kind === "pause" && w.inPath));
   /** The sections, calls and blocks of reasoning the Operator opened or closed, against their own default. */
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
   const { ref: feed, following, setFollowing, onScroll } = useFollow();
@@ -516,7 +675,7 @@ export function RunPanel({
                     ) : (
                       <Output section={s} />
                     ))}
-                  <BranchNote text={branchTaken(workflow, s, sections[at + 1])} />
+                  <WayNote text={wayTaken(workflow, sections, at)} />
                 </div>
               )}
             </li>
@@ -529,11 +688,8 @@ export function RunPanel({
           Jump to latest
         </button>
       )}
-      {pending ? (
-        <Approval pause={pending} workflow={workflow} actions={actions} />
-      ) : (
-        question && <Question key={question.questionId ?? question.askedAt} asked={question} actions={actions} />
-      )}
+      <Held model={model} />
+      <Waits waits={waits} first={waitsAt} workflow={workflow} actions={actions} />
     </aside>
   );
 }

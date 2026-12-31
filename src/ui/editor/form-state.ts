@@ -1,5 +1,5 @@
 import { sameName } from "../../engine/model-profile.js";
-import { canDecide, decidingValues, fieldNames, transitionsFrom } from "../../engine/output-fields.js";
+import { canDecide, decidingField, decidingValues, fieldNames, transitionsFrom } from "../../engine/output-fields.js";
 import {
   DEFAULT_MAX_TURNS,
   type FieldType,
@@ -118,7 +118,7 @@ export function retype(field: OutputField, type: FieldType): OutputField {
   return {
     ...rest,
     type,
-    ...(type === "choice" ? { options: options ?? [] } : {}),
+    ...(type === "choice" || type === "choices" ? { options: options ?? [] } : {}),
     ...(type === "list" && fields ? { fields } : {}),
   };
 }
@@ -207,49 +207,96 @@ export function setFields(wf: Workflow, stepId: string, fields: OutputField[], c
   if (step.decidedBy === undefined || at < 0) return next;
   const before = step.output.fields[at]!;
   const after = changed === at ? fields[at] : fields.find((f) => f.name === step.decidedBy);
-  if (!after || !canDecide(after) || after.type !== before.type)
+  const sameValues = !!after && (after.type === "yes-no") === (before.type === "yes-no");
+  if (!after || !canDecide(after) || !sameValues)
     return mapWhen(patchStep(next, stepId, { decidedBy: undefined }), stepId, () => []);
   const old = decidingValues(before);
   const values = decidingValues(after);
   // As many options as before, in a field edited in place, means one was renamed.
-  const renamed = changed === at && after.type === "choice" && before.options?.length === after.options?.length;
+  const renamed = changed === at && after.type !== "yes-no" && before.options?.length === after.options?.length;
   const now = (value: string) => (renamed ? after.options?.[before.options!.indexOf(value)] : value);
   return mapWhen(patchStep(next, stepId, { decidedBy: after.name }), stepId, (t) =>
     (t.when ?? []).flatMap((v) => (old.includes(v) ? (now(v) ?? []) : [])).filter((v) => renamed || values.includes(v)),
   );
 }
 
-/** Chooses the field that picks the Transition. A value named like a Step it leads to goes there straight away. */
+/**
+ * Chooses the field that decides. The Transitions keep the values it can have too; a value none of them names that is
+ * named like a Step goes there straight away.
+ */
 export function setDecidedBy(wf: Workflow, stepId: string, name: string): Workflow {
   const step = wf.steps.find((s) => s.id === stepId);
   const field = step?.output.fields.find((f) => f.name === name);
   if (!field || step!.decidedBy === name) return wf;
   const values = decidingValues(field);
-  return mapWhen(patchStep(wf, stepId, { decidedBy: name }), stepId, (t) => values.filter((v) => v === t.to));
+  const named = new Set(transitionsFrom(wf, stepId).flatMap((t) => t.when ?? []));
+  return mapWhen(patchStep(wf, stepId, { decidedBy: name }), stepId, (t) => [
+    ...(t.when ?? []).filter((v) => values.includes(v)),
+    ...values.filter((v) => v === t.to && !named.has(v)),
+  ]);
 }
 
-/** Sends one value of the deciding field to the Step `to`, and to no other. An empty `to` sends it nowhere. */
-export function setRoute(wf: Workflow, stepId: string, value: string, to: string): Workflow {
-  return mapWhen(wf, stepId, (t) => {
-    const rest = (t.when ?? []).filter((v) => v !== value);
-    return t.to === to ? [...rest, value] : rest;
-  });
+/** How a Step with several Transitions goes on: it starts all, one value decides, or several choices decide. */
+export type NextStep = "all" | "one" | "several";
+
+/** Which way a deciding field of this type goes on. */
+const waysOf = (type: FieldType): NextStep => (type === "choices" ? "several" : "one");
+
+/** How a Step goes on now, or undefined when it names a field that can't decide, which is an error. */
+export function nextStepIs(wf: Workflow, stepId: string): NextStep | undefined {
+  const step = wf.steps.find((s) => s.id === stepId);
+  if (!step || step.decidedBy === undefined) return "all";
+  const field = decidingField(step);
+  return field && waysOf(field.type);
 }
 
 /**
- * Adds a choice with one option for each Step the Transitions lead to, already sent there. A free-text Step also gets a
- * text field, so that what it wrote still has somewhere to go.
+ * Changes how a Step goes on, keeping what still applies. Starting all leaves the values on the Transitions, where they
+ * have no effect, so that they are there when a field decides again. The field that decided, or did last by those
+ * values, becomes a choice or choices as needed; else a field that fits decides, or a new one.
  */
-export function createDecisionField(wf: Workflow, stepId: string): Workflow {
+export function setNextStep(wf: Workflow, stepId: string, way: NextStep): Workflow {
   const step = wf.steps.find((s) => s.id === stepId);
-  if (!step) return wf;
+  if (!step || nextStepIs(wf, stepId) === way) return wf;
+  if (way === "all") {
+    const { decidedBy: _drop, ...rest } = step;
+    return { ...wf, steps: wf.steps.map((s) => (s.id === stepId ? rest : s)) };
+  }
+  const { fields } = step.output;
+  const named = new Set(transitionsFrom(wf, stepId).flatMap((t) => t.when ?? []));
+  const decided =
+    decidingField(step) ??
+    fields.find((f) => canDecide(f) && named.size > 0 && [...named].every((v) => decidingValues(f).includes(v)));
+  if (decided && waysOf(decided.type) === way) return setDecidedBy(wf, stepId, decided.name);
+  if (decided && decided.type !== "yes-no") {
+    const type = way === "several" ? "choices" : "choice";
+    const at = fields.indexOf(decided);
+    const retyped = fields.map((f, i) => (i === at ? retype(f, type) : f));
+    return setDecidedBy(setFields(wf, stepId, retyped, at), stepId, decided.name);
+  }
+  const fits = fields.find((f) => canDecide(f) && waysOf(f.type) === way);
+  return fits ? setDecidedBy(wf, stepId, fits.name) : addDecidingField(wf, stepId, way);
+}
+
+/** Ticks or unticks a value of the deciding field on the Transition to `to`. A value may take several. */
+export function setRoute(wf: Workflow, stepId: string, value: string, to: string, on: boolean): Workflow {
+  return mapWhen(wf, stepId, (t) => (t.to === to ? withList(t.when ?? [], value, on) : (t.when ?? [])));
+}
+
+/**
+ * Adds a deciding field with one option for each Step the Transitions lead to, already sent there. A free-text Step
+ * also gets a text field, so that what it wrote still has somewhere to go.
+ */
+function addDecidingField(wf: Workflow, stepId: string, way: "one" | "several"): Workflow {
+  const step = wf.steps.find((s) => s.id === stepId)!;
   const targets = transitionsFrom(wf, stepId).map((t) => t.to);
   const fields = step.output.fields.length
     ? step.output.fields
     : [{ name: "summary", type: "text" as const, required: true }];
   const taken = fields.map((f) => f.name);
   const name = taken.includes("decision") ? unused("decision", taken) : "decision";
-  const added = setFields(wf, stepId, [...fields, { name, type: "choice", options: targets, required: true }]);
+  const type = way === "several" ? "choices" : "choice";
+  const added = setFields(wf, stepId, [...fields, { name, type, options: targets, required: true }]);
   return setDecidedBy(added, stepId, name);
 }
 

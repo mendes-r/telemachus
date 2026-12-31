@@ -4,6 +4,25 @@
 
 Neither sandbox can filter the network by host name (`sandbox-exec` takes only `*` or `localhost`; `bubblewrap` only cuts the network). So Telemachus runs a filtering HTTP proxy of its own, outside the sandbox: a confined process can reach nothing but that proxy, `HTTP_PROXY` and `HTTPS_PROXY` point at it, and it passes on only what is asked of a listed host. On macOS the profile allows its port on `localhost`. On Linux `bubblewrap` gives the process a network of its own, and a small forwarder inside, run by Node, reaches the proxy through a mounted unix socket. With no host listed there is no proxy and no network.
 
+## Parallel Paths
+
+Each **Parallel Path** of a **Trial** that could change files ([ADR 0025](0025-a-parallel-path-works-in-its-own-worktree.md)) works in a separate clone of the **Trial repository**, under a **Trial Confinement** of its own that allows that clone and nothing of the **Trial repository** or another path. And every git command and file copy that makes the clones and brings them together runs inside the confinement of the folder it works in; Telemachus reads only what it prints. One such process may, for its own duration, also read the folder it takes from: the **Trial repository** when a clone is made, a path's clone when its commit is fetched. None may write to two.
+
+So nothing has to be known to be harmless. Whatever a **Trial** put in git's configuration, hooks, attributes, filter and merge drivers or nested repositories runs, if at all, where its shell could have run it, and a link swapped while files are copied leads nowhere the **Trial** couldn't go. It also keeps the steps those of an ordinary **Run**: the same commits, conflict labels and messages, and the same `git log`.
+
+- **A linked worktree per path**, as in an ordinary **Run**: each path would need to write to one shared `.git`, and could change the others' branches, index and configuration.
+- **Telemachus's own git directory, outside the sandbox**, as for the diff: it must first remove every nested `.git` and ignore the **Trial**'s own, which is right once the **Run** has ended and would be damage in the middle of one. Its commits would have to be written into the **Trial**'s `.git` for the **Joining Step** to see. And while MCP servers still run, copying from outside could follow a link swapped under it.
+- **Merging from outside with every driver and hook named and switched off**: git has no switch for attributes read from the tree, and the list would have to be kept complete.
+
+What follows from it:
+
+- The clones cost what a **Trial repository** does, once per path: a copy of the git directory and of what git ignores, shared on disk only where the file system clones files.
+- A path's `HOME` and temporary folder are copies of the **Trial**'s, as an ordinary **Run**'s paths would find there what an earlier **Step** left. Like ignored files, they are not brought back.
+- git failing on a repository the **Trial** damaged fails its **Run**, as the **Workflow**'s doing. Files that can't be copied are an infrastructure failure.
+- The clones never outlive the **Run**, not even with Trial detail kept: their `.git` is the **Trial**'s, and nobody should run git in one. They are found by name, so those left by a crash are removed at the next start.
+- The MCP configuration of the paths is read before the first **Step** runs, since a **Step** could make it a link to a file of the **Designer**'s.
+- In an unconfined **Measurement** the same is done without the sandbox, and git there runs what the **Trial** configured, as its shell could.
+
 ## Considered Options
 
 - **A container per Trial (Docker or Podman)**: stronger and the same on every platform, but a heavy new requirement for a local npm tool, and it would have to hold the model's process too, or reach back out to it, which breaks a Subscription Provider's login.

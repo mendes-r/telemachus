@@ -1,4 +1,5 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import { WorkspaceGit } from "../../src/engine/workspace-git.js";
 import {
   benchmarkWorkspace,
   WRITER,
@@ -268,4 +269,27 @@ steps:
       ].map((why) => `${side} "writer": ${why}`),
     ),
   );
+});
+
+it("refuses a Workflow whose Parallel Paths change files where git is too old to merge them", async () => {
+  const step = (id: string) => `  - { id: ${id}, instruction: Do it., model: { name: m }, files: { write: true } }`;
+  const made = await workspace({
+    workflows: {
+      writer: [
+        "name: Writer",
+        "inputs: [{ name: text, type: string }]",
+        "steps:",
+        ...["triage", "security", "style", "report"].map(step),
+        "transitions:",
+        "  - { from: triage, to: security }",
+        "  - { from: triage, to: style }",
+        "  - { from: security, to: report }",
+        "  - { from: style, to: report }",
+      ].join("\n"),
+    },
+  });
+
+  vi.spyOn(WorkspaceGit.prototype, "canMerge").mockResolvedValue(false);
+  onTestFinished(() => void vi.restoreAllMocks());
+  expect(await refused(made)).toEqual(['Workflow "writer": Parallel Paths that change files need git 2.38 or newer']);
 });

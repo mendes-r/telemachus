@@ -2,6 +2,7 @@ import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/pr
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
+import { isGitName } from "./git-name.js";
 
 export interface FileAccess {
   write: boolean;
@@ -48,7 +49,11 @@ export function createFileTools(worktreeRoot: string, access: FileAccess) {
     const rel = relative(root, abs).split(sep).join("/");
     if (rel === "" || rel.startsWith("..") || isAbsolute(rel))
       throw new Refusal(`"${path}" is outside the Run's worktree`);
-    if (rel === ".git" || rel.startsWith(".git/")) throw new Refusal(`"${path}" is git metadata`);
+    // At any depth: git runs commands that the configuration of a repository in here names, outside any sandbox.
+    const refuseGits = (inside: string) => {
+      if (inside.split(sep).some(isGitName)) throw new Refusal(`"${path}" is git metadata`);
+    };
+    refuseGits(relative(root, abs));
     // Symlinks must not lead out of the worktree: resolve the deepest existing ancestor.
     let probe = abs;
     for (;;) {
@@ -56,6 +61,7 @@ export function createFileTools(worktreeRoot: string, access: FileAccess) {
         const real = await realpath(probe);
         if (real !== root && !real.startsWith(root + sep))
           throw new Refusal(`"${path}" leads outside the Run's worktree`);
+        refuseGits(relative(root, real));
         break;
       } catch (e) {
         if (e instanceof Refusal) throw e;
@@ -94,7 +100,7 @@ export function createFileTools(worktreeRoot: string, access: FileAccess) {
   async function* walk(dirRel: string): AsyncGenerator<string> {
     const entries = await readdir(join(worktreeRoot, dirRel), { withFileTypes: true });
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (entry.name === ".git") continue;
+      if (isGitName(entry.name)) continue;
       const rel = dirRel ? `${dirRel}/${entry.name}` : entry.name;
       if (entry.isDirectory()) yield* walk(rel);
       else if (entry.isFile()) yield rel; // symlinks are neither followed nor listed

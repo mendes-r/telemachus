@@ -109,19 +109,23 @@ export class OperatorQuestions {
   }
 
   /**
-   * Gives the Operator's answer to the oldest waiting question. False when none is waiting, which is also what a
-   * second answer sent at once finds.
+   * Gives the Operator's answer to the waiting question `id` names, else to the oldest. False when it is not waiting,
+   * which is also what a second answer sent at once finds.
    */
-  answer(text: string, images: ImageRef[] = []): boolean {
-    const pending = this.pending[0];
+  answer(text: string, images: ImageRef[] = [], id?: string): boolean {
+    const pending = this.find(id);
     if (!pending) return false;
     pending.settle("answered", text, images);
     return true;
   }
 
-  /** The oldest waiting question, which is the one an answer goes to. */
-  get waiting(): { noImages?: string } | undefined {
-    return this.pending[0];
+  private find(id: string | undefined): Pending | undefined {
+    return id === undefined ? this.pending[0] : this.pending.find((p) => p.id === id);
+  }
+
+  /** The waiting question an answer goes to: the one `id` names, else the oldest. */
+  waiting(id?: string): { id: string; noImages?: string } | undefined {
+    return this.find(id);
   }
 
   /**

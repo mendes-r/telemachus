@@ -23,16 +23,17 @@ It works on a Workspace you already have: a git repository holding `AGENTS.md`, 
 - **The graph decides.** Telemachus starts each Step and picks the next one. No model starts, briefs or judges another, so a Step is not a sub-agent.
 - **Each Step is scoped.** An instruction, a model, and only the skills, MCP tools and files you gave it.
 - **People stay in charge.** A Guard holds a Transition until an Operator approves the Output.
-- **Every Run is isolated.** It works on its own git branch. Telemachus never merges or pushes.
+- **Every Run is isolated.** It works on its own git branch. Telemachus never merges or pushes a branch of yours.
 - **Every Version is measured.** Cost, Turns and retries per Step, compared across Workflow Versions.
 
-The demo Workflow drafts release notes, loops until review passes, and waits for your approval before it publishes:
+The demo Workflow drafts release notes, loops until review passes, and waits for your approval. Then it publishes them and records the release at the same time, in two Parallel Paths:
 
 ```mermaid
 flowchart LR
     gather --> draft --> review
     review -- revise --> draft
-    review -- "pass · Operator approval" --> publish --> remember
+    review -- "pass · Operator approval" --> publish --> announce
+    review -- "pass · Operator approval" --> remember --> announce
 ```
 
 ## Try the demo
@@ -45,7 +46,7 @@ make demo
 
 Open <http://localhost:4300> (`PORT=... make demo` to change it). Pick _Release notes_ in Builder mode, then start a Run in Run mode. [`demo/README.md`](demo/README.md) walks through it.
 
-Requires Node 22.12 or newer, and Node 24 or newer for the sample MCP servers, which are fetched with `npx` on first use. A Model Profile can also use `claude-code`: a Step, the Guide or a Retrospective that picks it runs on your own Claude Code login, not the stand-in. On any other Provider the Guide and a Retrospective get only the stand-in, which says it can't really answer.
+Requires Node 22.12 or newer, and Node 24 or newer for the sample MCP servers, which are fetched with `npx` on first use. Its Parallel Paths need git 2.38 or newer. A Model Profile can also use `claude-code`: a Step, the Guide or a Retrospective that picks it runs on your own Claude Code login, not the stand-in. On any other Provider the Guide and a Retrospective get only the stand-in, which says it can't really answer.
 
 ## Use it on a real Workspace
 
@@ -91,7 +92,9 @@ It serves the UI on a free local port and opens your browser. You can pass the W
 
 A Step starts from your `AGENTS.md`, its own instruction and skills, and the Outputs of the Steps that lead to it. To let connected Steps share one model context, select them and choose **Share context**. This draws a Context Bound, saved as `contextBounds`. All Steps of a bound must use the same Provider. Its transcript is kept with the Run, in the git-ignored Run store. See [ADR 0010](docs/adr/0010-telemachus-owns-the-context-of-a-context-bound.md) and [Context Bounds on a subscription Provider](docs/subscription-providers.md#context-bounds-resuming-a-kept-session). With **Keep context between Visits** on, a Step or a bound also remembers its earlier Visits when a loop comes back to it ([ADR 0023](docs/adr/0023-a-kept-context-outlives-the-visit.md)).
 
-**6. Run it** in Run mode: press the green triangle beside the Workflow's name and fill in any Run Inputs. The **Run details** band on the left shows a timeline of the Run and follows each Step; answer its questions (with images too, if the model can see them) and approve Outputs there. The Run works on `telemachus/run-<id>` in its own worktree under `.telemachus/worktrees`. When it finishes, review the diff under _Changes_ and merge the branch yourself.
+A Step can also start several Parallel Paths, such as a security and a style review, which run at the same time and meet at one Joining Step. When paths change files, each works in a git worktree of its own and Telemachus merges them into the Run's branch, which needs git 2.38 or newer. See ADRs [0024](docs/adr/0024-parallel-paths-start-at-one-step-and-meet-at-one-step.md) and [0025](docs/adr/0025-a-parallel-path-works-in-its-own-worktree.md).
+
+**6. Run it** in Run mode: press the green triangle beside the Workflow's name and fill in any Run Inputs. The **Run details** band on the left shows a timeline of the Run and follows each Step; answer its questions (with images too, if the model can see them) and approve Outputs there. The Run works on `telemachus/run-<id>` in its own worktree under `.telemachus/worktrees`, and each of its Parallel Paths that may change files on `telemachus/run-<id>-path-<n>` until they join. When it finishes, review the diff under _Changes_ and merge the branch yourself.
 
 **7. Ask why a Run went as it did.** In the **Retrospective** tab of a finished Run, a model you pick explains where its time and tokens went and proposes what to change. It changes nothing itself. What the Run read and wrote goes to that model's Provider, which bills it ([what is sent and kept](SECURITY.md#what-telemachus-can-reach)).
 
@@ -105,7 +108,7 @@ Early. It measures a Workflow on fixed problems, and later tells you whether a c
 
 - **Compare** is where the verdict comes from: **Compare with** between two Measurements, or **Compare…** under them for any two. Its sheet sets two stored Measurements of the same Benchmark side by side, a baseline and a candidate: the newest and the previous are preselected (**Compare with previous** on a report does the same), a switch adds other Workflows' results, and Advanced sets the Margin and Guardrails, which are kept with the Comparison. The report gives how often the candidate beats the baseline on the same problem, with a 95% interval and a verdict.
 - Benchmarks are kept on their own branch, `telemachus/benchmarks`, in this Workspace's repository: the settings, Cases, labels and Measurement summaries of every Workflow. Saving one is a commit on that branch, made without touching your working copy, your index or your branches, so there is nothing of it to commit yourself. Freezing a Reference Run also keeps two local refs, `refs/telemachus/cases/<id>/start` and `/result`, which are never pushed. It has no history in common with your code ([details](docs/benchmarks.md#where-benchmarks-are-kept)).
-- **Sharing.** When Benchmark mode opens, Telemachus fetches `telemachus/benchmarks` (that branch only) from the Workspace's remote (`origin`, else the first remote), and a line at the top says how many Cases are not shared and how many came from teammates. **Share** pushes that branch, and nothing else, only when you click it; diverged copies are combined with a merge commit on that branch, and a Case changed on both sides asks you to pick one. Telemachus merges and pushes nothing else. A Workspace with no remote just keeps them local. See [Sharing Benchmarks](docs/sharing-benchmarks.md). Tried against local bare repositories only, not against a hosted remote.
+- **Sharing.** When Benchmark mode opens, Telemachus fetches `telemachus/benchmarks` (that branch only) from the Workspace's remote (`origin`, else the first remote), and a line at the top says how many Cases are not shared and how many came from teammates. **Share** pushes that branch, and nothing else, only when you click it; diverged copies are combined with a merge commit on that branch, and a Case changed on both sides asks you to pick one. Telemachus pushes nothing else, and merges nothing else but a Run's own branches into each other: those of its Parallel Paths into the Run's branch, which stays yours to merge ([ADR 0025](docs/adr/0025-a-parallel-path-works-in-its-own-worktree.md)). A Workspace with no remote just keeps them local. See [Sharing Benchmarks](docs/sharing-benchmarks.md). Tried against local bare repositories only, not against a hosted remote.
 - A Measurement's full record (`.telemachus/measurements/`) stays on this machine, git-ignored. A small summary goes on the branch, with each Trial's grade, measurements and compressed diff, and Comparisons are kept beside it. A graded Trial's own Run record and repository are deleted, unless you tick **Keep Trial detail** on the Measure sheet (kept in `.telemachus/worktrees/`).
 - A Trial's Operator Questions are answered by the **Simulated Operator**, a Model Profile you pick in the Benchmark's Settings; a Measurement is refused without one when a Step of the Workflow may ask ([details](docs/benchmarks.md)). It needs that Provider's key or login and is called once per question.
 - Every Trial is a Run that spends like any other: Cases × K of them for each Measurement. It needs a POSIX shell.

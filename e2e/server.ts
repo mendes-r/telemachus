@@ -184,6 +184,29 @@ name: Plain
 steps:
   - { id: only, instruction: Do it., model: { name: m-plain } }
 `,
+  // Three Parallel Paths: one writes a file and needs approval, one asks, and one works until the test says so.
+  ".telemachus/workflows/reviewed.yaml": `
+name: Reviewed
+steps:
+  - { id: triage, instruction: Sort it., model: { name: m-reviewed } }
+  - { id: security, instruction: Review its security., model: { name: m-reviewed }, files: { write: true } }
+  - { id: style, instruction: Review its style., questions: true, model: { name: m-reviewed } }
+  - { id: tests, instruction: Test it., model: { name: m-reviewed } }
+  - { id: report, instruction: Report on it., model: { name: m-reviewed } }
+transitions:
+  - { from: triage, to: security }
+  - { from: triage, to: style }
+  - { from: triage, to: tests }
+  - { from: security, to: report, guard: { type: operator-approval } }
+  - { from: style, to: report }
+  - { from: tests, to: report }
+layout:
+  triage: { x: 0, y: 160 }
+  security: { x: 400, y: 0 }
+  style: { x: 400, y: 160 }
+  tests: { x: 400, y: 320 }
+  report: { x: 800, y: 160 }
+`,
   // Its subscription Provider reaches its limit once.
   ".telemachus/workflows/limited.yaml": `
 name: Limited
@@ -311,6 +334,31 @@ const reasons = new StreamingChatModel(async function* (messages, signal) {
   yield { reasoning: "The last thought." };
   yield "The draft.";
 });
+// Every Step of the Reviewed Workflow, told apart by its instruction. Testing goes on until the test writes the file.
+const tested = join(tmpdir(), "telemachus-e2e-tested.txt");
+rmSync(tested, { force: true });
+const reviewed = new StreamingChatModel(async function* (messages, signal) {
+  const told = JSON.stringify(messages);
+  // Long enough for the timeline to have something to show.
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 600));
+  await pause();
+  const result = messages.at(-1)!.getType() === "tool";
+  if (told.includes("Review its security.")) {
+    if (!result) return yield { call: { name: "write_file", args: { path: "security.md", content: "No holes.\n" } } };
+    return yield "The change is safe.";
+  }
+  if (told.includes("Review its style.")) {
+    if (!result) return yield { call: { name: "ask_operator", args: { question: "Which style guide applies?" } } };
+    await pause();
+    return yield "It follows the guide.";
+  }
+  if (told.includes("Test it.")) {
+    yield "Running the tests. ";
+    while (!existsSync(tested) && !signal.aborted) await new Promise((resolve) => setTimeout(resolve, 50));
+    return yield "They pass.";
+  }
+  yield told.includes("Report on it.") ? "All three reviews are done." : "Three reviews are needed.";
+});
 // Makes Retrospectives of the Runs of Answer: it looks up the call that wrote the file, waits until the test writes the
 // file that says so, and submits one finding that rests on it.
 const examined = join(tmpdir(), "telemachus-e2e-examined.txt");
@@ -418,6 +466,7 @@ const engine = await openEngine({
       "m-bounded": bounded,
       "m-remembers": remembers,
       "m-reviews": reviews,
+      "m-reviewed": reviewed,
       "m-plain": plain,
       "m-shown": fixed,
       "m-reasons": reasons,
