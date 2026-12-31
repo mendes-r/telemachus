@@ -8,14 +8,17 @@ layout:
   Grill:
     x: -760
     y: -320
-  TypeScript implementer:
+  Orchestrator:
     x: 40
     y: -320
+  TypeScript implementer:
+    x: 360
+    y: -460
   Documentation implementer:
     x: 360
-    y: -320
+    y: -180
   PR:
-    x: 1000
+    x: 1020
     y: -320
   to Spec:
     x: -500
@@ -24,7 +27,7 @@ layout:
     x: -240
     y: -320
   external code reviewer:
-    x: 680
+    x: 700
     y: -320
   Retro:
     x: -40
@@ -68,22 +71,41 @@ steps:
             - to Tickets
           type: choice
     decidedBy: decision
+  - id: Orchestrator
+    instruction: |-
+      Split the work between two implementers that run at the same time. Don't do any of it yourself.
+      The work is either the tickets you were given or, when a review sent it back, the changes it asked for.
+      The TypeScript implementer owns the code, its tests and its comments. The documentation implementer owns the
+      Markdown: README, GLOSSARY, `docs/`, ADRs and the Guide's know-how. Give every change to exactly one of them.
+      Each sees only its own brief, so name in it the tickets or changes it covers and where the tickets are.
+      The documentation implementer can't see code written at the same time: put in its brief the names, commands
+      and behaviour the code will have, and the same ones in the other brief.
+      If one of them has nothing to do, say that in its brief.
+    model: 😬 Sonnet
+    files:
+      write: false
+      paths:
+        - "**"
+    output:
+      fields:
+        - name: typescript_brief
+          description: The TypeScript implementer's work, and where the tickets are
+          type: text
+        - name: documentation_brief
+          description: The documentation implementer's work, and where the tickets are
+          type: text
   - id: TypeScript implementer
     instruction: |-
-      Implement the code tickets you were given, or the code changes a review asked for.
-      The tickets are located through the summary from the input.
-      Your part is the TypeScript code, its tests and its comments. The documentation implementer runs after you and
-      owns the Markdown: leave documentation tickets and the `.scratch` folder to it. Edit a Markdown file only when
-      `npm run check` can't pass without it.
+      Do the work in your brief: TypeScript code, its tests and its comments.
+      Do it yourself, in the worktree you are in: don't start subagents or create branches.
+      The documentation implementer is working at the same time on the Markdown, in another worktree. Leave
+      documentation tickets and the `.scratch` folder's deletion to others.
       The repository's AGENTS.md wins where a skill disagrees with it.
-      Give to the next step a small summary of the changes.
+      If the brief says there is nothing to do, change nothing and say so.
 
-      This worktree starts without installed dependencies: run `npm ci` before any build, test or check.
-
-      A command is killed after 120 seconds, and `npm run check` takes longer. When the work is finished, start it with
-      `log=$(mktemp); nohup sh -c "npm run check > $log 2>&1; echo EXIT:\$? >> $log" > /dev/null 2>&1 & echo $log`
-      and wait for the `EXIT:` line of the log it names, with calls of at most 110 seconds that stop as soon as it is there.
-      If the check fails, fix the cause and run it again.
+      This worktree starts without installed dependencies: run `npm ci` before any build or test.
+      Run the typecheck and the test files for what you changed. Don't run `npm run check`: the reviewer runs it
+      on the merged work.
       Commit the work before you finish.
     model: 🥵 Junior
     keepsContext: true
@@ -104,34 +126,17 @@ steps:
         - code-review
     output:
       fields:
-        - name: tickets
-          description: Where the tickets are (file paths or issue links), as you were told.
-          type: text
-        - name: branch
-          description: The branch or worktree location and a small summary of the changes made so far (2-4 sentences)
-          type: text
-        - name: check
-          description: The result of the last `npm run check` on the committed work. Say "passed", or "failed" or "not
-            run" with the reason and the failing test.
+        - name: summary
+          description: The changes made (2-4 sentences), the tickets covered and where the tickets are
           type: text
   - id: Documentation implementer
     instruction: |-
-      Write the documentation for the work on this branch: the documentation tickets, or the documentation changes a
-      review asked for, and whatever the code changes made wrong or left undocumented.
-      The tickets are located through the input. Read the code changes with `git log --oneline main..HEAD` and
-      `git diff main...HEAD`.
-      Your part is the Markdown: README, GLOSSARY, `docs/`, ADRs and the Guide's know-how. Don't change code.
-      The repository's AGENTS.md says what must stay current, and wins where a skill disagrees with it. When every
-      ticket of a feature is resolved, delete its `.scratch` folder as AGENTS.md says.
-      If nothing needs documenting, change nothing and say so.
+      Do the work in your brief: the Markdown only. Don't change code.
+      The TypeScript implementer is working at the same time, in another worktree, so its new code may not be in
+      yours yet. Write what the brief and the tickets say the code will do, and don't delete the `.scratch` folder.
+      The repository's AGENTS.md says what must stay current, and wins where a skill disagrees with it.
+      If the brief says there is nothing to do, change nothing and say so.
       Commit your changes before you finish.
-
-      If you changed a file under `src/`, run the check again: run `npm ci` if dependencies are missing.
-      A command is killed after 120 seconds, and `npm run check` takes longer. When the work is finished, start it with
-      `log=$(mktemp); nohup sh -c "npm run check > $log 2>&1; echo EXIT:\$? >> $log" > /dev/null 2>&1 & echo $log`
-      and wait for the `EXIT:` line of the log it names, with calls of at most 110 seconds that stop as soon as it is there.
-      If the check fails, fix the cause and run it again.
-      Otherwise don't run it: hand on the `check` you were given, word for word.
     model: 🥵 Junior
     keepsContext: true
     files:
@@ -149,14 +154,8 @@ steps:
         - writing-for-agents
     output:
       fields:
-        - name: tickets
-          description: Where the tickets are (file paths or issue links), as you were told.
-          type: text
-        - name: branch
-          description: The branch or worktree location and a small summary of the changes made so far (2-4 sentences)
-          type: text
-        - name: check
-          description: The result of the last `npm run check`, run by you or handed to you.
+        - name: summary
+          description: The documents changed, what you assumed about the code, the tickets covered and where the tickets are
           type: text
   - id: PR
     instruction: >-
@@ -214,14 +213,24 @@ steps:
           type: text
   - id: external code reviewer
     instruction: |-
-      Review the implementers' changes, code and documentation, and propose changes to them.
-      Read them with `git log --oneline main..HEAD` and `git diff main...HEAD`, and judge them against the summary you
-      were given. Leave out tickets that the diff doesn't touch.
-      If you can't see the diff, answer `typescript`, and say in `changes` what you were missing.
-      Don't run `npm run check`: hand on the result you were given.
+      You receive the work of both implementers, merged. Review it and propose changes; don't write them yourself.
+      Read it with `git log --oneline main..HEAD` and `git diff main...HEAD`, and judge it against the tickets and
+      the summaries you were given. Leave out tickets that the diff doesn't touch.
+      Check that the documentation says what the code really does: the two were written at the same time.
+
+      The only files you may change are the ones Telemachus says are in conflict: settle each, keeping both
+      sides' intent. When you approve and every ticket of a feature is resolved, delete its `.scratch` folder.
+      Commit what you changed.
+
+      Then test the merged work. This worktree may lack installed dependencies: run `npm ci` first.
+      A command is killed after 120 seconds, and `npm run check` takes longer. Start it with
+      `log=$(mktemp); nohup sh -c "npm run check > $log 2>&1; echo EXIT:\$? >> $log" > /dev/null 2>&1 & echo $log`
+      and wait for the `EXIT:` line of the log it names, with calls of at most 110 seconds that stop as soon as it is there.
+      A failed check means changes are needed.
+      If you can't see the diff, answer `changes`, and say in `changes` what you were missing.
     model: 😬 Sonnet
     files:
-      write: false
+      write: true
       paths:
         - "**"
     shell: true
@@ -232,18 +241,18 @@ steps:
     output:
       fields:
         - name: verdict
-          description: typescript if the code needs changes, also when the documentation does too; documentation
-            if only the documentation does; approved if neither does.
+          description: changes if the code or the documentation needs changes or the check failed; approved otherwise.
           type: choice
           options:
-            - typescript
-            - documentation
+            - changes
             - approved
         - name: changes
-          description: The changes needed, each with an example and instructions to implement it. Say none if approved.
+          description: The changes needed, each with an example, instructions, and whether it is code or
+            documentation. Say none if approved.
           type: text
         - name: check
-          description: The `check` you were given, word for word.
+          description: The result of your `npm run check`. Say "passed", or "failed" or "not run" with the reason and
+            the failing test.
           type: text
     decidedBy: verdict
 transitions:
@@ -258,19 +267,23 @@ transitions:
   - from: to Spec
     to: to Tickets
   - from: to Tickets
+    to: Orchestrator
+  - from: Orchestrator
     to: TypeScript implementer
-  - from: TypeScript implementer
+    handsOn:
+      - typescript_brief
+  - from: Orchestrator
     to: Documentation implementer
+    handsOn:
+      - documentation_brief
+  - from: TypeScript implementer
+    to: external code reviewer
   - from: Documentation implementer
     to: external code reviewer
   - from: external code reviewer
-    to: TypeScript implementer
+    to: Orchestrator
     when:
-      - typescript
-  - from: external code reviewer
-    to: Documentation implementer
-    when:
-      - documentation
+      - changes
   - from: external code reviewer
     to: PR
     when:
