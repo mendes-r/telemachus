@@ -8,11 +8,14 @@ layout:
   Grill:
     x: -760
     y: -320
-  Implementer:
-    x: 120
+  TypeScript implementer:
+    x: 40
+    y: -320
+  Documentation implementer:
+    x: 360
     y: -320
   PR:
-    x: 780
+    x: 1000
     y: -320
   to Spec:
     x: -500
@@ -21,7 +24,7 @@ layout:
     x: -240
     y: -320
   external code reviewer:
-    x: 460
+    x: 680
     y: -320
   Retro:
     x: -40
@@ -65,11 +68,15 @@ steps:
             - to Tickets
           type: choice
     decidedBy: decision
-  - id: Implementer
+  - id: TypeScript implementer
     instruction: |-
-      Implement the tickets receiven.
+      Implement the code tickets you were given, or the code changes a review asked for.
       The tickets are located through the summary from the input.
-      Give to the next step a small summary of the changes
+      Your part is the TypeScript code, its tests and its comments. The documentation implementer runs after you and
+      owns the Markdown: leave documentation tickets and the `.scratch` folder to it. Edit a Markdown file only when
+      `npm run check` can't pass without it.
+      The repository's AGENTS.md wins where a skill disagrees with it.
+      Give to the next step a small summary of the changes.
 
       This worktree starts without installed dependencies: run `npm ci` before any build, test or check.
 
@@ -79,6 +86,7 @@ steps:
       If the check fails, fix the cause and run it again.
       Commit the work before you finish.
     model: 🥵 Junior
+    keepsContext: true
     files:
       write: true
       paths:
@@ -87,19 +95,68 @@ steps:
     skills:
       required:
         - implement-spec
+        - typescript-best-practices
+        - principle-type-system-discipline
+        - principle-boundary-discipline
       available:
         - tdd
         - implement
         - code-review
     output:
       fields:
+        - name: tickets
+          description: Where the tickets are (file paths or issue links), as you were told.
+          type: text
         - name: branch
-          description: Send the branch or worktree location of the implemented code and a
-            small summary of the changes (2-4 sentences)
+          description: The branch or worktree location and a small summary of the changes made so far (2-4 sentences)
           type: text
         - name: check
           description: The result of the last `npm run check` on the committed work. Say "passed", or "failed" or "not
             run" with the reason and the failing test.
+          type: text
+  - id: Documentation implementer
+    instruction: |-
+      Write the documentation for the work on this branch: the documentation tickets, or the documentation changes a
+      review asked for, and whatever the code changes made wrong or left undocumented.
+      The tickets are located through the input. Read the code changes with `git log --oneline main..HEAD` and
+      `git diff main...HEAD`.
+      Your part is the Markdown: README, GLOSSARY, `docs/`, ADRs and the Guide's know-how. Don't change code.
+      The repository's AGENTS.md says what must stay current, and wins where a skill disagrees with it. When every
+      ticket of a feature is resolved, delete its `.scratch` folder as AGENTS.md says.
+      If nothing needs documenting, change nothing and say so.
+      Commit your changes before you finish.
+
+      If you changed a file under `src/`, run the check again: run `npm ci` if dependencies are missing.
+      A command is killed after 120 seconds, and `npm run check` takes longer. When the work is finished, start it with
+      `log=$(mktemp); nohup sh -c "npm run check > $log 2>&1; echo EXIT:\$? >> $log" > /dev/null 2>&1 & echo $log`
+      and wait for the `EXIT:` line of the log it names, with calls of at most 110 seconds that stop as soon as it is there.
+      If the check fails, fix the cause and run it again.
+      Otherwise don't run it: hand on the `check` you were given, word for word.
+    model: 🥵 Junior
+    keepsContext: true
+    files:
+      write: true
+      paths:
+        - "**"
+    shell: true
+    skills:
+      required:
+        - technical-writing
+        - unslop
+      available:
+        - documentation-and-adrs
+        - domain-modeling
+        - writing-for-agents
+    output:
+      fields:
+        - name: tickets
+          description: Where the tickets are (file paths or issue links), as you were told.
+          type: text
+        - name: branch
+          description: The branch or worktree location and a small summary of the changes made so far (2-4 sentences)
+          type: text
+        - name: check
+          description: The result of the last `npm run check`, run by you or handed to you.
           type: text
   - id: PR
     instruction: >-
@@ -136,7 +193,9 @@ steps:
       available:
         - domain-modeling
   - id: to Tickets
-    instruction: Create work units able to be implemented
+    instruction: >-
+      Create work units able to be implemented. Keep code work and documentation work
+      in separate tickets.
     model: 😎 Sage
     files:
       write: true
@@ -155,11 +214,11 @@ steps:
           type: text
   - id: external code reviewer
     instruction: |-
-      Review the Implementer's changes and propose technical changes to the code.
+      Review the implementers' changes, code and documentation, and propose changes to them.
       Read them with `git log --oneline main..HEAD` and `git diff main...HEAD`, and judge them against the summary you
       were given. Leave out tickets that the diff doesn't touch.
-      If you can't see the diff, answer that changes are needed, and say in `changes` what you were missing.
-      Don't run `npm run check`: hand on the Implementer's result.
+      If you can't see the diff, answer `typescript`, and say in `changes` what you were missing.
+      Don't run `npm run check`: hand on the result you were given.
     model: 😬 Sonnet
     files:
       write: false
@@ -172,16 +231,21 @@ steps:
       available: []
     output:
       fields:
-        - name: veridict
-          description: Are changes needed to the code?
-          type: yes-no
+        - name: verdict
+          description: typescript if the code needs changes, also when the documentation does too; documentation
+            if only the documentation does; approved if neither does.
+          type: choice
+          options:
+            - typescript
+            - documentation
+            - approved
         - name: changes
-          description: Changes to the code with an example and instructions to implement it.
+          description: The changes needed, each with an example and instructions to implement it. Say none if approved.
           type: text
         - name: check
-          description: The Implementer's `check`, word for word.
+          description: The `check` you were given, word for word.
           type: text
-    decidedBy: veridict
+    decidedBy: verdict
 transitions:
   - from: Grill
     to: to Spec
@@ -194,17 +258,23 @@ transitions:
   - from: to Spec
     to: to Tickets
   - from: to Tickets
-    to: Implementer
-  - from: Implementer
+    to: TypeScript implementer
+  - from: TypeScript implementer
+    to: Documentation implementer
+  - from: Documentation implementer
     to: external code reviewer
   - from: external code reviewer
-    to: Implementer
+    to: TypeScript implementer
     when:
-      - yes
+      - typescript
+  - from: external code reviewer
+    to: Documentation implementer
+    when:
+      - documentation
   - from: external code reviewer
     to: PR
     when:
-      - no
+      - approved
 contextBounds:
   - id: bound-1
     name: Grilling

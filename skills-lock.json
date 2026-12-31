@@ -42,6 +42,14 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
+    "documentation-and-adrs": {
+      "commit": "abeb209c43eb9fff62ab078d48c16d8d11d6257c",
+      "computedHash": "893023c3ae9f2092950fdf39344a43bfb245f86018af312c86b0db0d8878762d",
+      "installMode": "copy",
+      "skillPath": "skills/documentation-and-adrs/SKILL.md",
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
+    },
     "domain-modeling": {
       "commit": "fe3b143d813e0d9f0b22531e4e4c5f239745d643",
       "computedHash": "ac7f5e4da794edf7939deeef09bce56c3e5d24de32d63c04eea2b8adb8b05880",
@@ -140,6 +148,24 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
+    "principle-boundary-discipline": {
+      "commit": "6806285baa693aa11896f68bdb1b9d12d54ff779",
+      "computedHash": "a71373be3a3262d674bc2072f04163be9e1c2c87771068bfd027f757266facee",
+      "installMode": "copy",
+      "ref": "main",
+      "skillPath": "pstack/skills/principle-boundary-discipline/SKILL.md",
+      "source": "cursor/plugins",
+      "sourceType": "github"
+    },
+    "principle-type-system-discipline": {
+      "commit": "6806285baa693aa11896f68bdb1b9d12d54ff779",
+      "computedHash": "ea9703ceec880ec704b84afcc218c112850f96ceec6908fd71b436402f317f98",
+      "installMode": "copy",
+      "ref": "main",
+      "skillPath": "pstack/skills/principle-type-system-discipline/SKILL.md",
+      "source": "cursor/plugins",
+      "sourceType": "github"
+    },
     "prototype": {
       "commit": "fe3b143d813e0d9f0b22531e4e4c5f239745d643",
       "computedHash": "1e3ba2202a5b77b8aa50bc4447432331d6e42590e53ec0935689662cfed199ca",
@@ -210,6 +236,15 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
+    "technical-writing": {
+      "commit": "6806285baa693aa11896f68bdb1b9d12d54ff779",
+      "computedHash": "a073968ea82cfed3e31be2403ff824783d4a342b2fac551532df0d6c76f51af1",
+      "installMode": "copy",
+      "ref": "main",
+      "skillPath": "pstack/skills/technical-writing/SKILL.md",
+      "source": "cursor/plugins",
+      "sourceType": "github"
+    },
     "to-questionnaire": {
       "commit": "fe3b143d813e0d9f0b22531e4e4c5f239745d643",
       "computedHash": "0bcb2b31a45a3d176daa07c16d6532ee7819b802de081090c3fa856702767b13",
@@ -236,6 +271,24 @@
       "computedHash": "4342a07c9ebe0696713ec93a883c46e56503a587a34d824fabab5ca61e3bdfbb",
       "skillPath": "skills/engineering/triage/SKILL.md",
       "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "typescript-best-practices": {
+      "commit": "6806285baa693aa11896f68bdb1b9d12d54ff779",
+      "computedHash": "fb35e49d1b6a48fa42d81fff0e4e9834b8f98e0ebcf188203680f1f4265df690",
+      "installMode": "copy",
+      "ref": "main",
+      "skillPath": "pstack/skills/typescript-best-practices/SKILL.md",
+      "source": "cursor/plugins",
+      "sourceType": "github"
+    },
+    "unslop": {
+      "commit": "6806285baa693aa11896f68bdb1b9d12d54ff779",
+      "computedHash": "4bbcb6719a8f0f6f7fb46752e1c360791d7758a837708e300a06fc7d6907938c",
+      "installMode": "copy",
+      "ref": "main",
+      "skillPath": "pstack/skills/unslop/SKILL.md",
+      "source": "cursor/plugins",
       "sourceType": "github"
     },
     "wait-what": {
