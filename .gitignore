@@ -30,3 +30,9 @@ playwright-report
 !.claude/skills/implement
 !.claude/skills/improve-codebase-architecture
 !.claude/skills/research
+!.claude/skills/typescript-best-practices
+!.claude/skills/principle-type-system-discipline
+!.claude/skills/principle-boundary-discipline
+!.claude/skills/technical-writing
+!.claude/skills/unslop
+!.claude/skills/documentation-and-adrs
