@@ -9,3 +9,5 @@ Needs its own design session first. Today a **Step** with several outgoing **Tra
 - several approvals or **Operator Questions** waiting at once.
 
 **Status:** future
+
+Design: [spec](../spec.md), [ADR 0024](../../../docs/adr/0024-steps-run-in-parallel-in-rounds.md).
