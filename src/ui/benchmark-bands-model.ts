@@ -1,4 +1,5 @@
 /** What the Measurements band lists, and what a Comparison's split canvas highlights. */
+import { isComparable } from "./benchmark-overview-model.js";
 import type { MeasurementRecord, StoredComparison } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 
@@ -66,7 +67,7 @@ export function measurementTimeline(
       next: {
         older,
         ...(comparison ? { comparison } : {}),
-        comparable: measurement.status === "finished" && older.status === "finished",
+        comparable: isComparable(measurement) && isComparable(older),
       },
     };
   });

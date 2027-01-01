@@ -5,7 +5,7 @@
 import { useState, type KeyboardEvent } from "react";
 import type { MeasurementRecord, StoredComparison } from "../engine/index.js";
 import { comparisonTitle, measurementLabel, measurementRef, measurementTimeline } from "./benchmark-bands-model.js";
-import { figuresLine, meanGradeOf } from "./benchmark-overview-model.js";
+import { figuresLine, isComparable, meanGradeOf } from "./benchmark-overview-model.js";
 import { chipOf, VERDICT_LABELS } from "./benchmark-report-model.js";
 import { when } from "./format.js";
 import { failureOf } from "./model-profile-refusal.js";
@@ -215,7 +215,7 @@ export function MeasurementsBand({
                   <strong>{label}</strong>
                   <small>
                     {when(measurement.startedAt)}
-                    {(measurement.status !== "finished" || measurement.unconfined) && (
+                    {(!isComparable(measurement) || measurement.unconfined) && (
                       <>
                         {" · "}
                         <span className="run-status" data-status={chip.status}>

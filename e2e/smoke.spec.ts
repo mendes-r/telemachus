@@ -1421,6 +1421,9 @@ test("a judged Trial's result is labelled in the report, and counted towards the
   await expect(row.getByRole("status")).toContainText("Labelled fail.");
   await expect(calibration).toContainText("Labelled so far: 0 passes and 1 fail.");
   await expect(calibration).toContainText("grading: 1 label,");
+
+  await expect(run.getByRole("button", { name: "Compare with previous" })).toHaveCount(0);
+  await expect(await allMeasurements(page)).toContainText("To label");
 });
 
 /** In Run mode, starts the Workflow Answer as a Reference Run graded by a command that checks answer.txt. */
