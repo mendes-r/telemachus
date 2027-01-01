@@ -226,7 +226,9 @@ steps:
       A command is killed after 120 seconds, and `npm run check` takes longer. Start it with
       `log=$(mktemp); nohup sh -c "npm run check > $log 2>&1; echo EXIT:\$? >> $log" > /dev/null 2>&1 & echo $log`
       and wait for the `EXIT:` line of the log it names, with calls of at most 110 seconds that stop as soon as it is there.
-      A failed check means changes are needed.
+      Only a failure the diff causes means changes are needed. If the check can't run, or fails for a reason no change to
+      the code or documentation could fix (no network, dependencies that can't be installed, a local port that can't be
+      opened), don't answer `changes` for it: judge the work by reading it, and say in `check` what failed and why.
       If you can't see the diff, answer `changes`, and say in `changes` what you were missing.
     model: 😬 Sonnet
     files:
@@ -241,7 +243,8 @@ steps:
     output:
       fields:
         - name: verdict
-          description: changes if the code or the documentation needs changes or the check failed; approved otherwise.
+          description: changes if the code or the documentation needs changes, including to fix a check failure the diff
+            causes; approved otherwise.
           type: choice
           options:
             - changes
