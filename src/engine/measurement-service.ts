@@ -162,7 +162,7 @@ export class MeasurementService {
     await checkJudges(this.deps, benchmark.judges);
     const calibration = calibrationFor(benchmark);
     const uncalibrated = calibration && !request.collectLabels ? calibrationProblems(calibration) : [];
-    if (uncalibrated.length > 0 && !request.allowUnverifiedJudge)
+    if (uncalibrated.length > 0 && request.allowUnverifiedJudge === false)
       throw new EngineError(
         "uncalibrated-judge",
         `Nothing was run. ${uncalibrated.join("; ")}. To get results to label, start it with Only collect results to label ticked. To measure anyway, marked as unverified judge, tick Measure without requiring labels.`,

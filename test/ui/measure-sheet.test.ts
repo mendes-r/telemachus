@@ -170,28 +170,45 @@ describe("the Measure sheet", () => {
     expect(onStarted).not.toHaveBeenCalled();
   });
 
-  it("measures without requiring labels only when asked, and not while only collecting them", async () => {
+  const judged = () =>
     calibration.mockResolvedValue({
       thresholds: { minLabels: 30, minKappa: 0.4, trustedLabels: 100, trustedKappa: 0.6 },
       passes: 0,
       fails: 0,
       judges: [{ judge: { profile: "Grading", provider: "anthropic", model: "m" }, labels: 0, trust: "refused" }],
     });
-    const { host } = await mount();
-    const box = (name: string) =>
-      [...host.querySelectorAll("label")].find((l) => l.textContent === name)!.querySelector("input")!;
-    const without = box("Measure without requiring labels");
-    const collect = box("Only collect results to label");
-    expect(without.checked).toBe(false);
+  const box = (host: HTMLElement, name: string) =>
+    [...host.querySelectorAll("label")].find((l) => l.textContent === name)!.querySelector("input")!;
 
-    await act(async () => collect.click());
-    expect(without.disabled).toBe(true);
-    await act(async () => collect.click());
-    await act(async () => without.click());
-    expect(collect.disabled).toBe(true);
+  it("measures without requiring labels by default", async () => {
+    judged();
+    const { host } = await mount();
+    expect(box(host, "Measure without requiring labels").checked).toBe(true);
+
     await click(host, "Start");
 
-    expect(measure).toHaveBeenCalledWith(expect.objectContaining({ allowUnverifiedJudge: true }));
-    expect(measure.mock.calls[0]![0]).not.toHaveProperty("collectLabels");
+    expect(measure.mock.calls[0]![0]).not.toHaveProperty("allowUnverifiedJudge");
+  });
+
+  it("requires labels when unticked", async () => {
+    judged();
+    const { host } = await mount();
+
+    await act(async () => box(host, "Measure without requiring labels").click());
+    await click(host, "Start");
+
+    expect(measure).toHaveBeenCalledWith(expect.objectContaining({ allowUnverifiedJudge: false }));
+  });
+
+  it("only collects results to label when that is ticked, which sets the other choice aside", async () => {
+    judged();
+    const { host } = await mount();
+
+    await act(async () => box(host, "Only collect results to label").click());
+
+    const without = box(host, "Measure without requiring labels");
+    expect([without.checked, without.disabled]).toEqual([false, true]);
+    await click(host, "Start");
+    expect(measure).toHaveBeenCalledWith(expect.objectContaining({ collectLabels: true }));
   });
 });

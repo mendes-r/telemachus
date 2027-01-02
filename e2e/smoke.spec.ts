@@ -59,6 +59,19 @@ test("the app starts with a blank canvas that offers to open or create a Workflo
   await expect(run).toBeEnabled();
 });
 
+/** Where an element is once it has stopped moving: opening a Dock band pans the canvas, and a drag aims at a spot. */
+async function stillBox(locator: Locator) {
+  let box = (await locator.boundingBox())!;
+  await expect(async () => {
+    const before = box;
+    // Long enough for a pan that is about to start to show.
+    await locator.page().waitForTimeout(250);
+    box = (await locator.boundingBox())!;
+    expect(box).toEqual(before);
+  }).toPass();
+  return box;
+}
+
 test("a skill dropped on a Step's Available half is declared Available, shown in the Outline and removed there", async ({
   page,
 }) => {
@@ -66,7 +79,7 @@ test("a skill dropped on a Step's Available half is declared Available, shown in
   await createWorkflow(page, "Skilled");
   await page.getByRole("button", { name: "Inventory" }).click();
   const step = page.getByTestId("step-step-1");
-  const box = (await step.boundingBox())!;
+  const box = await stillBox(step);
   await page
     .getByRole("region", { name: "Inventory panel" })
     .getByText("house-style", { exact: true })
@@ -1403,6 +1416,7 @@ test("a judged Trial's result is labelled in the report, and counted towards the
   const sheet = await openMeasure(page, "1");
   await sheet.getByText("Judges", { exact: true }).click();
   await expect(sheet.getByText("grading: 0 labels", { exact: false })).toBeVisible();
+  await sheet.getByRole("checkbox", { name: "Measure without requiring labels" }).uncheck();
   await sheet.getByRole("button", { name: "Start" }).click();
   await expect(await message(page, "needs at least 30")).toBeVisible();
   await sheet.getByRole("checkbox", { name: "Only collect results to label" }).check();

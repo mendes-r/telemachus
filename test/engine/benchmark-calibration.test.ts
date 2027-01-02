@@ -60,6 +60,8 @@ async function benchmarked(made: Opened, more: Record<string, unknown> = {}) {
     setup: side,
     k: 1,
     concurrency: 1,
+    // Labels are required here unless a test says otherwise: most of these are about the refusal.
+    allowUnverifiedJudge: false,
     ...more,
   });
   return handle.done;
@@ -211,7 +213,8 @@ it("measures on an uncalibrated judge when told to, summarised and marked unveri
   const made = await labelled([15, 0, 0, 14]);
 
   await expect(benchmarked(made)).rejects.toMatchObject({ code: "uncalibrated-judge" });
-  const run = await benchmarked(made, { allowUnverifiedJudge: true });
+  // Left out of the request, labels are not required.
+  const run = await benchmarked(made, { allowUnverifiedJudge: undefined });
   const other = await benchmarked(made, { allowUnverifiedJudge: true });
 
   expect(run.unverifiedJudge).toBe(true);

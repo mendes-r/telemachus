@@ -99,7 +99,7 @@ export function MeasureSheet({
   const [keep, setKeep] = useState(false);
   const [unconfined, setUnconfined] = useState(false);
   const [collect, setCollect] = useState(false);
-  const [unverified, setUnverified] = useState(false);
+  const [unverified, setUnverified] = useState(true);
   /** The commit the Setup is read from; empty for the working copy. */
   const [commit, setCommit] = useState("");
   const commits = useFetched("commits", api.benchmarks.commits);
@@ -166,7 +166,7 @@ export function MeasureSheet({
         keepTrialRepositories: keep,
         unconfined,
         ...(judged && collect ? { collectLabels: true } : {}),
-        ...(judged && unverified ? { allowUnverifiedJudge: true } : {}),
+        ...(judged && !unverified ? { allowUnverifiedJudge: false } : {}),
       });
       onStarted(id);
     } catch (e) {
@@ -234,12 +234,7 @@ export function MeasureSheet({
                   </p>
                 ))}
                 <label className="checkbox">
-                  <input
-                    type="checkbox"
-                    checked={collect}
-                    disabled={unverified}
-                    onChange={(e) => setCollect(e.target.checked)}
-                  />
+                  <input type="checkbox" checked={collect} onChange={(e) => setCollect(e.target.checked)} />
                   Only collect results to label
                 </label>
                 <p className="field-note">
@@ -249,7 +244,7 @@ export function MeasureSheet({
                 <label className="checkbox">
                   <input
                     type="checkbox"
-                    checked={unverified}
+                    checked={unverified && !collect}
                     disabled={collect}
                     onChange={(e) => setUnverified(e.target.checked)}
                   />

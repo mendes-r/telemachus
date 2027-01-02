@@ -61,7 +61,10 @@ export interface MeasureRequest {
   keepTrialRepositories?: boolean;
   unconfined?: boolean;
   collectLabels?: boolean;
-  /** Measures even when the judge is not calibrated well enough; the Measurement is then marked `unverifiedJudge`. */
+  /**
+   * Measures even when the judge is not calibrated well enough; the Measurement is then marked `unverifiedJudge`. True
+   * by default: false refuses such a judge instead.
+   */
   allowUnverifiedJudge?: boolean;
 }
 

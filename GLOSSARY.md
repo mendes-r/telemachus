@@ -158,7 +158,7 @@ The **Designer**'s own grade of one **Trial**'s result, kept in the **Benchmark*
 _Avoid_: Ground truth, gold label, annotation
 
 **Unverified Judge**:
-A **Judge Grader**'s judge or **Judge Panel** that had not met its **Benchmark**'s calibration thresholds when a **Measurement** was made with it, as the **Designer** asked. Nothing shows that the **Measurement**'s grades agree with the **Designer**'s, and it and every **Comparison** with it say so.
+A **Judge Grader**'s judge or **Judge Panel** that had not met its **Benchmark**'s calibration thresholds when a **Measurement** was made with it. Nothing shows that the **Measurement**'s grades agree with the **Designer**'s, and it and every **Comparison** with it say so.
 _Avoid_: Uncalibrated run, untrusted judge
 
 **Measurement**:
