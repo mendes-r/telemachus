@@ -61,6 +61,11 @@ export interface MeasureRequest {
   keepTrialRepositories?: boolean;
   unconfined?: boolean;
   collectLabels?: boolean;
+  /**
+   * Measures even when the judge is not calibrated well enough; the Measurement is then marked `unverifiedJudge`. True
+   * by default: false refuses such a judge instead.
+   */
+  allowUnverifiedJudge?: boolean;
 }
 
 /**
@@ -161,6 +166,8 @@ export interface MeasurementRecord {
   calibration?: Calibration;
   /** Set when it was run only to collect results to label: it has no `comparison`. */
   collectingLabels?: boolean;
+  /** Set when it was measured although its judge or Judge Panel had not met the calibration thresholds. */
+  unverifiedJudge?: true;
   status: "running" | "finished" | "failed";
   /**
    * Set while a subscription limit holds every Trial back. `resetsAt` is the Provider's reset time, when it gives one;

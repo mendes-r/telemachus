@@ -3292,6 +3292,7 @@ button.primary:disabled:hover {
   gap: 0.5rem;
   margin: -0.5rem 0 0.5rem;
   padding: 0.5rem 0;
+  background: var(--frame);
 }
 .benchmark-layout .dock-panel :is(.benchmark-report, .benchmark-cases, .case-panel, .measurements) {
   max-width: 64rem;
@@ -3481,7 +3482,8 @@ button.primary:disabled:hover {
   color: var(--status-succeeded);
 }
 .run-status[data-status="better-within-margin"],
-.run-status[data-status="cant-tell"] {
+.run-status[data-status="cant-tell"],
+.run-status[data-status="unverified"] {
   color: var(--status-waiting);
 }
 .run-status[data-status="worse"] {

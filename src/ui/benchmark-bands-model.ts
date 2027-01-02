@@ -1,4 +1,5 @@
 /** What the Measurements band lists, and what a Comparison's split canvas highlights. */
+import { isComparable } from "./benchmark-overview-model.js";
 import type { MeasurementRecord, StoredComparison } from "../engine/index.js";
 import type { Workflow } from "../engine/workflow-schema.js";
 
@@ -66,7 +67,7 @@ export function measurementTimeline(
       next: {
         older,
         ...(comparison ? { comparison } : {}),
-        comparable: measurement.status === "finished" && older.status === "finished",
+        comparable: isComparable(measurement) && isComparable(older),
       },
     };
   });
@@ -95,6 +96,12 @@ export function changedSteps(left: Workflow, right: Workflow): { left: string[];
 export function comparisonHighlights(comparison: StoredComparison, left: Workflow, right: Workflow) {
   return comparison.baseline.workflowId === comparison.candidate.workflowId ? changedSteps(left, right) : undefined;
 }
+
+/** A Comparison is only as good as its weaker side: marked when either Measurement's judge was unverified. */
+export const unverifiedSides = ({ baseline, candidate }: StoredComparison): string[] => [
+  ...(baseline.unverifiedJudge ? ["baseline"] : []),
+  ...(candidate.unverifiedJudge ? ["candidate"] : []),
+];
 
 export const comparisonTitle = ({ benchmark, baseline, candidate }: StoredComparison) =>
   `${benchmark}: ${baseline.workflowId} at ${short(baseline.version)} against ${candidate.workflowId} at ${short(candidate.version)}`;

@@ -10,13 +10,14 @@ export interface CaseRunRow {
   summary: string;
   /** Why a Comparison leaves it out of this Case, or why it has no Trials on it. */
   note?: string;
+  unverifiedJudge?: true;
   trials: CaseRun["trials"];
 }
 
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
 export function caseRunRows(runs: CaseRun[]): CaseRunRow[] {
-  return runs.map(({ id, startedAt, status, measured, trials, excluded, changed }) => {
+  return runs.map(({ id, startedAt, status, measured, trials, excluded, changed, unverifiedJudge }) => {
     const graded = trials.filter((t) => t.grade !== undefined);
     const passed = graded.filter((t) => t.grade === 1).length;
     const ungraded = trials.filter((t) => t.status === "ungraded" || t.status === "not-run").length;
@@ -45,6 +46,7 @@ export function caseRunRows(runs: CaseRun[]): CaseRunRow[] {
           : "Working copy, not committed",
       summary,
       note,
+      ...(unverifiedJudge ? { unverifiedJudge } : {}),
       trials,
     };
   });

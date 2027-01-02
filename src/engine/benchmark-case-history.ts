@@ -27,6 +27,8 @@ export interface CaseRun {
   /** The Setup it measured: its Workflow Version, when it matches one, and its commit, when it was read from one. */
   measured: Pick<MeasuredSetup, "setup" | "version" | "commit">;
   trials: CaseTrial[];
+  /** Its judge had not met the calibration thresholds when it was measured. */
+  unverifiedJudge?: true;
   /** Why the Case was left out of this Measurement: its Run Inputs did not fit the Setup. */
   excluded?: string[];
   /**
@@ -82,6 +84,7 @@ export async function readCaseView(
       status: record.status,
       measured: { ...(setup ? { setup } : {}), ...(version ? { version } : {}), ...(commit ? { commit } : {}) },
       trials,
+      ...(record.unverifiedJudge ? { unverifiedJudge: record.unverifiedJudge } : {}),
       ...(excluded ? { excluded } : {}),
       ...(changed ? { changed } : {}),
     });

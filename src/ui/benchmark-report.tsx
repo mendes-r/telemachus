@@ -21,6 +21,7 @@ import {
 import { attentionOf, summaryLine } from "./benchmark-overview-model.js";
 import { saturatedNote, suspectNote } from "../engine/validity-notes.js";
 import { CalibrationSummary, LabelTrial } from "./calibration.js";
+import { UnverifiedJudge } from "./unverified-judge.js";
 import { when } from "./format.js";
 import { useFetched } from "./use-fetched.js";
 import { Notice } from "./notice.js";
@@ -326,6 +327,12 @@ export function BenchmarkReport({
             {run.status}
           </strong>
           {run.unconfined && " · unconfined"}
+          {run.unverifiedJudge && (
+            <>
+              {" · "}
+              <UnverifiedJudge />
+            </>
+          )}
           {" · "}
           {when(run.startedAt)}
           {" · "}

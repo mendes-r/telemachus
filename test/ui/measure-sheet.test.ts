@@ -10,13 +10,14 @@ import { NoticeSign } from "../../src/ui/notice-sign.js";
 const measure = vi.fn();
 const check = vi.fn();
 const list = vi.fn();
+const calibration = vi.fn();
 vi.mock("../../src/ui/api.js", async (original) => ({
   ...(await original<typeof import("../../src/ui/api.js")>()),
   api: {
     benchmarks: {
       list: () => list(),
       check: (...args: unknown[]) => check(...args),
-      calibration: async () => ({ judges: [] }),
+      calibration: () => calibration(),
       commits: async () => [
         { commit: "abc1234567", parents: [], date: "2026-01-02T00:00:00Z", message: "Tighten the review" },
       ],
@@ -60,6 +61,7 @@ async function mount(props: Partial<Parameters<typeof MeasureSheet>[0]> = {}) {
 beforeEach(() => {
   list.mockReset().mockResolvedValue(BENCHMARKS);
   measure.mockReset().mockResolvedValue({ id: "run-1" });
+  calibration.mockReset().mockResolvedValue({ judges: [] });
   check.mockReset().mockResolvedValue({ cases: [], mismatches: [], excluded: [], uncommitted: [] });
 });
 
@@ -166,5 +168,47 @@ describe("the Measure sheet", () => {
     await click(host, "Start");
     expect(host.querySelector("[role=alert]")?.textContent).toContain("Judge needs 30 labels");
     expect(onStarted).not.toHaveBeenCalled();
+  });
+
+  const judged = () =>
+    calibration.mockResolvedValue({
+      thresholds: { minLabels: 30, minKappa: 0.4, trustedLabels: 100, trustedKappa: 0.6 },
+      passes: 0,
+      fails: 0,
+      judges: [{ judge: { profile: "Grading", provider: "anthropic", model: "m" }, labels: 0, trust: "refused" }],
+    });
+  const box = (host: HTMLElement, name: string) =>
+    [...host.querySelectorAll("label")].find((l) => l.textContent === name)!.querySelector("input")!;
+
+  it("measures without requiring labels by default", async () => {
+    judged();
+    const { host } = await mount();
+    expect(box(host, "Measure without requiring labels").checked).toBe(true);
+
+    await click(host, "Start");
+
+    expect(measure.mock.calls[0]![0]).not.toHaveProperty("allowUnverifiedJudge");
+  });
+
+  it("requires labels when unticked", async () => {
+    judged();
+    const { host } = await mount();
+
+    await act(async () => box(host, "Measure without requiring labels").click());
+    await click(host, "Start");
+
+    expect(measure).toHaveBeenCalledWith(expect.objectContaining({ allowUnverifiedJudge: false }));
+  });
+
+  it("only collects results to label when that is ticked, which sets the other choice aside", async () => {
+    judged();
+    const { host } = await mount();
+
+    await act(async () => box(host, "Only collect results to label").click());
+
+    const without = box(host, "Measure without requiring labels");
+    expect([without.checked, without.disabled]).toEqual([false, true]);
+    await click(host, "Start");
+    expect(measure).toHaveBeenCalledWith(expect.objectContaining({ collectLabels: true }));
   });
 });

@@ -79,6 +79,7 @@ async function benchmarked(made: Opened, more: Record<string, unknown> = {}) {
     k: 2,
     concurrency: 1,
     collectLabels: true,
+    allowUnverifiedJudge: false,
     ...more,
   });
   return handle.done;

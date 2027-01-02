@@ -338,7 +338,7 @@ describe.skipIf(unavailable && !process.env.TELEMACHUS_REQUIRE_CONFINEMENT)(
         script: () => {
           let ran = false;
           const next = (messages: BaseMessage[]) => {
-            if (String(messages.map((m) => m.content)).includes("# Rubric"))
+            if (String(messages.map((m) => m.content)).includes("# Criteria"))
               return toolCall("extract", { reasoning: "r", verdict: "pass" });
             if (ran) return new AIMessage("done");
             ran = true;

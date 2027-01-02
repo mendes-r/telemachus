@@ -84,6 +84,13 @@ describe("Compare sheet", () => {
     expect([...select(host, "Baseline").options].map((o) => o.value)).toEqual(["r2"]);
   });
 
+  it("names a Measurement of an unverified judge as one", async () => {
+    api.results.mockResolvedValue([{ ...results[1]!, unverifiedJudge: true }, results[3]]);
+    const { host } = await open();
+    expect(select(host, "Candidate").options[0]!.textContent).toContain("unverified judge");
+    expect(select(host, "Baseline").options[0]!.textContent).not.toContain("unverified judge");
+  });
+
   it("asks for the open Workflow's results, and every Workflow's with the switch", async () => {
     const { host } = await open();
     expect(api.results).toHaveBeenLastCalledWith("flow");

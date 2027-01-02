@@ -96,13 +96,20 @@ export function latestOf(
     .sort(newestFirst)[0];
 }
 
-/** The finished Measurement of the same Workflow and Benchmark before `run`, to compare it with. */
+/**
+ * Whether a Measurement can be compared: it finished, and was not made only to collect results to label, which keeps no
+ * summary for a Comparison to read.
+ */
+export const isComparable = (run: MeasurementRecord) => run.status === "finished" && !run.collectingLabels;
+
+/** The Measurement of the same Workflow and Benchmark before `run` that it can be compared with. */
 export function previousOf(runs: readonly MeasurementRecord[], run: MeasurementRecord) {
+  if (!isComparable(run)) return undefined;
   return runs
     .filter(
       (r) =>
         r.id !== run.id &&
-        r.status === "finished" &&
+        isComparable(r) &&
         r.benchmark === run.benchmark &&
         r.measured?.workflowId === run.measured?.workflowId &&
         r.startedAt < run.startedAt,

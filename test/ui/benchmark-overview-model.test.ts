@@ -76,6 +76,10 @@ describe("the newest Measurements of a Workflow on a Benchmark", () => {
     expect(latestOf(runs, "w", "b")?.id).toBe("new");
     expect(previousOf(runs, runs[1]!)?.id).toBe("old");
     expect(previousOf(runs, runs[0]!)).toBeUndefined();
+    // One made only to collect results to label keeps no summary to compare.
+    const labelling = (id: string) => runs.map((r) => (r.id === id ? { ...r, collectingLabels: true } : r));
+    expect(previousOf(labelling("old"), runs[1]!)?.id).not.toBe("old");
+    expect(previousOf(labelling(runs[1]!.id), labelling(runs[1]!.id)[1]!)).toBeUndefined();
     expect(latestOf(runs, "w", "none")).toBeUndefined();
   });
 });

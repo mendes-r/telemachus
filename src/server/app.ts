@@ -480,6 +480,7 @@ export function createApp(engine: Engine): Hono {
         keepTrialRepositories: body.keepTrialRepositories === true,
         unconfined: body.unconfined === true,
         collectLabels: body.collectLabels === true,
+        allowUnverifiedJudge: body.allowUnverifiedJudge !== false,
       });
       return c.json({ id: run.id }, 202);
     });

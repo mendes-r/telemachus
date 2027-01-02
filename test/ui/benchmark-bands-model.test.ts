@@ -70,6 +70,12 @@ describe("the Measurements band's timeline", () => {
     expect(rows.others).toEqual([]);
   });
 
+  it("offers no Comparison with a Measurement made only to collect results to label", () => {
+    const toLabel = { ...runs[2]!, collectingLabels: true } as MeasurementRecord;
+    const rows = measurementTimeline([runs[0]!, toLabel], [], "a");
+    expect(rows.rows[0]!.next?.comparable).toBe(false);
+  });
+
   it("names a Measurement by the commit it measured, or as a draft", () => {
     expect(measurementLabel(runs[0]!)).toBe("at ccc1234");
     expect(measurementLabel(runs[1]!)).toBe("draft");

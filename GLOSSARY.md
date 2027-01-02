@@ -157,6 +157,10 @@ _Avoid_: Jury, ensemble, committee
 The **Designer**'s own grade of one **Trial**'s result, kept in the **Benchmark** with a copy of that result, against which a **Judge Grader**'s or **Judge Panel**'s grades are measured.
 _Avoid_: Ground truth, gold label, annotation
 
+**Unverified Judge**:
+A **Judge Grader**'s judge or **Judge Panel** that had not met its **Benchmark**'s calibration thresholds when a **Measurement** was made with it. Nothing shows that the **Measurement**'s grades agree with the **Designer**'s, and it and every **Comparison** with it say so.
+_Avoid_: Uncalibrated run, untrusted judge
+
 **Measurement**:
 One **Setup** measured over every **Benchmark Case** of a **Benchmark**, several times each, kept with its **Setup**, its **Trials** and their grades. It compares nothing: a **Comparison** does, whenever the **Designer** chooses, so a **Setup** is measured once and set against any other later.
 _Avoid_: Benchmark Run, eval run, experiment, test run (it is not a **Run**: its **Trials** are)

@@ -179,7 +179,7 @@ it("labels a Trial of a judged Measurement, and keeps what judges were shown out
   const calibration = async () => (await app.request("/api/benchmarks/writer/calibration")).json();
   const request = { workflowId: "writer", k: 1, concurrency: 1 };
 
-  const refused = await post(app, request);
+  const refused = await post(app, { ...request, allowUnverifiedJudge: false });
   expect(refused.status).toBe(409);
   expect(await refused.json()).toMatchObject({ code: "uncalibrated-judge" });
   const res = await post(app, { ...request, collectLabels: true });

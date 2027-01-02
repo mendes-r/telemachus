@@ -10,6 +10,7 @@ import { api } from "./api.js";
 import { GraderFieldset } from "./grader-fields.js";
 import { criteriaSummary, graderForm, graderOf, GRADER_KINDS } from "./grader-form.js";
 import { gradeText } from "./reference-run.js";
+import { UnverifiedJudge } from "./unverified-judge.js";
 import { failureOf, type Failure } from "./model-profile-refusal.js";
 import { caseRunRows } from "./benchmark-case-model.js";
 import { when } from "./format.js";
@@ -313,6 +314,12 @@ function CaseRuns({ benchmarkId, caseId }: { benchmarkId: string; caseId: string
         {rows.map((row) => (
           <li key={row.id} aria-label={`Measurement ${row.id.slice(0, 8)}`}>
             <strong>{row.measured}</strong> <small>{when(row.startedAt)}</small>
+            {row.unverifiedJudge && (
+              <>
+                {" "}
+                <UnverifiedJudge />
+              </>
+            )}
             <div>{row.summary}</div>
             {row.trials.length > 0 && (
               <small>

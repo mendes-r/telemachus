@@ -17,7 +17,7 @@ export interface CalibrationLabel {
 }
 
 export interface CalibrationThresholds {
-  /** A Measurement is refused below this many labels, or this κ. */
+  /** Below this many labels, or this κ, a Measurement is marked unverified, or refused if labels are required. */
   minLabels: number;
   minKappa: number;
   /** The judge is fully trusted from this many labels with this κ. */
@@ -39,7 +39,7 @@ export interface Agreement {
   labels: number;
   /** Absent when chance alone would make the two agree on everything, or with no label. */
   kappa?: number;
-  /** `refused`: no Measurement is started on it. `partial`: its verdicts are read with caution. */
+  /** `refused`: a Measurement on it is marked unverified, or not started if labels are required. `partial`: its verdicts are read with caution. */
   trust: "refused" | "partial" | "full";
 }
 
@@ -151,3 +151,7 @@ export function calibrationNotes(calibration: Calibration): string[] {
     return [`${who} not yet fully calibrated (${count}, ${kappaText(kappa)}).`];
   });
 }
+
+/** What a report says of the judge or Judge Panel of a Measurement made although it was not calibrated well enough. */
+export const unverifiedNote = (calibration: Calibration) =>
+  `Unverified judge: ${calibrationProblems(calibration).join("; ")}. Nothing shows that its grades agree well enough with yours.`;

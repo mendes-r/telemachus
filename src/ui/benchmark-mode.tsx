@@ -27,6 +27,7 @@ import { Notice } from "./notice.js";
 import { benchmarksChanged, useFetched } from "./use-fetched.js";
 import { useMeasurements } from "./use-live-data.js";
 import { onWorkflowChosen, openWorkflowSwitcher } from "./workflow-switcher.js";
+import { UNVERIFIED_JUDGE } from "./unverified-judge.js";
 
 const svgIcon = (path: string) => (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
@@ -283,7 +284,9 @@ export function BenchmarkMode({
           />
           {latest && (
             <button type="button" className="action-pill quiet" onClick={() => openBand("runs")}>
-              {latest.status === "running" ? "Being measured" : `${meanGradeOf(latest)} mean grade`}
+              {latest.status === "running"
+                ? "Being measured"
+                : `${meanGradeOf(latest)} mean grade${latest.unverifiedJudge ? ` · ${UNVERIFIED_JUDGE}` : ""}`}
             </button>
           )}
         </ActionBar>
