@@ -3,7 +3,7 @@
  * record. Pure, so the UI uses it too, for a Measurement still going.
  */
 import type { MeasurementRecord } from "./measurement-record.js";
-import { calibrationNotes } from "./calibration.js";
+import { calibrationNotes, unverifiedNote } from "./calibration.js";
 
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
@@ -57,7 +57,8 @@ export function validityNotes(run: MeasurementRecord): string[] {
       : []),
     ...(run.status === "finished" ? stoppedNote(run) : []),
     ...(run.collectingLabels ? ["Made to collect results to label: it gives no verdict."] : []),
-    ...(run.calibration ? calibrationNotes(run.calibration) : []),
+    ...(run.calibration && run.unverifiedJudge ? [unverifiedNote(run.calibration)] : []),
+    ...(run.calibration && !run.unverifiedJudge ? calibrationNotes(run.calibration) : []),
     // Recorded before calibration was.
     ...(run.judges && !run.calibration
       ? ["Judge not calibrated: nothing shows how well its grades agree with yours."]

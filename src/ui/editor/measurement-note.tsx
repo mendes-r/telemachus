@@ -6,6 +6,7 @@ import { freshnessOf, latestOf, meanGradeOf } from "../benchmark-overview-model.
 import { showInBenchmarkMode } from "../benchmark-view.js";
 import { when } from "../format.js";
 import { useMeasurements } from "../use-live-data.js";
+import { UNVERIFIED_JUDGE, UnverifiedJudge } from "../unverified-judge.js";
 
 export function MeasurementNote({
   workflowId,
@@ -25,10 +26,16 @@ export function MeasurementNote({
       type="button"
       className="status-pill measurement-note"
       data-fresh={fresh}
-      aria-label={`Last measured on ${latest.benchmark}: open its report in Benchmark mode`}
+      aria-label={`Last measured on ${latest.benchmark}${latest.unverifiedJudge ? `, ${UNVERIFIED_JUDGE}` : ""}: open its report in Benchmark mode`}
       onClick={() => showInBenchmarkMode({ kind: "run", id: latest.id })}
     >
       {latest.benchmark}: {meanGradeOf(latest)} · {when(latest.startedAt)}
+      {latest.unverifiedJudge && (
+        <span>
+          {" "}
+          · <UnverifiedJudge />
+        </span>
+      )}
       {label && <span> · {label}</span>}
     </button>
   );

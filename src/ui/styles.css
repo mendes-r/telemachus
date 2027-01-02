@@ -3482,7 +3482,8 @@ button.primary:disabled:hover {
   color: var(--status-succeeded);
 }
 .run-status[data-status="better-within-margin"],
-.run-status[data-status="cant-tell"] {
+.run-status[data-status="cant-tell"],
+.run-status[data-status="unverified"] {
   color: var(--status-waiting);
 }
 .run-status[data-status="worse"] {

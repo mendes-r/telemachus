@@ -79,6 +79,8 @@ export interface BenchmarkResult {
   cost?: Pick<Measure, "costUsd" | "estimatedCostUsd" | "credits">;
   stopped?: "budget" | "operator";
   unconfined?: true;
+  /** Its judge or Judge Panel had not met the calibration thresholds when it was measured. */
+  unverifiedJudge?: true;
   validityNotes: string[];
 }
 
@@ -89,6 +91,7 @@ export interface ResultRef {
   setup: string;
   version?: string;
   startedAt: string;
+  unverifiedJudge?: true;
 }
 
 export type ExclusionReason = "case-changed" | "grader-changed" | "only-baseline" | "only-candidate";
@@ -145,16 +148,18 @@ export function summarize(run: MeasurementRecord): BenchmarkResult {
     ...(Object.values(cost).some((v) => v > 0) ? { cost } : {}),
     ...(run.stopped ? { stopped: run.stopped } : {}),
     ...(run.unconfined ? { unconfined: run.unconfined } : {}),
+    ...(run.unverifiedJudge ? { unverifiedJudge: run.unverifiedJudge } : {}),
     validityNotes: run.validityNotes ?? [],
   };
 }
 
-const refOf = ({ id, workflowId, setup, version, startedAt }: BenchmarkResult): ResultRef => ({
+const refOf = ({ id, workflowId, setup, version, startedAt, unverifiedJudge }: BenchmarkResult): ResultRef => ({
   id,
   workflowId,
   setup,
   ...(version ? { version } : {}),
   startedAt,
+  ...(unverifiedJudge ? { unverifiedJudge } : {}),
 });
 
 /** Sets two results side by side: pairs the Cases and Graders unchanged since both were measured, and judges them. */

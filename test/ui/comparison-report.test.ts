@@ -63,6 +63,18 @@ beforeEach(() => {
 });
 
 describe("Comparison report", () => {
+  it.each(["baseline", "candidate"] as const)("is marked unverified judge when the %s is", async (side) => {
+    const c = comparison("w");
+    const host = await show({ ...c, [side]: { ...c[side], unverifiedJudge: true } });
+    expect(host.textContent).toContain(`unverified judge: the judge that graded the ${side}`);
+    await toggle(host);
+    expect(host.textContent).toContain("unverified judge");
+  });
+
+  it("is not marked when neither side is", async () => {
+    expect((await show(comparison("w"))).textContent).not.toContain("unverified judge");
+  });
+
   it("shows the verdict and the excluded Benchmark Cases, and no canvas until Show Workflows is on", async () => {
     const host = await show(comparison("w"));
     expect(host.textContent).toContain("Can't tell");

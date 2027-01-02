@@ -10,13 +10,14 @@ import { NoticeSign } from "../../src/ui/notice-sign.js";
 const measure = vi.fn();
 const check = vi.fn();
 const list = vi.fn();
+const calibration = vi.fn();
 vi.mock("../../src/ui/api.js", async (original) => ({
   ...(await original<typeof import("../../src/ui/api.js")>()),
   api: {
     benchmarks: {
       list: () => list(),
       check: (...args: unknown[]) => check(...args),
-      calibration: async () => ({ judges: [] }),
+      calibration: () => calibration(),
       commits: async () => [
         { commit: "abc1234567", parents: [], date: "2026-01-02T00:00:00Z", message: "Tighten the review" },
       ],
@@ -60,6 +61,7 @@ async function mount(props: Partial<Parameters<typeof MeasureSheet>[0]> = {}) {
 beforeEach(() => {
   list.mockReset().mockResolvedValue(BENCHMARKS);
   measure.mockReset().mockResolvedValue({ id: "run-1" });
+  calibration.mockReset().mockResolvedValue({ judges: [] });
   check.mockReset().mockResolvedValue({ cases: [], mismatches: [], excluded: [], uncommitted: [] });
 });
 
@@ -166,5 +168,30 @@ describe("the Measure sheet", () => {
     await click(host, "Start");
     expect(host.querySelector("[role=alert]")?.textContent).toContain("Judge needs 30 labels");
     expect(onStarted).not.toHaveBeenCalled();
+  });
+
+  it("measures without requiring labels only when asked, and not while only collecting them", async () => {
+    calibration.mockResolvedValue({
+      thresholds: { minLabels: 30, minKappa: 0.4, trustedLabels: 100, trustedKappa: 0.6 },
+      passes: 0,
+      fails: 0,
+      judges: [{ judge: { profile: "Grading", provider: "anthropic", model: "m" }, labels: 0, trust: "refused" }],
+    });
+    const { host } = await mount();
+    const box = (name: string) =>
+      [...host.querySelectorAll("label")].find((l) => l.textContent === name)!.querySelector("input")!;
+    const without = box("Measure without requiring labels");
+    const collect = box("Only collect results to label");
+    expect(without.checked).toBe(false);
+
+    await act(async () => collect.click());
+    expect(without.disabled).toBe(true);
+    await act(async () => collect.click());
+    await act(async () => without.click());
+    expect(collect.disabled).toBe(true);
+    await click(host, "Start");
+
+    expect(measure).toHaveBeenCalledWith(expect.objectContaining({ allowUnverifiedJudge: true }));
+    expect(measure.mock.calls[0]![0]).not.toHaveProperty("collectLabels");
   });
 });

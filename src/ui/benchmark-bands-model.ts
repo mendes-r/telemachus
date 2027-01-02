@@ -97,5 +97,11 @@ export function comparisonHighlights(comparison: StoredComparison, left: Workflo
   return comparison.baseline.workflowId === comparison.candidate.workflowId ? changedSteps(left, right) : undefined;
 }
 
+/** A Comparison is only as good as its weaker side: marked when either Measurement's judge was unverified. */
+export const unverifiedSides = ({ baseline, candidate }: StoredComparison): string[] => [
+  ...(baseline.unverifiedJudge ? ["baseline"] : []),
+  ...(candidate.unverifiedJudge ? ["candidate"] : []),
+];
+
 export const comparisonTitle = ({ benchmark, baseline, candidate }: StoredComparison) =>
   `${benchmark}: ${baseline.workflowId} at ${short(baseline.version)} against ${candidate.workflowId} at ${short(candidate.version)}`;

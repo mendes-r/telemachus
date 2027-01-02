@@ -7,9 +7,10 @@ import { baselinesFor, defaultPair, withCandidate, type Pair } from "./compare-p
 import { when } from "./format.js";
 import { useFetched } from "./use-fetched.js";
 import { Notice } from "./notice.js";
+import { UNVERIFIED_JUDGE } from "./unverified-judge.js";
 
 const labelOf = (r: BenchmarkResult) =>
-  `${r.benchmark} · ${when(r.startedAt)} · ${r.workflowId} ${r.version ? r.version.slice(0, 7) : "draft"}`;
+  `${r.benchmark} · ${when(r.startedAt)} · ${r.workflowId} ${r.version ? r.version.slice(0, 7) : "draft"}${r.unverifiedJudge ? ` · ${UNVERIFIED_JUDGE}` : ""}`;
 
 export interface CompareSheetProps {
   /** The open Workflow, whose results are offered. */

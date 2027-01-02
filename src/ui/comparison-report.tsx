@@ -3,13 +3,14 @@ import { useState } from "react";
 import type { ResultRef, StoredComparison } from "../engine/index.js";
 import type { Viewport } from "@xyflow/react";
 import { api } from "./api.js";
-import { comparisonHighlights, comparisonTitle } from "./benchmark-bands-model.js";
+import { comparisonHighlights, comparisonTitle, unverifiedSides } from "./benchmark-bands-model.js";
 import { Figures, Headline } from "./benchmark-report.js";
 import { headlineOf, type Verdicted } from "./benchmark-report-model.js";
 import { WorkflowCanvas } from "./editor/canvas.js";
 import { withLayout } from "./editor/geometry.js";
 import { when } from "./format.js";
 import { useFetched } from "./use-fetched.js";
+import { UnverifiedJudge } from "./unverified-judge.js";
 
 /** The Comparison as the report model reads it: its verdict, Margin and Guardrails. */
 const asRecord = (c: StoredComparison): Verdicted => ({
@@ -68,12 +69,19 @@ export function ComparisonReport({ comparison }: { comparison: StoredComparison 
   const [showing, setShowing] = useState(false);
   const run = asRecord(comparison);
   const headline = headlineOf(run);
+  const unverified = unverifiedSides(comparison);
   return (
     <article
       className={`benchmark-report${showing ? " splitting" : ""}`}
       aria-label={`Comparison of ${comparison.benchmark}`}
     >
       <h2>{comparisonTitle(comparison)}</h2>
+      {unverified.length > 0 && (
+        <p>
+          <UnverifiedJudge />: the judge that graded the {unverified.join(" and the ")} was not calibrated, so read the
+          verdict with that in mind.
+        </p>
+      )}
       <p>
         Compared {when(comparison.createdAt)}. Margin: {Math.round(comparison.margin * 100)} pairs out of 100.
       </p>

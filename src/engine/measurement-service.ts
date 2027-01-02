@@ -162,10 +162,10 @@ export class MeasurementService {
     await checkJudges(this.deps, benchmark.judges);
     const calibration = calibrationFor(benchmark);
     const uncalibrated = calibration && !request.collectLabels ? calibrationProblems(calibration) : [];
-    if (uncalibrated.length > 0)
+    if (uncalibrated.length > 0 && !request.allowUnverifiedJudge)
       throw new EngineError(
         "uncalibrated-judge",
-        `Nothing was run. ${uncalibrated.join("; ")}. To get results to label, start it with Only collect results to label ticked.`,
+        `Nothing was run. ${uncalibrated.join("; ")}. To get results to label, start it with Only collect results to label ticked. To measure anyway, marked as unverified judge, tick Measure without requiring labels.`,
         uncalibrated,
       );
     if (settings.budget !== undefined) checkBudget((m) => this.deps.catalog.countsInUsd(m), setup, benchmark.judges);
@@ -205,6 +205,7 @@ export class MeasurementService {
       ...(benchmark.judges.length ? { judges: benchmark.judges } : {}),
       ...(calibration ? { calibration } : {}),
       ...(calibration && request.collectLabels ? { collectingLabels: true } : {}),
+      ...(uncalibrated.length > 0 ? { unverifiedJudge: true as const } : {}),
       unreferenced: cases.filter((c) => !c.referenced && !c.unchecked).map((c) => c.case),
       status: "running",
       startedAt: new Date().toISOString(),

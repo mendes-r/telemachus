@@ -4,18 +4,33 @@
  */
 import { useState, type KeyboardEvent } from "react";
 import type { MeasurementRecord, StoredComparison } from "../engine/index.js";
-import { comparisonTitle, measurementLabel, measurementRef, measurementTimeline } from "./benchmark-bands-model.js";
+import {
+  comparisonTitle,
+  measurementLabel,
+  measurementRef,
+  measurementTimeline,
+  unverifiedSides,
+} from "./benchmark-bands-model.js";
 import { figuresLine, isComparable, meanGradeOf } from "./benchmark-overview-model.js";
 import { chipOf, VERDICT_LABELS } from "./benchmark-report-model.js";
 import { when } from "./format.js";
 import { failureOf } from "./model-profile-refusal.js";
+import { UnverifiedJudge } from "./unverified-judge.js";
 
 function Verdict({ comparison }: { comparison: StoredComparison }) {
   const { verdict } = comparison.comparison;
   return (
-    <span className="run-status" data-status={verdict}>
-      {VERDICT_LABELS[verdict]}
-    </span>
+    <>
+      <span className="run-status" data-status={verdict}>
+        {VERDICT_LABELS[verdict]}
+      </span>
+      {unverifiedSides(comparison).length > 0 && (
+        <>
+          {" ("}
+          <UnverifiedJudge />)
+        </>
+      )}
+    </>
   );
 }
 
@@ -221,6 +236,12 @@ export function MeasurementsBand({
                         <span className="run-status" data-status={chip.status}>
                           {chip.label}
                         </span>
+                      </>
+                    )}
+                    {measurement.unverifiedJudge && (
+                      <>
+                        {" · "}
+                        <UnverifiedJudge />
                       </>
                     )}
                     {wide && ` · ${figuresLine(measurement)}`}

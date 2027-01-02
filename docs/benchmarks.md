@@ -206,7 +206,7 @@ For a Judge Panel, κ is given for each member and for the panel. The panel's co
 
 | The judge or panel has                    | A Measurement                                                     |
 | ----------------------------------------- | ----------------------------------------------------------------- |
-| under 30 labels, or κ below 0.4 (or none) | is refused before anything is spent                               |
+| under 30 labels, or κ below 0.4 (or none) | is refused before anything is spent, unless asked for (below)     |
 | at least that                             | runs, and says _Judge not yet fully calibrated (n labels, κ = …)_ |
 | at least 100 labels and κ 0.6             | runs                                                              |
 
@@ -221,6 +221,8 @@ A Measurement reads the labels as committed, and records the calibration it ran 
 A report of a panel says _Judge Panel not yet fully calibrated (n labels, κ = …)_.
 
 **Getting the first labels.** A new judge has none, so tick **Only collect results to label** when you start (`collectLabels` in the engine). The Trials run and are judged however little the judge is calibrated, at the usual cost, and the Measurement gives no verdict. Label its results, and start again. Trials that give the same result count once, so 30 labels need 30 different results.
+
+**Measuring without labels.** Tick **Measure without requiring labels** under **Judges** (`allowUnverifiedJudge` in `POST /api/measurements`) to measure although the judge or panel would be refused. The Measurement is summarised and can be compared like any other, and is marked **unverified judge** in the Measurements list, its report, a Benchmark Case's history, the Compare sheet, and every Comparison and verdict it is a side of ([ADR 0026](adr/0026-an-unverified-judge-can-be-measured-with-when-asked-for.md)). A judge that meets the thresholds is not marked, ticked or not. The mark stays after you label results: measure again to lose it. It is off each time the sheet opens, and can't be ticked together with **Only collect results to label**. A verdict still needs at least two Benchmark Cases.
 
 **What a label measures.** The judge's grade is kept in the label when you write it. **A newly added judge, or one changed to another Provider or model, has graded none of the labels you already have, and starts at 0.** Telemachus does not ask it about old results. A panel counts only the labels all its members have graded, so adding one member puts the whole panel back at 0, and turning a single judge into a panel does too: collect results to label again. Labelling a result that a new run gave the new judge adds its grade to the label. A label written for a Trial on which a member could not be asked does not count for the panel. Removing a member keeps the labels. Changing what a good result is does not drop the labels made under the old one: delete those files if they no longer say what you mean.
 

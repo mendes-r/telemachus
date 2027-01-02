@@ -206,3 +206,30 @@ it("names the label file it can't read", async () => {
     message: expect.stringContaining(`${LABELS}/broken.yaml`),
   });
 });
+
+it("measures on an uncalibrated judge when told to, summarised and marked unverified on both sides", async () => {
+  const made = await labelled([15, 0, 0, 14]);
+
+  await expect(benchmarked(made)).rejects.toMatchObject({ code: "uncalibrated-judge" });
+  const run = await benchmarked(made, { allowUnverifiedJudge: true });
+  const other = await benchmarked(made, { allowUnverifiedJudge: true });
+
+  expect(run.unverifiedJudge).toBe(true);
+  expect(run.collectingLabels).toBeUndefined();
+  expect(run.validityNotes).toContain(
+    'Unverified judge: judge "Grading" rests on 29 Calibration Labels, and needs at least 30. Nothing shows that its grades agree well enough with yours.',
+  );
+  expect(await made.engine.benchmarkResult(run.id)).toMatchObject({ unverifiedJudge: true });
+  const comparison = await made.engine.compareMeasurements({ baseline: run.id, candidate: other.id });
+  expect(comparison.baseline.unverifiedJudge).toBe(true);
+  expect(comparison.candidate.unverifiedJudge).toBe(true);
+});
+
+it("does not mark a Measurement whose judge was calibrated well enough, whatever was asked", async () => {
+  const made = await labelled([15, 0, 0, 15]);
+
+  const run = await benchmarked(made, { allowUnverifiedJudge: true });
+
+  expect(run.unverifiedJudge).toBeUndefined();
+  expect(await made.engine.benchmarkResult(run.id)).not.toHaveProperty("unverifiedJudge");
+});

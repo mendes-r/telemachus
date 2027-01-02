@@ -99,6 +99,7 @@ export function MeasureSheet({
   const [keep, setKeep] = useState(false);
   const [unconfined, setUnconfined] = useState(false);
   const [collect, setCollect] = useState(false);
+  const [unverified, setUnverified] = useState(false);
   /** The commit the Setup is read from; empty for the working copy. */
   const [commit, setCommit] = useState("");
   const commits = useFetched("commits", api.benchmarks.commits);
@@ -165,6 +166,7 @@ export function MeasureSheet({
         keepTrialRepositories: keep,
         unconfined,
         ...(judged && collect ? { collectLabels: true } : {}),
+        ...(judged && unverified ? { allowUnverifiedJudge: true } : {}),
       });
       onStarted(id);
     } catch (e) {
@@ -232,12 +234,30 @@ export function MeasureSheet({
                   </p>
                 ))}
                 <label className="checkbox">
-                  <input type="checkbox" checked={collect} onChange={(e) => setCollect(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={collect}
+                    disabled={unverified}
+                    onChange={(e) => setCollect(e.target.checked)}
+                  />
                   Only collect results to label
                 </label>
                 <p className="field-note">
                   Runs the Trials even when the judge has too few labels, or agrees with them too little, to measure
                   with. Label the results in the report to calibrate it.
+                </p>
+                <label className="checkbox">
+                  <input
+                    type="checkbox"
+                    checked={unverified}
+                    disabled={collect}
+                    onChange={(e) => setUnverified(e.target.checked)}
+                  />
+                  Measure without requiring labels
+                </label>
+                <p className="field-note">
+                  Measures even when the judge has too few labels, or agrees with them too little. The Measurement can
+                  be compared, and it and its Comparisons are marked unverified judge.
                 </p>
               </details>
             )}

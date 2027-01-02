@@ -151,3 +151,7 @@ export function calibrationNotes(calibration: Calibration): string[] {
     return [`${who} not yet fully calibrated (${count}, ${kappaText(kappa)}).`];
   });
 }
+
+/** What a report says of the judge or Judge Panel of a Measurement made although it was not calibrated well enough. */
+export const unverifiedNote = (calibration: Calibration) =>
+  `Unverified judge: ${calibrationProblems(calibration).join("; ")}. Nothing shows that its grades agree well enough with yours.`;
