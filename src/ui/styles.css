@@ -3292,6 +3292,7 @@ button.primary:disabled:hover {
   gap: 0.5rem;
   margin: -0.5rem 0 0.5rem;
   padding: 0.5rem 0;
+  background: var(--frame);
 }
 .benchmark-layout .dock-panel :is(.benchmark-report, .benchmark-cases, .case-panel, .measurements) {
   max-width: 64rem;

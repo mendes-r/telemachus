@@ -100,7 +100,8 @@ export function CompareSheet({ workflowId, preselected, onCompared, onClose }: C
         <p className="field-note" role="status">
           {all.length === 0
             ? `No finished Measurement${others ? "" : " of this Workflow"} yet. Measure it, change it, and measure it again: then compare the two.`
-            : `Only one Measurement of each Benchmark${others ? "" : " for this Workflow"} so far. Measure it again on the same Benchmark to compare the two.`}
+            : `Only one Measurement of each Benchmark${others ? "" : " for this Workflow"} so far. Measure it again on the same Benchmark to compare the two.`}{" "}
+          A Measurement made with Only collect results to label can&apos;t be compared.
         </p>
       )}
       {pairable && (
